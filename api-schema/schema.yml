@@ -2319,6 +2319,12 @@ paths:
       responses:
         '204':
           description: Project deleted
+        '401':
+          description: Authentication is missing or invalid for the selected organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Project deletion is forbidden or delegated access requested remote Git cleanup
           content:

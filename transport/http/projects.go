@@ -209,22 +209,18 @@ func (s *server) DeleteProject(
 	}
 	options := model.DeleteProjectOptions{CleanupRemote: params.CleanupRemote != nil && *params.CleanupRemote}
 	if options.CleanupRemote {
+		if authorization.DelegatedSource(c.Context()) != "" {
+			return mapServiceError(xerror.New(xerror.KindForbidden, "PROJECT_REMOTE_CLEANUP_NOT_DELEGATED", "Delegated project deletion cannot clean up remote Git files"))
+		}
 		if err := chargeAuthorizedOrganizationAbuseControl(c, orgSlug.String(), "pipeline.git", false); err != nil {
 			return err
 		}
 	}
 
-	if err := s.deleteProject(c.Context(), orgSlug, projectSlug, options, s.eventActor(c)); err != nil {
+	if err := s.projectsService.DeleteProject(c.Context(), orgSlug, projectSlug, options, s.eventActor(c)); err != nil {
 		return mapServiceError(err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
-}
-
-func (s *server) deleteProject(ctx context.Context, org, project slug.Slug, options model.DeleteProjectOptions, actor model.EventActor) error {
-	if options.CleanupRemote && authorization.DelegatedSource(ctx) != "" {
-		return xerror.New(xerror.KindForbidden, "PROJECT_REMOTE_CLEANUP_NOT_DELEGATED", "Delegated project deletion cannot clean up remote Git files")
-	}
-	return s.projectsService.DeleteProject(ctx, org, project, options, actor)
 }
 
 func (s *server) SetProjectPipelineBackend(

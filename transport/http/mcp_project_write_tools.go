@@ -53,7 +53,7 @@ func (s *server) prepareMCPDeleteProject(raw json.RawMessage) (MCPInvocation, er
 		Action: model.Delete, Resource: model.ResourceProjects,
 		Target: model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project},
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return struct{}{}, s.deleteProject(ctx, org, project, model.DeleteProjectOptions{}, reqctx.AuditActor(ctx))
+			return struct{}{}, s.projectsService.DeleteProject(ctx, org, project, model.DeleteProjectOptions{}, reqctx.AuditActor(ctx))
 		},
 	}, nil
 }

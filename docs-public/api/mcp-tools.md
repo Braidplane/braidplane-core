@@ -2060,6 +2060,7 @@ OpenAPI operation `deleteProject` uses `DELETE /organizations/{slug}/projects/{p
 REST responses
 
 - `204` Project deleted
+- `401` Authentication is missing or invalid for the selected organization
 - `403` Project deletion is forbidden or delegated access requested remote Git cleanup
 - `404` Organization or project not found
 

@@ -58586,6 +58586,13 @@
             "description": "Project deleted"
           },
           {
+            "status": "401",
+            "description": "Authentication is missing or invalid for the selected organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
             "status": "403",
             "description": "Project deletion is forbidden or delegated access requested remote Git cleanup",
             "mediaTypes": [
