@@ -7,7 +7,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 )
 
-templ MCPConsentPage(prompt model.MCPConsentPrompt, action, csrf, workspaceURL, accountURL string) {
+templ MCPConsentPage(prompt model.MCPConsentPrompt, action, csrf, workspaceURL, accountURL, instanceURL string) {
 	<!DOCTYPE html>
 	<html lang="en" data-theme="control-room">
 		<head>
@@ -27,7 +27,9 @@ templ MCPConsentPage(prompt model.MCPConsentPrompt, action, csrf, workspaceURL, 
 					<div><dt class="font-semibold">Account</dt><dd>{ prompt.User.String() }</dd></div>
 					<div>
 						<dt class="font-semibold">Access scope</dt>
-						if prompt.Organization == "" {
+						if prompt.InstanceInventory {
+							<dd>Instance inventory across all organizations</dd>
+						} else if prompt.Organization == "" {
 							<dd>Account only</dd>
 						} else {
 							<dd>Organization { prompt.Organization.String() }</dd>
@@ -40,10 +42,15 @@ templ MCPConsentPage(prompt model.MCPConsentPrompt, action, csrf, workspaceURL, 
 				if accountURL != "" {
 					<a class="btn btn-outline btn-sm" href={ templ.SafeURL(accountURL) }>Use account-only access</a>
 				}
+				if instanceURL != "" {
+					<a class="btn btn-outline btn-sm" href={ templ.SafeURL(instanceURL) }>Use instance inventory access</a>
+				}
 				<form method="post" action={ templ.SafeURL(action) } class="space-y-4">
 					<input type="hidden" name="_csrf" value={ csrf }/>
 					<input type="hidden" name="consent_id" value={ prompt.ID }/>
-					if prompt.Organization == "" {
+					if prompt.InstanceInventory {
+						<input type="hidden" name={ httpsecurity.MCPInstanceInventoryQuery } value="1"/>
+					} else if prompt.Organization == "" {
 						<input type="hidden" name={ httpsecurity.MCPAccountOnlyQuery } value="1"/>
 					}
 					if len(prompt.ChangeOperations) > 0 {

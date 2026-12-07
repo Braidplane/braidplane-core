@@ -79,15 +79,30 @@ func mcpBrowserIdentity(c fiber.Ctx, store *session.Store) mcpauthsvc.BrowserIde
 	return identity
 }
 
+func applyMCPBrowserScope(values url.Values, identity *mcpauthsvc.BrowserIdentity) (string, bool) {
+	account := values.Has(httpsecurity.MCPAccountOnlyQuery)
+	instance := values.Has(httpsecurity.MCPInstanceInventoryQuery)
+	switch {
+	case account && instance:
+		return "", false
+	case account && values.Get(httpsecurity.MCPAccountOnlyQuery) == "1":
+		identity.Organization = ""
+		return httpsecurity.MCPAccountOnlyQuery, true
+	case instance && values.Get(httpsecurity.MCPInstanceInventoryQuery) == "1":
+		identity.Organization, identity.InstanceInventory = "", true
+		return httpsecurity.MCPInstanceInventoryQuery, true
+	default:
+		return "", !account && !instance
+	}
+}
+
 func mcpConsentPrompt(c fiber.Ctx, tokens *mcpauthsvc.TokenService, store *session.Store, identity mcpauthsvc.BrowserIdentity, action string,
 	render func(fiber.Ctx, model.MCPConsentPrompt, string, string) error,
 ) error {
 	query, ok := mcpOAuthValues(c.Request().URI().QueryString())
-	if !ok || (query.Has(httpsecurity.MCPAccountOnlyQuery) && query.Get(httpsecurity.MCPAccountOnlyQuery) != "1") {
+	scope, validScope := applyMCPBrowserScope(query, &identity)
+	if !ok || !validScope {
 		return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
-	}
-	if query.Has(httpsecurity.MCPAccountOnlyQuery) {
-		identity.Organization = ""
 	}
 	request := mcpauthsvc.AuthorizationRequest{
 		ClientID: query.Get("client_id"), RedirectURI: query.Get("redirect_uri"), Resource: query.Get("resource"),
@@ -101,10 +116,13 @@ func mcpConsentPrompt(c fiber.Ctx, tokens *mcpauthsvc.TokenService, store *sessi
 		return mcpConsentRedirect(c, callback)
 	}
 	resume := make(url.Values)
-	for _, name := range []string{"client_id", "redirect_uri", "resource", "response_type", "code_challenge", "code_challenge_method", "state", httpsecurity.MCPAccountOnlyQuery} {
+	for _, name := range []string{"client_id", "redirect_uri", "resource", "response_type", "code_challenge", "code_challenge_method", "state"} {
 		if query.Has(name) {
 			resume.Set(name, query.Get(name))
 		}
+	}
+	if scope != "" {
+		resume.Set(scope, "1")
 	}
 	if identity.User == "" {
 		return mcpConsentRedirect(c, "/auth/login?return_to="+url.QueryEscape(action+"?"+resume.Encode()))
@@ -125,6 +143,12 @@ func mcpConsentPrompt(c fiber.Ctx, tokens *mcpauthsvc.TokenService, store *sessi
 	if err != nil {
 		return mcpOAuthServiceError(c, err)
 	}
+	if !prompt.InstanceInventory {
+		prompt.CanSelectInstanceInventory, err = tokens.CanSelectInstanceInventory(c.Context(), identity)
+		if err != nil {
+			return mcpOAuthServiceError(c, err)
+		}
+	}
 	c.Type("html", "utf-8")
 	return render(c, prompt, action, csrf)
 }
@@ -136,14 +160,9 @@ func mcpConsentDecision(c fiber.Ctx, tokens *mcpauthsvc.TokenService, store *ses
 		return mcpOAuthError(c, fiber.StatusForbidden, mcpOAuthInvalidRequest)
 	}
 	form, ok := mcpOAuthForm(c)
-	if form.Has(httpsecurity.MCPAccountOnlyQuery) {
-		if form.Get(httpsecurity.MCPAccountOnlyQuery) != "1" {
-			return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
-		}
-		identity.Organization = ""
-		form.Del(httpsecurity.MCPAccountOnlyQuery)
-	}
-	if !ok || len(form) != 4 || form.Get("consent_id") == "" || !form.Has(httpsecurity.CSRFFormField) ||
+	scope, validScope := applyMCPBrowserScope(form, &identity)
+	form.Del(scope)
+	if !ok || !validScope || len(form) != 4 || form.Get("consent_id") == "" || !form.Has(httpsecurity.CSRFFormField) ||
 		c.Get(httpsecurity.CSRFHeader) != "" {
 		return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
 	}

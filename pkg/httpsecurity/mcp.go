@@ -12,17 +12,18 @@ import (
 const (
 	MCPMaxRequestBytes = 64 * 1024
 	// MCPMaxEnvelopeBytes includes the larger, reviewed document arguments.
-	MCPMaxEnvelopeBytes     = 2 * 1024 * 1024
-	MCPIssuerPath           = "/oauth/mcp"
-	MCPResourcePath         = "/api/mcp"
-	MCPAuthorizePath        = MCPIssuerPath + "/authorize"
-	MCPAccountOnlyQuery     = "account_only"
-	MCPTokenPath            = MCPIssuerPath + "/token"
-	MCPRevokePath           = MCPIssuerPath + "/revoke"
-	MCPUserGrantsPath       = MCPIssuerPath + "/grants"
-	MCPIssuerMetadataPath   = "/.well-known/oauth-authorization-server" + MCPIssuerPath
-	MCPResourceMetadataPath = "/.well-known/oauth-protected-resource" + MCPResourcePath
-	MCPMachineClientsPath   = MCPIssuerPath + "/organizations/:slug/api-keys/:api_key_slug/machine-clients"
+	MCPMaxEnvelopeBytes       = 2 * 1024 * 1024
+	MCPIssuerPath             = "/oauth/mcp"
+	MCPResourcePath           = "/api/mcp"
+	MCPAuthorizePath          = MCPIssuerPath + "/authorize"
+	MCPAccountOnlyQuery       = "account_only"
+	MCPInstanceInventoryQuery = "instance_inventory"
+	MCPTokenPath              = MCPIssuerPath + "/token"
+	MCPRevokePath             = MCPIssuerPath + "/revoke"
+	MCPUserGrantsPath         = MCPIssuerPath + "/grants"
+	MCPIssuerMetadataPath     = "/.well-known/oauth-authorization-server" + MCPIssuerPath
+	MCPResourceMetadataPath   = "/.well-known/oauth-protected-resource" + MCPResourcePath
+	MCPMachineClientsPath     = MCPIssuerPath + "/organizations/:slug/api-keys/:api_key_slug/machine-clients"
 )
 
 // LimitMCPRequestBody applies the endpoint limit before Fiber reads the body.

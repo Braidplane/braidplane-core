@@ -88,6 +88,9 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 		if tool.Operation == "executeQuery" {
 			contract.Description += " The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit."
 		}
+		if tool.Operation == "listInventoryOrganizations" {
+			contract.Description = "List organizations across the installation. Requires current super-admin authority and separate browser approval for read-only instance inventory."
+		}
 		if tool.Operation == "refreshDataSourceSchema" {
 			contract.Description += " Use get_data_source to check import status and get_cached_data_source_schema or get_cached_data_source_schema_page to read the cached data."
 		}
@@ -444,6 +447,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	},
 	{"list_project_environments", "listProjectEnvironments", "200", "lists environments enabled for one project", "project scope and environment discovery", nil},
 	{"create_organization", "createOrganization", "201", "creates an organization and adds the consenting user as its administrator", "exact account change consent, native default roles and environments, required audit, and separate organization consent", nil},
+	{"list_instance_organizations", "listInventoryOrganizations", "200", "reads the instance organization inventory", "separate browser-approved read grant and live super-admin role", nil},
 	{"list_my_organizations", "listOrganizations", "200", "lists the account's current organization memberships", "account-only consent, exact membership and REST pagination", nil},
 	{"list_projects", "listProjects", "200", "lists project metadata with organization-level project read authority", "pagination and tenant project inventory parity", nil},
 	{"list_query_executions", "listQueryExecutions", "200", "lists retained executions using delegated result redaction", "query scope, pagination and result parity", nil},
@@ -668,6 +672,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"comparePipelineDeployment":         {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},
 		"listPipelineRuns":                  {s.prepareMCPListPipelineRuns, func() bool { return s.pipelinesService != nil }},
 		"createOrganization":                {s.prepareMCPCreateOrganization, func() bool { return s.orgService != nil }},
+		"listInventoryOrganizations":        {s.prepareMCPListInstanceOrganizations, func() bool { return s.inventoryService != nil }},
 		"listOrganizations":                 {s.prepareMCPListMyOrganizations, orgsAvailable},
 		"listProjects":                      {s.prepareMCPListProjects, func() bool { return s.projectsService != nil }},
 		"previewPipelineDeployment":         {s.prepareMCPPreviewDeployment, func() bool { return s.pipelinesService != nil }},

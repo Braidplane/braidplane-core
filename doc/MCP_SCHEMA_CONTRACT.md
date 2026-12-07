@@ -8,6 +8,14 @@ operation from the same source. The tool registration selects the operation,
 success status and any fields the delegated response omits. Core shares this
 projection with the [public MCP reference](../docs-public/api/mcp-tools.md).
 
+## Instance inventory
+
+Core's organization inventory tool requires a separate read-only instance grant.
+A current super admin can select instance inventory on Core's OAuth consent page
+and disconnect the grant from MCP connections. The grant authorizes only the
+mapped instance inventory tools. If the user loses the super-admin role, Core revokes the
+instance grant and requires new consent if that role is later restored.
+
 ## Compatibility decision
 
 The 3.1 trial converted nullable CLI types to a union with null and included

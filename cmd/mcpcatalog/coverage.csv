@@ -186,7 +186,7 @@ listEvents,tool,,read,,
 listGoogleWorkspaceFiles,tool,,,,
 listInventoryDataSources,pending_policy,,read,,Define and verify separate instance authority
 listInventoryDeployments,pending_policy,,read,,Define and verify separate instance authority
-listInventoryOrganizations,pending_policy,,read,,Define and verify separate instance authority
+listInventoryOrganizations,tool,,,,
 listInventoryPipelines,pending_policy,,read,,Define and verify separate instance authority
 listInventoryProjects,pending_policy,,read,,Define and verify separate instance authority
 listInventoryUsers,pending_policy,,read,,Define and verify separate instance authority

@@ -110,6 +110,7 @@ type ActiveMcpOauthUserGrant struct {
 	UserID             int32
 	MemberID           int32
 	OperationScopeKeys []string
+	InstanceInventory  bool
 }
 
 type ActivePipelineProposalAuthority struct {
@@ -704,6 +705,7 @@ type McpOauthGrant struct {
 	OperationScopeKeys    []string
 	ExpiresAt             pgtype.Timestamptz
 	RevokedAt             pgtype.Timestamptz
+	InstanceInventory     bool
 }
 
 type McpOauthMachineClient struct {

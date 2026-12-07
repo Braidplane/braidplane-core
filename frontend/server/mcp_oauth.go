@@ -87,15 +87,23 @@ func renderMCPConsentView(c fiber.Ctx) error {
 			return apierror.InternalServerError()
 		}
 		query.Del(httpsecurity.MCPAccountOnlyQuery)
+		query.Del(httpsecurity.MCPInstanceInventoryQuery)
 		resume := url.URL{Path: httpsecurity.MCPAuthorizePath, RawQuery: query.Encode()}
 		workspace := url.URL{Path: "/workspace", RawQuery: url.Values{"return_to": {resume.String()}}.Encode()}
 		accountURL := ""
-		if view.Prompt.Organization != "" {
+		if view.Prompt.Organization != "" || view.Prompt.InstanceInventory {
 			query.Set(httpsecurity.MCPAccountOnlyQuery, "1")
 			resume.RawQuery = query.Encode()
 			accountURL = resume.String()
 		}
-		return views.MCPConsentPage(*view.Prompt, httpsecurity.MCPAuthorizePath, view.CSRF, workspace.String(), accountURL).Render(c.Context(), c.Response().BodyWriter())
+		instanceURL := ""
+		if view.Prompt.CanSelectInstanceInventory && !view.Prompt.InstanceInventory {
+			query.Del(httpsecurity.MCPAccountOnlyQuery)
+			query.Set(httpsecurity.MCPInstanceInventoryQuery, "1")
+			resume.RawQuery = query.Encode()
+			instanceURL = resume.String()
+		}
+		return views.MCPConsentPage(*view.Prompt, httpsecurity.MCPAuthorizePath, view.CSRF, workspace.String(), accountURL, instanceURL).Render(c.Context(), c.Response().BodyWriter())
 	case c.Method() == fiber.MethodPost && view.Prompt == nil && view.CSRF == "":
 		callback, err := url.Parse(view.Callback)
 		if err != nil || (callback.Scheme != "https" && callback.Scheme != "http") || callback.Hostname() == "" || callback.User != nil {

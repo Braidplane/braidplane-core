@@ -1,6 +1,8 @@
 package http
 
 import (
+	"context"
+	"encoding/json"
 	"log/slog"
 	"strings"
 
@@ -53,13 +55,21 @@ func (s *server) ListInventoryOrganizations(c fiber.Ctx, params api.ListInventor
 	if err := s.canReadInventory(c); err != nil {
 		return err
 	}
+	page, err := s.listInstanceOrganizations(c.Context(), params)
+	if err != nil {
+		return err
+	}
+	return c.JSON(page)
+}
+
+func (s *server) listInstanceOrganizations(ctx context.Context, params api.ListInventoryOrganizationsParams) (api.InventoryOrganizationPage, error) {
 	after, err := inventorySlug(params.Cursor)
 	if err != nil {
-		return apierror.ValidationFailed("Invalid inventory cursor")
+		return api.InventoryOrganizationPage{}, apierror.ValidationFailed("Invalid inventory cursor")
 	}
-	page, err := s.inventoryService.Organizations(c.Context(), inventoryLimit(params.Limit), after)
+	page, err := s.inventoryService.Organizations(ctx, inventoryLimit(params.Limit), after)
 	if err != nil {
-		return mapServiceError(err)
+		return api.InventoryOrganizationPage{}, mapServiceErrorContext(ctx, err)
 	}
 	items := make([]api.InventoryOrganization, 0, len(page.Items))
 	for _, row := range page.Items {
@@ -67,7 +77,38 @@ func (s *server) ListInventoryOrganizations(c fiber.Ctx, params api.ListInventor
 			Slug: row.Slug.String(), Name: row.Name, CreatedAt: row.CreatedAt.Time.UTC(),
 		})
 	}
-	return c.JSON(api.InventoryOrganizationPage{Items: items, NextCursor: page.NextCursor})
+	return api.InventoryOrganizationPage{Items: items, NextCursor: page.NextCursor}, nil
+}
+
+func (s *server) prepareMCPListInstanceOrganizations(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Query struct {
+			api.ListInventoryOrganizationsParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	params := args.Query.ListInventoryOrganizationsParams
+	params.Limit = (*api.LimitParam)(args.Query.Limit)
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceInstanceInventory,
+		Execute: func(ctx context.Context, _ slug.Slug) (any, error) {
+			page, err := s.listInstanceOrganizations(ctx, params)
+			actor := reqctx.AuditActor(ctx)
+			outcome := "success"
+			if err != nil {
+				outcome = "error"
+			}
+			slog.InfoContext(ctx, "Instance inventory access",
+				"braidplane.event", "instance.inventory.read", "action", "listInventoryOrganizations",
+				"transport", "mcp", "target_scope", "instance", "outcome", outcome, "actor_type", actor.Type,
+				"actor_slug", actor.Slug,
+			)
+			return page, err
+		},
+	}, nil
 }
 
 func (s *server) ListInventoryProjects(c fiber.Ctx, organization api.InventoryOrganizationSlugParam, params api.ListInventoryProjectsParams) error {

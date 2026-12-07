@@ -934,7 +934,7 @@ func (q *Queries) AttemptAbuseControl(ctx context.Context, arg AttemptAbuseContr
 }
 
 const authenticateMCPOAuthAccessToken = `-- name: AuthenticateMCPOAuthAccessToken :one
-SELECT g.grant_id, g.issuer, g.audience, g.client_id, g.user_slug, g.organization_slug, g.user_id, g.member_id, g.operation_scope_keys
+SELECT g.grant_id, g.issuer, g.audience, g.client_id, g.user_slug, g.organization_slug, g.user_id, g.member_id, g.operation_scope_keys, g.instance_inventory
 FROM mcp_oauth_credentials c
 JOIN active_mcp_oauth_user_grants g ON g.grant_id = c.grant_id
 WHERE c.credential_hash = $1 AND c.kind = 'access'
@@ -961,6 +961,7 @@ func (q *Queries) AuthenticateMCPOAuthAccessToken(ctx context.Context, arg Authe
 		&i.UserID,
 		&i.MemberID,
 		&i.OperationScopeKeys,
+		&i.InstanceInventory,
 	)
 	return i, err
 }
@@ -2356,6 +2357,26 @@ func (q *Queries) BootstrapIncrementalCheckpoint(ctx context.Context, arg Bootst
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const canSelectMCPOAuthInstanceInventory = `-- name: CanSelectMCPOAuthInstanceInventory :one
+SELECT EXISTS (
+    SELECT 1 FROM users u
+    WHERE u.slug = $1 AND u.authentication_version = $2::bigint
+        AND u.role = 'super_admin' AND u.verified_at IS NOT NULL AND u.deleted_at IS NULL
+) AS allowed
+`
+
+type CanSelectMCPOAuthInstanceInventoryParams struct {
+	UserSlug              slug.Slug
+	AuthenticationVersion int64
+}
+
+func (q *Queries) CanSelectMCPOAuthInstanceInventory(ctx context.Context, arg CanSelectMCPOAuthInstanceInventoryParams) (bool, error) {
+	row := q.db.QueryRow(ctx, canSelectMCPOAuthInstanceInventory, arg.UserSlug, arg.AuthenticationVersion)
+	var allowed bool
+	err := row.Scan(&allowed)
+	return allowed, err
 }
 
 const cancelAccountExecutionRequests = `-- name: CancelAccountExecutionRequests :exec
@@ -4023,7 +4044,8 @@ WITH eligible AS MATERIALIZED (
         AND p.expires_at > clock_timestamp()
         AND a.issuer = $3 AND a.audience = $4
         AND a.user_slug = $5 AND a.organization_slug = $6
-        AND g.authentication_version = $7::bigint
+        AND a.instance_inventory = $7::boolean
+        AND g.authentication_version = $8::bigint
         AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp()
     FOR UPDATE OF g
 )
@@ -4040,6 +4062,7 @@ type ConsumeMCPOAuthPendingConsentParams struct {
 	Audience              string
 	UserSlug              string
 	OrganizationSlug      string
+	InstanceInventory     bool
 	AuthenticationVersion int64
 }
 
@@ -4058,6 +4081,7 @@ func (q *Queries) ConsumeMCPOAuthPendingConsent(ctx context.Context, arg Consume
 		arg.Audience,
 		arg.UserSlug,
 		arg.OrganizationSlug,
+		arg.InstanceInventory,
 		arg.AuthenticationVersion,
 	)
 	var i ConsumeMCPOAuthPendingConsentRow
@@ -5486,18 +5510,22 @@ func (q *Queries) CreateMCPOAuthPendingConsent(ctx context.Context, arg CreateMC
 }
 
 const createMCPOAuthUserGrant = `-- name: CreateMCPOAuthUserGrant :one
-INSERT INTO mcp_oauth_grants (issuer, audience, client_id, user_id, member_id, authentication_version, expires_at, operation_scope_keys)
+INSERT INTO mcp_oauth_grants (issuer, audience, client_id, user_id, member_id, authentication_version, expires_at,
+    operation_scope_keys, instance_inventory)
 SELECT $1, $2, $3,
     CASE WHEN m.id IS NULL THEN u.id END, m.id, u.authentication_version,
     clock_timestamp() + $4::integer * interval '1 second',
-    COALESCE($5::text[], '{}')
+    COALESCE($5::text[], '{}'), $6::boolean
 FROM users u
-LEFT JOIN organizations o ON o.slug = $6::text
+LEFT JOIN organizations o ON o.slug = $7::text
 LEFT JOIN organization_members m ON m.user_id = u.id AND m.organization_id = o.id
-WHERE u.slug = $7::text
+WHERE u.slug = $8::text
     AND u.verified_at IS NOT NULL AND u.deleted_at IS NULL
-    AND u.authentication_version = $8::bigint
-    AND ($6::text = '' OR m.id IS NOT NULL)
+    AND u.authentication_version = $9::bigint
+    AND ($7::text = '' OR m.id IS NOT NULL)
+    AND (NOT $6::boolean OR
+         ($7::text = '' AND u.role = 'super_admin'))
+FOR SHARE OF u
 RETURNING grant_id
 `
 
@@ -5507,6 +5535,7 @@ type CreateMCPOAuthUserGrantParams struct {
 	ClientID              string
 	LifetimeSeconds       int32
 	OperationScopeKeys    []string
+	InstanceInventory     bool
 	OrganizationSlug      string
 	UserSlug              string
 	AuthenticationVersion int64
@@ -5519,6 +5548,7 @@ func (q *Queries) CreateMCPOAuthUserGrant(ctx context.Context, arg CreateMCPOAut
 		arg.ClientID,
 		arg.LifetimeSeconds,
 		arg.OperationScopeKeys,
+		arg.InstanceInventory,
 		arg.OrganizationSlug,
 		arg.UserSlug,
 		arg.AuthenticationVersion,
@@ -11123,14 +11153,16 @@ FROM active_mcp_oauth_user_grants a
 WHERE g.grant_id = a.grant_id AND g.revoked_at IS NULL
     AND a.issuer = $1 AND a.audience = $2 AND a.client_id = $3
     AND a.user_slug = $4 AND a.organization_slug = $5
+    AND a.instance_inventory = $6::boolean
 `
 
 type DisconnectMCPOAuthUserClientParams struct {
-	Issuer           string
-	Audience         string
-	ClientID         string
-	UserSlug         string
-	OrganizationSlug string
+	Issuer            string
+	Audience          string
+	ClientID          string
+	UserSlug          string
+	OrganizationSlug  string
+	InstanceInventory bool
 }
 
 func (q *Queries) DisconnectMCPOAuthUserClient(ctx context.Context, arg DisconnectMCPOAuthUserClientParams) error {
@@ -11140,6 +11172,7 @@ func (q *Queries) DisconnectMCPOAuthUserClient(ctx context.Context, arg Disconne
 		arg.ClientID,
 		arg.UserSlug,
 		arg.OrganizationSlug,
+		arg.InstanceInventory,
 	)
 	return err
 }
@@ -23260,15 +23293,16 @@ FROM active_mcp_oauth_user_grants a
 JOIN mcp_oauth_grants g ON g.grant_id = a.grant_id
 WHERE a.issuer = $1 AND a.audience = $2
     AND a.user_slug = $3 AND a.organization_slug = $4
-    AND g.authentication_version = $5::bigint
-    AND a.client_id COLLATE "C" > $6::text COLLATE "C"
+    AND a.instance_inventory = $5::boolean
+    AND g.authentication_version = $6::bigint
+    AND a.client_id COLLATE "C" > $7::text COLLATE "C"
     AND EXISTS (
         SELECT 1 FROM mcp_oauth_credentials c
         WHERE c.grant_id = g.grant_id AND c.kind IN ('code', 'refresh')
             AND c.used_at IS NULL AND c.expires_at > clock_timestamp()
     )
 ORDER BY client_id
-LIMIT $7::integer
+LIMIT $8::integer
 `
 
 type ListMCPOAuthUserClientsParams struct {
@@ -23276,6 +23310,7 @@ type ListMCPOAuthUserClientsParams struct {
 	Audience              string
 	UserSlug              string
 	OrganizationSlug      string
+	InstanceInventory     bool
 	AuthenticationVersion int64
 	AfterClientID         string
 	RowLimit              int32
@@ -23287,6 +23322,7 @@ func (q *Queries) ListMCPOAuthUserClients(ctx context.Context, arg ListMCPOAuthU
 		arg.Audience,
 		arg.UserSlug,
 		arg.OrganizationSlug,
+		arg.InstanceInventory,
 		arg.AuthenticationVersion,
 		arg.AfterClientID,
 		arg.RowLimit,

@@ -27,6 +27,12 @@ type UserPrincipal struct {
 	GrantID            int64
 	ClientID           string
 	ScopeKeys          []string
+	InstanceInventory  bool
+}
+
+type UserGrantScope struct {
+	Organization      slug.Slug
+	InstanceInventory bool
 }
 
 type Credential struct {
@@ -40,11 +46,11 @@ type CredentialState struct {
 	Used, Unexpired        bool
 }
 
-func CreateUserGrant(ctx context.Context, tx postgres.DBTX, issuance Issuance, user, org slug.Slug, authVersion int64, lifetimeSeconds int32, scopeKeys []string) (int64, error) {
+func CreateUserGrant(ctx context.Context, tx postgres.DBTX, issuance Issuance, user slug.Slug, scope UserGrantScope, authVersion int64, lifetimeSeconds int32, scopeKeys []string) (int64, error) {
 	id, err := dbgen.New(tx).CreateMCPOAuthUserGrant(ctx, dbgen.CreateMCPOAuthUserGrantParams{
 		Issuer: issuance.Issuer, Audience: issuance.Audience, ClientID: issuance.ClientID,
-		UserSlug: user.String(), OrganizationSlug: org.String(), AuthenticationVersion: authVersion, LifetimeSeconds: lifetimeSeconds,
-		OperationScopeKeys: scopeKeys,
+		UserSlug: user.String(), OrganizationSlug: scope.Organization.String(), AuthenticationVersion: authVersion, LifetimeSeconds: lifetimeSeconds,
+		OperationScopeKeys: scopeKeys, InstanceInventory: scope.InstanceInventory,
 	})
 	return id, mapError(err)
 }
@@ -93,7 +99,7 @@ func AuthenticateAccessToken(ctx context.Context, db postgres.DBTX, issuer, audi
 	return UserPrincipal{
 		User: slug.Slug(row.UserSlug), Organization: slug.Slug(row.OrganizationSlug), ClientID: row.ClientID,
 		UserID: row.UserID, MemberID: row.MemberID, GrantID: row.GrantID,
-		ScopeKeys: row.OperationScopeKeys,
+		ScopeKeys: row.OperationScopeKeys, InstanceInventory: row.InstanceInventory,
 	}, nil
 }
 
@@ -101,12 +107,12 @@ func RevokeGrant(ctx context.Context, tx postgres.DBTX, id int64) error {
 	return mapError(dbgen.New(tx).RevokeMCPOAuthGrant(ctx, id))
 }
 
-func ListUserClients(ctx context.Context, db postgres.DBTX, issuance Issuance, user, org slug.Slug,
+func ListUserClients(ctx context.Context, db postgres.DBTX, issuance Issuance, user slug.Slug, scope UserGrantScope,
 	version int64, after string, limit int32,
 ) ([]string, error) {
 	rows, err := dbgen.New(db).ListMCPOAuthUserClients(ctx, dbgen.ListMCPOAuthUserClientsParams{
-		Issuer: issuance.Issuer, Audience: issuance.Audience, UserSlug: user.String(), OrganizationSlug: org.String(),
-		AuthenticationVersion: version, AfterClientID: after, RowLimit: limit,
+		Issuer: issuance.Issuer, Audience: issuance.Audience, UserSlug: user.String(), OrganizationSlug: scope.Organization.String(),
+		InstanceInventory: scope.InstanceInventory, AuthenticationVersion: version, AfterClientID: after, RowLimit: limit,
 	})
 	if err != nil {
 		return nil, mapError(err)
@@ -118,6 +124,13 @@ func ListUserClients(ctx context.Context, db postgres.DBTX, issuance Issuance, u
 	return clients, nil
 }
 
+func CanSelectInstanceInventory(ctx context.Context, db postgres.DBTX, user slug.Slug, version int64) (bool, error) {
+	allowed, err := dbgen.New(db).CanSelectMCPOAuthInstanceInventory(ctx, dbgen.CanSelectMCPOAuthInstanceInventoryParams{
+		UserSlug: user, AuthenticationVersion: version,
+	})
+	return allowed, mapError(err)
+}
+
 func LockBrowserUser(ctx context.Context, db postgres.DBTX, user slug.Slug, version int64) error {
 	_, err := dbgen.New(db).LockMCPOAuthBrowserUser(ctx, dbgen.LockMCPOAuthBrowserUserParams{
 		UserSlug: user, AuthenticationVersion: version,
@@ -125,9 +138,10 @@ func LockBrowserUser(ctx context.Context, db postgres.DBTX, user slug.Slug, vers
 	return mapError(err)
 }
 
-func DisconnectUserClient(ctx context.Context, tx postgres.DBTX, issuance Issuance, user, org slug.Slug) error {
+func DisconnectUserClient(ctx context.Context, tx postgres.DBTX, issuance Issuance, user slug.Slug, scope UserGrantScope) error {
 	return mapError(dbgen.New(tx).DisconnectMCPOAuthUserClient(ctx, dbgen.DisconnectMCPOAuthUserClientParams{
-		Issuer: issuance.Issuer, Audience: issuance.Audience, ClientID: issuance.ClientID, UserSlug: user.String(), OrganizationSlug: org.String(),
+		Issuer: issuance.Issuer, Audience: issuance.Audience, ClientID: issuance.ClientID, UserSlug: user.String(), OrganizationSlug: scope.Organization.String(),
+		InstanceInventory: scope.InstanceInventory,
 	}))
 }
 
