@@ -5653,6 +5653,24 @@ func (e ProviderInstallIntent) Valid() bool {
 	}
 }
 
+// Defines values for ProviderRepositorySelectionType.
+const (
+	ProviderRepositorySelectionTypeGithub ProviderRepositorySelectionType = "github"
+	ProviderRepositorySelectionTypeGitlab ProviderRepositorySelectionType = "gitlab"
+)
+
+// Valid indicates whether the value is a known member of the ProviderRepositorySelectionType enum.
+func (e ProviderRepositorySelectionType) Valid() bool {
+	switch e {
+	case ProviderRepositorySelectionTypeGithub:
+		return true
+	case ProviderRepositorySelectionTypeGitlab:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for QueryParameterDataType.
 const (
 	QueryParameterDataTypeBoolean QueryParameterDataType = "boolean"
@@ -18486,6 +18504,76 @@ type ProviderRepository struct {
 type ProviderRepositoryListResponse struct {
 	Repositories []ProviderRepository `json:"repositories"`
 }
+
+// ProviderRepositorySelection Data source with a verified selected GitHub or GitLab repository.
+type ProviderRepositorySelection struct {
+	Availability *ConnectorAvailability `json:"availability,omitempty"`
+
+	// Config Provider-managed Git repository selection. The native Git endpoint is resolved from the stable provider identity at runtime.
+	Config ProviderGitConfig `json:"config"`
+
+	// ConnectionRevision Revision bound to selection and consent; changes invalidate old requests.
+	ConnectionRevision *int64 `json:"connection_revision,omitempty"`
+
+	// ConnectorId Example: example-co/token-feed
+	ConnectorId *RegisteredConnectorID `json:"connector_id,omitempty"`
+
+	// CreatedAt Example: 2025-10-04T12:34:56Z
+	CreatedAt Timestamp `json:"created_at"`
+
+	// Credential Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.
+	Credential *CredentialMetadata `json:"credential,omitempty"`
+
+	// IsActive Whether the data source is active
+	//
+	// Example: true
+	IsActive bool `json:"is_active"`
+
+	// LastTestedAt Timestamp of the last connection test
+	//
+	// Example: 2025-10-04T10:30:00Z
+	LastTestedAt *time.Time `json:"last_tested_at,omitempty"`
+
+	// Name Human-readable display name
+	//
+	// Example: Acme Corp
+	Name Name `json:"name"`
+
+	// OrganizationGitlabConnection This source explicitly uses the shared organization GitLab OAuth connection.
+	OrganizationGitlabConnection bool `json:"organization_gitlab_connection"`
+
+	// ReadOnly Whether the data source is read-only. Read-only data sources cannot be used as pipeline sinks.
+	//
+	// Example: false
+	ReadOnly bool                     `json:"read_only"`
+	Schema   IntrospectSchemaResponse `json:"schema"`
+
+	// SchemaDiagnostic Safe operator-facing schema diagnostic from a failed import or local cached-schema rendering failure. Credentials and secret material must not be included.
+	SchemaDiagnostic *DataSourceSchemaDiagnostic `json:"schema_diagnostic,omitempty"`
+
+	// SchemaIncluded False when the response omits the cached schema. Retrieve the retained schema through its read operation.
+	SchemaIncluded *bool `json:"schema_included,omitempty"`
+
+	// SchemaStatus Cache/import state for schema metadata. Detail reads are cache-only; refresh/import operations move the data source toward ready or return failure diagnostics.
+	//
+	// Example: ready
+	SchemaStatus DataSourceSchemaStatus `json:"schema_status"`
+
+	// Slug URL-friendly identifier
+	//
+	// Example: acme-corp
+	Slug Slug `json:"slug"`
+
+	// TestError Error message from the last connection test (null if successful)
+	TestError *string                         `json:"test_error,omitempty"`
+	Type      ProviderRepositorySelectionType `json:"type"`
+
+	// UpdatedAt Example: 2025-10-04T12:34:56Z
+	UpdatedAt Timestamp `json:"updated_at"`
+}
+
+// ProviderRepositorySelectionType defines model for ProviderRepositorySelection.Type.
+type ProviderRepositorySelectionType string
 
 // PublishPipelineDraftRequest Request to publish a saved draft as proposal-oriented Git branch work while keeping the materialized canonical artifact unchanged.
 type PublishPipelineDraftRequest struct {
@@ -63876,7 +63964,7 @@ type SelectDataSourceProviderRepositoryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *DataSource
+	JSON200 *ProviderRepositorySelection
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
 	// JSON401 the response for an HTTP 401 `application/json` response
@@ -63894,7 +63982,7 @@ type SelectDataSourceProviderRepositoryResponse struct {
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r SelectDataSourceProviderRepositoryResponse) GetJSON200() *DataSource {
+func (r SelectDataSourceProviderRepositoryResponse) GetJSON200() *ProviderRepositorySelection {
 	return r.JSON200
 }
 
@@ -84758,7 +84846,7 @@ func ParseSelectDataSourceProviderRepositoryResponse(rsp *http.Response) (*Selec
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest DataSource
+		var dest ProviderRepositorySelection
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

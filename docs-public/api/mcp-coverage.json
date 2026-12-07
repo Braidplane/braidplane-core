@@ -62926,6 +62926,163 @@
               ],
               "type": "string"
             },
+            "DataSource": {
+              "description": "Data source entity. Secret credential material is never returned; the credential property may include safe, non-sensitive metadata. Detail responses may include cache-only schema status and cached schema metadata; retrieving a data source never performs live provider schema introspection.",
+              "properties": {
+                "availability": {
+                  "$ref": "#/$defs/ConnectorAvailability"
+                },
+                "config": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/PostgresConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/MySQLConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/BigQueryConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/GoogleWorkspaceConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/SnowflakeConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/HTTPConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/HubSpotConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/MongoDBConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/FTPConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/GitConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/UnavailableGitConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/ProviderGitConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/S3Config"
+                    },
+                    {
+                      "$ref": "#/$defs/StripeConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/RegisteredConnectorConfig"
+                    }
+                  ]
+                },
+                "connection_revision": {
+                  "description": "Revision bound to selection and consent; changes invalidate old requests.",
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "connector_id": {
+                  "$ref": "#/$defs/RegisteredConnectorID"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "credential": {
+                  "$ref": "#/$defs/CredentialMetadata"
+                },
+                "is_active": {
+                  "description": "Whether the data source is active",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "last_tested_at": {
+                  "anyOf": [
+                    {
+                      "description": "Timestamp of the last connection test",
+                      "examples": [
+                        "2025-10-04T10:30:00Z"
+                      ],
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "organization_gitlab_connection": {
+                  "description": "This source explicitly uses the shared organization GitLab OAuth connection.",
+                  "type": "boolean"
+                },
+                "read_only": {
+                  "description": "Whether the data source is read-only. Read-only data sources cannot be used as pipeline sinks.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "schema": {
+                  "$ref": "#/$defs/IntrospectSchemaResponse"
+                },
+                "schema_diagnostic": {
+                  "$ref": "#/$defs/DataSourceSchemaDiagnostic"
+                },
+                "schema_included": {
+                  "description": "False when the response omits the cached schema. Retrieve the retained schema through its read operation.",
+                  "type": "boolean"
+                },
+                "schema_status": {
+                  "$ref": "#/$defs/DataSourceSchemaStatus"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "test_error": {
+                  "anyOf": [
+                    {
+                      "description": "Error message from the last connection test (null if successful)",
+                      "examples": [
+                        null
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": {
+                  "$ref": "#/$defs/DataSourceType"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "organization_gitlab_connection",
+                "slug",
+                "name",
+                "type",
+                "config",
+                "is_active",
+                "read_only",
+                "schema_status",
+                "schema",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
             "DataSourceSchemaDiagnostic": {
               "description": "Safe operator-facing schema diagnostic from a failed import or local cached-schema rendering failure. Credentials and secret material must not be included.",
               "properties": {
@@ -64931,160 +65088,27 @@
             }
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "description": "Data source entity. Secret credential material is never returned; the credential property may include safe, non-sensitive metadata. Detail responses may include cache-only schema status and cached schema metadata; retrieving a data source never performs live provider schema introspection.",
-          "properties": {
-            "availability": {
-              "$ref": "#/$defs/ConnectorAvailability"
+          "allOf": [
+            {
+              "$ref": "#/$defs/DataSource"
             },
-            "config": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/PostgresConfig"
-                },
-                {
-                  "$ref": "#/$defs/MySQLConfig"
-                },
-                {
-                  "$ref": "#/$defs/BigQueryConfig"
-                },
-                {
-                  "$ref": "#/$defs/GoogleWorkspaceConfig"
-                },
-                {
-                  "$ref": "#/$defs/SnowflakeConfig"
-                },
-                {
-                  "$ref": "#/$defs/HTTPConfig"
-                },
-                {
-                  "$ref": "#/$defs/HubSpotConfig"
-                },
-                {
-                  "$ref": "#/$defs/MongoDBConfig"
-                },
-                {
-                  "$ref": "#/$defs/FTPConfig"
-                },
-                {
-                  "$ref": "#/$defs/GitConfig"
-                },
-                {
-                  "$ref": "#/$defs/UnavailableGitConfig"
-                },
-                {
+            {
+              "properties": {
+                "config": {
                   "$ref": "#/$defs/ProviderGitConfig"
                 },
-                {
-                  "$ref": "#/$defs/S3Config"
-                },
-                {
-                  "$ref": "#/$defs/StripeConfig"
-                },
-                {
-                  "$ref": "#/$defs/RegisteredConnectorConfig"
-                }
-              ]
-            },
-            "connection_revision": {
-              "description": "Revision bound to selection and consent; changes invalidate old requests.",
-              "format": "int64",
-              "type": "integer"
-            },
-            "connector_id": {
-              "$ref": "#/$defs/RegisteredConnectorID"
-            },
-            "created_at": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "credential": {
-              "$ref": "#/$defs/CredentialMetadata"
-            },
-            "is_active": {
-              "description": "Whether the data source is active",
-              "examples": [
-                true
-              ],
-              "type": "boolean"
-            },
-            "last_tested_at": {
-              "anyOf": [
-                {
-                  "description": "Timestamp of the last connection test",
-                  "examples": [
-                    "2025-10-04T10:30:00Z"
-                  ],
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "name": {
-              "$ref": "#/$defs/Name"
-            },
-            "organization_gitlab_connection": {
-              "description": "This source explicitly uses the shared organization GitLab OAuth connection.",
-              "type": "boolean"
-            },
-            "read_only": {
-              "description": "Whether the data source is read-only. Read-only data sources cannot be used as pipeline sinks.",
-              "examples": [
-                false
-              ],
-              "type": "boolean"
-            },
-            "schema": {
-              "$ref": "#/$defs/IntrospectSchemaResponse"
-            },
-            "schema_diagnostic": {
-              "$ref": "#/$defs/DataSourceSchemaDiagnostic"
-            },
-            "schema_included": {
-              "description": "False when the response omits the cached schema. Retrieve the retained schema through its read operation.",
-              "type": "boolean"
-            },
-            "schema_status": {
-              "$ref": "#/$defs/DataSourceSchemaStatus"
-            },
-            "slug": {
-              "$ref": "#/$defs/Slug"
-            },
-            "test_error": {
-              "anyOf": [
-                {
-                  "description": "Error message from the last connection test (null if successful)",
-                  "examples": [
-                    null
+                "type": {
+                  "enum": [
+                    "github",
+                    "gitlab"
                   ],
                   "type": "string"
-                },
-                {
-                  "type": "null"
                 }
-              ]
-            },
-            "type": {
-              "$ref": "#/$defs/DataSourceType"
-            },
-            "updated_at": {
-              "$ref": "#/$defs/Timestamp"
+              },
+              "type": "object"
             }
-          },
-          "required": [
-            "organization_gitlab_connection",
-            "slug",
-            "name",
-            "type",
-            "config",
-            "is_active",
-            "read_only",
-            "schema_status",
-            "schema",
-            "created_at",
-            "updated_at"
           ],
+          "description": "Data source with a verified selected GitHub or GitLab repository.",
           "type": "object"
         },
         "responses": [
@@ -65132,7 +65156,7 @@
           },
           {
             "status": "422",
-            "description": "An execution dependency could not complete the guarded repository test",
+            "description": "The repository is saved before the worker tests it. If the test could not complete, reread the source before retrying. The new selection can remain inactive.",
             "mediaTypes": [
               "application/json"
             ]

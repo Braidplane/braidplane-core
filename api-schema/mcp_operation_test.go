@@ -352,3 +352,21 @@ func TestMCPOptionalOperationResult(t *testing.T) {
 	_, err = MCPOptionalOperationResult("listProjects", "200")
 	require.ErrorContains(t, err, "requires a separate content-free 204 response")
 }
+
+func TestMCPProviderRepositorySelectionRequiresProviderConfig(t *testing.T) {
+	contract, err := MCPOperationSchema("selectDataSourceProviderRepository", "200")
+	require.NoError(t, err)
+	validate := compileExport(t, contract.OutputSchema)
+	response := map[string]any{
+		"organization_gitlab_connection": true, "slug": "fixture-source", "name": "Fixture source",
+		"type": "gitlab", "is_active": true, "read_only": true, "schema_status": "ready",
+		"schema":     map[string]any{"schema_type": "file", "type": "gitlab", "files": []any{}},
+		"created_at": "2025-01-02T00:00:00Z", "updated_at": "2025-01-02T00:00:00Z",
+		"config": map[string]any{},
+	}
+	require.Error(t, validate.Validate(response))
+	response["config"] = map[string]any{"repository": map[string]any{
+		"id": "42", "name": "fixture", "full_name": "tenant/fixture", "web_url": "https://gitlab.example.test/tenant/fixture",
+	}}
+	require.NoError(t, validate.Validate(response))
+}

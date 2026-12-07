@@ -5233,7 +5233,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataSource'
+                $ref: '#/components/schemas/ProviderRepositorySelection'
         '400':
           description: Invalid or inaccessible repository selection, or unavailable provider configuration
           content:
@@ -5271,7 +5271,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: An execution dependency could not complete the guarded repository test
+          description: The repository is saved before the worker tests it. If the test could not complete, reread the source before retrying. The new selection can remain inactive.
           content:
             application/json:
               schema:
@@ -16220,6 +16220,18 @@ components:
           description: Stable provider repository or project identifier returned by the repository list endpoint
       required:
         - repository_id
+
+    ProviderRepositorySelection:
+      description: Data source with a verified selected GitHub or GitLab repository.
+      allOf:
+        - $ref: '#/components/schemas/DataSource'
+        - type: object
+          properties:
+            type:
+              type: string
+              enum: [github, gitlab]
+            config:
+              $ref: '#/components/schemas/ProviderGitConfig'
 
     ProviderRepositoryListResponse:
       type: object

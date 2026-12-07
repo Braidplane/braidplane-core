@@ -489,7 +489,7 @@ func (s *service) SelectProviderRepository(
 	if delegated {
 		_, err = s.runDelegatedGitRead(ctx, orgSlug, selected, input, authority)
 		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) ||
-			xerror.Is(err, connector.ErrConnectorUnavailable) || executiondelivery.IsNotExecuted(err) {
+			xerror.Is(err, connector.ErrConnectorUnavailable) || xerror.Is(err, ErrConnectionTestConflict) || executiondelivery.IsNotExecuted(err) {
 			return nil, err
 		}
 	} else {
