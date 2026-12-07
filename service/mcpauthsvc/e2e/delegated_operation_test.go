@@ -334,7 +334,8 @@ WHERE credential_hash = ANY($1)`, []string{
 	require.NoError(t, err)
 	creations, err := pipelinesvc.NewCreationService(txm, pipelinecreations.New(), projectService, pipelineStore, policy, gitJobs, audit)
 	require.NoError(t, err)
-	proofObservationService, observationAudit := newProofObservationCatalog(t, txm, eventrecorder.New(eventsService))
+	retentionLocks := &proofRetentionLocker{SessionLocker: postgres.NewSessionLocker(db)}
+	proofObservationService, proofReceiptService, observationAudit := newProofObservationCatalog(t, txm, retentionLocks, bindingService, environmentService, eventrecorder.New(eventsService))
 	webhookSecrets, ok := sourceStack.Credentials.(credentialssvc.PipelineWebhookSecretLifecycleService)
 	require.True(t, ok)
 	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, eventtest.NewProducer(eventsService), webhookSecrets)
@@ -355,7 +356,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
-		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofObservationService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
+		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofReceiptService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
 		"https://api.example.test", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -848,6 +849,11 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	t.Run("Proof observation reads and cancellation require a scoped audited user", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkProofObservationCatalog(t, db, proofObservationService, observationAudit, readOnly.AccessToken, userToken, machineToken, nativeKey, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+	})
+	t.Run("operational Proof compilation authorizes retained evidence and saved inputs", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkOperationalProofReceipt(t, db, bindingService, observationAudit, retentionLocks, userToken, readOnly, machineToken, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("Proof receipts require live authority on the recorded repository source", func(t *testing.T) {

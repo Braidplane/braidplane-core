@@ -305,6 +305,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Cancel a selected Proof observation"
 		case "compileObservedProofReceipt":
 			operation = "Compile a receipt from selected Proof observations and queue its check when enabled"
+		case "compileOperationalProofReceipt":
+			operation = "Compile an operational Proof receipt from a retained structural run check"
 		case "listProofReceipts":
 			operation = "List retained Proof receipts in a project environment"
 		case "getProofReceipt":

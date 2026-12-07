@@ -138,6 +138,22 @@ func (s *server) prepareMCPGetProofReceipt(raw json.RawMessage) (MCPInvocation, 
 	}), nil
 }
 
+func (s *server) prepareMCPCompileOperationalProofReceipt(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPProofArgs[struct{}, api.CompileOperationalProofReceiptInput](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	invocation := s.mcpProofOperation(path, model.Execute, model.ResourcePipelines, "project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.compileOperationalProofReceipt(ctx, path.proofScope(org), executiondelivery.InitiatingUser(ctx), args.Body)
+	})
+	invocation.AdditionalChecks = []MCPAdditionalCheck{
+		{Action: model.Read, Target: invocation.Target, SkipWriteAdmission: true},
+		{Action: model.Read, Resource: model.ResourceDataSources, SkipWriteAdmission: true},
+	}
+	return invocation, nil
+}
+
 func (s *server) prepareMCPCompileObservedProofReceipt(raw json.RawMessage) (MCPInvocation, error) {
 	args, err := parseMCPProofArgs[struct{}, api.CompileObservedProofReceiptInput](raw)
 	if err != nil {

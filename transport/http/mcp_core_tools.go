@@ -14,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 )
 
 type mcpCoreTool struct {
@@ -304,6 +305,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_proof_observation", "getProofObservation", "200", "reads retained observation job status", "audited delegated user with exact observation scope", nil},
 	{"cancel_proof_observation", "cancelProofObservation", "200", "cancels a pending observation or requests cancellation of a running observation", "audited delegated user with execute authority on the selected observation", nil},
 	{"compile_observed_proof_receipt", "compileObservedProofReceipt", "200", "compiles an immutable receipt and may queue its configured check publication", "exact environment and authorized evidence with rechecked delegated publication", nil},
+	{"compile_operational_proof_receipt", "compileOperationalProofReceipt", "200", "stores a Proof receipt for a selected retained structural run check", "exact source receipt, run, repository and saved inputs with no provider dispatch", nil},
 	{"create_query", "createQuery", "201", "saves a query definition for one data source", "exact source create authority and saved definition parity", nil},
 	{"update_query", "updateQuery", "200", "replaces a saved query definition", "exact query update authority and replacement parity", nil},
 	{"get_effective_permissions", effectivePermissionsOperation, "200", "lists the current delegated principal's usable permissions for a selected target", "self-only policy evaluation against verified scope and current bindings", nil},
@@ -519,8 +521,12 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getProofObservation":                {s.prepareMCPGetProofObservation, proofObservationsAvailable},
 		"cancelProofObservation":             {s.prepareMCPCancelProofObservation, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
 		"compileObservedProofReceipt":        {s.prepareMCPCompileObservedProofReceipt, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
-		effectivePermissionsOperation:        {prepareMCPEffectivePermissions, func() bool { return s.authorizationService != nil }},
-		"listConnectorDescriptors":           {s.prepareMCPConnectorDescriptors, func() bool { return s.connectorRegistry != nil }},
+		"compileOperationalProofReceipt": {s.prepareMCPCompileOperationalProofReceipt, func() bool {
+			operational, available := s.proofReceiptService.(proofreceiptsvc.DelegatedOperationalService)
+			return available && operational.SupportsDelegatedOperational() && eventsAvailable() && s.admissionService != nil
+		}},
+		effectivePermissionsOperation: {prepareMCPEffectivePermissions, func() bool { return s.authorizationService != nil }},
+		"listConnectorDescriptors":    {s.prepareMCPConnectorDescriptors, func() bool { return s.connectorRegistry != nil }},
 		"prepareDataSourceSetup": {s.prepareMCPDataSourceSetup, func() bool {
 			_, ok := s.dataSourceSetupAuthority()
 			return ok
