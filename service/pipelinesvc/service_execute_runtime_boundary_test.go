@@ -1467,6 +1467,33 @@ func TestValidateRunSourceSummary(t *testing.T) {
 	}
 }
 
+func TestValidateStandingWebhookRunSource(t *testing.T) {
+	t.Parallel()
+
+	source := pipelinerun.RunSourceSummary{
+		Type: model.PipelineRunSourceTypeWebhook, Summary: "Webhook run", Entrypoint: model.PipelineRunSourceEntrypointWebhook,
+		ActorType: model.EventActorTypeExternal,
+		Webhook: &pipelinerun.RunSourceWebhookSummary{
+			DeliveryRecordID: 1, TriggerSlug: "webhook", TriggerRevision: 1, DeliveryID: "delivery",
+			PayloadDigest: strings.Repeat("a", 64), ReceivedAt: time.Now().UTC(), VerificationStatus: "verified",
+		},
+	}
+	_, err := validateRunSourceSummary(source, false)
+	require.NoError(t, err)
+	_, err = validateRunSourceSummary(source, true)
+	require.Error(t, err)
+	for _, actor := range []model.EventActor{model.UserEventActor("fixture-user"), model.APIKeyEventActor("fixture-key")} {
+		source.ActorType, source.ActorSlug = actor.Type, actor.Slug
+		_, err = validateRunSourceSummary(source, false)
+		require.Error(t, err)
+		_, err = validateRunSourceSummary(source, true)
+		require.NoError(t, err)
+	}
+	source.ActorSlug = nil
+	_, err = validateRunSourceSummary(source, true)
+	require.Error(t, err)
+}
+
 func TestService_ExecuteEmitsPipelineRunEvent(t *testing.T) {
 	t.Parallel()
 

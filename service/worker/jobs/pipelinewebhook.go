@@ -8,12 +8,14 @@ import (
 )
 
 const (
+	StandingWebhookDeliveryQueue      = "pipeline_webhook_standing"
 	DelegatedWebhookReplayQueue       = "pipeline_webhook_replay_delegated_v2"
 	LegacyDelegatedWebhookReplayQueue = "pipeline_webhook_replay_delegated"
 )
 
 // PipelineWebhookDeliveryArgs identifies one encrypted accepted delivery.
 type PipelineWebhookDeliveryArgs struct {
+	Standing     bool      `json:"standing,omitempty"`
 	Delegated    bool      `json:"delegated,omitempty"`
 	WorkerJobID  int64     `json:"-"`
 	FinalizeOnly bool      `json:"finalize_only,omitempty" river:"unique"`
