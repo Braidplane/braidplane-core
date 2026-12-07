@@ -653,6 +653,12 @@ JOIN projects p ON p.id=pe.project_id JOIN environments e ON e.id=pe.environment
 WHERE o.slug=$4 AND p.slug=$7 AND e.slug=$8 AND trigger.slug=$9
 RETURNING user_grant_id`, issuer, audience, scope, org, actorSlug, operation, project, environment, trigger.Slug).Scan(&grantID))
 
+	t.Run("pristine queue recovery uses a fresh River job", func(t *testing.T) {
+		closeUpstream(ctx, t, "standing-pristine-repair")
+		require.NoError(t, dispatcher.Dispatch(ctx))
+		assertStandingCompletionRepairUsesNewJob(ctx, t, pool, dispatcher, org)
+	})
+
 	worker := &completionRuntimeWorker{dispatcher: dispatcher, completed: make(chan error, 1)}
 	host, err := queue.NewWorkerHost(pool, &queue.WorkerHostConfig{
 		Queues: map[string]river.QueueConfig{jobs.StandingCompletionRunQueue: {MaxWorkers: 1}}, Registrars: []queue.WorkerRegistrar{worker},
@@ -722,11 +728,93 @@ JOIN organizations org ON org.id=snapshot.organization_id WHERE org.slug=$1 AND 
 	require.Equal(t, before+4, calls())
 }
 
+func assertStandingCompletionRepairUsesNewJob(ctx context.Context, t *testing.T, pool *pgxpool.Pool, dispatcher *pipelinetriggersvc.CompletionDispatcher, org slug.Slug) {
+	t.Helper()
+	var firstJob int64
+	var run slug.Slug
+	require.NoError(t, pool.QueryRow(ctx, `SELECT run.run_slug, run.worker_job_id
+FROM pipeline_completion_snapshots snapshot JOIN organizations org ON org.id=snapshot.organization_id
+JOIN pipeline_runs run ON (run.project_environment_id,run.run_slug)=(snapshot.project_environment_id,snapshot.child_run_slug)
+WHERE org.slug=$1 AND snapshot.root_run_slug='standing-pristine-repair'
+    AND snapshot.trigger_configuration->'standing_delegated'='true'::jsonb`, org).Scan(&run, &firstJob))
+	started := make(chan int64, 2)
+	retired, current := make(chan struct{}), make(chan struct{})
+	worker := &completionRuntimeWorker{
+		dispatcher: dispatcher, completed: make(chan error, 2),
+		beforeExecute: func(ctx context.Context) error {
+			id := authorization.QueuedJobID(ctx)
+			started <- id
+			release := current
+			if id == firstJob {
+				release = retired
+			}
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
+	}
+	host, err := queue.NewWorkerHost(pool, &queue.WorkerHostConfig{
+		Queues: map[string]river.QueueConfig{jobs.StandingCompletionRunQueue: {MaxWorkers: 2}}, Registrars: []queue.WorkerRegistrar{worker},
+	})
+	require.NoError(t, err)
+	require.NoError(t, host.Start(ctx))
+	t.Cleanup(func() {
+		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = host.Stop(stop)
+	})
+	waitID := func() int64 {
+		t.Helper()
+		select {
+		case id := <-started:
+			return id
+		case <-time.After(15 * time.Second):
+			t.Fatal("River did not claim the expected job")
+			return 0
+		}
+	}
+	waitResult := func() error {
+		t.Helper()
+		select {
+		case err := <-worker.completed:
+			return err
+		case <-time.After(15 * time.Second):
+			t.Fatal("River did not finish the expected job")
+			return nil
+		}
+	}
+	require.Equal(t, firstJob, waitID())
+	// Apply the terminal state River's rescuer selects for an exhausted job.
+	state, err := pool.Exec(ctx, `UPDATE river_job SET state='discarded', finalized_at=now()
+WHERE id=$1 AND state='running' AND attempt=1 AND max_attempts=1`, firstJob)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, state.RowsAffected())
+	require.NoError(t, dispatcher.Dispatch(ctx))
+	secondJob := waitID()
+	require.NotEqual(t, firstJob, secondJob)
+	close(retired)
+	require.ErrorIs(t, waitResult(), authorization.ErrQueuedDelegationDenied)
+	close(current)
+	require.NoError(t, waitResult())
+	require.NoError(t, host.Stop(ctx))
+	var firstState, secondState, runState string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT old.state::text, current.state::text, run.status
+FROM river_job old CROSS JOIN river_job current JOIN pipeline_runs run ON run.worker_job_id=current.id
+WHERE old.id=$1 AND current.id=$2 AND run.run_slug=$3`, firstJob, secondJob, run).Scan(&firstState, &secondState, &runState))
+	require.Equal(t, "discarded", firstState)
+	require.Equal(t, "completed", secondState)
+	require.Equal(t, "succeeded", runState)
+}
+
 type completionRuntimeWorker struct {
-	dispatcher *pipelinetriggersvc.CompletionDispatcher
-	completed  chan error
-	entered    chan<- struct{}
-	release    <-chan struct{}
+	dispatcher    *pipelinetriggersvc.CompletionDispatcher
+	completed     chan error
+	beforeExecute func(context.Context) error
+	entered       chan<- struct{}
+	release       <-chan struct{}
 }
 
 func (w *completionRuntimeWorker) Register(workers *river.Workers) error {
@@ -734,6 +822,11 @@ func (w *completionRuntimeWorker) Register(workers *river.Workers) error {
 }
 
 func (w *completionRuntimeWorker) ExecuteQueuedPipelineRun(ctx context.Context, args jobs.PipelineRunExecutionArgs) error {
+	if w.beforeExecute != nil {
+		if err := w.beforeExecute(ctx); err != nil {
+			return err
+		}
+	}
 	if w.entered != nil {
 		select {
 		case w.entered <- struct{}{}:

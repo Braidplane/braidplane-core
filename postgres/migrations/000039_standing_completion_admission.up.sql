@@ -202,7 +202,7 @@ JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organi
 JOIN pipeline_completion_snapshots snapshot ON (snapshot.organization_id, snapshot.project_environment_id, snapshot.child_run_slug) =
     (o.id, pe.id, run.source_root_run_slug)
 WHERE job.kind = 'pipeline_run_execution'
-    AND job.queue = 'pipeline_run_completion_standing_v1'
+    AND job.queue = 'pipeline_run_completion_standing_v1' AND job.max_attempts = 1
     AND job.args @> jsonb_build_object('standing_completion', true, 'completion_snapshot_id', snapshot.id)
     AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
     AND (o.slug, p.slug, e.slug, run.pipeline_slug, run.run_slug) =

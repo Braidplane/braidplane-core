@@ -48,16 +48,18 @@ func (PipelineRunExecutionArgs) Kind() string {
 
 // InsertOpts schedules manual/API run work on the pipeline run queue.
 func (a PipelineRunExecutionArgs) InsertOpts() river.InsertOpts {
-	states := rivertype.UniqueOptsByStateDefault()
-	if a.StandingCompletion {
-		states = slices.DeleteFunc(states, func(state rivertype.JobState) bool { return state == rivertype.JobStateCompleted })
-	}
-	return river.InsertOpts{
+	opts := river.InsertOpts{
 		Queue:       PipelineRunQueue,
 		ScheduledAt: a.ScheduledAt,
 		UniqueOpts: river.UniqueOpts{
 			ByArgs:  true,
-			ByState: states,
+			ByState: rivertype.UniqueOptsByStateDefault(),
 		},
 	}
+	if a.StandingCompletion {
+		// River finalizes by job ID. Pristine repairs must use a fresh ID after a rescue.
+		opts.MaxAttempts = 1
+		opts.UniqueOpts.ByState = slices.DeleteFunc(opts.UniqueOpts.ByState, func(state rivertype.JobState) bool { return state == rivertype.JobStateCompleted })
+	}
+	return opts
 }
