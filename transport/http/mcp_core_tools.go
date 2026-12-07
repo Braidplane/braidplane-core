@@ -205,6 +205,14 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 		contract.Description += " An empty object means the organization has no saved connection."
 		return contract, nil
 	}
+	if tool.Operation == "prepareProofObservation" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus)
+		if err != nil {
+			return contract, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("ProofObservationPreviewMetadata")
+		return contract, err
+	}
 	return apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 }
 
@@ -387,6 +395,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"restore_query", "restoreQuery", "204", "restores a saved query and retains its execution history", "exact query scope, write consent and execution history", nil},
 	{"get_proof_observation_policy", "getProofObservationPolicy", "200", "reads the observation policy for one project environment", "audited delegated user with exact environment scope", nil},
 	{"set_proof_observation_policy", "setProofObservationPolicy", "200", "replaces the observation policy and cancels obsolete observations", "audited delegated user with update authority on the selected project environment", nil},
+	{"preview_proof_observation", "prepareProofObservation", "200", "previews the exact observation without contacting a provider or scheduling a job", "exact environment and organization data source authority with a redacted confirmation token", nil},
 	{"get_proof_observation", "getProofObservation", "200", "reads retained observation job status", "audited delegated user with exact observation scope", nil},
 	{"cancel_proof_observation", "cancelProofObservation", "200", "cancels a pending observation or requests cancellation of a running observation", "audited delegated user with execute authority on the selected observation", nil},
 	{"compile_observed_proof_receipt", "compileObservedProofReceipt", "200", "compiles an immutable receipt and may queue its configured check publication", "exact environment and authorized evidence with rechecked delegated publication", nil},
@@ -656,6 +665,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"executePipeline":                   {s.prepareMCPExecutePipeline, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"getProofObservationPolicy":         {s.prepareMCPGetProofObservationPolicy, proofObservationsAvailable},
 		"setProofObservationPolicy":         {s.prepareMCPSetProofObservationPolicy, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
+		"prepareProofObservation":           {s.prepareMCPPreviewProofObservation, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
 		"getProofObservation":               {s.prepareMCPGetProofObservation, proofObservationsAvailable},
 		"cancelProofObservation":            {s.prepareMCPCancelProofObservation, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
 		"compileObservedProofReceipt":       {s.prepareMCPCompileObservedProofReceipt, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},

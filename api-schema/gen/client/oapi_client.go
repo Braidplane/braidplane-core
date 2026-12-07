@@ -5430,34 +5430,70 @@ func (e ProofObservationOutcome) Valid() bool {
 
 // Defines values for ProofObservationPreviewOperation.
 const (
-	ProofObservationOperationContactMetadata           ProofObservationPreviewOperation = "hubspot.contact_metadata"
-	ProofObservationOperationFileMetadata              ProofObservationPreviewOperation = "google_workspace.file_metadata"
-	ProofObservationOperationMongoDBCollectionMetadata ProofObservationPreviewOperation = "mongodb.collection_metadata"
-	ProofObservationOperationMySQLTableMetadata        ProofObservationPreviewOperation = "mysql.table_metadata"
-	ProofObservationOperationPostgresTableMetadata     ProofObservationPreviewOperation = "postgres.table_metadata"
-	ProofObservationOperationS3ObjectMetadata          ProofObservationPreviewOperation = "s3.object_metadata"
-	ProofObservationOperationTableMetadata             ProofObservationPreviewOperation = "bigquery.table_metadata"
-	ProofObservationOperationWorksheetMetadata         ProofObservationPreviewOperation = "google_workspace.worksheet_metadata"
+	ProofObservationPreviewOperationProofObservationOperationContactMetadata           ProofObservationPreviewOperation = "hubspot.contact_metadata"
+	ProofObservationPreviewOperationProofObservationOperationFileMetadata              ProofObservationPreviewOperation = "google_workspace.file_metadata"
+	ProofObservationPreviewOperationProofObservationOperationMongoDBCollectionMetadata ProofObservationPreviewOperation = "mongodb.collection_metadata"
+	ProofObservationPreviewOperationProofObservationOperationMySQLTableMetadata        ProofObservationPreviewOperation = "mysql.table_metadata"
+	ProofObservationPreviewOperationProofObservationOperationPostgresTableMetadata     ProofObservationPreviewOperation = "postgres.table_metadata"
+	ProofObservationPreviewOperationProofObservationOperationS3ObjectMetadata          ProofObservationPreviewOperation = "s3.object_metadata"
+	ProofObservationPreviewOperationProofObservationOperationTableMetadata             ProofObservationPreviewOperation = "bigquery.table_metadata"
+	ProofObservationPreviewOperationProofObservationOperationWorksheetMetadata         ProofObservationPreviewOperation = "google_workspace.worksheet_metadata"
 )
 
 // Valid indicates whether the value is a known member of the ProofObservationPreviewOperation enum.
 func (e ProofObservationPreviewOperation) Valid() bool {
 	switch e {
-	case ProofObservationOperationContactMetadata:
+	case ProofObservationPreviewOperationProofObservationOperationContactMetadata:
 		return true
-	case ProofObservationOperationFileMetadata:
+	case ProofObservationPreviewOperationProofObservationOperationFileMetadata:
 		return true
-	case ProofObservationOperationMongoDBCollectionMetadata:
+	case ProofObservationPreviewOperationProofObservationOperationMongoDBCollectionMetadata:
 		return true
-	case ProofObservationOperationMySQLTableMetadata:
+	case ProofObservationPreviewOperationProofObservationOperationMySQLTableMetadata:
 		return true
-	case ProofObservationOperationPostgresTableMetadata:
+	case ProofObservationPreviewOperationProofObservationOperationPostgresTableMetadata:
 		return true
-	case ProofObservationOperationS3ObjectMetadata:
+	case ProofObservationPreviewOperationProofObservationOperationS3ObjectMetadata:
 		return true
-	case ProofObservationOperationTableMetadata:
+	case ProofObservationPreviewOperationProofObservationOperationTableMetadata:
 		return true
-	case ProofObservationOperationWorksheetMetadata:
+	case ProofObservationPreviewOperationProofObservationOperationWorksheetMetadata:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProofObservationPreviewMetadataOperation.
+const (
+	ProofObservationPreviewMetadataOperationProofObservationOperationContactMetadata           ProofObservationPreviewMetadataOperation = "hubspot.contact_metadata"
+	ProofObservationPreviewMetadataOperationProofObservationOperationFileMetadata              ProofObservationPreviewMetadataOperation = "google_workspace.file_metadata"
+	ProofObservationPreviewMetadataOperationProofObservationOperationMongoDBCollectionMetadata ProofObservationPreviewMetadataOperation = "mongodb.collection_metadata"
+	ProofObservationPreviewMetadataOperationProofObservationOperationMySQLTableMetadata        ProofObservationPreviewMetadataOperation = "mysql.table_metadata"
+	ProofObservationPreviewMetadataOperationProofObservationOperationPostgresTableMetadata     ProofObservationPreviewMetadataOperation = "postgres.table_metadata"
+	ProofObservationPreviewMetadataOperationProofObservationOperationS3ObjectMetadata          ProofObservationPreviewMetadataOperation = "s3.object_metadata"
+	ProofObservationPreviewMetadataOperationProofObservationOperationTableMetadata             ProofObservationPreviewMetadataOperation = "bigquery.table_metadata"
+	ProofObservationPreviewMetadataOperationProofObservationOperationWorksheetMetadata         ProofObservationPreviewMetadataOperation = "google_workspace.worksheet_metadata"
+)
+
+// Valid indicates whether the value is a known member of the ProofObservationPreviewMetadataOperation enum.
+func (e ProofObservationPreviewMetadataOperation) Valid() bool {
+	switch e {
+	case ProofObservationPreviewMetadataOperationProofObservationOperationContactMetadata:
+		return true
+	case ProofObservationPreviewMetadataOperationProofObservationOperationFileMetadata:
+		return true
+	case ProofObservationPreviewMetadataOperationProofObservationOperationMongoDBCollectionMetadata:
+		return true
+	case ProofObservationPreviewMetadataOperationProofObservationOperationMySQLTableMetadata:
+		return true
+	case ProofObservationPreviewMetadataOperationProofObservationOperationPostgresTableMetadata:
+		return true
+	case ProofObservationPreviewMetadataOperationProofObservationOperationS3ObjectMetadata:
+		return true
+	case ProofObservationPreviewMetadataOperationProofObservationOperationTableMetadata:
+		return true
+	case ProofObservationPreviewMetadataOperationProofObservationOperationWorksheetMetadata:
 		return true
 	default:
 		return false
@@ -18104,7 +18140,7 @@ type ProofObservationPolicyInput struct {
 	TimeoutSeconds     int   `json:"timeout_seconds"`
 }
 
-// ProofObservationPreview Review the exact candidate, target, credential version and limits before confirming. Preparation performs no provider call and reserves no job. The opaque token expires within one minute, is bound to this user, and must not be logged or retained.
+// ProofObservationPreview The opaque confirmation token expires within one minute, is bound to this user, and must not be logged or retained.
 type ProofObservationPreview struct {
 	// Candidate Exact tenant, target, Git candidate, compiled pipeline, binding, capability, compiler, and policy identity.
 	Candidate ProofCandidateIdentity `json:"candidate"`
@@ -18152,6 +18188,38 @@ type ProofObservationPreviewInput struct {
 	// Target Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.
 	Target ProofObservationTarget `json:"target"`
 }
+
+// ProofObservationPreviewMetadata The exact candidate, target, credential version and limits. Preparation performs no provider call and reserves no job.
+type ProofObservationPreviewMetadata struct {
+	// Candidate Exact tenant, target, Git candidate, compiled pipeline, binding, capability, compiler, and policy identity.
+	Candidate ProofCandidateIdentity `json:"candidate"`
+
+	// Claim Stable family and canonical semantic path within one immutable pipeline version.
+	Claim             ProofClaimIdentity `json:"claim"`
+	CredentialVersion string             `json:"credential_version"`
+
+	// DataSourceSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	DataSourceSlug    Slug                                     `json:"data_source_slug"`
+	EvidenceExpiresAt time.Time                                `json:"evidence_expires_at"`
+	ExpiresAt         time.Time                                `json:"expires_at"`
+	MaxBytes          int64                                    `json:"max_bytes"`
+	MaxRequests       int64                                    `json:"max_requests"`
+	MaxRows           int64                                    `json:"max_rows"`
+	MetadataExpiresAt time.Time                                `json:"metadata_expires_at"`
+	Operation         ProofObservationPreviewMetadataOperation `json:"operation"`
+	PolicyVersion     string                                   `json:"policy_version"`
+	RateWindowSeconds int                                      `json:"rate_window_seconds"`
+	RequestDigest     string                                   `json:"request_digest"`
+
+	// Target Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.
+	Target         ProofObservationTarget `json:"target"`
+	TimeoutSeconds int                    `json:"timeout_seconds"`
+}
+
+// ProofObservationPreviewMetadataOperation defines model for ProofObservationPreviewMetadata.Operation.
+type ProofObservationPreviewMetadataOperation string
 
 // ProofObservationTarget Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.
 type ProofObservationTarget struct {
@@ -32423,7 +32491,7 @@ type ClientInterface interface {
 
 	// PrepareProofObservationWithBody Preview an exact read-only observation
 	//
-	// Explicit user-scoped read-only Proof observation control. Unavailable unless live observations are enabled.
+	// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32432,7 +32500,7 @@ type ClientInterface interface {
 
 	// PrepareProofObservation Preview an exact read-only observation
 	//
-	// Explicit user-scoped read-only Proof observation control. Unavailable unless live observations are enabled.
+	// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -37683,7 +37751,7 @@ func (c *Client) SetProofObservationPolicy(ctx context.Context, slug SlugParam, 
 
 // PrepareProofObservationWithBody Preview an exact read-only observation
 //
-// Explicit user-scoped read-only Proof observation control. Unavailable unless live observations are enabled.
+// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37702,7 +37770,7 @@ func (c *Client) PrepareProofObservationWithBody(ctx context.Context, slug SlugP
 
 // PrepareProofObservation Preview an exact read-only observation
 //
-// Explicit user-scoped read-only Proof observation control. Unavailable unless live observations are enabled.
+// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58331,7 +58399,7 @@ type ClientWithResponsesInterface interface {
 
 	// PrepareProofObservationWithBodyWithResponse Preview an exact read-only observation
 	//
-	// Explicit user-scoped read-only Proof observation control. Unavailable unless live observations are enabled.
+	// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58340,7 +58408,7 @@ type ClientWithResponsesInterface interface {
 
 	// PrepareProofObservationWithResponse Preview an exact read-only observation
 	//
-	// Explicit user-scoped read-only Proof observation control. Unavailable unless live observations are enabled.
+	// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -79190,7 +79258,7 @@ func (c *ClientWithResponses) SetProofObservationPolicyWithResponse(ctx context.
 
 // PrepareProofObservationWithBodyWithResponse Preview an exact read-only observation
 //
-// Explicit user-scoped read-only Proof observation control. Unavailable unless live observations are enabled.
+// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79205,7 +79273,7 @@ func (c *ClientWithResponses) PrepareProofObservationWithBodyWithResponse(ctx co
 
 // PrepareProofObservationWithResponse Preview an exact read-only observation
 //
-// Explicit user-scoped read-only Proof observation control. Unavailable unless live observations are enabled.
+// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

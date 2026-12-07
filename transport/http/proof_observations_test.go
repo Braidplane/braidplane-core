@@ -24,6 +24,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestMCPProofPreviewKeepsConfirmationTokenInNativeResponse(t *testing.T) {
+	preview := proofObservationPreview{
+		ProofObservationPreviewMetadata: api.ProofObservationPreviewMetadata{RequestDigest: "sha256:" + strings.Repeat("a", 64)},
+		IntentToken:                     "synthetic-native-confirmation",
+	}
+	native, err := json.Marshal(preview)
+	require.NoError(t, err)
+	require.Contains(t, string(native), preview.IntentToken)
+	delegated, err := json.Marshal(preview.ProofObservationPreviewMetadata)
+	require.NoError(t, err)
+	require.Contains(t, string(delegated), preview.RequestDigest)
+	require.NotContains(t, string(delegated), "intent_token")
+	require.NotContains(t, string(delegated), preview.IntentToken)
+
+	contracts, err := PublicMCPToolContracts()
+	require.NoError(t, err)
+	for _, contract := range contracts {
+		if contract.Name == "preview_proof_observation" {
+			require.NotContains(t, string(contract.Contract.OutputSchema), "intent_token")
+			return
+		}
+	}
+	t.Fatal("Proof preview missing from the public tool catalog")
+}
+
 func TestObservationFailuresKeepTheirPublicStatusAndSafeCode(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {

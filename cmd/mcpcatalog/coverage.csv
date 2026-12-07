@@ -220,7 +220,7 @@ listRoles,tool,,,,
 listSecurityAuditEvents,tool,,read,,
 patchUsersProfile,partial_tool,,updates the consenting user’s ordinary profile details,recent first-party browser sign-in for changes to MFA,Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes
 prepareDataSourceSetup,tool,,,,
-prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+prepareProofObservation,partial_tool,,returns authorized preview metadata without scheduling or contacting a provider,opaque confirmation token stays in authorized Core preview,Confirmation of an exact delegated preview needs a first-party review handoff that keeps the intent token out of MCP
 prepareEnvironmentSecret,tool,,,,
 prepareStoredDataSourceConnectionTest,tool,,,,
 previewODCSRevisionImpact,tool,,,,

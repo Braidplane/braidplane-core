@@ -89,6 +89,27 @@ func (s *server) prepareMCPSetProofObservationPolicy(raw json.RawMessage) (MCPIn
 	}), nil
 }
 
+func (s *server) prepareMCPPreviewProofObservation(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPProofArgs[struct{}, api.ProofObservationPreviewInput](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	invocation := s.mcpProofOperation(path, model.Execute, model.ResourcePipelines, "project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
+		ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "prepareProofObservation")
+		preview, err := s.prepareProofObservation(ctx, path.proofScope(org), executiondelivery.InitiatingUser(ctx), args.Body)
+		if err != nil {
+			return nil, err
+		}
+		return preview.ProofObservationPreviewMetadata, nil
+	})
+	invocation.AdditionalChecks = []MCPAdditionalCheck{
+		{Action: model.Read, Target: invocation.Target, SkipWriteAdmission: true},
+		{Action: model.Read, Resource: model.ResourceDataSources, SkipWriteAdmission: true},
+	}
+	return invocation, nil
+}
+
 func (s *server) prepareMCPGetProofObservation(raw json.RawMessage) (MCPInvocation, error) {
 	args, err := parseMCPProofArgs[struct{}, struct{}](raw)
 	if err != nil {

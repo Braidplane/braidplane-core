@@ -2546,6 +2546,23 @@ REST responses
 - `404` Observation control or selected resource not found
 - `503` Proof observation control or its audit is unavailable
 
+## `preview_proof_observation`
+
+Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
+
+OpenAPI operation `prepareProofObservation` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-previews`.
+
+**Not covered:** Confirmation of an exact delegated preview needs a first-party review handoff that keeps the intent token out of MCP
+
+REST responses
+
+- `200` Observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized
+- `404` Observation control or selected resource not found
+- `503` Observation budget exhausted
+
 ## `get_proof_observation`
 
 Requires a user with pipeline read permission. Returns status without provider metadata or credentials, including after policy disable. Deadline expiry fences completion even if cleanup has not yet terminalized the stored state. Unavailable when live observation controls are disabled.
