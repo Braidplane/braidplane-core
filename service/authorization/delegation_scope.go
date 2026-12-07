@@ -147,6 +147,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Rename projects"
 		case "createProject":
 			operation = "Create projects and enable their default environment"
+		case "deleteProject":
+			operation = "Permanently delete projects and their Core resources"
 		case "listAPIKeys":
 			operation = "List organization API key metadata"
 		case "getAPIKey":

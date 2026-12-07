@@ -2033,6 +2033,27 @@ REST responses
 }
 ```
 
+## `delete_project`
+
+Permanently deletes a project and its owned project-scoped resources. Delegated calls, including the MCP tool, delete Core's project records. Remote Git file cleanup requires a native REST caller.
+
+
+OpenAPI operation `deleteProject` uses `DELETE /organizations/{slug}/projects/{project_slug}`.
+
+**Not covered:** Delegated remote Git cleanup needs retained provider authority for the queued deletion
+
+REST responses
+
+- `204` Project deleted
+- `403` Project deletion is forbidden or delegated access requested remote Git cleanup
+- `404` Organization or project not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `update_project`
 
 Updates a project identified by organization slug and project slug. Full replacement of mutable fields.

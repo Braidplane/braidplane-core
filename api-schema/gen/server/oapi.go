@@ -50123,6 +50123,15 @@ func (response DeleteProject204Response) VisitDeleteProjectResponse(ctx fiber.Ct
 	return nil
 }
 
+type DeleteProject403JSONResponse ErrorResponse
+
+func (response DeleteProject403JSONResponse) VisitDeleteProjectResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type DeleteProject404JSONResponse ErrorResponse
 
 func (response DeleteProject404JSONResponse) VisitDeleteProjectResponse(ctx fiber.Ctx) error {

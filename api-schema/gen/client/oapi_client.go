@@ -31860,7 +31860,7 @@ type ClientInterface interface {
 
 	// DeleteProject Delete a project
 	//
-	// Permanently deletes a project and its owned project-scoped resources.
+	// Permanently deletes a project and its owned project-scoped resources. Delegated calls, including the MCP tool, delete Core's project records. Remote Git file cleanup requires a native REST caller.
 	//
 	// Corresponds with DELETE /organizations/{slug}/projects/{project_slug} (the `DeleteProject` operationId).
 	DeleteProject(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, params *DeleteProjectParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -36433,7 +36433,7 @@ func (c *Client) CreateProject(ctx context.Context, slug SlugParam, body CreateP
 
 // DeleteProject Delete a project
 //
-// Permanently deletes a project and its owned project-scoped resources.
+// Permanently deletes a project and its owned project-scoped resources. Delegated calls, including the MCP tool, delete Core's project records. Remote Git file cleanup requires a native REST caller.
 //
 // Corresponds with DELETE /organizations/{slug}/projects/{project_slug} (the `DeleteProject` operationId).
 func (c *Client) DeleteProject(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, params *DeleteProjectParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57614,7 +57614,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteProjectWithResponse Delete a project
 	//
-	// Permanently deletes a project and its owned project-scoped resources.
+	// Permanently deletes a project and its owned project-scoped resources. Delegated calls, including the MCP tool, delete Core's project records. Remote Git file cleanup requires a native REST caller.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -67130,8 +67130,15 @@ func (r CreateProjectResponse) ContentType() string {
 type DeleteProjectResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteProjectResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -77857,7 +77864,7 @@ func (c *ClientWithResponses) CreateProjectWithResponse(ctx context.Context, slu
 
 // DeleteProjectWithResponse Delete a project
 //
-// Permanently deletes a project and its owned project-scoped resources.
+// Permanently deletes a project and its owned project-scoped resources. Delegated calls, including the MCP tool, delete Core's project records. Remote Git file cleanup requires a native REST caller.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -86521,6 +86528,13 @@ func ParseDeleteProjectResponse(rsp *http.Response) (*DeleteProjectResponse, err
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
