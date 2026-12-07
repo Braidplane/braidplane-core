@@ -86,9 +86,15 @@ func (s *server) SetDataSourceProofConfiguration(c fiber.Ctx, orgParam api.SlugP
 		}
 		settings.Targets = append(settings.Targets, proofconfigsvc.Target{Project: project, Environment: environment, Ref: target.TargetRef, Path: target.PipelinePath, CompareDeployed: ptr.Value(target.CompareDeployed)})
 	}
-	if settings.Enabled && authorization.DelegatedSource(c.Context()) != "" {
-		return apierror.New(fiber.StatusForbidden, "PROOF_ENABLE_REQUIRES_PROVIDER_AUTHORITY",
-			"Enable Proof through signed-in Core settings to verify repository access")
+	if authorization.DelegatedSource(c.Context()) != "" {
+		if settings.Enabled {
+			return apierror.New(fiber.StatusForbidden, "PROOF_ENABLE_REQUIRES_PROVIDER_AUTHORITY",
+				"Enable Proof through signed-in Core settings to verify repository access")
+		}
+		// The REST response includes the same targets and contexts as GET.
+		if _, _, err := s.proofConfigurationScope(c, orgParam, dsParam, model.Read); err != nil {
+			return err
+		}
 	}
 	configuration, err := s.setProofConfiguration(c.Context(), org, ds, s.eventActor(c), settings)
 	if err != nil {

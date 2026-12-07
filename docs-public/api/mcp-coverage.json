@@ -6063,13 +6063,17 @@
         ],
         "permissions": [
           "datasources:update",
-          "pipelines:update"
+          "pipelines:update",
+          "datasources:read",
+          "pipelines:read"
         ],
         "selectors": [
           "datasources:update=datasources",
-          "pipelines:update=organization"
+          "pipelines:update=organization",
+          "datasources:read=datasources",
+          "pipelines:read=organization"
         ],
-        "conditions": "Delegated callers can only disable Proof and its check publication"
+        "conditions": "Delegated callers can only disable Proof and its check publication. The full REST response also requires source and pipeline read access."
       }
     },
     {

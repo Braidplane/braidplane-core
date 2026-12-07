@@ -76,6 +76,18 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 	require.JSONEq(t, receipt, mcpStructuredResult(t, modern(writer, tool, args, http.StatusOK)))
 	exec(`UPDATE data_sources SET proof_enabled=true, proof_checks_enabled=true WHERE id=18453`)
 	require.JSONEq(t, receipt, mcpStructuredResult(t, legacy(machine, tool, args, http.StatusOK)))
+	exec(`UPDATE data_sources SET proof_enabled=true, proof_checks_enabled=true WHERE id=18453`)
+	rest(t, http.MethodGet, route, writer, "", http.StatusForbidden)
+	rest(t, http.MethodPut, route, writer, disable, http.StatusForbidden)
+	var enabledAfterDeniedWrite bool
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT proof_enabled FROM data_sources WHERE id=18453`).Scan(&enabledAfterDeniedWrite))
+	require.True(t, enabledAfterDeniedWrite)
+	require.Len(t, audit.actors, startAudit+2)
+	exec(`
+INSERT INTO permissions (resource,action) VALUES ('datasources','read'),('pipelines','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 18453,id FROM permissions WHERE resource='datasources' AND action='read';
+INSERT INTO role_permissions (role_id,permission_id) SELECT 18454,id FROM permissions WHERE resource='pipelines' AND action='read';
+`)
 	check(rest(t, http.MethodPut, route, writer, disable, http.StatusOK))
 	require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker"), model.UserEventActor("member")}, audit.actors[startAudit:])
 
