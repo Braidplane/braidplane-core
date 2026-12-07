@@ -2315,7 +2315,7 @@ paths:
           schema:
             type: boolean
             default: false
-          description: When true, also removes tracked remote git pipeline files before deletion.
+          description: When true, queues cleanup of tracked remote Git pipeline files for a worker after project deletion.
       responses:
         '204':
           description: Project deleted

@@ -21501,7 +21501,7 @@ type ListProjectsParamsDirection string
 
 // DeleteProjectParams defines parameters for DeleteProject.
 type DeleteProjectParams struct {
-	// CleanupRemote When true, also removes tracked remote git pipeline files before deletion.
+	// CleanupRemote When true, queues cleanup of tracked remote Git pipeline files for a worker after project deletion.
 	CleanupRemote *bool `form:"cleanup_remote,omitempty" json:"cleanup_remote,omitempty"`
 }
 
