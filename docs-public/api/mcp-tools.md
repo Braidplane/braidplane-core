@@ -2165,7 +2165,7 @@ REST responses
 - `401` Authentication required or delegated credential outside its organization
 - `403` Insufficient permission for the selected resource
 - `404` Organization or data source not found
-- `409` Query already exists
+- `409` Query already exists or the selected data source changed concurrently
 
 **Request body in tool arguments (MongoDBQuery)**
 
