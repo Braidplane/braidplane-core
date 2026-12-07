@@ -442,7 +442,9 @@ DELETE FROM pipeline_specs WHERE project_id=11 AND slug='another-drift-pipeline'
 	request(t, http.MethodDelete, foreign+pipeline+"/draft", writer, "", http.StatusUnauthorized)
 	t.Run("member draft discard through MCP", func(t *testing.T) {
 		const discardTool = "delete_pipeline_draft"
-		for _, mcp := range []func(string, string, string, int) string{call, legacyReporting} {
+		for _, mcp := range []func(string, string, string, int) string{
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"),
+		} {
 			requireMCPErrorCode(t, mcp(machine, discardTool, pipelineArgs, http.StatusOK), "AUTH_FORBIDDEN")
 			requireMCPErrorCode(t, mcp(user, discardTool, pipelineArgs, http.StatusOK), "AUTH_FORBIDDEN")
 			requireMCPErrorCode(t, mcp(writer, discardTool, strings.Replace(pipelineArgs, `"visible"`, `"hidden"`, 1), http.StatusOK), "AUTH_FORBIDDEN")
