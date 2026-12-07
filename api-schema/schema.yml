@@ -8896,13 +8896,13 @@ paths:
     post:
       summary: Start pipeline run
       description: >
-        Accepts a manual/API pipeline run for durable background execution and
-        returns the persisted queued run record. Trusted adapters can pass a
-        scoped delegated user with change consent or a scoped delegated machine.
-        Each worker attempt and result write rechecks the initiating grant and
-        original access credential. Clients should poll the run
-        detail endpoint, or use CLI watch, until the status reaches succeeded,
-        failed, or canceled.
+        Accepts a pipeline run for durable background execution. Requires
+        pipelines:execute on the selected deployed pipeline and any required
+        protected-environment confirmation. Delegated users also need change
+        consent, and registered machines need an active grant. Each delegated
+        worker attempt and result write rechecks the initiating grant and
+        original access credential. Callers with pipelines:read on the run can
+        poll the run detail until it reaches a terminal state.
       tags:
         - pipelines
       operationId: executePipeline
@@ -8935,6 +8935,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: A valid authenticated principal is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -8949,6 +8955,17 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Pipeline execution is paused or the run slug already exists in the project environment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Pipeline run rate limit exceeded
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying
+              schema:
+                type: integer
           content:
             application/json:
               schema:
@@ -25537,6 +25554,24 @@ components:
             limit: 50
       required:
         - parameters
+
+    PipelineRunStartReceipt:
+      type: object
+      description: Identifies one pipeline run accepted for execution.
+      additionalProperties: false
+      required: [project_slug, environment_slug, pipeline_slug, run_slug, status]
+      properties:
+        project_slug:
+          $ref: '#/components/schemas/Slug'
+        environment_slug:
+          $ref: '#/components/schemas/Slug'
+        pipeline_slug:
+          $ref: '#/components/schemas/Slug'
+        run_slug:
+          $ref: '#/components/schemas/Slug'
+        status:
+          type: string
+          enum: [accepted]
 
     ExecutePipelineRequest:
       type: object

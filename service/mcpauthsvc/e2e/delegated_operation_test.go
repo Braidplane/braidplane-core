@@ -2325,7 +2325,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 			})
 	})
 	t.Run("queued manual pipeline run", func(t *testing.T) {
-		checkQueuedManualRun(t, db, pipelineService, dataSources, request, issueUserToken, &executePipelineQuery)
+		checkQueuedManualRun(t, db, pipelineService, dataSources, request, issueUserToken, &executePipelineQuery, server, tokens, machineToken)
 	})
 	t.Run("isolated manual connector provider calls", func(t *testing.T) {
 		checkIsolatedManualConnectorCalls(t, db, pipelineService, bindingService, sourceStack, request, issueUserToken, machineToken, &queuedConnectorExecutor)

@@ -94,7 +94,7 @@ disconnectNotificationConnection,pending_policy,,product state change,,Map deleg
 disconnectOrganizationGitHubAppConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 disconnectOrganizationGitLabConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 enableProjectEnvironment,tool,,,,
-executePipeline,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+executePipeline,tool,,,,
 executeQuery,tool,,,,
 exportSecurityAuditEvents,tool,,,,
 formatPipelineSpec,tool,,,submitted spec only,

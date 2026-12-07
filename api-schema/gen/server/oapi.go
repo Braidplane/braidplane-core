@@ -52081,6 +52081,15 @@ func (response ExecutePipeline400JSONResponse) VisitExecutePipelineResponse(ctx 
 	return ctx.JSON(&response)
 }
 
+type ExecutePipeline401JSONResponse ErrorResponse
+
+func (response ExecutePipeline401JSONResponse) VisitExecutePipelineResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type ExecutePipeline403JSONResponse ErrorResponse
 
 func (response ExecutePipeline403JSONResponse) VisitExecutePipelineResponse(ctx fiber.Ctx) error {
@@ -52106,6 +52115,25 @@ func (response ExecutePipeline409JSONResponse) VisitExecutePipelineResponse(ctx 
 	ctx.Status(409)
 
 	return ctx.JSON(&response)
+}
+
+type ExecutePipeline429ResponseHeaders struct {
+	RetryAfter *int
+}
+
+type ExecutePipeline429JSONResponse struct {
+	Body    ErrorResponse
+	Headers ExecutePipeline429ResponseHeaders
+}
+
+func (response ExecutePipeline429JSONResponse) VisitExecutePipelineResponse(ctx fiber.Ctx) error {
+	if response.Headers.RetryAfter != nil {
+		ctx.Response().Header.Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
+
+	return ctx.JSON(&response.Body)
 }
 
 type ExecutePipeline500JSONResponse ErrorResponse

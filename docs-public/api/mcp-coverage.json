@@ -2083,9 +2083,10 @@
     },
     {
       "id": "executePipeline",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues a manual run or backfill for the selected deployed pipeline",
+      "acceptance": "exact deployed pipeline, protected environment and original worker authority",
+      "tool": "execute_pipeline",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:execute",
@@ -80635,6 +80636,266 @@
           {
             "status": "404",
             "description": "Pipeline, version, or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "execute_pipeline",
+      "operation": "executePipeline",
+      "successStatus": "202",
+      "effect": "queues a manual run or backfill for the selected deployed pipeline",
+      "acceptance": "exact deployed pipeline, protected environment and original worker authority",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:execute",
+        "description": "Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.\n Pass a stable run_slug to recover its identity if the response is interrupted. With pipeline read permission, use read_run_progress or get_pipeline_run to follow the returned run.",
+        "inputSchema": {
+          "$defs": {
+            "ExecutePipelineRequest": {
+              "additionalProperties": false,
+              "description": "Request body for executing a pipeline. Input values are non-secret per-run values that pipeline specs can reference as `{{runtime.input.key}}`, including from query parameters in connector operations; run records expose only input key names.",
+              "properties": {
+                "backfill": {
+                  "$ref": "#/$defs/PipelineBackfillRequest"
+                },
+                "input": {
+                  "additionalProperties": true,
+                  "description": "Non-secret per-run input values keyed by names matching `[A-Za-z_][A-Za-z0-9_]*`. Numbers support up to 38 coefficient digits, 38 integer digits and 38 fractional places after exponent expansion. Values are available to this run as `{{runtime.input.key}}` and are never stored in run records, events, logs, or UI.",
+                  "examples": [
+                    {
+                      "customer_id": "cus_123",
+                      "dry_run": true
+                    }
+                  ],
+                  "type": "object"
+                },
+                "protected_environment_confirmation": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "run_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "type": "object"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PipelineBackfillRequest": {
+              "additionalProperties": false,
+              "description": "One bounded historical run. Every incremental source requires a window. Replay-safe sinks are required. Never advances normal checkpoints. Reusing a run_slug returns a conflict rather than executing twice.",
+              "properties": {
+                "source_windows": {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/PipelineBackfillWindow"
+                  },
+                  "minProperties": 1,
+                  "type": "object"
+                }
+              },
+              "required": [
+                "source_windows"
+              ],
+              "type": "object"
+            },
+            "PipelineBackfillWindow": {
+              "additionalProperties": false,
+              "description": "Source bounds in normalized checkpoint envelopes; use value for watermarks or cursor for opaque cursors. Source operations must bind both runtime.incremental bounds.",
+              "properties": {
+                "lower_bound": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "upper_bound": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              },
+              "required": [
+                "lower_bound",
+                "upper_bound"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/ExecutePipelineRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies one pipeline run accepted for execution.",
+          "properties": {
+            "environment_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "run_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "accepted"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "project_slug",
+            "environment_slug",
+            "pipeline_slug",
+            "run_slug",
+            "status"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "input": {
+            "customer_id": "cus_123",
+            "dry_run": true
+          },
+          "run_slug": "acme-users-sync-run-001"
+        },
+        "responses": [
+          {
+            "status": "202",
+            "description": "Pipeline run accepted for background execution",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request (validation failed)",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "A valid authenticated principal is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Pipeline execution is paused or the run slug already exists in the project environment",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Pipeline run rate limit exceeded",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "500",
+            "description": "Internal server error",
             "mediaTypes": [
               "application/json"
             ]
