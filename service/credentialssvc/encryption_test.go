@@ -80,7 +80,10 @@ func TestEncryptionWebhookResolutionBindsRecordAndPurpose(t *testing.T) {
 	issued, err := svc.IssuePipelineWebhookSecret(t.Context(), params)
 	require.NoError(t, err)
 	repo.resolvedWebhookCredential = repo.staticSecrets[0]
-	resolve := ResolvePipelineWebhookSecretParams{OrgSlug: params.OrgSlug, ProjectSlug: params.ProjectSlug, EnvironmentSlug: params.EnvironmentSlug, TriggerSlug: params.TriggerSlug, KeyVersion: issued.KeyVersion}
+	resolve := ResolvePipelineWebhookSecretParams{
+		OrgSlug: params.OrgSlug, ProjectSlug: params.ProjectSlug, EnvironmentSlug: params.EnvironmentSlug,
+		TriggerSlug: params.TriggerSlug, ReceiverID: "synthetic-webhook", TriggerRevision: 1, KeyVersion: issued.KeyVersion,
+	}
 	got, err := svc.ResolvePipelineWebhookSecret(t.Context(), resolve)
 	require.NoError(t, err)
 	require.Equal(t, issued.Value, string(got))

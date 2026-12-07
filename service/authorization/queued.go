@@ -108,6 +108,9 @@ func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay, standi
 		return standing.jobID, false, true
 	}
 	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingWebhookPublication); ok {
+		if standing.target.FinalizeOnly {
+			return 0, false, false
+		}
 		return standing.jobID, false, true
 	}
 	if id := QueuedPublicationJob(ctx, "replayPipelineWebhookDelivery"); id > 0 {
