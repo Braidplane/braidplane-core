@@ -57,7 +57,7 @@ func checkStandingWebhookWorkerLoss(t *testing.T, parent pgx.Tx, target authoriz
 	require.NoError(t, err)
 	found, _ = find()
 	require.False(t, found, "a mismatched standing job cannot become native recovery")
-	_, err = tx.Exec(ctx, "UPDATE river_job SET queue='pipeline_schedule' WHERE id=$1", jobID)
+	_, err = tx.Exec(ctx, "UPDATE river_job SET queue='pipeline_schedule', args=jsonb_set(args, '{delivery_id}', to_jsonb($2::text)) WHERE id=$1", jobID, target.DeliveryID)
 	require.NoError(t, err)
 	found, _ = find()
 	require.False(t, found, "a misrouted standing run cannot become native recovery")
@@ -106,6 +106,25 @@ VALUES ('pipeline_webhook_delivery','pipeline_webhook_standing',
 	require.False(t, current)
 	require.ErrorIs(t, pipelinewebhooks.BindStandingFinalization(ctx, tx, "other-standing", target.ReceiverID, target.DeliveryID, 1, finalizer), pipelinewebhooks.ErrDeliveryNotFound)
 	require.NoError(t, pipelinewebhooks.BindStandingFinalization(ctx, tx, target.Org, target.ReceiverID, target.DeliveryID, 1, finalizer))
+	t.Run("active finalizer keeps its binding", func(t *testing.T) {
+		ctx := t.Context()
+		caseTx, err := tx.Begin(ctx)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, caseTx.Rollback(context.WithoutCancel(ctx))) }()
+		var replacement int64
+		require.NoError(t, caseTx.QueryRow(ctx, `INSERT INTO river_job (kind,queue,args,state,attempt,max_attempts,attempted_at)
+SELECT kind,queue,args,'running',1,1,now() FROM river_job WHERE id=$1 RETURNING id`, finalizer).Scan(&replacement))
+		locked, err := pipelinewebhooks.LockStandingFinalization(ctx, caseTx, target.Org, target.ReceiverID, target.DeliveryID, 1)
+		require.NoError(t, err)
+		require.False(t, locked)
+		require.ErrorIs(t, pipelinewebhooks.BindStandingFinalization(ctx, caseTx, target.Org, target.ReceiverID, target.DeliveryID, 1, replacement), pipelinewebhooks.ErrDeliveryNotFound)
+		_, err = caseTx.Exec(ctx, "UPDATE river_job SET state='discarded', finalized_at=now() WHERE id=$1", finalizer)
+		require.NoError(t, err)
+		locked, err = pipelinewebhooks.LockStandingFinalization(ctx, caseTx, target.Org, target.ReceiverID, target.DeliveryID, 1)
+		require.NoError(t, err)
+		require.True(t, locked)
+		require.NoError(t, pipelinewebhooks.BindStandingFinalization(ctx, caseTx, target.Org, target.ReceiverID, target.DeliveryID, 1, replacement))
+	})
 	_, err = authorization.CheckStandingWebhookRun(ctx, tx, target, finalizer)
 	require.NoError(t, err)
 	publication := authorization.WithStandingWebhookPublication(ctx, target, finalizer, actor)
@@ -137,6 +156,8 @@ VALUES ('pipeline_webhook_delivery','pipeline_webhook_standing',
 				require.NoError(t, err)
 			}
 			if tt.expired || tt.disabled {
+				_, err := caseTx.Exec(ctx, "UPDATE river_job SET state='discarded', finalized_at=now() WHERE id=$1", finalizer)
+				require.NoError(t, err)
 				pending, err := dbgen.New(caseTx).ListPendingRunFinalizationsForSystem(ctx)
 				require.NoError(t, err)
 				found := false
@@ -144,6 +165,8 @@ VALUES ('pipeline_webhook_delivery','pipeline_webhook_standing',
 					found = found || (row.ReceiverID == target.ReceiverID && row.DeliveryID == target.DeliveryID && row.StandingWebhook)
 				}
 				require.True(t, found)
+				_, err = caseTx.Exec(ctx, "UPDATE river_job SET state='running', finalized_at=NULL WHERE id=$1", finalizer)
+				require.NoError(t, err)
 			}
 			executor := standingWebhookExecutor{
 				get: func(ctx context.Context, run string) (*pipelinesvc.PipelineRunDetail, error) {

@@ -8036,7 +8036,11 @@ WITH owners AS (
     WHERE delivery.encrypted_envelope IS NOT NULL
         AND ((origin.pipeline_trigger_id IS NULL AND delivery.status = 'running' AND delivery.envelope_expires_at > NOW()) OR
             (origin.pipeline_trigger_id IS NOT NULL AND delivery.delegated_replay_job_id IS NULL
-                AND delivery.status IN ('accepted', 'running') AND EXISTS (
+                AND delivery.status IN ('accepted', 'running')
+                AND NOT EXISTS (
+                    SELECT 1 FROM river_job active WHERE active.id = delivery.delegated_finalization_job_id
+                        AND active.state NOT IN ('completed', 'cancelled', 'discarded')
+                ) AND EXISTS (
                     SELECT 1 FROM pipeline_runs run
                     JOIN river_job job ON job.id = run.worker_job_id
                     WHERE (run.source_webhook_delivery_id, run.project_environment_id, run.project_id, run.pipeline_slug) =
@@ -10327,6 +10331,10 @@ WHERE org.slug = sqlc.arg('org_slug')
     AND delivery.receiver_id = sqlc.arg('receiver_id') AND delivery.delivery_id = sqlc.arg('delivery_id')
     AND delivery.attempt_number = sqlc.arg('attempt_number') AND delivery.status IN ('accepted', 'running')
     AND delivery.encrypted_envelope IS NOT NULL AND delivery.delegated_replay_job_id IS NULL
+    AND NOT EXISTS (
+        SELECT 1 FROM river_job active WHERE active.id = delivery.delegated_finalization_job_id
+            AND active.state NOT IN ('completed', 'cancelled', 'discarded')
+    )
 FOR UPDATE OF delivery;
 
 -- name: BindStandingWebhookFinalization :execrows
@@ -10336,7 +10344,11 @@ FROM river_job job, organizations org
 WHERE org.id = delivery.organization_id AND org.slug = sqlc.arg('org_slug')
     AND delivery.receiver_id = sqlc.arg('receiver_id') AND delivery.delivery_id = sqlc.arg('delivery_id')
     AND delivery.attempt_number = sqlc.arg('attempt_number') AND delivery.status IN ('accepted', 'running')
-    AND delivery.delegated_replay_job_id IS NULL
+    AND delivery.encrypted_envelope IS NOT NULL AND delivery.delegated_replay_job_id IS NULL
+    AND (delivery.delegated_finalization_job_id = job.id OR NOT EXISTS (
+        SELECT 1 FROM river_job active WHERE active.id = delivery.delegated_finalization_job_id
+            AND active.state NOT IN ('completed', 'cancelled', 'discarded')
+    ))
     AND EXISTS (
         SELECT 1 FROM pipeline_trigger_delegations origin
         WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (delivery.pipeline_trigger_id, delivery.trigger_revision)
