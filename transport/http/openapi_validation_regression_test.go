@@ -155,3 +155,24 @@ func TestRoleGrantRequestRejectsUnknownSelectors(t *testing.T) {
 	check(http.StatusBadRequest)
 	require.NoError(t, schema.Components.Schemas["RoleGrant"].Value.VisitJSON(grant))
 }
+
+func TestPipelineValidationRequestRejectsEmptySteps(t *testing.T) {
+	t.Parallel()
+	schema, err := openapi3.NewLoader().LoadFromFile("../../api-schema/schema.yml")
+	require.NoError(t, err)
+	validator, err := NewOpenAPIRequestValidator(schema)
+	require.NoError(t, err)
+	app := fiber.New()
+	app.Use(validator)
+	app.Post("/api/organizations/:slug/projects/:project/environments/:environment/pipeline-validation", func(c fiber.Ctx) error {
+		t.Error("empty pipeline steps reached the validation handler")
+		return c.SendStatus(http.StatusOK)
+	})
+	const path = "/api/organizations/acme/projects/ops/environments/qa/pipeline-validation"
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(`{"spec":{"metadata":{"slug":"catalog","name":"Synthetic validation"},"steps":[]}}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}

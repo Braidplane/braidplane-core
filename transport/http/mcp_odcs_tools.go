@@ -60,6 +60,8 @@ func validateRawMCPODCSBody(operation string, raw json.RawMessage) error {
 			}
 		}
 		return nil
+	case "validatePipeline":
+		return odcs.CheckRequestJSON(raw)
 	default:
 		return nil
 	}

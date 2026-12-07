@@ -20,6 +20,61 @@ func mcpValidationPrincipal(ctx context.Context) (pipelinesvc.ValidationHistoryP
 	}, nil
 }
 
+func (s *server) prepareMCPValidatePipeline(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[json.RawMessage, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	invocation := path.read("project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
+		principal, err := mcpValidationPrincipal(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := s.projectsService.GetProject(ctx, org, path.Project); err != nil {
+			return nil, err
+		}
+		candidate, err := pipelineFromCreateBodyPermissive(args.Body)
+		if err != nil {
+			return nil, err
+		}
+		result, validationSlug, err := s.validatePipelineCandidate(ctx, org, path.Project, path.Environment, principal, candidate)
+		if err != nil {
+			return nil, err
+		}
+		return boundMCPValidationResult(result, validationSlug)
+	})
+	invocation.CheckWriteAdmission = true
+	return invocation, nil
+}
+
+type mcpValidationResult struct {
+	api.PipelineValidationResponse
+
+	DetailsTruncated     bool      `json:"details_truncated,omitempty"`
+	ImpactReportSlug     slug.Slug `json:"impact_report_slug,omitempty"`
+	ValidationResultSlug slug.Slug `json:"validation_result_slug,omitempty"`
+}
+
+func boundMCPValidationResult(result *pipelinesvc.PipelineValidationResult, validationSlug slug.Slug) (mcpValidationResult, error) {
+	out := mcpValidationResult{PipelineValidationResponse: toAPIPipelineValidationResponse(result)}
+	encoded, err := json.Marshal(out)
+	if err != nil || len(encoded) <= mcpMaxToolResultBytes {
+		return out, err
+	}
+	out.DetailsTruncated = true
+	out.ValidationResultSlug = validationSlug
+	out.Diagnostics = []api.PipelineValidationDiagnostic{}
+	out.DataSourceRefSync = emptyAPIPipelineDataSourceRefSyncResult()
+	if out.ImpactReport != nil {
+		out.ImpactReportSlug = result.ImpactReport.Slug
+		out.ImpactReport.Changes = []api.DriftImpactChange{}
+		out.ImpactReport.Impacts = []api.DriftImpactImpact{}
+		out.ImpactReport.Summary = ""
+	}
+	return out, nil
+}
+
 func (s *server) prepareMCPListPipelineValidationResults(raw json.RawMessage) (MCPInvocation, error) {
 	type query struct {
 		api.ListPipelineValidationResultsParams

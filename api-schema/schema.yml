@@ -6359,6 +6359,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -18575,6 +18581,24 @@ components:
         - valid
         - diagnostics
         - data_source_ref_sync
+
+    PipelineValidationMCPResult:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/PipelineValidationResponse'
+        - type: object
+          properties:
+            details_truncated:
+              type: boolean
+              description: Indicates that diagnostics, source-binding details and impact details were omitted to fit the MCP result limit.
+            impact_report_slug:
+              description: Retained impact report identifier, when stored and the response was truncated.
+              allOf:
+                - $ref: '#/components/schemas/Slug'
+            validation_result_slug:
+              description: Retained validation history identifier, when stored and the response was truncated.
+              allOf:
+                - $ref: '#/components/schemas/Slug'
 
     PipelineDataSourceRefSyncResult:
       type: object

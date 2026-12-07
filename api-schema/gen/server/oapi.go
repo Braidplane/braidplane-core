@@ -51283,6 +51283,15 @@ func (response ValidatePipeline400JSONResponse) VisitValidatePipelineResponse(ct
 	return ctx.JSON(&response)
 }
 
+type ValidatePipeline401JSONResponse ErrorResponse
+
+func (response ValidatePipeline401JSONResponse) VisitValidatePipelineResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type ValidatePipeline403JSONResponse ErrorResponse
 
 func (response ValidatePipeline403JSONResponse) VisitValidatePipelineResponse(ctx fiber.Ctx) error {
