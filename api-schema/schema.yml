@@ -3047,7 +3047,9 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete an environment secret
-      description: Removes one environment secret metadata row and revokes its encrypted credential payload.
+      description: >-
+        Removes one environment secret metadata row and revokes its encrypted credential payload.
+        A protected environment requires confirmation using the exact environment slug.
       tags:
         - environments
       operationId: deleteEnvironmentSecret
@@ -3061,6 +3063,18 @@ paths:
           description: Environment secret deleted
         '400':
           description: Invalid delete request or protected environment confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller cannot delete the selected environment secret
           content:
             application/json:
               schema:

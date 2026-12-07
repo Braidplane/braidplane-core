@@ -48354,6 +48354,24 @@ func (response DeleteEnvironmentSecret400JSONResponse) VisitDeleteEnvironmentSec
 	return ctx.JSON(&response)
 }
 
+type DeleteEnvironmentSecret401JSONResponse ErrorResponse
+
+func (response DeleteEnvironmentSecret401JSONResponse) VisitDeleteEnvironmentSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteEnvironmentSecret403JSONResponse ErrorResponse
+
+func (response DeleteEnvironmentSecret403JSONResponse) VisitDeleteEnvironmentSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type DeleteEnvironmentSecret404JSONResponse ErrorResponse
 
 func (response DeleteEnvironmentSecret404JSONResponse) VisitDeleteEnvironmentSecretResponse(ctx fiber.Ctx) error {
