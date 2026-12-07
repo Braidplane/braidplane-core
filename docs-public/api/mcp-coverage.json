@@ -64061,7 +64061,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-operational-receipts",
-        "description": "Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need access to the source receipt, recorded repository, run, and saved inputs. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.",
+        "description": "Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need `pipelines:read` on the source receipt and run and `datasources:read` on the recorded repository and bound sources. Saved query operations require `queries:read`, contract pins require `projects:read`, and the retained environment or runtime-variable reads require `environments:read`. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.",
         "inputSchema": {
           "$defs": {
             "CompileOperationalProofReceiptInput": {
@@ -65163,6 +65163,13 @@
           {
             "status": "404",
             "description": "Control or scoped resource not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Proof retention or another compilation is in progress. Retry the request.",
             "mediaTypes": [
               "application/json"
             ]

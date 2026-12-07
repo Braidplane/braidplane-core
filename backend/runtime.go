@@ -1181,12 +1181,14 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		}
 		proofReceiptService = proofObservationService
 	}
-	proofReceiptService, err = proofreceiptsvc.NewOperationalCompiler(proofReceiptService, proofCompiler, proofreceipts.New(), eventrecorder.New(eventsService))
+	operationalProofCompiler, err := proofreceiptsvc.NewOperationalCompiler(proofReceiptService, proofCompiler, proofreceipts.New(), eventrecorder.New(eventsService))
 	if err != nil {
 		return err
 	}
+	proofSessionLocker := postgres.NewSessionLocker(pool)
+	proofReceiptService = operationalProofCompiler.WithRetentionSessionLock(proofSessionLocker)
 
-	proofStatusService, err := proofstatussvc.New(txm, proofreceipts.New(), postgres.NewSessionLocker(pool), datasourcesService, proofReceiptService, proofPublicationProducer, cfg.Proof.GitChecksEnabled, cfg.FrontendURL, providerclient.NewProofCheckPublisher, providerclient.NewBoundProofCheckPublisher)
+	proofStatusService, err := proofstatussvc.New(txm, proofreceipts.New(), proofSessionLocker, datasourcesService, proofReceiptService, proofPublicationProducer, cfg.Proof.GitChecksEnabled, cfg.FrontendURL, providerclient.NewProofCheckPublisher, providerclient.NewBoundProofCheckPublisher)
 	if err != nil {
 		return xerror.Wrapf("failed to initialize proof status service: %w", err)
 	}

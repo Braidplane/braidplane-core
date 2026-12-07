@@ -334,7 +334,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	require.NoError(t, err)
 	creations, err := pipelinesvc.NewCreationService(txm, pipelinecreations.New(), projectService, pipelineStore, policy, gitJobs, audit)
 	require.NoError(t, err)
-	proofObservationService, proofReceiptService, observationAudit := newProofObservationCatalog(t, txm, bindingService, environmentService, eventrecorder.New(eventsService))
+	proofObservationService, proofReceiptService, observationAudit := newProofObservationCatalog(t, txm, postgres.NewSessionLocker(db), bindingService, environmentService, eventrecorder.New(eventsService))
 	webhookSecrets, ok := sourceStack.Credentials.(credentialssvc.PipelineWebhookSecretLifecycleService)
 	require.True(t, ok)
 	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, eventtest.NewProducer(eventsService), webhookSecrets)

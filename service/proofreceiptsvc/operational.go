@@ -25,14 +25,31 @@ import (
 // OperationalCompiler admits structural checks and preserves historical receipts.
 type OperationalCompiler struct {
 	Service
-	base   *Compiler
-	runs   proofreceipts.OperationalRepository
-	events eventrecorder.Recorder
+	base           *Compiler
+	runs           proofreceipts.OperationalRepository
+	events         eventrecorder.Recorder
+	retentionLocks postgres.SessionLocker
 }
 
 type OperationalService interface {
 	Service
 	CompileOperational(context.Context, ObservationScope, slug.Slug, slug.Slug, OperationalSelection) (*proofreceipts.Receipt, error)
+}
+
+type DelegatedOperationalService interface {
+	OperationalService
+	SupportsDelegatedOperational() bool
+}
+
+var ErrOperationalRetentionBusy = xerror.New(xerror.KindUnavailable, "PROOF_RETENTION_BUSY", "Proof retention or another compilation is in progress. Retry the request.")
+
+func (s *OperationalCompiler) WithRetentionSessionLock(locker postgres.SessionLocker) *OperationalCompiler {
+	s.retentionLocks = locker
+	return s
+}
+
+func (s *OperationalCompiler) SupportsDelegatedOperational() bool {
+	return s.retentionLocks != nil
 }
 
 func NewOperationalCompiler(service Service, base *Compiler, runs proofreceipts.OperationalRepository, events eventrecorder.Recorder) (*OperationalCompiler, error) {
@@ -62,13 +79,8 @@ func (s *OperationalCompiler) CompileOperational(ctx context.Context, scope Obse
 	if err := validateOperationalSelection(selection); err != nil {
 		return nil, err
 	}
-	if authorization.DelegatedSource(ctx) != "" {
-		ctx = postgres.WithConsistentSnapshot(ctx)
-	}
-	return postgres.InTx(ctx, s.base.txm, func(ctx context.Context, db postgres.DBTX) (*proofreceipts.Receipt, error) {
-		if err := s.base.repo.LockTarget(ctx, db, "proof-retention:"+scope.Organization.String()); err != nil {
-			return nil, err
-		}
+	lockKey := "proof-retention:" + scope.Organization.String()
+	compile := func(ctx context.Context, db postgres.DBTX) (*proofreceipts.Receipt, error) {
 		if err := authorization.CheckPipelineInputRead(ctx, scope.Organization, authorization.Input{
 			Resource: model.ResourcePipelines,
 			Target:   model.AuthorizationTarget{Kind: "proof_receipts", Slug: sourceReceipt, ProjectSlug: scope.Project, EnvironmentSlug: scope.Environment},
@@ -142,7 +154,31 @@ func (s *OperationalCompiler) CompileOperational(ctx context.Context, scope Obse
 			return nil, ErrObservationAuditUnavailable
 		}
 		return stored, nil
+	}
+	if authorization.DelegatedSource(ctx) == "" {
+		return postgres.InTx(ctx, s.base.txm, func(ctx context.Context, db postgres.DBTX) (*proofreceipts.Receipt, error) {
+			if err := s.base.repo.LockTarget(ctx, db, lockKey); err != nil {
+				return nil, err
+			}
+			return compile(ctx, db)
+		})
+	}
+	if !s.SupportsDelegatedOperational() {
+		return nil, xerror.ExecutionUnavailable().Detail("Operational Proof retention lock is unavailable")
+	}
+	// Establish the authorization snapshot only after acquiring the retention lock.
+	acquired, err := s.retentionLocks.WithLock(postgres.WithoutTransaction(ctx), lockKey, func(lockCtx context.Context) error {
+		var compileErr error
+		out, compileErr = postgres.InTx(postgres.WithConsistentSnapshot(lockCtx), s.base.txm, compile)
+		return compileErr
 	})
+	if err != nil {
+		return nil, err
+	}
+	if !acquired {
+		return nil, ErrOperationalRetentionBusy
+	}
+	return out, nil
 }
 
 func operationalClaim(selection OperationalSelection, observation *OperationalObservation, verdict model.ProofVerdict, digest string) model.ProofClaim {

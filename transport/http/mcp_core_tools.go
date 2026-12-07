@@ -520,8 +520,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"cancelProofObservation":             {s.prepareMCPCancelProofObservation, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
 		"compileObservedProofReceipt":        {s.prepareMCPCompileObservedProofReceipt, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
 		"compileOperationalProofReceipt": {s.prepareMCPCompileOperationalProofReceipt, func() bool {
-			_, available := s.proofReceiptService.(proofreceiptsvc.OperationalService)
-			return available && eventsAvailable() && s.admissionService != nil
+			operational, available := s.proofReceiptService.(proofreceiptsvc.DelegatedOperationalService)
+			return available && operational.SupportsDelegatedOperational() && eventsAvailable() && s.admissionService != nil
 		}},
 		effectivePermissionsOperation: {prepareMCPEffectivePermissions, func() bool { return s.authorizationService != nil }},
 		"listConnectorDescriptors":    {s.prepareMCPConnectorDescriptors, func() bool { return s.connectorRegistry != nil }},

@@ -48,7 +48,7 @@ func (a *proofReadAudit) Record(ctx context.Context, org slug.Slug, actor model.
 	return a.Recorder.Record(ctx, org, actor, event)
 }
 
-func newProofObservationCatalog(t *testing.T, txm postgres.TransactionManager, bindings proofreceiptsvc.BindingResolver, secrets proofreceiptsvc.EnvironmentSecretResolver, recorder eventrecorder.Recorder) (*proofreceiptsvc.LiveCompiler, *proofreceiptsvc.OperationalCompiler, *proofReadAudit) {
+func newProofObservationCatalog(t *testing.T, txm postgres.TransactionManager, locks postgres.SessionLocker, bindings proofreceiptsvc.BindingResolver, secrets proofreceiptsvc.EnvironmentSecretResolver, recorder eventrecorder.Recorder) (*proofreceiptsvc.LiveCompiler, *proofreceiptsvc.OperationalCompiler, *proofReadAudit) {
 	t.Helper()
 	unused := unavailableProofExecution{}
 	audit := &proofReadAudit{Recorder: recorder}
@@ -64,7 +64,7 @@ func newProofObservationCatalog(t *testing.T, txm postgres.TransactionManager, b
 	require.NoError(t, err)
 	operational, err := proofreceiptsvc.NewOperationalCompiler(service, base, proofreceipts.New(), audit)
 	require.NoError(t, err)
-	return service, operational, audit
+	return service, operational.WithRetentionSessionLock(locks), audit
 }
 
 func checkProofObservationCatalog(t *testing.T, db *pgxpool.Pool, service *proofreceiptsvc.LiveCompiler, audit *proofReadAudit, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, call, legacy func(string, string, string, int) string) {
