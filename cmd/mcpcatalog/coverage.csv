@@ -72,7 +72,7 @@ declineMyMemberInvitation,pending_policy,,product state change,,Map delegated pr
 deleteAPIKey,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deleteAlertDestination,tool,,,,
 deleteAlertPolicy,tool,,,,
-deleteDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+deleteDataSource,tool,,,,exact data source scope write consent and audit actor parity
 deleteDataSourceBinding,tool,,,,
 deleteDataSourceRef,tool,,,,
 deleteEnvironment,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
