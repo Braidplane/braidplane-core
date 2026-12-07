@@ -66,6 +66,7 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 	})
 	app.Post("/synthetic-select-first", func(c fiber.Ctx) error { return reqctx.SetActiveOrganizationSlug(c, store, "first") })
 	app.Post("/synthetic-select-second", func(c fiber.Ctx) error { return reqctx.SetActiveOrganizationSlug(c, store, "second") })
+	app.Post("/synthetic-select-stale", func(c fiber.Ctx) error { return reqctx.SetActiveOrganizationSlug(c, store, "stale") })
 	authorize, err := transport.NewMCPOAuthConsentHandler(service, store, func(c fiber.Ctx, prompt model.MCPConsentPrompt, action, csrf string) error {
 		return views.MCPConsentPage(prompt, action, csrf, "", "").Render(c.Context(), c.Response().BodyWriter())
 	}, func(c fiber.Ctx, callback string) error {
@@ -187,6 +188,25 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 		require.Equal(t, issuer, values.Get("iss"))
 		return values
 	}
+
+	t.Run("a stale workspace selection reaches separate account consent", func(t *testing.T) {
+		cookie := login(t)
+		browser(t, http.MethodPost, "/synthetic-select-stale", cookie, nil, http.StatusOK)
+		resp := browser(t, http.MethodGet, promptPath+"&ignored=discard", cookie, nil, http.StatusSeeOther)
+		next, err := url.Parse(resp.header.Get("Location"))
+		require.NoError(t, err)
+		require.Equal(t, authorizePath, next.Path)
+		expected := url.Values{}
+		for key, values := range query {
+			expected[key] = values
+		}
+		expected.Set(httpsecurity.MCPAccountOnlyQuery, "1")
+		require.Equal(t, expected, next.Query())
+		prompt := browser(t, http.MethodGet, next.RequestURI(), cookie, nil, http.StatusOK)
+		require.Contains(t, prompt.body, "Account only")
+		require.Contains(t, prompt.body, "Allow access")
+		require.NotContains(t, prompt.body, "Rename projects")
+	})
 
 	t.Run("account consent stays bound to its follow-up form and grants only account reads", func(t *testing.T) {
 		resume := browser(t, http.MethodGet, promptPath+"&account_only=1", nil, nil, http.StatusSeeOther)
