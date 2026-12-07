@@ -3345,7 +3345,11 @@ func (s *server) BootstrapPipelineCheckpoints(c fiber.Ctx, orgParam api.SlugPara
 	if err := s.bootstrapPipelineCheckpoints(c.Context(), pipelinesvc.ExecutionScope{
 		Org: org, Project: project, Environment: environment, Pipeline: pipeline,
 	}, req); err != nil {
-		return err
+		var apiErr *apierror.Error
+		if xerror.As(err, &apiErr) {
+			return err
+		}
+		return mapServiceErrorContext(c.Context(), err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
 }
@@ -3367,10 +3371,8 @@ func (s *server) bootstrapPipelineCheckpoints(ctx context.Context, scope pipelin
 		}
 		seeds[step] = seed
 	}
-	if err := s.pipelinesService.BootstrapCheckpoints(ctx, scope.Org, scope.Project, scope.Environment, scope.Pipeline, request, confirmation, reqctx.AuditActor(ctx), req.Input, seeds); err != nil {
-		return mapServiceErrorContext(ctx, err)
-	}
-	return nil
+	ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "bootstrapPipelineCheckpoints")
+	return s.pipelinesService.BootstrapCheckpoints(ctx, scope.Org, scope.Project, scope.Environment, scope.Pipeline, request, confirmation, reqctx.AuditActor(ctx), req.Input, seeds)
 }
 
 func optionalCheckRevision(revision int64) *int64 {

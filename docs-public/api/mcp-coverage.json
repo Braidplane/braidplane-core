@@ -667,12 +667,19 @@
           "delegated machine"
         ],
         "permissions": [
-          "pipelines:update"
+          "pipelines:update",
+          "environments:read",
+          "datasources:read",
+          "projects:read"
         ],
         "selectors": [
-          "pipelines:update=deployed_pipelines"
+          "pipelines:update=deployed_pipelines",
+          "environments:read=project_environments",
+          "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
+          "datasources:read=binding.data_source_bindings|datasources",
+          "projects:read=contracts"
         ],
-        "conditions": "Delegated callers need pipeline update on the exact deployment and any required protected-environment confirmation"
+        "conditions": "Delegated callers need deployment update and read permission on resolved inputs"
       }
     },
     {
@@ -87675,7 +87682,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:bootstrap-checkpoints",
-        "description": "Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant.\n",
+        "description": "Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Users need change consent, and registered machines need an active grant.\n",
         "inputSchema": {
           "$defs": {
             "BootstrapPipelineCheckpointsRequest": {

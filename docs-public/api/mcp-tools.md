@@ -2787,7 +2787,7 @@ REST responses
 
 ## `bootstrap_pipeline_checkpoints`
 
-Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant.
+Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Users need change consent, and registered machines need an active grant.
 
 
 OpenAPI operation `bootstrapPipelineCheckpoints` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:bootstrap-checkpoints`.

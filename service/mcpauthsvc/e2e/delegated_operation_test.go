@@ -2499,6 +2499,11 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 			})
 	})
+	t.Run("checkpoint bootstrap checks production source resolution", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkCheckpointBootstrap(t, db, dataSources, server, tokens, writer, machineToken, readOnly, request)
+	})
 	t.Run("queued manual pipeline run", func(t *testing.T) {
 		checkQueuedManualRun(t, db, pipelineService, dataSources, request, issueUserToken, &executePipelineQuery, server, tokens, machineToken)
 	})
