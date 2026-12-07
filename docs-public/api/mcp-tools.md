@@ -1979,9 +1979,12 @@ REST responses
 
 - `200` Provider grant refreshed
 - `400` Invalid OAuth2 grant or PROVIDER_GRANT_REVOKED. Reconnect a revoked provider grant.
+- `401` Authentication required or the delegated identity changed
 - `403` Not authorized to refresh this provider grant
 - `404` Data source or credential not found
-- `422` PROVIDER_REFRESH_UNAVAILABLE. HubSpot authorization could not be refreshed.
+- `409` The OAuth grant is being refreshed or has been replaced
+- `422` The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.
+- `429` Credential refresh quota exceeded
 
 ## `prepare_stored_data_source_connection_test`
 

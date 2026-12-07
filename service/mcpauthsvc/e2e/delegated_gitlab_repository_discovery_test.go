@@ -43,7 +43,8 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	const wrongAccess = "synthetic-gitlab-other-account"
 	var pageCalls, accountCalls, accountID, refreshes atomic.Int32
 	var revokeBetweenPages, removeSourcePermission, revokeDuringRefresh, wrongRenewal, oversizedInventory atomic.Bool
-	var omitRenewedScopes, emptyRenewedScopes, widenRenewedScopes, changeRefreshSource atomic.Bool
+	var omitInitialScopes, omitRenewedScopes, emptyRenewedScopes, nullRenewedScopes atomic.Bool
+	var widenRenewedScopes, changeRefreshSource atomic.Bool
 	accountID.Store(42)
 	origin := ""
 	mock := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +64,12 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 			}
 			token := access
 			scope := "read_user read_api read_repository"
-			if r.PostForm.Get("grant_type") == "refresh_token" {
+			renewal := r.PostForm.Get("grant_type") == "refresh_token"
+			if !renewal && omitInitialScopes.Swap(false) {
+				_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600}`, token)
+				return
+			}
+			if renewal {
 				refreshes.Add(1)
 				if revokeDuringRefresh.Swap(false) {
 					_, err := db.Exec(r.Context(), `
@@ -93,6 +99,10 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 				}
 				if emptyRenewedScopes.Swap(false) {
 					scope = ""
+				}
+				if nullRenewedScopes.Swap(false) {
+					_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600,"scope":null}`, token)
+					return
 				}
 				if omitRenewedScopes.Swap(false) {
 					_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600}`, token)
@@ -427,10 +437,15 @@ WHERE c.organization_id=10 AND c.slug=$1`, credential).Scan(&status, &code, &pay
 		requireMCPErrorCode(t, modern(writer, refreshTool, refreshArgs, http.StatusOK), "GITLAB_GRANT_RECONNECT_REQUIRED")
 		assertBlocked(fixtureGrant)
 
-		fixtureGrant = connect()
-		emptyRenewedScopes.Store(true)
-		requireMCPErrorCode(t, modern(writer, refreshTool, refreshArgs, http.StatusOK), "GITLAB_GRANT_RECONNECT_REQUIRED")
-		assertBlocked(fixtureGrant)
+		for _, invalidScope := range []*atomic.Bool{&emptyRenewedScopes, &nullRenewedScopes} {
+			omitInitialScopes.Store(true)
+			fixtureGrant = connect()
+			omitRenewedScopes.Store(true)
+			require.Contains(t, mcpStructuredResult(t, modern(writer, refreshTool, refreshArgs, http.StatusOK)), `"status":"active"`)
+			invalidScope.Store(true)
+			requireMCPErrorCode(t, modern(writer, refreshTool, refreshArgs, http.StatusOK), "GITLAB_GRANT_RECONNECT_REQUIRED")
+			assertBlocked(fixtureGrant)
+		}
 
 		fixtureGrant = connect()
 		accounts := accountCalls.Load()

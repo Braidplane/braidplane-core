@@ -58091,6 +58091,13 @@
             ]
           },
           {
+            "status": "401",
+            "description": "Authentication required or the delegated identity changed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
             "status": "403",
             "description": "Not authorized to refresh this provider grant",
             "mediaTypes": [
@@ -58105,8 +58112,22 @@
             ]
           },
           {
+            "status": "409",
+            "description": "The OAuth grant is being refreshed or has been replaced",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
             "status": "422",
-            "description": "PROVIDER_REFRESH_UNAVAILABLE. HubSpot authorization could not be refreshed.",
+            "description": "The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Credential refresh quota exceeded",
             "mediaTypes": [
               "application/json"
             ]

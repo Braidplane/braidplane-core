@@ -1425,12 +1425,10 @@ func (s *service) refreshGrantUnlocked(
 		}
 	}
 	if delegatedGitLab {
-		if refreshed.Scopes == nil {
-			refreshed.Scopes = grant.Scopes
-		}
 		expected := slices.Compact(slices.Sorted(slices.Values(grant.Scopes)))
 		received := slices.Compact(slices.Sorted(slices.Values(refreshed.Scopes)))
-		if !refreshed.ExpiresAt.After(now) || !slices.Equal(expected, received) {
+		scopesChanged := refreshed.Scopes != nil && (len(received) == 0 || !slices.Equal(expected, received))
+		if !refreshed.ExpiresAt.After(now) || scopesChanged {
 			if err := s.blockUnverifiedGitLabGrant(ctx, grant, now, actor); err != nil {
 				return CredentialGrant{}, err
 			}

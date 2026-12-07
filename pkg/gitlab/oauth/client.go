@@ -307,10 +307,10 @@ func (c *Client) exchange(ctx context.Context, form url.Values, lookupAccount bo
 		return TokenSet{}, providerError(resp.StatusCode, resp.Body)
 	}
 	var token struct {
-		AccessToken  string  `json:"access_token"`
-		RefreshToken string  `json:"refresh_token"`
-		ExpiresIn    int64   `json:"expires_in"`
-		Scope        *string `json:"scope"`
+		AccessToken  string          `json:"access_token"`
+		RefreshToken string          `json:"refresh_token"`
+		ExpiresIn    int64           `json:"expires_in"`
+		Scope        json.RawMessage `json:"scope"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&token); err != nil {
 		return TokenSet{}, xerror.Unavailable(xerror.DataSource).With(err)
@@ -324,7 +324,14 @@ func (c *Client) exchange(ctx context.Context, form url.Values, lookupAccount bo
 	}
 	result := TokenSet{BaseURL: c.baseURL, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: expiresAt}
 	if token.Scope != nil {
-		result.Scopes = append([]string{}, strings.Fields(*token.Scope)...)
+		var scope string
+		if err := json.Unmarshal(token.Scope, &scope); err != nil {
+			if form.Get("grant_type") == "refresh_token" && providercall.HasCheck(ctx) {
+				return TokenSet{}, ErrRefreshVerificationIncomplete.With(err)
+			}
+			return TokenSet{}, xerror.Unavailable(xerror.DataSource).With(err)
+		}
+		result.Scopes = append([]string{}, strings.Fields(scope)...)
 	}
 	if lookupAccount {
 		account, err := c.account(ctx, token.AccessToken)
