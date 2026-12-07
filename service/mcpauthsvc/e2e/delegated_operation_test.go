@@ -340,8 +340,8 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	bindingService := datasourcerefssvc.New(txm, datasourcerefs.NewRepository(), dataSources, eventtest.NewProducer(nil))
 	contractRepo := odcscontracts.NewRepository()
 	contracts := odcscontractsvc.New(txm, contractRepo, projectRepo, compiledplans.NewRepository())
-	artifactSource := &odcsImportSourceFixture{}
-	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, artifactSource)
+	artifactSource := &odcsImportSourceFixture{TransactionManager: txm}
+	artifacts := odcscontractsvc.NewArtifactImporter(artifactSource, contractRepo, projectRepo, artifactSource)
 	environmentService := environmentssvc.New(txm, environmentRepo, audit, environmentssvc.WithCredentialService(sourceStack.Credentials))
 	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), eventtest.NewProducer(eventsService))
 	apiKeyRepository := &observedAPIKeyMetadata{Repository: apikeys.NewRepository()}
@@ -1882,7 +1882,7 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 		})
 	})
 	t.Run("delegated ODCS import binds the exact Git backend", func(t *testing.T) {
-		checkDelegatedODCSImport(t, db, sourceStack, projectService, dataSources, artifactSource,
+		checkDelegatedODCSImport(t, db, projectService, artifactSource,
 			request, userToken, machineToken, newMCPFixtureCall(t, server, tokens),
 			newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})

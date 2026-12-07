@@ -9,6 +9,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
@@ -56,7 +57,7 @@ type SourceRequest struct {
 // Cleanup belongs to the current synchronous reconcile source lifecycle. Outbound
 // worker-owned repository lifecycles do not leak to service callers.
 type Source struct {
-	VerifyAuthority   func(context.Context) error
+	VerifyTransaction func(context.Context, postgres.DBTX) error
 	RepoStore         repostore.RepoStore
 	Cleanup           func()
 	DataSourceSlug    slug.Slug
@@ -140,7 +141,6 @@ func (r *remoteSourceResolver) Resolve(
 		OrganizationSlug: orgSlug, DataSourceSlug: backend.DataSourceSlug,
 		Branch: strings.TrimSpace(backend.TrackedBranch), MaxBytes: r.maxBytes, MaxFiles: r.maxFiles,
 	}
-	var verify func(context.Context) error
 	if authorization.DelegatedSource(ctx) != "" {
 		if !r.SupportsDelegatedProjectSource() || req.Operation != datasourcessvc.ImportODCSArtifactsOperation {
 			return nil, authorization.ErrQueuedDelegationDenied
@@ -156,12 +156,6 @@ func (r *remoteSourceResolver) Resolve(
 		if request.Delegated == nil || !providercall.HasCheck(ctx) {
 			return nil, authorization.ErrQueuedDelegationDenied
 		}
-		verify = func(current context.Context) error {
-			if err := current.Err(); err != nil {
-				return err
-			}
-			return providercall.Check(ctx)
-		}
 	} else {
 		auth, err := r.gitAuthResolver.ResolveGitExecutionAuth(ctx, orgSlug, backend.DataSourceSlug)
 		if err != nil {
@@ -173,19 +167,21 @@ func (r *remoteSourceResolver) Resolve(
 	if err != nil {
 		return nil, err
 	}
-	if verify != nil {
+	source := &Source{
+		RepoStore: NewSnapshotRepoStore(snapshot.Files), Cleanup: func() {},
+		DataSourceSlug: backend.DataSourceSlug, SourceRepo: snapshot.SourceRepo,
+		SourceRef: snapshot.SourceRef, LastAppliedCommit: snapshot.LastAppliedCommit,
+	}
+	if request.Delegated != nil {
 		if snapshot.SourceRepo == nil || *snapshot.SourceRepo != backend.Repo {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
-		if err := verify(ctx); err != nil {
+		if err := providercall.Check(ctx); err != nil {
 			return nil, err
 		}
+		source.VerifyTransaction = request.Delegated.VerifyTransaction
 	}
-	return &Source{
-		RepoStore: NewSnapshotRepoStore(snapshot.Files), Cleanup: func() {}, VerifyAuthority: verify,
-		DataSourceSlug: backend.DataSourceSlug, SourceRepo: snapshot.SourceRepo,
-		SourceRef: snapshot.SourceRef, LastAppliedCommit: snapshot.LastAppliedCommit,
-	}, nil
+	return source, nil
 }
 
 // NewSourceResolver creates a production git source resolver.

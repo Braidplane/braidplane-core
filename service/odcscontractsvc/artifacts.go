@@ -168,19 +168,14 @@ func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, a
 	}
 	result := &model.ODCSArtifactImport{Commit: commit, Applied: apply, Artifacts: make([]model.ODCSArtifact, 0, len(admitted))}
 	run := s.txm.RunRead
-	if apply {
+	if apply || source.VerifyTransaction != nil {
 		run = s.txm.RunInTx
 	}
 	err = run(ctx, func(ctx context.Context, db postgres.DBTX) error {
-		if source.VerifyAuthority != nil {
-			if err := source.VerifyAuthority(ctx); err != nil {
-				return err
-			}
-		}
 		// Serialize catalog creation and verify the backend has not changed while Git was read.
 		var p *projects.Project
 		var err error
-		if apply {
+		if apply || source.VerifyTransaction != nil {
 			p, err = s.projects.FindBySlugForUpdate(ctx, db, org, project)
 		} else {
 			p, err = s.projects.FindBySlug(ctx, db, org, project)
@@ -193,6 +188,11 @@ func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, a
 		}
 		if p.PipelineBackendRepo == nil || *p.PipelineBackendRepo != *source.SourceRepo || p.PipelineBackendDataSourceSlug == nil || *p.PipelineBackendDataSourceSlug != source.DataSourceSlug {
 			return ErrImportConflict.WithPublicDetail("project Git backend changed; preview again")
+		}
+		if source.VerifyTransaction != nil {
+			if err := source.VerifyTransaction(ctx, db); err != nil {
+				return err
+			}
 		}
 		for _, item := range admitted {
 			a := item.artifact
@@ -254,8 +254,8 @@ func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, a
 			}
 			result.Artifacts = append(result.Artifacts, a)
 		}
-		if source.VerifyAuthority != nil {
-			return source.VerifyAuthority(ctx)
+		if source.VerifyTransaction != nil {
+			return source.VerifyTransaction(ctx, db)
 		}
 		return nil
 	})

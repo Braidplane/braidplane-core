@@ -34,6 +34,7 @@ import (
 
 type odcsImportSourceFixture struct {
 	pipelinegit.SourceResolver
+	postgres.TransactionManager
 }
 
 func (f *odcsImportSourceFixture) SupportsDelegatedProjectSource() bool {
@@ -41,14 +42,22 @@ func (f *odcsImportSourceFixture) SupportsDelegatedProjectSource() bool {
 	return ok && source.SupportsDelegatedProjectSource()
 }
 
-func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, stack *datasourcee2e.Stack,
-	projectService pipelinegit.ProjectBackendService, dataSources pipelinegit.GitExecutionAuthResolver,
+func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, projectService pipelinegit.ProjectBackendService,
 	source *odcsImportSourceFixture,
 	request func(*testing.T, string, string, string, string, int) string,
 	userToken, machineToken string, modern, legacy mcpFixtureCall,
 ) {
 	t.Helper()
 	ctx := t.Context()
+	poolConfig := db.Config().Copy()
+	poolConfig.MaxConns = 1
+	oneConnection, err := pgxpool.NewWithConfig(ctx, poolConfig)
+	require.NoError(t, err)
+	t.Cleanup(oneConnection.Close)
+	stack := datasourcee2e.NewStack(t, oneConnection)
+	originalTransactions := source.TransactionManager
+	source.TransactionManager = stack.Txm
+	t.Cleanup(func() { source.TransactionManager = originalTransactions })
 	const (
 		project       = "odcs-import-fixture"
 		sourceSlug    = "odcs-import-git"
@@ -83,8 +92,11 @@ func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, stack *datasourcee
 	}
 	var contacts atomic.Int32
 	var rotateDuringPreflight atomic.Bool
-	backend := &cgi.Handler{Path: git, Args: []string{"http-backend"},
-		Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=fixture"}}
+	backend := &cgi.Handler{
+		Path: git,
+		Args: []string{"http-backend"},
+		Env:  []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=fixture"},
+	}
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		contacts.Add(1)
 		user, password, ok := r.BasicAuth()
@@ -139,7 +151,7 @@ WHERE (p.organization_id,p.slug)=(10,'odcs-import-fixture');`)
 		10*time.Second, connector.NewConnector, logger, testutil.FakeOperationAdmission{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, executor.Close()) })
-	source.SourceResolver, err = pipelinegit.NewRemoteSourceResolver(projectService, dataSources, broker, 8<<20)
+	source.SourceResolver, err = pipelinegit.NewRemoteSourceResolver(projectService, stack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{}), broker, 8<<20)
 	require.NoError(t, err)
 	t.Cleanup(func() { source.SourceResolver = nil })
 

@@ -90,7 +90,7 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			if err != nil {
 				return nil, err
 			}
-			contract.Description += " Returns the commit and artifact count with metadata when it fits the MCP result limit. Use the authorized Core REST import preview for the complete manifest."
+			contract.Description += " Requires projects:create on the project and datasources:read on its saved Git data source, along with delegated user change consent or an active machine scope. Returns the commit and artifact count with metadata when it fits the MCP result limit. Use the authorized Core REST import preview for the complete manifest."
 		}
 		if tool.Operation == "executeQuery" {
 			contract.Description += " The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit."

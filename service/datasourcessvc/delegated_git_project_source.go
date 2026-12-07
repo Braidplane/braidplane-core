@@ -29,6 +29,15 @@ type DelegatedGitProjectSource struct {
 	Branch       string                      `json:"branch"`
 	ProjectGrant mcpauth.QueuedAuthorization `json:"project_grant"`
 	Git          DelegatedGitBranchBinding   `json:"git"`
+
+	verifyTransaction func(context.Context, postgres.DBTX) error
+}
+
+func (s *DelegatedGitProjectSource) VerifyTransaction(ctx context.Context, tx postgres.DBTX) error {
+	if s == nil || s.verifyTransaction == nil {
+		return authorization.ErrQueuedDelegationDenied
+	}
+	return s.verifyTransaction(ctx, tx)
 }
 
 type delegatedProjectSourceService interface {
@@ -96,43 +105,46 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 	projectRepo := projects.NewRepository()
 	digest := model.GitConfigurationHash(source.Config)
 	version := credentialssvc.RuntimeCredentialVersion(source.Credential.Slug, source.Credential.UpdatedAt)
+	checkBinding := func(ctx context.Context, tx postgres.DBTX, expectedVersion string) error {
+		projectGrant, err := authorization.DelegatedProviderBinding(ctx, tx, projectInput)
+		if err != nil {
+			return err
+		}
+		sourceGrant, err := authorization.DelegatedProviderBinding(ctx, tx, sourceInput)
+		if err != nil {
+			return err
+		}
+		project, err := projectRepo.FindBySlug(ctx, tx, org, request.Project)
+		if err != nil {
+			return err
+		}
+		if ptr.Value(project.PipelineBackendDataSourceSlug) != request.Source ||
+			ptr.Value(project.PipelineBackendRepo) != request.Repository ||
+			ptr.Value(project.PipelineBackendTrackedBranch) != request.Branch ||
+			(bound.ProjectGrant.TargetID != "" && bound.ProjectGrant != projectGrant) ||
+			(bound.Git.Authorization.TargetID != "" && bound.Git.Authorization != sourceGrant) {
+			return authorization.ErrQueuedAuthorityLost
+		}
+		current, err := s.repo.FindBySlug(ctx, tx, org, request.Source)
+		if err != nil {
+			return err
+		}
+		revision := bound.Git.Revision
+		if expectedVersion != version {
+			revision++
+		}
+		if !sameGitBranchSource(source, current, expectedVersion, digest) || current.ConnectionTestRevision != revision {
+			return authorization.ErrQueuedAuthorityLost
+		}
+		bound.ProjectGrant = projectGrant
+		bound.Git.Authorization = sourceGrant
+		bound.Git.Revision = current.ConnectionTestRevision
+		version = expectedVersion
+		return nil
+	}
 	check := func(ctx context.Context, expectedVersion string) error {
 		return s.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-			projectGrant, err := authorization.DelegatedProviderBinding(ctx, tx, projectInput)
-			if err != nil {
-				return err
-			}
-			sourceGrant, err := authorization.DelegatedProviderBinding(ctx, tx, sourceInput)
-			if err != nil {
-				return err
-			}
-			project, err := projectRepo.FindBySlug(ctx, tx, org, request.Project)
-			if err != nil {
-				return err
-			}
-			if ptr.Value(project.PipelineBackendDataSourceSlug) != request.Source ||
-				ptr.Value(project.PipelineBackendRepo) != request.Repository ||
-				ptr.Value(project.PipelineBackendTrackedBranch) != request.Branch ||
-				(bound.ProjectGrant.TargetID != "" && bound.ProjectGrant != projectGrant) ||
-				(bound.Git.Authorization.TargetID != "" && bound.Git.Authorization != sourceGrant) {
-				return authorization.ErrQueuedAuthorityLost
-			}
-			current, err := s.repo.FindBySlug(ctx, tx, org, request.Source)
-			if err != nil {
-				return err
-			}
-			revision := bound.Git.Revision
-			if expectedVersion != version {
-				revision++
-			}
-			if !sameGitBranchSource(source, current, expectedVersion, digest) || current.ConnectionTestRevision != revision {
-				return authorization.ErrQueuedAuthorityLost
-			}
-			bound.ProjectGrant = projectGrant
-			bound.Git.Authorization = sourceGrant
-			bound.Git.Revision = current.ConnectionTestRevision
-			version = expectedVersion
-			return nil
+			return checkBinding(ctx, tx, expectedVersion)
 		})
 	}
 	callerCtx := ctx
@@ -172,6 +184,12 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 	if err := providercall.Check(ctx); err != nil {
 		clear(auth.CredentialsJSON)
 		return ctx, empty, nil, err
+	}
+	bound.verifyTransaction = func(ctx context.Context, tx postgres.DBTX) error {
+		if err := s.repo.LockDataSourceForUpdate(ctx, tx, org, request.Source); err != nil {
+			return err
+		}
+		return checkBinding(ctx, tx, version)
 	}
 	return ctx, *auth, bound, nil
 }
