@@ -92,6 +92,8 @@ func (repository) ResolvePipelineWebhookCredential(
 	ctx context.Context,
 	tx postgres.DBTX,
 	owner PipelineWebhookOwner,
+	receiverID string,
+	triggerRevision int64,
 	keyVersion int,
 ) (CredentialRecord, error) {
 	if keyVersion <= 0 || keyVersion > math.MaxInt32 {
@@ -100,6 +102,7 @@ func (repository) ResolvePipelineWebhookCredential(
 	row, err := dbint.New(tx).ResolvePipelineWebhookCredential(ctx, dbint.ResolvePipelineWebhookCredentialParams{
 		OrgSlug: owner.OrgSlug, ProjectSlug: owner.ProjectSlug, EnvironmentSlug: owner.EnvironmentSlug,
 		TriggerSlug: owner.TriggerSlug, KeyVersion: int32(keyVersion),
+		ReceiverID: pgtype.Text{String: receiverID, Valid: true}, TriggerRevision: triggerRevision,
 	})
 	if err != nil {
 		if xerror.Is(err, sql.ErrNoRows) {

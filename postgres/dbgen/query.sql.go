@@ -298,7 +298,7 @@ SET duplicate_count = pwd.duplicate_count + CASE
         WHEN pwd.payload_digest = EXCLUDED.payload_digest THEN EXCLUDED.received_at
         ELSE pwd.updated_at
     END
-RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted,
+RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, pwd.trigger_revision, (xmax = 0)::boolean AS inserted,
     EXISTS (
         SELECT 1 FROM pipeline_trigger_delegations origin
         WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
@@ -334,6 +334,7 @@ type AcceptPipelineWebhookDeliveryRow struct {
 	PayloadDigest     string
 	RunSlug           string
 	Status            string
+	TriggerRevision   int64
 	Inserted          bool
 	StandingDelegated bool
 }
@@ -370,6 +371,7 @@ func (q *Queries) AcceptPipelineWebhookDelivery(ctx context.Context, arg AcceptP
 		&i.PayloadDigest,
 		&i.RunSlug,
 		&i.Status,
+		&i.TriggerRevision,
 		&i.Inserted,
 		&i.StandingDelegated,
 	)
@@ -30477,6 +30479,45 @@ func (q *Queries) LockStandingWebhookFinalization(ctx context.Context, arg LockS
 	return id, err
 }
 
+const lockStandingWebhookIntakeReceiver = `-- name: LockStandingWebhookIntakeReceiver :one
+SELECT pt.id
+FROM pipeline_triggers pt
+JOIN project_environments pe ON (pe.id, pe.project_id) = (pt.project_environment_id, pt.project_id)
+JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+WHERE o.slug = $1 AND p.slug = $2
+    AND e.slug = $3 AND pt.slug = $4
+    AND pt.receiver_id = $5 AND pt.revision = $6
+    AND pt.trigger_type = 'webhook' AND pt.enabled AND pt.disabled_at IS NULL
+    AND NOT e.protected AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+FOR SHARE OF pt
+`
+
+type LockStandingWebhookIntakeReceiverParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	ReceiverID      pgtype.Text
+	TriggerRevision int64
+}
+
+// The intake path locks the project environment before locking the exact receiver.
+func (q *Queries) LockStandingWebhookIntakeReceiver(ctx context.Context, arg LockStandingWebhookIntakeReceiverParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockStandingWebhookIntakeReceiver,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.ReceiverID,
+		arg.TriggerRevision,
+	)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lookupOwnedStandingPreflightSchemaJob = `-- name: LookupOwnedStandingPreflightSchemaJob :one
 SELECT org_slug, project_slug, environment_slug, trigger_slug, pipeline_slug, trigger_revision,
     data_source_slug, data_source_id, refresh_scope_key
@@ -32876,7 +32917,7 @@ func (q *Queries) RecordPipelineWebhookDeliveryRetry(ctx context.Context, arg Re
 
 const recordPipelineWebhookDuplicate = `-- name: RecordPipelineWebhookDuplicate :one
 WITH existing AS (
-    SELECT pwd.id, pwd.payload_digest, pwd.run_slug, pwd.status,
+    SELECT pwd.id, pwd.payload_digest, pwd.run_slug, pwd.status, pwd.trigger_revision,
         EXISTS (
             SELECT 1 FROM pipeline_trigger_delegations origin
             WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
@@ -32893,7 +32934,8 @@ WITH existing AS (
     FROM existing
     WHERE pwd.id = existing.id
         AND existing.payload_digest = $4
-        AND NOT existing.standing_delegated
+        AND (($5::bigint = 0 AND NOT existing.standing_delegated)
+            OR (existing.standing_delegated AND existing.trigger_revision = $5::bigint))
     RETURNING pwd.id
 )
 SELECT
@@ -32907,10 +32949,11 @@ LEFT JOIN updated ON updated.id = existing.id
 `
 
 type RecordPipelineWebhookDuplicateParams struct {
-	ReceiverID    pgtype.Text
-	DeliveryID    pgtype.Text
-	ReceivedAt    pgtype.Timestamptz
-	PayloadDigest pgtype.Text
+	ReceiverID       pgtype.Text
+	DeliveryID       pgtype.Text
+	ReceivedAt       pgtype.Timestamptz
+	PayloadDigest    pgtype.Text
+	StandingRevision pgtype.Int8
 }
 
 type RecordPipelineWebhookDuplicateRow struct {
@@ -32929,6 +32972,7 @@ func (q *Queries) RecordPipelineWebhookDuplicate(ctx context.Context, arg Record
 		arg.DeliveryID,
 		arg.ReceivedAt,
 		arg.PayloadDigest,
+		arg.StandingRevision,
 	)
 	var i RecordPipelineWebhookDuplicateRow
 	err := row.Scan(
@@ -33619,7 +33663,7 @@ SET duplicate_count = pwd.duplicate_count + CASE
         WHEN pwd.payload_digest = EXCLUDED.payload_digest THEN EXCLUDED.received_at
         ELSE pwd.updated_at
     END
-RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted,
+RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, pwd.trigger_revision, (xmax = 0)::boolean AS inserted,
     EXISTS (
         SELECT 1 FROM pipeline_trigger_delegations origin
         WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
@@ -33654,6 +33698,7 @@ type RejectPipelineWebhookDeliveryRow struct {
 	PayloadDigest     string
 	RunSlug           string
 	Status            string
+	TriggerRevision   int64
 	Inserted          bool
 	StandingDelegated bool
 }
@@ -33688,6 +33733,7 @@ func (q *Queries) RejectPipelineWebhookDelivery(ctx context.Context, arg RejectP
 		&i.PayloadDigest,
 		&i.RunSlug,
 		&i.Status,
+		&i.TriggerRevision,
 		&i.Inserted,
 		&i.StandingDelegated,
 	)
@@ -34450,12 +34496,14 @@ WHERE o.slug = $1
     AND p.slug = $2
     AND e.slug = $3
     AND pt.slug = $4
+    AND pt.receiver_id = $5
+    AND pt.revision = $6
     AND pt.trigger_type = 'webhook'
     AND pt.enabled
     AND pt.disabled_at IS NULL
     AND pe.deleted_at IS NULL
     AND e.deleted_at IS NULL
-    AND pws.key_version = $5
+    AND pws.key_version = $7
     AND pws.enabled
     AND pws.disabled_at IS NULL
     AND c.kind = 'static_secret'
@@ -34469,6 +34517,8 @@ type ResolvePipelineWebhookCredentialParams struct {
 	ProjectSlug     slug.Slug
 	EnvironmentSlug slug.Slug
 	TriggerSlug     slug.Slug
+	ReceiverID      pgtype.Text
+	TriggerRevision int64
 	KeyVersion      int32
 }
 
@@ -34478,6 +34528,8 @@ func (q *Queries) ResolvePipelineWebhookCredential(ctx context.Context, arg Reso
 		arg.ProjectSlug,
 		arg.EnvironmentSlug,
 		arg.TriggerSlug,
+		arg.ReceiverID,
+		arg.TriggerRevision,
 		arg.KeyVersion,
 	)
 	var i Credential

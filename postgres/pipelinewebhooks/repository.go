@@ -49,6 +49,17 @@ func (r *repository) ResolveReceiver(ctx context.Context, db postgres.DBTX, rece
 	}, nil
 }
 
+func (r *repository) LockStandingIntakeReceiver(ctx context.Context, tx postgres.DBTX, receiverID string, receiver Receiver) error {
+	_, err := dbgen.New(tx).LockStandingWebhookIntakeReceiver(ctx, dbgen.LockStandingWebhookIntakeReceiverParams{
+		OrgSlug: receiver.OrgSlug, ProjectSlug: receiver.ProjectSlug, EnvironmentSlug: receiver.EnvironmentSlug,
+		TriggerSlug: receiver.TriggerSlug, TriggerRevision: receiver.TriggerRevision, ReceiverID: optionalText(receiverID),
+	})
+	if xerror.Is(err, sql.ErrNoRows) {
+		return ErrReceiverNotFound.With(err)
+	}
+	return err
+}
+
 func (r *repository) Accept(ctx context.Context, tx postgres.DBTX, params AcceptParams) (AcceptResult, error) {
 	if params.KeyVersion <= 0 || params.KeyVersion > math.MaxInt32 {
 		return AcceptResult{}, xerror.InvalidInput(xerror.PipelineTrigger).Detail("webhook key version is outside the supported range")
@@ -79,13 +90,14 @@ func (r *repository) Accept(ctx context.Context, tx postgres.DBTX, params Accept
 		}
 		return AcceptResult{}, xerror.Unexpected().With(err)
 	}
-	return AcceptResult{Inserted: row.Inserted, StandingDelegated: row.StandingDelegated, PayloadDigest: row.PayloadDigest, RunSlug: slug.FromString(row.RunSlug), Status: row.Status}, nil
+	return AcceptResult{Inserted: row.Inserted, StandingDelegated: row.StandingDelegated, TriggerRevision: row.TriggerRevision, PayloadDigest: row.PayloadDigest, RunSlug: slug.FromString(row.RunSlug), Status: row.Status}, nil
 }
 
-func (r *repository) RecordDuplicate(ctx context.Context, tx postgres.DBTX, receiverID, deliveryID, digest string, at time.Time) (DuplicateResult, error) {
+func (r *repository) RecordDuplicate(ctx context.Context, tx postgres.DBTX, receiverID, deliveryID, digest string, at time.Time, standingRevision int64) (DuplicateResult, error) {
 	row, err := dbgen.New(tx).RecordPipelineWebhookDuplicate(ctx, dbgen.RecordPipelineWebhookDuplicateParams{
 		ReceiverID: optionalText(receiverID), DeliveryID: optionalText(deliveryID),
 		PayloadDigest: optionalText(digest), ReceivedAt: postgres.ToTimestamptz(at),
+		StandingRevision: pgtype.Int8{Int64: standingRevision, Valid: true},
 	})
 	if err != nil {
 		if xerror.Is(err, sql.ErrNoRows) {
@@ -119,7 +131,7 @@ func (r *repository) Reject(ctx context.Context, tx postgres.DBTX, params Reject
 		}
 		return AcceptResult{}, xerror.Unexpected().With(err)
 	}
-	return AcceptResult{Inserted: row.Inserted, StandingDelegated: row.StandingDelegated, PayloadDigest: row.PayloadDigest, RunSlug: slug.FromString(row.RunSlug), Status: row.Status}, nil
+	return AcceptResult{Inserted: row.Inserted, StandingDelegated: row.StandingDelegated, TriggerRevision: row.TriggerRevision, PayloadDigest: row.PayloadDigest, RunSlug: slug.FromString(row.RunSlug), Status: row.Status}, nil
 }
 
 func (r *repository) Load(ctx context.Context, db postgres.DBTX, receiverID, deliveryID string, attempt int, now time.Time) (Delivery, error) {

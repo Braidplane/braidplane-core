@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
@@ -28,6 +30,29 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
+
+func TestStandingIntakeRechecksAfterSerializationConflict(t *testing.T) {
+	t.Parallel()
+
+	conflict := &pgconn.PgError{Code: "40001"}
+	for _, standing := range []bool{false, true} {
+		calls := 0
+		_, err := inWebhookIntakeTx(t.Context(), testutil.FakeTransactionManager{}, standing, func(context.Context, postgres.DBTX) (int, error) {
+			calls++
+			if calls == 1 {
+				return 0, xerror.Unexpected().With(conflict)
+			}
+			return 0, ErrVerificationFailed
+		})
+		if standing {
+			require.ErrorIs(t, err, ErrVerificationFailed)
+			require.Equal(t, 2, calls)
+		} else {
+			require.ErrorIs(t, err, conflict)
+			require.Equal(t, 1, calls)
+		}
+	}
+}
 
 func TestAcceptVerifiesBeforeMappingAndDeduplicates(t *testing.T) {
 	t.Parallel()
@@ -291,7 +316,7 @@ func TestAcceptHidesMissingWebhookSecretAsVerificationFailure(t *testing.T) {
 	require.ErrorIs(t, err, ErrVerificationFailed)
 }
 
-func TestStandingWebhookCannotUseNativeIntakeOrReplay(t *testing.T) {
+func TestStandingWebhookWithoutAuthorityCannotUseIntakeOrReplay(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)
@@ -309,6 +334,7 @@ func TestStandingWebhookCannotUseNativeIntakeOrReplay(t *testing.T) {
 	var resolved credentialssvc.ResolvePipelineWebhookSecretParams
 	secret := []byte("synthetic-standing-key")
 	svc := newWebhookService(t, now, repo, fakeSecretResolver{secret: secret, resolved: &resolved}, producer, &fakePipelineExecutor{})
+	svc.txm = testutil.FakeTransactionManager{Tx: webhookWithoutGrant{}}
 
 	_, err := svc.Accept(t.Context(), signedRequest(now, secret, []byte(`{"event":{"customer_id":"fixture"}}`)))
 	require.ErrorIs(t, err, ErrVerificationFailed)
@@ -327,6 +353,11 @@ func TestStandingWebhookCannotUseNativeIntakeOrReplay(t *testing.T) {
 	require.Zero(t, producer.calls)
 	require.Zero(t, repo.markRunningCalls)
 }
+
+type webhookWithoutGrant struct{ postgres.DBTX }
+
+func (db webhookWithoutGrant) QueryRow(context.Context, string, ...any) pgx.Row { return db }
+func (webhookWithoutGrant) Scan(...any) error                                   { return pgx.ErrNoRows }
 
 func TestExecuteDeliveryKeepsEnvelopeForRetryableFailure(t *testing.T) {
 	t.Parallel()
@@ -607,7 +638,11 @@ func (f *fakeWebhookRepository) ResolveReceiver(context.Context, postgres.DBTX, 
 	return f.receiver, nil
 }
 
-func (f *fakeWebhookRepository) RecordDuplicate(_ context.Context, _ postgres.DBTX, _, _, digest string, _ time.Time) (pipelinewebhooks.DuplicateResult, error) {
+func (f *fakeWebhookRepository) LockStandingIntakeReceiver(context.Context, postgres.DBTX, string, pipelinewebhooks.Receiver) error {
+	return nil
+}
+
+func (f *fakeWebhookRepository) RecordDuplicate(_ context.Context, _ postgres.DBTX, _, _, digest string, _ time.Time, _ int64) (pipelinewebhooks.DuplicateResult, error) {
 	if f.acceptCalls == 0 {
 		return pipelinewebhooks.DuplicateResult{}, nil
 	}
