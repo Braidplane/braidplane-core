@@ -11437,7 +11437,7 @@
         "responses": [
           {
             "status": "200",
-            "description": "Saved disablement receipt",
+            "description": "Saved settings",
             "mediaTypes": [
               "application/json"
             ],

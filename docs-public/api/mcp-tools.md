@@ -252,7 +252,7 @@ OpenAPI operation `setDataSourceProofConfiguration` uses `PUT /organizations/{sl
 
 REST responses
 
-- `200` Saved disablement receipt
+- `200` Saved settings
 - `400` Invalid request or stale repository/target configuration
 - `401` Authentication required
 - `403` Required organization or data-source permissions missing
