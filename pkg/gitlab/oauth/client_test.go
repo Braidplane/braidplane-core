@@ -59,6 +59,24 @@ func TestProjectWebURLMatchesConfiguredOrigin(t *testing.T) {
 	require.True(t, client.validRepositoryOrigin("https://[2001:0db8:0:0::1]/repository"))
 }
 
+func TestConflictingGitLabIssuerBindingsPreventProviderRequests(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("conflicting issuer bindings dispatched a request")
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(server.Close)
+	client, err := New(Config{AllowPlaintext: true, ClientID: "id", ClientSecret: "secret", RedirectURI: "https://example.com/callback", BaseURL: server.URL})
+	require.NoError(t, err)
+	ctx := WithExpectedBaseURL(t.Context(), "https://gitlab.example.test")
+	ctx = WithExpectedBaseURL(ctx, server.URL)
+	ctx = WithExpectedBaseURL(ctx, server.URL)
+	_, err = client.Refresh(ctx, "synthetic-refresh")
+	require.ErrorIs(t, err, ErrDestinationChanged)
+	_, err = client.ListProjects(ctx, "synthetic-access")
+	require.ErrorIs(t, err, ErrDestinationChanged)
+}
+
 func TestGitLabProjectLookupChecksAuthorityBeforeDispatch(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

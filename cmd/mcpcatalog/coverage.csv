@@ -194,7 +194,7 @@ listNotificationDeliveryAttempts,tool,,,,
 listNotifications,tool,,,,
 listODCSContracts,tool,,,,
 listODCSRevisions,tool,,,,
-listOrganizationGitLabRepositories,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
+listOrganizationGitLabRepositories,partial_tool,,lists repositories with a current verified shared GitLab credential,provider credential stays inside Core,Delegated renewal needs durable verification of a rotated credential before it can become usable
 listOrganizationRetentionRuns,tool,,read,,
 listOrganizations,tool,,,,
 listPersonalAccessTokens,tool,,,,

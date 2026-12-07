@@ -1,0 +1,272 @@
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+
+	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
+	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	gitlabprovider "github.com/Braidplane/braidplane-core/service/credentialssvc/provider/gitlab"
+)
+
+type issuerlessGitLabFixture struct{ *gitlabprovider.Adapter }
+
+func (p issuerlessGitLabFixture) ExchangeCode(ctx context.Context, params credentialssvc.ExchangeCodeParams) (credentialssvc.OAuthTokenSet, error) {
+	tokens, err := p.Adapter.ExchangeCode(ctx, params)
+	tokens.GitLabBaseURL = ""
+	return tokens, err
+}
+
+func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials credentialssvc.Service, providers credentialssvc.ProviderRegistry,
+	reader, machine, nativeKey string, request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
+) {
+	t.Helper()
+	ctx := t.Context()
+	const tool = "list_organization_gitlab_repositories"
+	const path = "/organizations/first/gitlab-connection/repositories"
+	const access = "synthetic-gitlab-repository-access"
+	const wrongAccess = "synthetic-gitlab-other-account"
+	var pageCalls, accountID, refreshes atomic.Int32
+	var revokeBetweenPages, wrongRenewal, oversizedInventory atomic.Bool
+	accountID.Store(42)
+	origin := ""
+	mock := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		wrongAccountCheck := r.URL.Path == "/api/v4/user" && r.Header.Get("Authorization") == "Bearer "+wrongAccess
+		if r.URL.Path != "/oauth/token" && r.Header.Get("Authorization") != "Bearer "+access && !wrongAccountCheck {
+			t.Error("GitLab fixture received the wrong credential")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/oauth/token":
+			r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+			if err := r.ParseForm(); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			token := access
+			if r.PostForm.Get("grant_type") == "refresh_token" {
+				refreshes.Add(1)
+				if wrongRenewal.Load() {
+					token = wrongAccess
+				}
+			}
+			_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600,"scope":"read_user read_api read_repository"}`, token)
+		case "/api/v4/user":
+			account := accountID.Load()
+			if wrongAccountCheck {
+				account = 43
+			}
+			_, _ = fmt.Fprintf(w, `{"id":%d,"name":"Fixture account"}`, account)
+		case "/api/v4/projects":
+			pageCalls.Add(1)
+			page, err := strconv.ParseInt(r.URL.Query().Get("page"), 10, 64)
+			if err != nil || page < 1 || page > 2 {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if page == 1 {
+				w.Header().Set("X-Next-Page", "2")
+				if revokeBetweenPages.Swap(false) {
+					_, err := db.Exec(r.Context(), `
+						UPDATE mcp_oauth_grants SET revoked_at=clock_timestamp()
+						WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$1)`,
+						oauthflow.HashState(reader))
+					if err != nil {
+						t.Errorf("revoke synthetic grant: %v", err)
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+				}
+			}
+			path := fmt.Sprintf("sample/repository-%d", page)
+			repository := origin + "/" + path
+			projects := []gitlaboauth.Project{{
+				ID: page, Name: fmt.Sprintf("Fixture repository %d", page), PathWithNS: path,
+				WebURL: repository, HTTPURLToRepo: repository + ".git", DefaultBranch: "main",
+			}}
+			if oversizedInventory.Load() {
+				projects = make([]gitlaboauth.Project, 100)
+				for i := range projects {
+					id := 1000*page + int64(i)
+					path := fmt.Sprintf("sample/%srepo-%d", strings.Repeat("nested/", 20), id)
+					url := origin + "/" + path
+					projects[i] = gitlaboauth.Project{
+						ID: id, Name: strings.Repeat("large repository ", 10), PathWithNS: path,
+						WebURL: url, HTTPURLToRepo: url + ".git", DefaultBranch: "main",
+					}
+				}
+			}
+			if err := json.NewEncoder(w).Encode(projects); err != nil {
+				t.Errorf("send synthetic repository response: %v", err)
+			}
+		default:
+			t.Errorf("unexpected GitLab request %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	origin = "http://" + mock.Listener.Addr().String()
+	mock.Start()
+	t.Cleanup(mock.Close)
+	provider, err := gitlabprovider.New(gitlabprovider.Config{
+		AllowPlaintext: true, ClientID: "synthetic-client", ClientSecret: "synthetic-client-secret",
+		RedirectURI: "https://api.example.test/callback", BaseURL: origin,
+	})
+	require.NoError(t, err)
+	spare, configured := providers["gitlab"]
+	providers["gitlab"] = provider
+	t.Cleanup(func() {
+		if configured {
+			providers["gitlab"] = spare
+		} else {
+			delete(providers, "gitlab")
+		}
+	})
+
+	owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: "first"}
+	created, err := credentials.CreateOrganizationGitLabConnection(ctx, credentialssvc.CreateOrganizationGitLabConnectionParams{OrganizationSlug: "first", Provider: "gitlab"})
+	require.NoError(t, err)
+	credential := created.Credential.Slug
+	t.Cleanup(func() {
+		cleanup := context.WithoutCancel(ctx)
+		_, err := db.Exec(cleanup, `DELETE FROM organization_gitlab_connections WHERE organization_id=10;
+			DELETE FROM authorization_scoped_grants WHERE role_id=3822;
+			DELETE FROM roles WHERE id=3822;`)
+		require.NoError(t, err)
+		_, err = db.Exec(cleanup, `DELETE FROM credentials WHERE organization_id=10 AND slug=$1`, credential)
+		require.NoError(t, err)
+	})
+	install, err := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentCreate})
+	require.NoError(t, err)
+	completed, err := credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
+	require.NoError(t, err)
+	credential = completed.Credential.Slug
+
+	requireMCPErrorCode(t, modern(reader, tool, "{}", http.StatusOK), "AUTH_FORBIDDEN")
+	require.Zero(t, pageCalls.Load())
+	_, err = db.Exec(ctx, `
+		INSERT INTO roles (id,organization_id,name,slug) VALUES (3822,10,'GitLab repository reader','gitlab-repository-reader');
+		INSERT INTO permissions (resource,action) VALUES ('datasources','read') ON CONFLICT DO NOTHING;
+		INSERT INTO role_permissions (role_id,permission_id) SELECT 3822,id FROM permissions WHERE resource='datasources' AND action='read';
+		INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+			VALUES (10,19,NULL,3822,'organization','organizations',10),(10,NULL,15,3822,'organization','organizations',10);`)
+	require.NoError(t, err)
+	delete(providers, "gitlab")
+	requireMCPErrorCode(t, modern(reader, tool, "{}", http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+	providers["gitlab"] = provider
+	expected := request(t, http.MethodGet, path, nativeKey, "", http.StatusOK)
+	require.Contains(t, expected, "Fixture repository 2")
+	require.NotContains(t, expected, access)
+	require.JSONEq(t, expected, request(t, http.MethodGet, path, reader, "", http.StatusOK))
+	require.JSONEq(t, expected, mcpStructuredResult(t, modern(reader, tool, "{}", http.StatusOK)))
+	require.JSONEq(t, expected, mcpStructuredResult(t, legacy(machine, tool, "{}", http.StatusOK)))
+	requireMCPErrorCode(t, modern(reader, tool, `{"path":{"slug":"second"}}`, http.StatusOK), "VALIDATION_FAILED")
+
+	oversizedInventory.Store(true)
+	large := modern(reader, tool, "{}", http.StatusOK)
+	requireMCPErrorCode(t, large, "MCP_RESULT_TOO_LARGE")
+	require.Contains(t, large, "authorized Core REST GitLab repository list")
+	oversizedInventory.Store(false)
+
+	const readStoredToken = `SELECT encrypted_token_set FROM credential_oauth_grants
+		WHERE credential_id=(SELECT id FROM credentials WHERE organization_id=10 AND slug=$1)`
+	_, err = db.Exec(ctx, `UPDATE credential_oauth_grants SET access_token_expires_at=NULL
+		WHERE credential_id=(SELECT id FROM credentials WHERE organization_id=10 AND slug=$1)`, credential)
+	require.NoError(t, err)
+	require.JSONEq(t, expected, mcpStructuredResult(t, modern(reader, tool, "{}", http.StatusOK)))
+
+	_, err = db.Exec(ctx, `UPDATE credential_oauth_grants SET access_token_expires_at=clock_timestamp()-interval '1 minute'
+		WHERE credential_id=(SELECT id FROM credentials WHERE organization_id=10 AND slug=$1)`, credential)
+	require.NoError(t, err)
+	var before, after []byte
+	require.NoError(t, db.QueryRow(ctx, readStoredToken, credential).Scan(&before))
+	pagesBeforeRenewal := pageCalls.Load()
+	requireMCPErrorCode(t, modern(reader, tool, "{}", http.StatusOK), "GITLAB_REPOSITORY_GRANT_EXPIRED")
+	require.Zero(t, refreshes.Load(), "delegated discovery must not rotate a shared grant")
+	require.Equal(t, pagesBeforeRenewal, pageCalls.Load())
+
+	wrongRenewal.Store(true)
+	_, err = credentials.ResolveRuntimeCredential(ctx, credentialssvc.ResolveRuntimeCredentialParams{Owner: owner})
+	require.ErrorIs(t, err, gitlaboauth.ErrAccountChanged)
+	require.NoError(t, db.QueryRow(ctx, readStoredToken, credential).Scan(&after))
+	require.Equal(t, before, after, "native credential resolution must preserve the bound account")
+	require.Contains(t, request(t, http.MethodGet, path, nativeKey, "", http.StatusUnprocessableEntity), "DATA_SOURCE_UNAVAILABLE")
+	require.NoError(t, db.QueryRow(ctx, readStoredToken, credential).Scan(&after))
+	require.Equal(t, before, after, "a token from a different account must not replace the active grant")
+	require.Equal(t, pagesBeforeRenewal, pageCalls.Load())
+	wrongRenewal.Store(false)
+	require.JSONEq(t, expected, request(t, http.MethodGet, path, nativeKey, "", http.StatusOK))
+	require.JSONEq(t, expected, mcpStructuredResult(t, modern(reader, tool, "{}", http.StatusOK)))
+	require.EqualValues(t, 3, refreshes.Load())
+
+	accountID.Store(43)
+	baseline := pageCalls.Load()
+	rejected := modern(reader, tool, "{}", http.StatusOK)
+	require.Contains(t, rejected, `"isError":true`)
+	require.Equal(t, baseline, pageCalls.Load(), "wrong account must never receive a repository request")
+	accountID.Store(42)
+
+	otherIssuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("stored credentials reached a different GitLab issuer")
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(otherIssuer.Close)
+	different, err := gitlabprovider.New(gitlabprovider.Config{
+		AllowPlaintext: true, ClientID: "synthetic-client", ClientSecret: "synthetic-client-secret",
+		RedirectURI: "https://api.example.test/callback", BaseURL: otherIssuer.URL,
+	})
+	require.NoError(t, err)
+	providers["gitlab"] = different
+	require.Contains(t, request(t, http.MethodGet, path, nativeKey, "", http.StatusUnauthorized), "GITLAB_OAUTH_DESTINATION_CHANGED")
+	rejected = modern(reader, tool, "{}", http.StatusOK)
+	require.Contains(t, rejected, `"isError":true`)
+	require.Equal(t, baseline, pageCalls.Load())
+	providers["gitlab"] = provider
+
+	revokeBetweenPages.Store(true)
+	rejected = modern(reader, tool, "{}", http.StatusOK)
+	requireMCPErrorCode(t, rejected, "AUTH_FORBIDDEN")
+	require.NotContains(t, rejected, "Fixture repository")
+	require.Equal(t, baseline+1, pageCalls.Load(), "revocation must stop the next provider page")
+
+	t.Run("legacy unbound credential requires reconnect", func(t *testing.T) {
+		ctx := t.Context()
+		owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: "second"}
+		created, err := credentials.CreateOrganizationGitLabConnection(ctx, credentialssvc.CreateOrganizationGitLabConnectionParams{OrganizationSlug: owner.OrgSlug, Provider: "gitlab"})
+		require.NoError(t, err)
+		credential := created.Credential.Slug
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM organization_gitlab_connections WHERE organization_id=20;`)
+			require.NoError(t, err)
+			_, err = db.Exec(context.WithoutCancel(ctx), `DELETE FROM credentials WHERE organization_id=20 AND slug=$1`, credential)
+			require.NoError(t, err)
+		})
+		providers["gitlab"] = issuerlessGitLabFixture{Adapter: provider}
+		t.Cleanup(func() { providers["gitlab"] = provider })
+		install, err := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentCreate})
+		require.NoError(t, err)
+		completed, err := credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
+		require.NoError(t, err)
+		credential = completed.Credential.Slug
+		providers["gitlab"] = different
+		_, err = credentials.ListOrganizationGitLabRepositories(ctx, owner.OrgSlug)
+		require.ErrorIs(t, err, credentialssvc.ErrGitLabRepositoryGrantUnverified)
+		_, err = db.Exec(ctx, `UPDATE credential_oauth_grants SET access_token_expires_at=clock_timestamp()-interval '1 minute'
+WHERE credential_id=(SELECT id FROM credentials WHERE organization_id=20 AND slug=$1)`, credential)
+		require.NoError(t, err)
+		_, err = credentials.ResolveRuntimeCredential(ctx, credentialssvc.ResolveRuntimeCredentialParams{Owner: owner})
+		require.ErrorIs(t, err, credentialssvc.ErrGitLabRepositoryGrantUnverified)
+	})
+}

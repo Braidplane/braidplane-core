@@ -91,7 +91,7 @@ func credentialTokenSet(token oauth.TokenSet, err error) (credentialssvc.OAuthTo
 		return credentialssvc.OAuthTokenSet{}, err
 	}
 	return credentialssvc.OAuthTokenSet{
-		AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: token.ExpiresAt,
+		GitLabBaseURL: token.BaseURL, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: token.ExpiresAt,
 		Scopes:  append([]string(nil), token.Scopes...),
 		Account: credentialssvc.ProviderAccount{ID: token.AccountID, Name: token.AccountName, Email: token.AccountEmail},
 	}, nil

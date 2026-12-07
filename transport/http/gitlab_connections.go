@@ -108,16 +108,24 @@ func (s *server) ListOrganizationGitLabRepositories(c fiber.Ctx, orgParam api.Sl
 	if err := s.canOrg(c, org, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
-	repositories, err := s.credentialsService.ListOrganizationGitLabRepositories(c.Context(), org)
+	response, err := s.listOrganizationGitLabRepositories(c.Context(), org)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	c.Set("Cache-Control", "no-store")
+	return c.JSON(response)
+}
+
+func (s *server) listOrganizationGitLabRepositories(ctx context.Context, org slug.Slug) (api.ProviderRepositoryListResponse, error) {
+	repositories, err := s.credentialsService.ListOrganizationGitLabRepositories(ctx, org)
+	if err != nil {
+		return api.ProviderRepositoryListResponse{}, err
 	}
 	response := api.ProviderRepositoryListResponse{Repositories: make([]api.ProviderRepository, 0, len(repositories))}
 	for _, repository := range repositories {
 		response.Repositories = append(response.Repositories, api.ProviderRepository{Id: repository.ID, Name: repository.Name, FullName: repository.FullName, WebUrl: repository.WebURL, DefaultBranch: optionalMetadataString(repository.DefaultBranch)})
 	}
-	c.Set("Cache-Control", "no-store")
-	return c.JSON(response)
+	return response, nil
 }
 
 func (s *server) AttachDataSourceOrganizationGitLabConnection(c fiber.Ctx, orgParam api.SlugParam, dsParam api.DataSourceSlugParam) error {

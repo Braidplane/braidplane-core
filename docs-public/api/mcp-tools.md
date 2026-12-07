@@ -2180,6 +2180,23 @@ REST responses
 - `404` Organization or connection not found
 - `default` Request failed
 
+## `list_organization_gitlab_repositories`
+
+Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
+
+OpenAPI operation `listOrganizationGitLabRepositories` uses `GET /organizations/{slug}/gitlab-connection/repositories`.
+
+**Not covered:** Delegated renewal needs durable verification of a rotated credential before it can become usable
+
+REST responses
+
+- `200` Verified provider repository inventory
+- `400` Invalid request or stale repository/target configuration
+- `401` Authentication required
+- `403` Required organization or data-source permissions missing
+- `404` Organization, source, or connection not found
+- `default` Request failed
+
 ## `get_organization_gitlab_connection`
 
 Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab. An empty object means the organization has no saved connection.

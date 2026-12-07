@@ -94,7 +94,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"getSnowflakeOnboarding",
 		"getCachedDataSourceSchemaPage",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
-		"getOrganizationGitHubAppConnection", "getOrganizationGitLabConnection",
+		"getOrganizationGitHubAppConnection", "getOrganizationGitLabConnection", "listOrganizationGitLabRepositories",
 		"getDataSourceProofConfiguration", "listProofConfigurations",
 		"getProofObservationPolicy", "getProofObservation",
 		"listProofReceipts", "getProofReceipt",
@@ -184,6 +184,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Disconnect the organization's saved GitHub App connection"
 		case "getOrganizationGitLabConnection":
 			operation = "View the organization's saved GitLab connection"
+		case "listOrganizationGitLabRepositories":
+			operation = "List repositories visible to the shared GitLab connection"
 		case "disconnectOrganizationGitLabConnection":
 			operation = "Revoke the organization's shared GitLab connection and disable its attached data sources"
 		case "revokeMemberInvitation":

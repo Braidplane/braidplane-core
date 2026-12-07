@@ -87,6 +87,7 @@ type ProviderAccount struct {
 }
 
 type OAuthTokenSet struct {
+	GitLabBaseURL   string          `json:"gitlab_base_url,omitempty"`
 	SlackWebhookURL string          `json:"slack_webhook_url,omitempty"`
 	HTTPApp         *HTTPOAuthApp   `json:"http_app,omitempty"`
 	AccessToken     string          `json:"access_token"`
@@ -296,6 +297,8 @@ type ResolveRuntimeCredentialParams struct {
 	Actor           model.EventActor
 	Owner           CredentialOwner `validate:"required"`
 	ExpectedVersion string
+	// RequireUnexpired fails before renewing an OAuth grant.
+	RequireUnexpired bool
 	// RequiredStaticType bypasses OAuth resolution and refresh.
 	RequiredStaticType *StaticCredentialType
 }

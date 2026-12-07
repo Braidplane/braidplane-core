@@ -1319,6 +1319,13 @@ paths:
   /organizations/{slug}/gitlab-connection/repositories:
     get:
       summary: List repositories accessible to the shared organization GitLab connection
+      description: >-
+        Lists repositories visible to the shared connection from the configured GitLab instance.
+        Delegated callers need organization-wide data source read permission and a connection
+        authorized for the current GitLab instance and account. Renew an expired connection in Core
+        before retrying and reconnect an older shared connection if its instance is unverified.
+        If the inventory exceeds the MCP result limit, use this authorized REST endpoint.
+        This operation can return an inventory of up to 1,000 GitLab repositories.
       operationId: listOrganizationGitLabRepositories
       tags: [data-sources]
       parameters:

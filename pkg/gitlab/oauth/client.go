@@ -30,18 +30,35 @@ var (
 )
 
 type (
-	expectedBaseURLKey   struct{}
-	expectedAccountIDKey struct{}
+	expectedBaseURLKey        struct{}
+	expectedAccountIDKey      struct{}
+	expectedRefreshAccountKey struct{}
 )
 
 // WithExpectedBaseURL binds renewal and repository lookups to the saved GitLab instance.
 func WithExpectedBaseURL(ctx context.Context, baseURL string) context.Context {
+	if previous, bound := ctx.Value(expectedBaseURLKey{}).(string); bound && previous != baseURL {
+		baseURL = ""
+	}
 	return context.WithValue(ctx, expectedBaseURLKey{}, baseURL)
 }
 
-// WithExpectedAccountID checks the token's account before resolving a project.
+// WithExpectedAccountID checks the token's account before reading repositories.
 func WithExpectedAccountID(ctx context.Context, account string) context.Context {
 	return context.WithValue(ctx, expectedAccountIDKey{}, account)
+}
+
+// WithExpectedRefreshAccount requires account verification before a refreshed token can be returned.
+func WithExpectedRefreshAccount(ctx context.Context, account string) context.Context {
+	return context.WithValue(ctx, expectedRefreshAccountKey{}, account)
+}
+
+// CheckRefreshAccount rejects a refreshed token whose account could not be verified against its binding.
+func CheckRefreshAccount(ctx context.Context, account string) error {
+	if expected, bound := ctx.Value(expectedRefreshAccountKey{}).(string); bound && (account == "" || expected != account) {
+		return ErrAccountChanged
+	}
+	return nil
 }
 
 type Config struct {
@@ -53,6 +70,7 @@ type Config struct {
 }
 
 type TokenSet struct {
+	BaseURL      string
 	AccessToken  string
 	RefreshToken string
 	ExpiresAt    time.Time
@@ -135,8 +153,15 @@ func (c *Client) ExchangeCode(ctx context.Context, code string) (TokenSet, error
 }
 
 func (c *Client) Refresh(ctx context.Context, refreshToken string) (TokenSet, error) {
-	// Persist a rotated refresh token before doing another delegated provider read.
-	return c.exchange(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}}, !providercall.HasCheck(ctx))
+	_, verifyAccount := ctx.Value(expectedRefreshAccountKey{}).(string)
+	token, err := c.exchange(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}}, !providercall.HasCheck(ctx) || verifyAccount)
+	if err != nil {
+		return TokenSet{}, err
+	}
+	if err := CheckRefreshAccount(ctx, token.AccountID); err != nil {
+		return TokenSet{}, err
+	}
+	return token, nil
 }
 
 func (c *Client) Revoke(ctx context.Context, accessToken string) error {
@@ -156,6 +181,9 @@ func (c *Client) Revoke(ctx context.Context, accessToken string) error {
 
 // ListProjects returns a bounded list of projects visible to the authenticated grant.
 func (c *Client) ListProjects(ctx context.Context, accessToken string) ([]Project, error) {
+	if err := c.checkExpectedAccount(ctx, accessToken); err != nil {
+		return nil, err
+	}
 	projects := make([]Project, 0)
 	var rejectedProjects bool
 	for page := 1; page <= maxProjectPages; page++ {
@@ -194,17 +222,8 @@ func (c *Client) GetProject(ctx context.Context, accessToken, projectID string) 
 	if projectID == "" {
 		return project, xerror.InvalidInput(xerror.DataSource).Detail("GitLab project ID is required")
 	}
-	if expected, bound := ctx.Value(expectedAccountIDKey{}).(string); bound {
-		if !providercall.HasCheck(ctx) || expected == "" {
-			return project, ErrAccountChanged
-		}
-		account, err := c.account(ctx, accessToken)
-		if err != nil {
-			return project, err
-		}
-		if account.ID <= 0 || strconv.FormatInt(account.ID, 10) != expected {
-			return project, ErrAccountChanged
-		}
+	if err := c.checkExpectedAccount(ctx, accessToken); err != nil {
+		return project, err
 	}
 	resp, err := c.get(ctx, "/api/v4/projects/"+url.PathEscape(projectID), accessToken)
 	if err != nil {
@@ -218,6 +237,24 @@ func (c *Client) GetProject(ctx context.Context, accessToken, projectID string) 
 		return Project{}, xerror.Unavailable(xerror.DataSource).Detail("GitLab returned a repository URL outside its configured origin")
 	}
 	return project, nil
+}
+
+func (c *Client) checkExpectedAccount(ctx context.Context, accessToken string) error {
+	expected, bound := ctx.Value(expectedAccountIDKey{}).(string)
+	if !bound {
+		return nil
+	}
+	if !providercall.HasCheck(ctx) || expected == "" {
+		return ErrAccountChanged
+	}
+	account, err := c.account(ctx, accessToken)
+	if err != nil {
+		return err
+	}
+	if account.ID <= 0 || strconv.FormatInt(account.ID, 10) != expected {
+		return ErrAccountChanged
+	}
+	return nil
 }
 
 func (c *Client) validRepositoryOrigin(raw string) bool {
@@ -284,7 +321,7 @@ func (c *Client) exchange(ctx context.Context, form url.Values, lookupAccount bo
 	if token.ExpiresIn > 0 {
 		expiresAt = time.Now().UTC().Add(time.Duration(token.ExpiresIn) * time.Second)
 	}
-	result := TokenSet{AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: expiresAt, Scopes: strings.Fields(token.Scope)}
+	result := TokenSet{BaseURL: c.baseURL, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: expiresAt, Scopes: strings.Fields(token.Scope)}
 	if lookupAccount {
 		account, err := c.account(ctx, token.AccessToken)
 		if err != nil {
@@ -308,6 +345,10 @@ func (c *Client) postForm(ctx context.Context, path string, form url.Values) (*h
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := c.client.Do(req)
 	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return nil, denied
+		}
 		return nil, xerror.Unavailable(xerror.DataSource).With(err)
 	}
 	return resp, nil
@@ -327,6 +368,10 @@ func (c *Client) get(ctx context.Context, path, accessToken string) (*http.Respo
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	resp, err := c.client.Do(req)
 	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return nil, denied
+		}
 		return nil, xerror.Unavailable(xerror.DataSource).With(err)
 	}
 	if resp.StatusCode < http.StatusMultipleChoices || (!providercall.HasCheck(ctx) && resp.StatusCode < http.StatusBadRequest) {

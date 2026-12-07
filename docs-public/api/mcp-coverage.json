@@ -4694,9 +4694,12 @@
     },
     {
       "id": "listOrganizationGitLabRepositories",
-      "status": "pending_policy",
-      "effects": "provider contact",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "contacts GitLab to list repository metadata for the shared organization connection",
+      "sensitiveChannel": "provider credential stays inside Core",
+      "acceptance": "organization-wide data source read and live delegation, credential revision, issuer and account checks",
+      "pendingVariant": "Delegated renewal needs durable verification of a rotated credential before it can become usable",
+      "tool": "list_organization_gitlab_repositories",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/gitlab-connection/repositories",
@@ -4704,14 +4707,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:read"
         ],
         "selectors": [
           "datasources:read=organization"
-        ]
+        ],
+        "conditions": "Delegated calls recheck the initiating grant and bound shared GitLab credential before provider requests"
       }
     },
     {
@@ -60620,6 +60626,145 @@
           {
             "status": "404",
             "description": "Organization or connection not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "default",
+            "description": "Request failed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_organization_gitlab_repositories",
+      "operation": "listOrganizationGitLabRepositories",
+      "successStatus": "200",
+      "effect": "contacts GitLab to list repository metadata for the shared organization connection",
+      "acceptance": "organization-wide data source read and live delegation, credential revision, issuer and account checks",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/gitlab-connection/repositories",
+        "description": "Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ProviderRepository": {
+              "additionalProperties": false,
+              "description": "Stable provider repository identity and safe display metadata. Native Git endpoints and credentials are resolved internally and are never returned here.",
+              "properties": {
+                "default_branch": {
+                  "anyOf": [
+                    {
+                      "description": "Provider-reported default branch when available",
+                      "examples": [
+                        "main"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "full_name": {
+                  "description": "Provider namespace and repository display path",
+                  "examples": [
+                    "acme/pipelines"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Stable provider repository or project identifier",
+                  "examples": [
+                    "123456"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Repository display name",
+                  "examples": [
+                    "pipelines"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "web_url": {
+                  "description": "Safe provider web URL for display and navigation",
+                  "examples": [
+                    "https://gitlab.com/acme/pipelines"
+                  ],
+                  "format": "uri",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "full_name",
+                "web_url"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "repositories": {
+              "items": {
+                "$ref": "#/$defs/ProviderRepository"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "repositories"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Verified provider repository inventory",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request or stale repository/target configuration",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Required organization or data-source permissions missing",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, source, or connection not found",
             "mediaTypes": [
               "application/json"
             ]
