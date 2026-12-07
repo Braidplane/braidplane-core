@@ -1371,6 +1371,7 @@ type PipelineSchedulePreflight struct {
 	SchemaRefreshes     []byte
 	Diagnostics         []byte
 	CompletedAt         pgtype.Timestamptz
+	WorkerJobID         pgtype.Int8
 }
 
 type PipelineSinkEffect struct {

@@ -92,7 +92,10 @@ type pipelineSchedulePreflightWorker struct {
 }
 
 func (w *pipelineSchedulePreflightWorker) Work(ctx context.Context, job *river.Job[jobs.PipelineSchedulePreflightArgs]) error {
-	waiting, err := w.service.ExecuteSchedulePreflight(ctx, job.Args)
+	waiting, err := w.service.ExecuteSchedulePreflight(authorization.WithQueuedJobID(ctx, job.ID), job.Args)
+	if xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
+		return cancelQueuedOperation(err)
+	}
 	if err != nil {
 		return err
 	}

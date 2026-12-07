@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/connector"
@@ -24,12 +26,14 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/pipelineschedulesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
+	"github.com/Braidplane/braidplane-core/service/worker/consumer"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 )
@@ -172,21 +176,27 @@ func TestSchedulePreflightRefreshesPostgresAndChecksTheSelectedOccurrence(t *tes
 	require.NoError(t, err)
 	require.Equal(t, time.Hour, trigger.ScheduleConfig.PreflightLeadTime)
 
+	workerIDs := map[jobs.PipelineSchedulePreflightArgs]int64{}
 	dispatch := func(occurrence time.Time, revision int64, lead time.Duration) jobs.PipelineSchedulePreflightArgs {
 		t.Helper()
 		result, err := scheduleSvc.DispatchDueSchedules(ctx, occurrence.Add(-lead))
 		require.NoError(t, err)
 		require.Equal(t, 1, result.PreflightsEnqueued)
+		var workerID int64
 		var raw []byte
-		err = pool.QueryRow(ctx, `SELECT args FROM river_job
-			WHERE kind = $1 AND args->>'organization_slug' = $2
-				AND (args->>'trigger_revision')::bigint = $3
-				AND (args->>'scheduled_fire_at')::timestamptz = $4`,
-			jobs.PipelineSchedulePreflightArgs{}.Kind(), org, revision, occurrence).Scan(&raw)
+		err = pool.QueryRow(ctx, `
+			SELECT job.id, job.args FROM river_job job
+			JOIN pipeline_schedule_preflights preflight ON preflight.worker_job_id = job.id
+			    AND preflight.trigger_revision = $3 AND preflight.scheduled_fire_at = $4
+			WHERE job.kind = $1 AND job.args->>'organization_slug' = $2
+			    AND (job.args->>'trigger_revision')::bigint = $3
+			    AND (job.args->>'scheduled_fire_at')::timestamptz = $4`,
+			jobs.PipelineSchedulePreflightArgs{}.Kind(), org, revision, occurrence).Scan(&workerID, &raw)
 		require.NoError(t, err)
 		var args jobs.PipelineSchedulePreflightArgs
 		require.NoError(t, json.Unmarshal(raw, &args))
 		require.Equal(t, environment, args.EnvironmentSlug)
+		workerIDs[args] = workerID
 		return args
 	}
 	read := func() pipelinetriggersvc.ScheduleFireList {
@@ -197,7 +207,12 @@ func TestSchedulePreflightRefreshesPostgresAndChecksTheSelectedOccurrence(t *tes
 	}
 	execute := func(args jobs.PipelineSchedulePreflightArgs, wantWaiting bool) {
 		t.Helper()
-		waiting, err := scheduleSvc.ExecuteSchedulePreflight(ctx, args)
+		workerID := workerIDs[args]
+		if workerID > 0 {
+			_, err := pool.Exec(ctx, `UPDATE river_job SET state = 'running', attempted_at = now() WHERE id = $1`, workerID)
+			require.NoError(t, err)
+		}
+		waiting, err := scheduleSvc.ExecuteSchedulePreflight(authorization.WithQueuedJobID(ctx, workerID), args)
 		require.NoError(t, err)
 		require.Equal(t, wantWaiting, waiting)
 	}
@@ -206,6 +221,13 @@ func TestSchedulePreflightRefreshesPostgresAndChecksTheSelectedOccurrence(t *tes
 	retriedDispatch, err := scheduleSvc.DispatchDueSchedules(ctx, fireAt.Add(-time.Hour))
 	require.NoError(t, err)
 	require.Zero(t, retriedDispatch.PreflightsEnqueued)
+	for _, id := range []int64{0, workerIDs[first] + 900000001, workerIDs[first]} {
+		waiting, err := scheduleSvc.ExecuteSchedulePreflight(authorization.WithQueuedJobID(ctx, id), first)
+		require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+		require.False(t, waiting)
+	}
+	require.Len(t, schemaJobs(), 1)
+	require.Nil(t, read().UpcomingPreflights[0].CompletedAt)
 	execute(first, true)
 	execute(first, true)
 	require.Len(t, schemaJobs(), 2)
@@ -269,6 +291,10 @@ func TestSchedulePreflightRefreshesPostgresAndChecksTheSelectedOccurrence(t *tes
 	require.Len(t, schemaJobs(), 2)
 
 	next := dispatch(nextFireAt, trigger.Revision, 6*time.Hour)
+	// A job admitted before the ownership migration has no worker binding.
+	_, err = pool.Exec(ctx, `UPDATE pipeline_schedule_preflights SET worker_job_id = NULL WHERE worker_job_id = $1`, workerIDs[next])
+	require.NoError(t, err)
+	delete(workerIDs, next)
 	execute(next, true)
 	require.Len(t, schemaJobs(), 3)
 	providerUnavailable = true
@@ -291,6 +317,57 @@ func TestSchedulePreflightRefreshesPostgresAndChecksTheSelectedOccurrence(t *tes
 	require.NotEqual(t, notices[0].ObservationSlug, notices[1].ObservationSlug)
 
 	last := dispatch(nextFireAt.Add(24*time.Hour), trigger.Revision, 6*time.Hour)
+	t.Run("standing preflight checks the exact worker before writing a refusal", func(t *testing.T) {
+		ctx := t.Context()
+		var workerID int64
+		var triggerID int64
+		require.NoError(t, pool.QueryRow(ctx, `
+			SELECT preflight.worker_job_id, preflight.pipeline_trigger_id
+			FROM pipeline_schedule_preflights preflight
+			JOIN river_job job ON job.id = preflight.worker_job_id
+			WHERE job.args->>'organization_slug' = $1 AND preflight.trigger_revision = $2
+			    AND preflight.scheduled_fire_at = $3`, org, trigger.Revision, last.ScheduledFireAt).Scan(&workerID, &triggerID))
+
+		// A standing origin without a live grant exercises refusal without contacting a connector.
+		_, err := pool.Exec(ctx, `
+			INSERT INTO pipeline_trigger_delegations
+			    (pipeline_trigger_id, trigger_revision, operation, operation_scope_key, issuer, audience, user_grant_id, principal_id)
+			VALUES ($1, $2, 'updatePipelineTrigger', 'fixture-update', 'https://issuer.example.test',
+			    'https://api.example.test/api/mcp', 900000001, 'member:900000001')`, triggerID, trigger.Revision)
+		require.NoError(t, err)
+
+		for _, id := range []int64{0, workerID + 900000001, workerID} {
+			waiting, err := scheduleSvc.ExecuteSchedulePreflight(authorization.WithQueuedJobID(ctx, id), last)
+			require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+			require.False(t, waiting)
+			upcoming := read().UpcomingPreflights
+			require.Nil(t, upcoming[len(upcoming)-1].CompletedAt)
+		}
+
+		var originalArgs []byte
+		require.NoError(t, pool.QueryRow(ctx, `SELECT args FROM river_job WHERE id = $1`, workerID).Scan(&originalArgs))
+		_, err = pool.Exec(ctx, `
+			UPDATE river_job SET state = 'running', attempted_at = now(),
+			    args = jsonb_set(args, '{scheduled_fire_at}', '"invalid"'::jsonb)
+			WHERE id = $1`, workerID)
+		require.NoError(t, err)
+		worker := consumer.NewPipelineSchedulePreflightWorker(scheduleSvc)
+		job := &river.Job[jobs.PipelineSchedulePreflightArgs]{JobRow: &rivertype.JobRow{ID: workerID}, Args: last}
+		var cancel *river.JobCancelError
+		require.ErrorAs(t, worker.Work(ctx, job), &cancel)
+		require.ErrorIs(t, cancel, authorization.ErrQueuedDelegationDenied)
+		_, err = pool.Exec(ctx, `UPDATE river_job SET args = $2::jsonb WHERE id = $1`, workerID, originalArgs)
+		require.NoError(t, err)
+		require.NoError(t, worker.Work(ctx, job))
+		upcoming := read().UpcomingPreflights
+		refusal := upcoming[len(upcoming)-1]
+		require.Equal(t, last.ScheduledFireAt.UTC(), refusal.ScheduledFireAt.UTC())
+		require.NotNil(t, refusal.CompletedAt)
+		require.Len(t, refusal.Diagnostics, 1)
+		require.Equal(t, authorization.ErrQueuedAuthorityLost.Code(), refusal.Diagnostics[0].Code)
+		require.Len(t, schemaJobs(), 3)
+		require.Len(t, preflightNotifications(), 2)
+	})
 	update.Enabled = false
 	_, err = triggerSvc.UpdatePipelineTrigger(ctx, org, project, environment, triggerSlug, update, actor)
 	require.NoError(t, err)

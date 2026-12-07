@@ -28,6 +28,7 @@ func TestDispatchSchedulePreflightsUsesOccurrenceLeadTime(t *testing.T) {
 			repo := &recordingScheduleRepository{
 				triggers:        []DueScheduleTrigger{trigger},
 				preflightClaims: map[ScheduleFireExecutionRef]time.Time{},
+				preflightJobs:   map[ScheduleFireExecutionRef]int64{},
 			}
 			producer := &recordingScheduleFireProducer{}
 			svc := New(testutil.FakeTransactionManager{}, repo, &recordingPipelineExecutor{}, producer, nil)
@@ -47,8 +48,9 @@ func TestDispatchSchedulePreflightsUsesOccurrenceLeadTime(t *testing.T) {
 			require.Len(t, producer.preflights, 1)
 			require.Empty(t, producer.calls)
 			require.Equal(t, fire.UTC(), producer.preflights[0].ScheduledFireAt)
-			for _, claimedAt := range repo.preflightClaims {
+			for ref, claimedAt := range repo.preflightClaims {
 				require.Equal(t, due.UTC(), claimedAt)
+				require.EqualValues(t, 1, repo.preflightJobs[ref])
 			}
 		})
 	}
@@ -62,7 +64,12 @@ func (r *recordingScheduleRepository) ClaimSchedulePreflight(_ context.Context, 
 	return true, nil
 }
 
+func (r *recordingScheduleRepository) BindSchedulePreflightWorker(_ context.Context, _ postgres.DBTX, ref ScheduleFireExecutionRef, jobID int64) error {
+	r.preflightJobs[ref] = jobID
+	return nil
+}
+
 func (p *recordingScheduleFireProducer) EnqueueSchedulePreflight(_ context.Context, _ postgres.DBTX, args jobs.PipelineSchedulePreflightArgs) (queue.QueuedJob, error) {
 	p.preflights = append(p.preflights, args)
-	return queue.QueuedJob{}, nil
+	return queue.QueuedJob{ID: int64(len(p.preflights))}, nil
 }

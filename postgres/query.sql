@@ -10249,6 +10249,31 @@ WHERE o.slug = sqlc.arg('org_slug')
     AND pt.schedule_preflight_lead_minutes IS NOT NULL
 ON CONFLICT (pipeline_trigger_id, trigger_revision, scheduled_fire_at) DO NOTHING;
 
+-- name: BindSchedulePreflightWorker :execrows
+UPDATE pipeline_schedule_preflights pf
+SET worker_job_id = job.id
+FROM pipeline_triggers pt
+JOIN project_environments pe ON pe.id = pt.project_environment_id
+JOIN projects p ON p.id = pe.project_id
+JOIN organizations o ON o.id = p.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+JOIN river_job job ON job.id = sqlc.arg('worker_job_id')::bigint
+WHERE o.slug = sqlc.arg('org_slug')
+    AND p.slug = sqlc.arg('project_slug')
+    AND e.slug = sqlc.arg('environment_slug')
+    AND e.deleted_at IS NULL AND pe.deleted_at IS NULL
+    AND pt.slug = sqlc.arg('trigger_slug')
+    AND pt.trigger_type = 'schedule' AND pt.enabled
+    AND pf.pipeline_trigger_id = pt.id AND pf.trigger_revision = pt.revision
+    AND pf.trigger_revision = sqlc.arg('trigger_revision')
+    AND pf.scheduled_fire_at = sqlc.arg('scheduled_fire_at')
+    AND pf.completed_at IS NULL AND pf.worker_job_id IS NULL
+    AND job.kind = 'pipeline_schedule_preflight'
+    AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
+        'environment_slug', e.slug, 'trigger_slug', pt.slug, 'trigger_revision', pf.trigger_revision)
+    AND CASE WHEN pg_input_is_valid(job.args->>'scheduled_fire_at', 'timestamp with time zone')
+        THEN (job.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END;
+
 -- name: LoadPendingSchedulePreflight :one
 SELECT
     pf.pipeline_slug,
@@ -10260,7 +10285,17 @@ SELECT
     EXISTS (
         SELECT 1 FROM pipeline_trigger_delegations d
         WHERE (d.pipeline_trigger_id, d.trigger_revision) = (pt.id, pf.trigger_revision)
-    ) AS standing_delegated
+    ) AS standing_delegated,
+    pf.worker_job_id IS NOT NULL AS worker_bound,
+    EXISTS (
+        SELECT 1 FROM river_job job
+        WHERE job.id = pf.worker_job_id AND job.id = sqlc.arg('worker_job_id')::bigint
+            AND job.kind = 'pipeline_schedule_preflight' AND job.state = 'running'
+            AND job.args @> jsonb_build_object('organization_slug', o.slug, 'project_slug', p.slug,
+                'environment_slug', e.slug, 'trigger_slug', pt.slug, 'trigger_revision', pf.trigger_revision)
+            AND CASE WHEN pg_input_is_valid(job.args->>'scheduled_fire_at', 'timestamp with time zone')
+                THEN (job.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
+    ) AS owned_worker
 FROM pipeline_schedule_preflights pf
 JOIN pipeline_triggers pt ON pt.id = pf.pipeline_trigger_id AND pt.revision = pf.trigger_revision
 JOIN project_environments pe ON pe.id = pt.project_environment_id
