@@ -284,17 +284,39 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 		credentialService, err := credentialssvc.New(txm, credentials.New(), testutil.NewFakeEncryptor(), nil, clock.New(), false)
 		require.NoError(t, err)
 		rotation := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), completionPersistenceValidator{}, eventtest.NewProducer(nil), credentialService)
-		hook, err := rotation.GetPipelineTrigger(t.Context(), org, project, environment, "hook")
-		require.NoError(t, err)
-		tag := pipelinetriggersvc.WebhookSecretRotationETag(hook)
-		require.NotEmpty(t, tag)
-		secret, err := rotation.RotatePipelineWebhookSecret(t.Context(), org, project, environment, "hook", actor, &tag)
-		require.NoError(t, err)
-		require.Equal(t, 1, secret.KeyVersion)
-		require.NotEmpty(t, secret.Value)
-		replayed, err := rotation.RotatePipelineWebhookSecret(t.Context(), org, project, environment, "hook", actor, &tag)
-		require.ErrorIs(t, err, pipelinetriggersvc.ErrWebhookSecretRotationChanged)
-		require.Empty(t, replayed)
+		for version := 1; version <= 2; version++ {
+			hook, err := rotation.GetPipelineTrigger(t.Context(), org, project, environment, "hook")
+			require.NoError(t, err)
+			tag := pipelinetriggersvc.WebhookSecretRotationETag(hook)
+			require.NotEmpty(t, tag)
+			losing := postgres.WithTransactionChecks(t.Context())
+			postgres.AddTransactionCheck(losing, func(ctx context.Context, tx postgres.DBTX) error {
+				// Pin the old snapshot before the second confirmation commits.
+				var versions int
+				err := tx.QueryRow(ctx, `SELECT count(*) FROM pipeline_webhook_secret_versions v
+					JOIN pipeline_triggers t ON t.id=v.pipeline_trigger_id WHERE t.project_environment_id=$1 AND t.slug='hook'`, env).Scan(&versions)
+				require.NoError(t, err)
+				require.Equal(t, version-1, versions)
+				winner, err := rotation.RotatePipelineWebhookSecret(t.Context(), org, project, environment, "hook", actor, &tag)
+				require.NoError(t, err)
+				require.Equal(t, version, winner.KeyVersion)
+				require.NotEmpty(t, winner.Value)
+				return nil
+			})
+			concurrent, err := rotation.RotatePipelineWebhookSecret(losing, org, project, environment, "hook", actor, &tag)
+			require.ErrorIs(t, err, pipelinetriggersvc.ErrWebhookSecretRotationChanged)
+			var conflict *pgconn.PgError
+			require.ErrorAs(t, err, &conflict)
+			require.Contains(t, []string{"23505", "40001"}, conflict.Code)
+			require.Empty(t, concurrent)
+
+			replayed, err := rotation.RotatePipelineWebhookSecret(t.Context(), org, project, environment, "hook", actor, &tag)
+			require.ErrorIs(t, err, pipelinetriggersvc.ErrWebhookSecretRotationChanged)
+			require.Empty(t, replayed)
+			hook, err = rotation.GetPipelineTrigger(t.Context(), org, project, environment, "hook")
+			require.NoError(t, err)
+			require.Equal(t, []int{version}, hook.WebhookConfig.EnabledKeyVersions)
+		}
 	})
 	const insertClosedRun = `INSERT INTO pipeline_runs(project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_slug,timeline,source_type,source_root_run_slug,ended_at)
             SELECT project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,pipeline_slug,$2,source_environment_slug,'succeeded',0,'fetch','{}','manual',$2,NOW() FROM pipeline_runs WHERE project_environment_id=$1 AND run_slug='template'`

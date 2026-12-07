@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelineruntimevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelineschedule "github.com/Braidplane/braidplane-core/pkg/pipeline/schedule"
@@ -698,6 +700,11 @@ func (s *service) RotatePipelineWebhookSecret(ctx context.Context, orgSlug, proj
 		return nil
 	})
 	if err != nil {
+		var conflict *pgconn.PgError
+		if expectedETag != nil && (postgres.IsUniqueViolation(err, "uq_pipeline_webhook_secret_versions_trigger_version") ||
+			xerror.As(err, &conflict) && conflict.Code == "40001") {
+			return model.PipelineWebhookSecret{}, ErrWebhookSecretRotationChanged.With(err)
+		}
 		return model.PipelineWebhookSecret{}, err
 	}
 	return result, nil

@@ -5436,7 +5436,6 @@
       "id": "preparePipelineWebhookSecretRotation",
       "status": "tool",
       "effects": "returns a first-party review link for the selected webhook trigger",
-      "sensitiveChannel": "returns an authority-free first-party rotation review link",
       "acceptance": "exact trigger update and deployed pipeline execute scope with independent browser confirmation",
       "tool": "prepare_pipeline_webhook_secret_rotation",
       "policy": {

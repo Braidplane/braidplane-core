@@ -224,7 +224,7 @@ patchUsersProfile,partial_tool,,updates the consenting user’s ordinary profile
 prepareDataSourceSetup,tool,,,,
 prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 prepareEnvironmentSecret,tool,,,,
-preparePipelineWebhookSecretRotation,tool,,,returns an authority-free first-party rotation review link,
+preparePipelineWebhookSecretRotation,tool,,returns a link to first-party rotation review,,
 prepareStoredDataSourceConnectionTest,tool,,,,
 previewODCSRevisionImpact,tool,,,,
 previewPipelineDeployment,tool,,,,

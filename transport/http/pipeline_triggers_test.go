@@ -725,6 +725,9 @@ func TestCompletionTriggerRevocationOnlyRequiresTriggerManagement(t *testing.T) 
 }
 
 func storedWebhookTrigger(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*model.PipelineTrigger, error) {
-	return &model.PipelineTrigger{PipelineSlug: "customer-sync", Type: model.PipelineTriggerTypeWebhook,
-		WebhookConfig: &model.PipelineTriggerWebhookConfig{ReceiverID: "test-receiver"}}, nil
+	return &model.PipelineTrigger{
+		PipelineSlug:  "customer-sync",
+		Type:          model.PipelineTriggerTypeWebhook,
+		WebhookConfig: &model.PipelineTriggerWebhookConfig{ReceiverID: "test-receiver"},
+	}, nil
 }

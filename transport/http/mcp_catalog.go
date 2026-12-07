@@ -332,8 +332,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	if inbound != nil {
-		// The SDK detaches the legacy request context from inbound cancellation.
-		defer context.AfterFunc(inbound, cancel)() //nolint:contextcheck // Observe the bounded inbound context stored before SDK dispatch.
+		//nolint:contextcheck // The legacy SDK detaches the request context from inbound cancellation.
+		defer context.AfterFunc(inbound, cancel)()
 	}
 	if s.authorizationService == nil {
 		return mcpToolError(apierror.CodeInternalServerError, "Authorization is unavailable")
