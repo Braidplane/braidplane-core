@@ -163,15 +163,17 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 `)
 	require.NoError(t, err)
 	const (
-		issuer      = "https://issuer.example.test/oauth"
-		resource    = "https://api.example.test/mcp"
-		clientID    = "console"
-		redirect    = "https://client.example.test/callback"
-		verifier    = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
-		first       = "/organizations/first"
-		second      = "/organizations/second"
-		projectPath = "/projects/visible"
-		nativeKey   = "synthetic-native-api-key"
+		issuer                       = "https://issuer.example.test/oauth"
+		resource                     = "https://api.example.test/mcp"
+		clientID                     = "console"
+		redirect                     = "https://client.example.test/callback"
+		verifier                     = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+		first                        = "/organizations/first"
+		second                       = "/organizations/second"
+		projectPath                  = "/projects/visible"
+		nativeKey                    = "synthetic-native-api-key"
+		nativeProfileToken           = "synthetic-native-profile-token"
+		profileSubject     slug.Slug = "profile-recipient"
 	)
 	txm := postgres.NewTransactionManager(db)
 	deployment, err := mcpauthsvc.New(issuer, resource, []mcpauthsvc.Client{{ID: clientID, Name: "Console", RedirectURIs: []string{redirect}}})
@@ -192,7 +194,10 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 				"List pending invitations addressed to your verified email",
 				"List the organizations you belong to",
 			}, prompt.ReadOperations)
-			require.Equal(t, []string{"Decline pending invitations addressed to your verified email"}, prompt.ChangeOperations)
+			require.ElementsMatch(t, []string{
+				"Decline pending invitations addressed to your verified email",
+				"Edit your profile details",
+			}, prompt.ChangeOperations)
 		} else {
 			require.Subset(t, prompt.ReadOperations, []string{
 				"List data contracts in a project",
@@ -389,6 +394,10 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 				reqctx.SetAPIKeyPrincipal(c, reqctx.APIKeyPrincipal{Slug: "worker", OrgSlug: "first", Role: "visitor"})
 				return next(c)
 			}
+			if c.Get(fiber.HeaderAuthorization) == "Bearer "+nativeProfileToken {
+				reqctx.SetUserPrincipal(c, reqctx.UserPrincipal{Slug: profileSubject, Source: reqctx.UserPrincipalSourcePersonalAccessToken})
+				return next(c)
+			}
 			return authenticate(c, next)
 		}},
 	})
@@ -561,6 +570,68 @@ DELETE FROM users WHERE id=6211;`)
 		require.Equal(t, 2, declined)
 		require.Zero(t, memberships)
 		require.Equal(t, []model.EventActor{model.UserEventActor("invitation-recipient"), model.UserEventActor("invitation-recipient")}, invitationAudit.actors[auditStart:])
+	})
+	t.Run("account change consent updates profile details without changing MFA", func(t *testing.T) {
+		_, err := db.Exec(t.Context(), `INSERT INTO users (id,slug,email,role,verified_at,mfa_email_enabled)
+VALUES (6221,$1,'profile-recipient@example.test','user',now(),true)`, profileSubject)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM users WHERE id=6221`)
+			require.NoError(t, err)
+		})
+		writer := issueBrowserToken(t, profileSubject, "", mcpauthsvc.ConsentReadWrite).AccessToken
+		reader := issueBrowserToken(t, profileSubject, "", mcpauthsvc.ConsentReadOnly).AccessToken
+		previous := issueBrowserToken(t, profileSubject, "", mcpauthsvc.ConsentReadWrite).AccessToken
+		_, err = db.Exec(t.Context(), `UPDATE mcp_oauth_grants SET operation_scope_keys = array_remove(operation_scope_keys,$1)
+WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$2)`,
+			authorization.DelegationScopeKey(authorization.SourceDelegatedAccount, "patchUsersProfile"), oauthflow.HashState(previous))
+		require.NoError(t, err)
+		const (
+			tool        = "update_user_profile"
+			path        = "/users/profile"
+			update      = `{"full_name":"Synthetic Display Name","locale":"pl-PL","avatar_url":"https://avatar.example.test/photo.png","phone_number":"+48123123123","job_title":"Operator","timezone":"Europe/Warsaw"}`
+			clearFields = `{"avatar_url":"","phone_number":"","job_title":"","timezone":""}`
+		)
+		nativeUpdate := request(t, http.MethodPatch, path, nativeProfileToken, update, http.StatusOK)
+		nativeClear := request(t, http.MethodPatch, path, nativeProfileToken, clearFields, http.StatusOK)
+		request(t, http.MethodPatch, path, nativeProfileToken, `{"mfa_email_enabled":false}`, http.StatusForbidden)
+		for _, version := range []string{"2026-07-28", "2025-11-25"} {
+			call := newMCPFixtureCallForVersion(t, server, tokens, version)
+			for _, token := range []string{reader, previous, userToken, machineToken} {
+				requireMCPErrorCode(t, call(token, tool, `{"body":`+update+`}`, http.StatusOK), "AUTH_FORBIDDEN")
+			}
+			for _, body := range []string{`{"mfa_email_enabled":false}`, `{"slug":"member","full_name":"Other"}`, `{"avatar_url":"relative.png"}`, `{"avatar_url":"http://[fe80::1%25utun0]/avatar.png"}`, `{}`} {
+				requireMCPErrorCode(t, call(writer, tool, `{"body":`+body+`}`, http.StatusOK), "VALIDATION_FAILED")
+			}
+			unchanged := mcpStructuredResult(t, call(writer, "get_user_profile", `{}`, http.StatusOK))
+			require.NotContains(t, unchanged, "avatar_url")
+			mcpUpdate := mcpStructuredResult(t, call(writer, tool, `{"body":`+update+`}`, http.StatusOK))
+			mcpClear := mcpStructuredResult(t, call(writer, tool, `{"body":`+clearFields+`}`, http.StatusOK))
+			for _, result := range []struct{ native, delegated string }{{nativeUpdate, mcpUpdate}, {nativeClear, mcpClear}} {
+				var want, got api.User
+				require.NoError(t, json.Unmarshal([]byte(result.native), &want))
+				require.NoError(t, json.Unmarshal([]byte(result.delegated), &got))
+				want.AuthenticationVersion, want.UpdatedAt = got.AuthenticationVersion, got.UpdatedAt
+				require.Equal(t, want, got)
+				require.Equal(t, profileSubject.String(), got.Slug)
+				require.Equal(t, "pl", got.Locale)
+				require.True(t, got.MfaEmailEnabled)
+				require.NotContains(t, result.delegated, "authentication_version")
+			}
+			require.NotContains(t, mcpClear, "avatar_url")
+
+			// A native or older profile can already have an address with a zone identifier.
+			const legacyAvatar = "http://[fe80::1%25utun0]/avatar.png"
+			_, err := db.Exec(t.Context(), `UPDATE users SET avatar_url=$1 WHERE id=6221`, legacyAvatar)
+			require.NoError(t, err)
+			legacyUpdate := mcpStructuredResult(t, call(writer, tool, `{"body":{"job_title":"Compatibility fixture"}}`, http.StatusOK))
+			require.Contains(t, legacyUpdate, legacyAvatar)
+			require.Contains(t, legacyUpdate, `"job_title":"Compatibility fixture"`)
+			legacyRead := mcpStructuredResult(t, call(writer, "get_user_profile", `{}`, http.StatusOK))
+			require.Contains(t, legacyRead, legacyAvatar)
+			legacyClear := mcpStructuredResult(t, call(writer, tool, `{"body":{"avatar_url":""}}`, http.StatusOK))
+			require.NotContains(t, legacyClear, "avatar_url")
+		}
 	})
 	t.Run("account organization listing follows present membership and pagination", func(t *testing.T) {
 		_, err := db.Exec(t.Context(), `

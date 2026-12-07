@@ -20925,9 +20925,17 @@
         "minProperties": 1,
         "properties": {
           "avatar_url": {
+            "anyOf": [
+              {
+                "format": "uri"
+              },
+              {
+                "maxLength": 0
+              }
+            ],
             "description": "",
-            "format": "uri",
-            "type": "string"
+            "type": "string",
+            "x-go-type": "string"
           },
           "full_name": {
             "$ref": "#/components/schemas/AccountFullName"
@@ -21032,7 +21040,6 @@
           },
           "avatar_url": {
             "description": "",
-            "format": "uri",
             "type": "string"
           },
           "created_at": {
@@ -34484,7 +34491,34 @@
             },
             "description": ""
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
           "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
             "description": ""
           }
         }

@@ -218,7 +218,7 @@ listRoleGrants,tool,,,,
 listRolePermissionCatalog,tool,,read,,
 listRoles,tool,,,,
 listSecurityAuditEvents,tool,,read,,
-patchUsersProfile,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+patchUsersProfile,partial_tool,,updates the consenting user’s ordinary profile details,recent first-party browser sign-in for changes to MFA,Changing email MFA requires a recently authenticated Core browser session
 prepareDataSourceSetup,tool,,,,
 prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 prepareEnvironmentSecret,tool,,,,
