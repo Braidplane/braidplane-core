@@ -100,7 +100,7 @@ deleteEnvironmentSecret,DELETE,/organizations/:slug/environments/:environment_sl
 getEnvironmentSecret,GET,/organizations/:slug/environments/:environment_slug/secrets/:environment_secret_key,tenant,"session, PAT, API key, delegated user, delegated machine",environments:read,,environments:read=environment_secrets
 upsertEnvironmentSecret,PUT,/organizations/:slug/environments/:environment_slug/secrets/:environment_secret_key,tenant,"session, PAT, API key",environments:update,,environments:update=environment_secrets_upsert
 listEvents,GET,/organizations/:slug/events,tenant,"session, PAT, API key, delegated user, delegated machine",events:read,Delegated reads expose typed event fields,events:read=organization
-disconnectOrganizationGitHubAppConnection,DELETE,/organizations/:slug/github-app-connection,tenant,session,organizations:update,,organizations:update=organization
+disconnectOrganizationGitHubAppConnection,DELETE,/organizations/:slug/github-app-connection,tenant,"session, delegated user",organizations:update,Disconnects the saved installation in Core without contacting GitHub,organizations:update=organization
 getOrganizationGitHubAppConnection,GET,/organizations/:slug/github-app-connection,tenant,"session, delegated user",organizations:read,Read the retained installation without contacting GitHub,organizations:read=organization
 authorizeOrganizationGitHubAppConnection,POST,/organizations/:slug/github-app-connection/authorize,tenant,session,organizations:update,,organizations:update=organization
 startOrganizationGitHubAppInstall,POST,/organizations/:slug/github-app-connection/install,tenant,session,organizations:update,,organizations:update=organization

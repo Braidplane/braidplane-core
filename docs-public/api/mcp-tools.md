@@ -1859,6 +1859,25 @@ REST responses
 - `200` Environment secret metadata
 - `404` Organization, environment, or environment secret not found
 
+## `disconnect_organization_github_app_connection`
+
+Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
+
+OpenAPI operation `disconnectOrganizationGitHubAppConnection` uses `DELETE /organizations/{slug}/github-app-connection`.
+
+REST responses
+
+- `204` Connection revoked in Braidplane
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization or active GitHub App connection not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `get_organization_github_app_connection`
 
 Requires organization read access. Returns the saved installation and repository bindings without contacting GitHub. An empty object means the organization has no saved connection.

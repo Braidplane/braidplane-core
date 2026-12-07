@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -19,6 +20,15 @@ func (s *server) prepareMCPGetOrganizationGitHubAppConnection(_ json.RawMessage)
 				return connection, err
 			}
 			return struct{}{}, nil
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPDisconnectOrganizationGitHubAppConnection(_ json.RawMessage) (MCPInvocation, error) {
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceOrganizations,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return struct{}{}, s.githubAppService.Disconnect(ctx, org, reqctx.AuditActor(ctx))
 		},
 	}, nil
 }

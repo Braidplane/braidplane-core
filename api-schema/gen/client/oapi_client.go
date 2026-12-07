@@ -31578,6 +31578,8 @@ type ClientInterface interface {
 
 	// DisconnectOrganizationGitHubAppConnection Disconnect the managed GitHub App installation
 	//
+	// Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
+	//
 	// Corresponds with DELETE /organizations/{slug}/github-app-connection (the `DisconnectOrganizationGitHubAppConnection` operationId).
 	DisconnectOrganizationGitHubAppConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -35766,6 +35768,8 @@ func (c *Client) ListEvents(ctx context.Context, slug SlugParam, params *ListEve
 }
 
 // DisconnectOrganizationGitHubAppConnection Disconnect the managed GitHub App installation
+//
+// Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
 //
 // Corresponds with DELETE /organizations/{slug}/github-app-connection (the `DisconnectOrganizationGitHubAppConnection` operationId).
 func (c *Client) DisconnectOrganizationGitHubAppConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57280,6 +57284,8 @@ type ClientWithResponsesInterface interface {
 
 	// DisconnectOrganizationGitHubAppConnectionWithResponse Disconnect the managed GitHub App installation
 	//
+	// Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with DELETE /organizations/{slug}/github-app-connection (the `DisconnectOrganizationGitHubAppConnection` operationId).
@@ -77290,6 +77296,8 @@ func (c *ClientWithResponses) ListEventsWithResponse(ctx context.Context, slug S
 }
 
 // DisconnectOrganizationGitHubAppConnectionWithResponse Disconnect the managed GitHub App installation
+//
+// Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
 //
 // Returns a wrapper object for the known response body format(s).
 //
