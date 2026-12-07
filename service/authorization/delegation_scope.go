@@ -242,6 +242,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Delete non-secret runtime variable definitions"
 		case "listEnvironmentSecrets":
 			operation = "List environment secret names and descriptions"
+		case "prepareEnvironmentSecret":
+			operation = "Open a signed-in Core form for one authorized environment secret key"
 		case "getEnvironmentSecret":
 			operation = "View the name and description of an environment secret"
 		case "deleteEnvironmentSecret":

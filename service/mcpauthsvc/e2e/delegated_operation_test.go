@@ -437,6 +437,11 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	t.Run("MCP resource uses the same scoped authorization as REST", func(t *testing.T) {
 		checkMCPResource(t, server, tokens, userToken, machineToken, accountToken, nativeKey, machineTokens.RefreshToken, request)
 	})
+	t.Run("environment secret review keeps plaintext in first-party form", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkEnvironmentSecretReview(t, db, server, tokens, writer, machineToken, readOnly, request)
+	})
 	t.Run("account grant reads only the consenting user and pending invitations", func(t *testing.T) {
 		_, err := db.Exec(t.Context(), `
 INSERT INTO users (id,slug,email,role,verified_at)
