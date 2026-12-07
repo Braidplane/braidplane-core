@@ -10046,6 +10046,12 @@ type DataSourceConfig struct {
 	union json.RawMessage
 }
 
+// DataSourceConnectionTestReview defines model for DataSourceConnectionTestReview.
+type DataSourceConnectionTestReview struct {
+	// ReviewUrl First-party browser URL that requires its own signed-in session.
+	ReviewUrl string `json:"review_url"`
+}
+
 // DataSourceCredentials defines model for DataSourceCredentials.
 type DataSourceCredentials struct {
 	union json.RawMessage
@@ -30845,7 +30851,7 @@ type ClientInterface interface {
 
 	// TestAlertDestination Test an alert destination
 	//
-	// Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+	// Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic.
 	//
 	// Corresponds with POST /organizations/{slug}/alert-destinations/{alert_destination_slug}/test (the `TestAlertDestination` operationId).
 	TestAlertDestination(ctx context.Context, slug SlugParam, alertDestinationSlug AlertDestinationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31413,6 +31419,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding (the `GetSnowflakeOnboarding` operationId).
 	GetSnowflakeOnboarding(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PrepareStoredDataSourceConnectionTest Prepare a stored data source connection test
+	//
+	// Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/test-connection (the `PrepareStoredDataSourceConnectionTest` operationId).
+	PrepareStoredDataSourceConnectionTest(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// TestStoredDataSourceConnection Test stored data source connection
 	//
@@ -32326,7 +32339,7 @@ type ClientInterface interface {
 
 	// ExecutePipelineWithBody Start pipeline run
 	//
-	// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32335,7 +32348,7 @@ type ClientInterface interface {
 
 	// ExecutePipeline Start pipeline run
 	//
-	// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32561,7 +32574,7 @@ type ClientInterface interface {
 
 	// CreatePipelineProposalWithBody Propose a new Git-authored pipeline
 	//
-	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32570,7 +32583,7 @@ type ClientInterface interface {
 
 	// CreatePipelineProposal Propose a new Git-authored pipeline
 	//
-	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32707,7 +32720,7 @@ type ClientInterface interface {
 
 	// PublishPipelineDraftWithBody Propose pipeline draft
 	//
-	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32716,7 +32729,7 @@ type ClientInterface interface {
 
 	// PublishPipelineDraft Propose pipeline draft
 	//
-	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32725,7 +32738,7 @@ type ClientInterface interface {
 
 	// RefreshPipelineDraftProposal Refresh pipeline draft proposal
 	//
-	// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal (the `RefreshPipelineDraftProposal` operationId).
 	RefreshPipelineDraftProposal(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34093,7 +34106,7 @@ func (c *Client) UpdateAlertDestination(ctx context.Context, slug SlugParam, ale
 
 // TestAlertDestination Test an alert destination
 //
-// Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+// Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic.
 //
 // Corresponds with POST /organizations/{slug}/alert-destinations/{alert_destination_slug}/test (the `TestAlertDestination` operationId).
 func (c *Client) TestAlertDestination(ctx context.Context, slug SlugParam, alertDestinationSlug AlertDestinationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35382,6 +35395,23 @@ func (c *Client) GetCachedDataSourceSchemaPage(ctx context.Context, slug SlugPar
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding (the `GetSnowflakeOnboarding` operationId).
 func (c *Client) GetSnowflakeOnboarding(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetSnowflakeOnboardingRequest(c.Server, slug, dsSlug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrepareStoredDataSourceConnectionTest Prepare a stored data source connection test
+//
+// Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/test-connection (the `PrepareStoredDataSourceConnectionTest` operationId).
+func (c *Client) PrepareStoredDataSourceConnectionTest(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareStoredDataSourceConnectionTestRequest(c.Server, slug, dsSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -37474,7 +37504,7 @@ func (c *Client) DeployPipeline(ctx context.Context, slug SlugParam, projectSlug
 
 // ExecutePipelineWithBody Start pipeline run
 //
-// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37493,7 +37523,7 @@ func (c *Client) ExecutePipelineWithBody(ctx context.Context, slug SlugParam, pr
 
 // ExecutePipeline Start pipeline run
 //
-// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -37999,7 +38029,7 @@ func (c *Client) ListPipelineCreationProposals(ctx context.Context, slug SlugPar
 
 // CreatePipelineProposalWithBody Propose a new Git-authored pipeline
 //
-// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+// Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38018,7 +38048,7 @@ func (c *Client) CreatePipelineProposalWithBody(ctx context.Context, slug SlugPa
 
 // CreatePipelineProposal Propose a new Git-authored pipeline
 //
-// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+// Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -38325,7 +38355,7 @@ func (c *Client) SavePipelineDraft(ctx context.Context, slug SlugParam, projectS
 
 // PublishPipelineDraftWithBody Propose pipeline draft
 //
-// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38344,7 +38374,7 @@ func (c *Client) PublishPipelineDraftWithBody(ctx context.Context, slug SlugPara
 
 // PublishPipelineDraft Propose pipeline draft
 //
-// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -38363,7 +38393,7 @@ func (c *Client) PublishPipelineDraft(ctx context.Context, slug SlugParam, proje
 
 // RefreshPipelineDraftProposal Refresh pipeline draft proposal
 //
-// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 //
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal (the `RefreshPipelineDraftProposal` operationId).
 func (c *Client) RefreshPipelineDraftProposal(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -44764,6 +44794,47 @@ func NewGetSnowflakeOnboardingRequest(server string, slug SlugParam, dsSlug Data
 	}
 
 	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/snowflake-onboarding", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPrepareStoredDataSourceConnectionTestRequest constructs an http.Request for the PrepareStoredDataSourceConnectionTest method
+func NewPrepareStoredDataSourceConnectionTestRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "ds_slug", dsSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/test-connection", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -56364,7 +56435,7 @@ type ClientWithResponsesInterface interface {
 
 	// TestAlertDestinationWithResponse Test an alert destination
 	//
-	// Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+	// Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57018,6 +57089,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding (the `GetSnowflakeOnboarding` operationId).
 	GetSnowflakeOnboardingWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*GetSnowflakeOnboardingResponse, error)
+
+	// PrepareStoredDataSourceConnectionTestWithResponse Prepare a stored data source connection test
+	//
+	// Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/test-connection (the `PrepareStoredDataSourceConnectionTest` operationId).
+	PrepareStoredDataSourceConnectionTestWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareStoredDataSourceConnectionTestResponse, error)
 
 	// TestStoredDataSourceConnectionWithResponse Test stored data source connection
 	//
@@ -58053,7 +58133,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExecutePipelineWithBodyWithResponse Start pipeline run
 	//
-	// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58062,7 +58142,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExecutePipelineWithResponse Start pipeline run
 	//
-	// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58314,7 +58394,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePipelineProposalWithBodyWithResponse Propose a new Git-authored pipeline
 	//
-	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58323,7 +58403,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePipelineProposalWithResponse Propose a new Git-authored pipeline
 	//
-	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+	// Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58476,7 +58556,7 @@ type ClientWithResponsesInterface interface {
 
 	// PublishPipelineDraftWithBodyWithResponse Propose pipeline draft
 	//
-	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58485,7 +58565,7 @@ type ClientWithResponsesInterface interface {
 
 	// PublishPipelineDraftWithResponse Propose pipeline draft
 	//
-	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58494,7 +58574,7 @@ type ClientWithResponsesInterface interface {
 
 	// RefreshPipelineDraftProposalWithResponse Refresh pipeline draft proposal
 	//
-	// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -60539,10 +60619,16 @@ type TestAlertDestinationResponse struct {
 	JSON202 *AlertDestinationTestResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *ErrorResponse
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
 }
 
 // GetJSON202 returns the response for an HTTP 202 `application/json` response
@@ -60555,6 +60641,16 @@ func (r TestAlertDestinationResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
 }
 
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r TestAlertDestinationResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r TestAlertDestinationResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r TestAlertDestinationResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
@@ -60563,6 +60659,11 @@ func (r TestAlertDestinationResponse) GetJSON404() *ErrorResponse {
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
 func (r TestAlertDestinationResponse) GetJSON422() *ErrorResponse {
 	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r TestAlertDestinationResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
 }
 
 // GetBody returns the raw response body bytes
@@ -63976,6 +64077,82 @@ func (r GetSnowflakeOnboardingResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetSnowflakeOnboardingResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PrepareStoredDataSourceConnectionTestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataSourceConnectionTestReview
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrepareStoredDataSourceConnectionTestResponse) GetJSON200() *DataSourceConnectionTestReview {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PrepareStoredDataSourceConnectionTestResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r PrepareStoredDataSourceConnectionTestResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PrepareStoredDataSourceConnectionTestResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PrepareStoredDataSourceConnectionTestResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PrepareStoredDataSourceConnectionTestResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PrepareStoredDataSourceConnectionTestResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrepareStoredDataSourceConnectionTestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrepareStoredDataSourceConnectionTestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrepareStoredDataSourceConnectionTestResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -69521,6 +69698,11 @@ func (r DeployPipelineResponse) ContentType() string {
 	return ""
 }
 
+// ExecutePipelineResponse429Headers the declared response headers of an HTTP 429 response for ExecutePipeline
+type ExecutePipelineResponse429Headers struct {
+	RetryAfter *int
+}
+
 type ExecutePipelineResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -69528,14 +69710,20 @@ type ExecutePipelineResponse struct {
 	JSON202 *PipelineRunRecord
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ErrorResponse
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *ExecutePipelineResponse429Headers
 }
 
 // GetJSON202 returns the response for an HTTP 202 `application/json` response
@@ -69546,6 +69734,11 @@ func (r ExecutePipelineResponse) GetJSON202() *PipelineRunRecord {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ExecutePipelineResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ExecutePipelineResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -69561,6 +69754,11 @@ func (r ExecutePipelineResponse) GetJSON404() *ErrorResponse {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r ExecutePipelineResponse) GetJSON409() *ErrorResponse {
 	return r.JSON409
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ExecutePipelineResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -71047,6 +71245,11 @@ func (r ListPipelineCreationProposalsResponse) ContentType() string {
 	return ""
 }
 
+// CreatePipelineProposalResponse429Headers the declared response headers of an HTTP 429 response for CreatePipelineProposal
+type CreatePipelineProposalResponse429Headers struct {
+	RetryAfter *int
+}
+
 type CreatePipelineProposalResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -71054,10 +71257,16 @@ type CreatePipelineProposalResponse struct {
 	JSON200 *PipelineCreationProposal
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
+	// Headers429 the parsed response headers for an HTTP 429 response
+	Headers429 *CreatePipelineProposalResponse429Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -71070,6 +71279,11 @@ func (r CreatePipelineProposalResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
 }
 
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreatePipelineProposalResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
 func (r CreatePipelineProposalResponse) GetJSON403() *ErrorResponse {
 	return r.JSON403
@@ -71078,6 +71292,11 @@ func (r CreatePipelineProposalResponse) GetJSON403() *ErrorResponse {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r CreatePipelineProposalResponse) GetJSON409() *ErrorResponse {
 	return r.JSON409
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r CreatePipelineProposalResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
 }
 
 // GetBody returns the raw response body bytes
@@ -75392,7 +75611,7 @@ func (c *ClientWithResponses) UpdateAlertDestinationWithResponse(ctx context.Con
 
 // TestAlertDestinationWithResponse Test an alert destination
 //
-// Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+// Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76483,6 +76702,21 @@ func (c *ClientWithResponses) GetSnowflakeOnboardingWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseGetSnowflakeOnboardingResponse(rsp)
+}
+
+// PrepareStoredDataSourceConnectionTestWithResponse Prepare a stored data source connection test
+//
+// Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/test-connection (the `PrepareStoredDataSourceConnectionTest` operationId).
+func (c *ClientWithResponses) PrepareStoredDataSourceConnectionTestWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareStoredDataSourceConnectionTestResponse, error) {
+	rsp, err := c.PrepareStoredDataSourceConnectionTest(ctx, slug, dsSlug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareStoredDataSourceConnectionTestResponse(rsp)
 }
 
 // TestStoredDataSourceConnectionWithResponse Test stored data source connection
@@ -78221,7 +78455,7 @@ func (c *ClientWithResponses) DeployPipelineWithResponse(ctx context.Context, sl
 
 // ExecutePipelineWithBodyWithResponse Start pipeline run
 //
-// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78236,7 +78470,7 @@ func (c *ClientWithResponses) ExecutePipelineWithBodyWithResponse(ctx context.Co
 
 // ExecutePipelineWithResponse Start pipeline run
 //
-// Accepts a manual/API pipeline run for durable background execution and returns the persisted queued run record. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each worker attempt and result write rechecks the initiating grant and original access credential. Clients should poll the run detail endpoint, or use CLI watch, until the status reaches succeeded, failed, or canceled.
+// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78656,7 +78890,7 @@ func (c *ClientWithResponses) ListPipelineCreationProposalsWithResponse(ctx cont
 
 // CreatePipelineProposalWithBodyWithResponse Propose a new Git-authored pipeline
 //
-// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+// Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78671,7 +78905,7 @@ func (c *ClientWithResponses) CreatePipelineProposalWithBodyWithResponse(ctx con
 
 // CreatePipelineProposalWithResponse Propose a new Git-authored pipeline
 //
-// Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+// Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78926,7 +79160,7 @@ func (c *ClientWithResponses) SavePipelineDraftWithResponse(ctx context.Context,
 
 // PublishPipelineDraftWithBodyWithResponse Propose pipeline draft
 //
-// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78941,7 +79175,7 @@ func (c *ClientWithResponses) PublishPipelineDraftWithBodyWithResponse(ctx conte
 
 // PublishPipelineDraftWithResponse Propose pipeline draft
 //
-// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78956,7 +79190,7 @@ func (c *ClientWithResponses) PublishPipelineDraftWithResponse(ctx context.Conte
 
 // RefreshPipelineDraftProposalWithResponse Refresh pipeline draft proposal
 //
-// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -80986,6 +81220,20 @@ func ParseTestAlertDestinationResponse(rsp *http.Response) (*TestAlertDestinatio
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -80999,6 +81247,13 @@ func ParseTestAlertDestinationResponse(rsp *http.Response) (*TestAlertDestinatio
 			return nil, err
 		}
 		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
 
 	}
 
@@ -83582,6 +83837,67 @@ func ParseGetSnowflakeOnboardingResponse(rsp *http.Response) (*GetSnowflakeOnboa
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePrepareStoredDataSourceConnectionTestResponse parses an HTTP response from a PrepareStoredDataSourceConnectionTestWithResponse call
+func ParsePrepareStoredDataSourceConnectionTestResponse(rsp *http.Response) (*PrepareStoredDataSourceConnectionTestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrepareStoredDataSourceConnectionTestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataSourceConnectionTestReview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -87862,6 +88178,13 @@ func ParseExecutePipelineResponse(rsp *http.Response) (*ExecutePipelineResponse,
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -87883,6 +88206,13 @@ func ParseExecutePipelineResponse(rsp *http.Response) (*ExecutePipelineResponse,
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -87890,6 +88220,19 @@ func ParseExecutePipelineResponse(rsp *http.Response) (*ExecutePipelineResponse,
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers ExecutePipelineResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil
@@ -89133,6 +89476,13 @@ func ParseCreatePipelineProposalResponse(rsp *http.Response) (*CreatePipelinePro
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -89147,6 +89497,26 @@ func ParseCreatePipelineProposalResponse(rsp *http.Response) (*CreatePipelinePro
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 429:
+		var headers CreatePipelineProposalResponse429Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers429 = &headers
 	}
 
 	return response, nil

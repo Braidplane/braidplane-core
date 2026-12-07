@@ -4587,6 +4587,51 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
 
   /organizations/{slug}/data-sources/{ds_slug}/test-connection:
+    get:
+      summary: Prepare a stored data source connection test
+      description: Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+      tags: [data-sources]
+      operationId: prepareStoredDataSourceConnectionTest
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+      responses:
+        '200':
+          description: Safe review link for the selected data source
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataSourceConnectionTestReview'
+        '400':
+          description: Invalid data source or unavailable connector method
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Data source not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: The installation cannot provide first-party connection test review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     post:
       summary: Test stored data source connection
       description: Tests the persisted data source connection using stored configuration and encrypted credentials.
@@ -6281,7 +6326,7 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
     post:
       summary: Propose a new Git-authored pipeline
-      description: Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+      description: Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
       operationId: createPipelineProposal
       tags: [pipelines]
       parameters:
@@ -6305,6 +6350,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401':
+          description: A valid authenticated principal is required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '403':
           description: Permission or user principal required
           content:
@@ -6312,6 +6362,16 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '409':
           description: Existing pipeline or conflicting creation proposal
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+        '429':
+          description: Pipeline Git operation rate limit exceeded
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying
+              schema: { type: integer }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -7529,7 +7589,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:publish:
     post:
       summary: Propose pipeline draft
-      description: Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
       tags:
         - pipelines
       operationId: publishPipelineDraft
@@ -7580,7 +7640,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal:
     post:
       summary: Refresh pipeline draft proposal
-      description: Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
       tags:
         - pipelines
       operationId: refreshPipelineDraftProposal
@@ -8852,13 +8912,13 @@ paths:
     post:
       summary: Start pipeline run
       description: >
-        Accepts a manual/API pipeline run for durable background execution and
-        returns the persisted queued run record. Trusted adapters can pass a
-        scoped delegated user with change consent or a scoped delegated machine.
-        Each worker attempt and result write rechecks the initiating grant and
-        original access credential. Clients should poll the run
-        detail endpoint, or use CLI watch, until the status reaches succeeded,
-        failed, or canceled.
+        Accepts a pipeline run for durable background execution. Requires
+        pipelines:execute on the selected deployed pipeline and any required
+        protected-environment confirmation. Delegated users also need change
+        consent, and registered machines need an active grant. Each delegated
+        worker attempt and result write rechecks the initiating grant and
+        original access credential. Callers with pipelines:read on the run can
+        poll the run detail until it reaches a terminal state.
       tags:
         - pipelines
       operationId: executePipeline
@@ -8891,6 +8951,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: A valid authenticated principal is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -8905,6 +8971,17 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Pipeline execution is paused or the run slug already exists in the project environment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Pipeline run rate limit exceeded
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying
+              schema:
+                type: integer
           content:
             application/json:
               schema:
@@ -9851,7 +9928,14 @@ paths:
   /organizations/{slug}/alert-destinations/{alert_destination_slug}/test:
     post:
       summary: Test an alert destination
-      description: Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+      description: >-
+        Queues a test notification to the selected enabled alert destination.
+        Requires alert_destinations:update on that destination. Delegated users also
+        need change consent, and registered machines need an active grant.
+        For delegated tests, the worker rechecks the originating credential and
+        saved destination before delivery. The result confirms queue acceptance.
+        Test deliveries are ephemeral and create no retained notification or
+        delivery diagnostic.
       tags:
         - notifications
       operationId: testAlertDestination
@@ -9871,6 +9955,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Permission to test the selected alert destination is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or alert destination not found
           content:
@@ -9879,6 +9975,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
           description: Alert destination type does not support test delivery
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Test notification rate limit reached
           content:
             application/json:
               schema:
@@ -12891,6 +12993,19 @@ components:
         next_cursor: { type: string }
         prev_cursor: { type: string }
 
+    PipelineCreationMCPReceipt:
+      type: object
+      description: Identifies the retained creation proposal and its last recorded status after successful MCP submission.
+      additionalProperties: false
+      required: [creation_slug, project_slug, pipeline_slug, status]
+      properties:
+        creation_slug: { $ref: '#/components/schemas/Slug' }
+        project_slug: { $ref: '#/components/schemas/Slug' }
+        pipeline_slug: { $ref: '#/components/schemas/Slug' }
+        status:
+          type: string
+          enum: [publish_queued, proposal_open, branch_pushed, publish_failed]
+
     PipelineCreationProposal:
       type: object
       required: [slug, project_slug, pipeline_slug, initiating_member, source_path, spec_hash, spec, status]
@@ -13548,6 +13663,16 @@ components:
         - description
         - created_at
         - updated_at
+
+    DataSourceConnectionTestReview:
+      type: object
+      additionalProperties: false
+      properties:
+        review_url:
+          type: string
+          format: uri
+          description: First-party browser URL that requires its own signed-in session.
+      required: [review_url]
 
     DataSourceSetup:
       type: object
@@ -18532,6 +18657,20 @@ components:
           type: string
           pattern: '^[0-9a-f]{64}$'
           description: Hash of the saved draft specification.
+
+    PipelineDraftProposalReceipt:
+      type: object
+      description: Identifies the member draft for an accepted proposal publication or refresh.
+      additionalProperties: false
+      required: [project_slug, pipeline_slug, status]
+      properties:
+        project_slug:
+          $ref: '#/components/schemas/Slug'
+        pipeline_slug:
+          $ref: '#/components/schemas/Slug'
+        status:
+          type: string
+          enum: [queued]
 
     PublishPipelineDraftRequest:
       type: object
@@ -24916,6 +25055,26 @@ components:
         - queue
         - state
 
+    AlertDestinationTestMCPReceipt:
+      type: object
+      description: Bounded acknowledgement of an alert destination test accepted for asynchronous delivery.
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [accepted]
+        destination_slug:
+          $ref: '#/components/schemas/Slug'
+        destination_type:
+          $ref: '#/components/schemas/AlertDestinationType'
+        recipient_count:
+          type: integer
+          minimum: 1
+        diagnostics_persisted:
+          type: boolean
+          description: The ephemeral test creates no notification record or alert delivery attempt.
+      required: [status, destination_slug, destination_type, recipient_count, diagnostics_persisted]
+
     AlertDestinationTestResponse:
       type: object
       description: Result returned after an alert destination test is accepted for asynchronous delivery.
@@ -25424,6 +25583,24 @@ components:
             limit: 50
       required:
         - parameters
+
+    PipelineRunStartReceipt:
+      type: object
+      description: Identifies one pipeline run accepted for execution.
+      additionalProperties: false
+      required: [project_slug, environment_slug, pipeline_slug, run_slug, status]
+      properties:
+        project_slug:
+          $ref: '#/components/schemas/Slug'
+        environment_slug:
+          $ref: '#/components/schemas/Slug'
+        pipeline_slug:
+          $ref: '#/components/schemas/Slug'
+        run_slug:
+          $ref: '#/components/schemas/Slug'
+        status:
+          type: string
+          enum: [accepted]
 
     ExecutePipelineRequest:
       type: object

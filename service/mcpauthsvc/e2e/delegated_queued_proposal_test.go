@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -25,6 +26,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/worker/consumer"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
 type draftProposalExecutor struct {
@@ -46,9 +48,13 @@ func checkQueuedDraftProposal(t *testing.T, db *pgxpool.Pool, lifecycle *pipelin
 	issueToken func(*testing.T, slug.Slug, mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair, machineToken string,
 	rotate func(*testing.T, string) string,
 	publishNative func(*testing.T),
+	server *transport.Server, tokens *mcpauthsvc.TokenService,
 ) {
 	t.Helper()
 	const path = "/organizations/first/projects/visible/pipelines/queued-proposal/draft:publish"
+	const publishArgs = `{"path":{"project_slug":"visible","pipeline_slug":"queued-proposal"},"body":{}}`
+	const refreshArgs = `{"path":{"project_slug":"visible","pipeline_slug":"queued-proposal"}}`
+	const receipt = `{"project_slug":"visible","pipeline_slug":"queued-proposal","status":"queued"}`
 	const roleID = 941
 	exec := func(t *testing.T, query string, args ...any) {
 		t.Helper()
@@ -95,11 +101,20 @@ INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipeline
 	request(t, http.MethodPost, path, reader, "{}", http.StatusForbidden)
 	request(t, http.MethodPost, path, machineToken, "{}", http.StatusForbidden)
 	request(t, http.MethodPost, strings.Replace(path, "/first/", "/second/", 1), writer, "{}", http.StatusUnauthorized)
-	readDraftJob := func(t *testing.T, token, wantQueue string) *river.Job[jobs.PipelineGitPublishProposalArgs] {
+	call := newMCPFixtureCall(t, server, tokens)
+	for _, token := range []string{reader, machineToken} {
+		requireMCPErrorCode(t, call(token, "publish_pipeline_draft", publishArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, call(token, "refresh_pipeline_draft_proposal", refreshArgs, http.StatusOK), "AUTH_FORBIDDEN")
+	}
+	readDraftJob := func(t *testing.T, token, wantQueue string, useMCP bool) *river.Job[jobs.PipelineGitPublishProposalArgs] {
 		t.Helper()
-		if token == "" {
+		switch {
+		case token == "":
 			publishNative(t)
-		} else {
+		case useMCP:
+			call := newMCPFixtureCall(t, server, tokens)
+			require.JSONEq(t, receipt, mcpStructuredResult(t, call(token, "publish_pipeline_draft", publishArgs, http.StatusOK)))
+		default:
 			require.Contains(t, request(t, http.MethodPost, path, token, "{}", http.StatusOK), "publish_queued")
 		}
 		job := &river.Job[jobs.PipelineGitPublishProposalArgs]{JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 3}}
@@ -126,7 +141,7 @@ INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipeline
 	}
 	enqueueDraft := func(t *testing.T, token string) *river.Job[jobs.PipelineGitPublishProposalArgs] {
 		t.Helper()
-		return readDraftJob(t, token, jobs.DelegatedPipelineGitQueue)
+		return readDraftJob(t, token, jobs.DelegatedPipelineGitQueue, false)
 	}
 
 	for _, tc := range []struct {
@@ -176,7 +191,7 @@ INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipeline
 			seedDraft(t)
 			pair := issueToken(t, "first", mcpauthsvc.ConsentReadWrite)
 			token := pair.AccessToken
-			job := enqueueDraft(t, token)
+			job := readDraftJob(t, token, jobs.DelegatedPipelineGitQueue, tc.name == "authorized")
 			if tc.boundary == "allowed" {
 				require.Equal(t, job.ID, enqueueDraft(t, token).ID)
 				request(t, http.MethodPost, path, writer, "{}", http.StatusForbidden)
@@ -285,7 +300,12 @@ INSERT INTO permissions (resource,action) VALUES ('pipelines','read'),('pipeline
             draft_state='proposal_open' WHERE organization_id=10 AND pipeline_slug='queued-proposal'`)
 		for _, change := range []string{"", "expired", "repository changed at claim", "repository changed before publication"} {
 			token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
-			request(t, http.MethodPost, strings.Replace(path, "draft:publish", "draft:refresh-proposal", 1), token, "", http.StatusOK)
+			if change == "" {
+				legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+				require.JSONEq(t, receipt, mcpStructuredResult(t, legacy(token, "refresh_pipeline_draft_proposal", refreshArgs, http.StatusOK)))
+			} else {
+				request(t, http.MethodPost, strings.Replace(path, "draft:publish", "draft:refresh-proposal", 1), token, "", http.StatusOK)
+			}
 			job := &river.Job[jobs.PipelineGitRefreshProposalArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
 			require.NoError(t, db.QueryRow(t.Context(), `
 				SELECT j.id,j.args,j.queue FROM river_job j JOIN pipeline_drafts d ON j.args->>'refresh_attempt_id'=d.refresh_attempt_id
@@ -378,7 +398,36 @@ VALUES (10,19,941,'resource','projects',11);
 			t.Helper()
 			token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 			body := `{"metadata":{"slug":"` + name + `","name":"Synthetic proposal"},"steps":[{"kind":"query","slug":"read","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
-			require.Contains(t, request(t, http.MethodPost, creationPath, token, body, http.StatusOK), "publish_queued")
+			switch name {
+			case "creation-allowed", "creation-denied":
+				version := "2026-07-28"
+				if name == "creation-denied" {
+					version = "2025-11-25"
+				}
+				call := newMCPFixtureCallForVersion(t, server, tokens, version)
+				args := `{"path":{"project_slug":"visible"},"body":` + body + `}`
+				const tool = "create_pipeline_proposal"
+				reader := issueToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+				require.Contains(t, call(reader, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+				require.Contains(t, call(machineToken, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+				result := mcpStructuredResult(t, call(token, tool, args, http.StatusOK))
+				var receipt struct {
+					Creation string `json:"creation_slug"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(result), &receipt))
+				require.NotEmpty(t, receipt.Creation)
+				require.JSONEq(t, fmt.Sprintf(`{"creation_slug":%q,"project_slug":"visible","pipeline_slug":%q,"status":"publish_queued"}`, receipt.Creation, name), result)
+				getArgs := fmt.Sprintf(`{"path":{"project_slug":"visible","creation_slug":%q}}`, receipt.Creation)
+				require.Contains(t, call(token, "get_pipeline_creation_proposal", getArgs, http.StatusOK), "AUTH_FORBIDDEN")
+				exec(t, `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+SELECT 10,19,941,'resource','pipeline_creations',authorization_id
+FROM pipeline_creation_proposals WHERE organization_id=10 AND project_id=11 AND slug=$1`, receipt.Creation)
+				found := mcpStructuredResult(t, call(token, "get_pipeline_creation_proposal", getArgs, http.StatusOK))
+				require.Contains(t, found, "publish_queued")
+			default:
+				require.Contains(t, request(t, http.MethodPost, creationPath, token, body, http.StatusOK), "publish_queued")
+			}
 			job := &river.Job[jobs.PipelineGitPublishProposalArgs]{JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 3}}
 			require.NoError(t, db.QueryRow(t.Context(), `SELECT j.id,j.args,j.queue FROM river_job j
 				JOIN pipeline_creation_proposals p ON j.args->>'publish_attempt_id'=p.publish_attempt_id
@@ -526,7 +575,7 @@ VALUES (10,11,968,967,'organization_service','gitlab.com','36','42','967','36','
 					if !native {
 						token = issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 					}
-					return token, readDraftJob(t, token, jobs.GitLabProposalQueue)
+					return token, readDraftJob(t, token, jobs.GitLabProposalQueue, false)
 				},
 				func(t *testing.T, name string) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
 					return readCreationJob(t, name, jobs.GitLabProposalQueue)
@@ -537,7 +586,7 @@ VALUES (10,11,968,967,'organization_service','gitlab.com','36','42','967','36','
 				func(t *testing.T) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
 					seedDraft(t)
 					token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
-					return token, readDraftJob(t, token, jobs.DelegatedGitBranchProposalQueue)
+					return token, readDraftJob(t, token, jobs.DelegatedGitBranchProposalQueue, false)
 				},
 				func(t *testing.T, name string) (string, *river.Job[jobs.PipelineGitPublishProposalArgs]) {
 					return readCreationJob(t, name, jobs.DelegatedGitBranchProposalQueue)

@@ -16,6 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -24,6 +25,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/memberssvc"
+	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
@@ -482,6 +484,9 @@ func mcpNumbersWithinBounds(value any) bool {
 }
 
 func safeMCPToolError(err error) *mcp.CallToolResult {
+	if xerror.Is(err, connector.ErrConnectorUnavailable) {
+		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "The requested connector method is unavailable on this installation")
+	}
 	for _, reviewed := range []*xerror.Error{
 		proofreceiptsvc.ErrObservationAuditUnavailable,
 		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
@@ -494,6 +499,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		environmentssvc.ErrRuntimeVariableNotFound, environmentssvc.ErrEnvironmentSecretNotFound,
 		environmentssvc.ErrProtectionChangeForbidden, protectedenv.ErrConfirmationRequired, xerror.AlreadyExists(xerror.RuntimeVariable),
 		datasourcessvc.ErrDelegatedSchemaUnavailable,
+		notificationsvc.ErrDestinationDisabled, notificationsvc.ErrDestinationTestUnsupported,
 		errCachedSchemaCursor, errMCPAuditExportTooLarge,
 	} {
 		if xerror.Is(err, reviewed) {

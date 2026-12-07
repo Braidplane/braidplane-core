@@ -174,41 +174,22 @@ func QueuedCredentialRevision(ctx context.Context) (string, error) {
 
 // SaveQueuedDelegation saves the authorization beside the job in the enqueue transaction.
 func SaveQueuedDelegation(ctx context.Context, tx postgres.DBTX, jobID int64, input Input, request any, additional ...Input) error {
-	principal, matches := delegationMatchesInput(ctx, input)
-	binding, ok := ctx.Value(delegatedCredentialKey{}).(mcpauth.QueuedAuthorization)
-	if !matches || !ok || input.OrgSlug == nil || jobID <= 0 || binding.GrantID <= 0 {
+	if jobID <= 0 {
 		return ErrQueuedDelegationDenied
 	}
-	facts, err := authstore.Resolve(ctx, tx, *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
-	if err != nil {
-		return err
-	}
-	if !facts.Valid || facts.PrincipalID != principal.PrincipalID || facts.TargetID == "" || !permitsOperation(input, facts) {
-		return ErrQueuedDelegationDenied
-	}
-	allowed, err := evaluateTenant(ctx, input, facts)
-	if err != nil {
-		return err
-	}
-	if !allowed {
-		return ErrQueuedDelegationDenied
-	}
-	digest, err := queuedStoredRequestDigest(ctx, tx, request)
+	binding, err := resolveQueuedDelegation(ctx, tx, input)
 	if err != nil {
 		return err
 	}
 	binding.JobID = jobID
-	binding.PrincipalID = facts.PrincipalID
-	binding.OrganizationID = facts.OrganizationID
-	binding.TargetID = facts.TargetID
-	binding.ProjectID = facts.ProjectID
-	binding.EnvironmentID = facts.EnvironmentID
+	binding.RequestDigest, err = queuedStoredRequestDigest(ctx, tx, request)
+	if err != nil {
+		return err
+	}
 	binding.AdditionalTargetsDigest, err = queuedTargetsDigest(ctx, tx, input, binding.PrincipalID, additional)
 	if err != nil {
 		return err
 	}
-	binding.OperationScopeKey = delegatedScopeKeys[input.Source][input.Operation]
-	binding.RequestDigest = digest
 	if err := mcpauth.SaveQueuedAuthorization(ctx, tx, binding); !xerror.Is(err, mcpauth.ErrNotFound) {
 		return err
 	}
@@ -217,6 +198,55 @@ func SaveQueuedDelegation(ctx context.Context, tx postgres.DBTX, jobID int64, in
 		return ErrQueuedDelegationDenied
 	}
 	return err
+}
+
+// SaveFreshQueuedDelegations binds freshly enqueued jobs sharing one authorization target.
+func SaveFreshQueuedDelegations[T any](ctx context.Context, tx postgres.DBTX, jobIDs []int64, input Input, requests []T) error {
+	if len(jobIDs) == 0 || len(jobIDs) != len(requests) {
+		return ErrQueuedDelegationDenied
+	}
+	binding, err := resolveQueuedDelegation(ctx, tx, input)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(requests)
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	count, err := mcpauth.SaveFreshQueuedAuthorizations(ctx, tx, binding, jobIDs, raw)
+	if err == nil && count != int64(len(jobIDs)) {
+		return ErrQueuedDelegationDenied
+	}
+	return err
+}
+
+func resolveQueuedDelegation(ctx context.Context, tx postgres.DBTX, input Input) (mcpauth.QueuedAuthorization, error) {
+	principal, matches := delegationMatchesInput(ctx, input)
+	binding, ok := ctx.Value(delegatedCredentialKey{}).(mcpauth.QueuedAuthorization)
+	if !matches || !ok || input.OrgSlug == nil || binding.GrantID <= 0 {
+		return mcpauth.QueuedAuthorization{}, ErrQueuedDelegationDenied
+	}
+	facts, err := authstore.Resolve(ctx, tx, *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
+	if err != nil {
+		return mcpauth.QueuedAuthorization{}, err
+	}
+	if !facts.Valid || facts.PrincipalID != principal.PrincipalID || facts.TargetID == "" || !permitsOperation(input, facts) {
+		return mcpauth.QueuedAuthorization{}, ErrQueuedDelegationDenied
+	}
+	allowed, err := evaluateTenant(ctx, input, facts)
+	if err != nil {
+		return mcpauth.QueuedAuthorization{}, err
+	}
+	if !allowed {
+		return mcpauth.QueuedAuthorization{}, ErrQueuedDelegationDenied
+	}
+	binding.PrincipalID = facts.PrincipalID
+	binding.OrganizationID = facts.OrganizationID
+	binding.TargetID = facts.TargetID
+	binding.ProjectID = facts.ProjectID
+	binding.EnvironmentID = facts.EnvironmentID
+	binding.OperationScopeKey = delegatedScopeKeys[input.Source][input.Operation]
+	return binding, nil
 }
 
 // RunQueuedOperation verifies the current authorization in the same snapshot

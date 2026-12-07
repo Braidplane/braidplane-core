@@ -216,6 +216,43 @@ func (s *server) TestDataSourceConnection(c fiber.Ctx, slugParam api.SlugParam) 
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
+func (s *server) PrepareStoredDataSourceConnectionTest(c fiber.Ctx, slugParam api.SlugParam, dsSlugParam api.DataSourceSlugParam) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	org, ds, err := credentialOwnerSlugs(slugParam, dsSlugParam)
+	if err != nil {
+		return err
+	}
+	if err := s.canOrg(c, org, model.Update, model.ResourceDataSources); err != nil {
+		return err
+	}
+	review, err := s.dataSourceConnectionTestReview(c.Context(), org, ds)
+	if err != nil {
+		var apiErr *apierror.Error
+		if xerror.As(err, &apiErr) {
+			return apiErr
+		}
+		return mapServiceErrorContext(c.Context(), err)
+	}
+	return c.JSON(review)
+}
+
+func (s *server) dataSourceConnectionTestReview(ctx context.Context, org, ds slug.Slug) (api.DataSourceConnectionTestReview, error) {
+	authority, available := s.dataSourceSetupAuthority()
+	if !available {
+		return api.DataSourceConnectionTestReview{}, apierror.New(fiber.StatusServiceUnavailable, "CONNECTION_TEST_REVIEW_UNAVAILABLE", "The first-party connection test review is unavailable")
+	}
+	kind, method, err := datasourcessvc.LookupStoredConnectorMethod(ctx, s.datasourcesService, org, ds)
+	if err != nil {
+		return api.DataSourceConnectionTestReview{}, err
+	}
+	if err := s.connectorRegistry.Require(kind, method); err != nil {
+		return api.DataSourceConnectionTestReview{}, err
+	}
+	return api.DataSourceConnectionTestReview{
+		ReviewUrl: fmt.Sprintf("https://%s/orgs/%s/data-sources/%s/test-connection/review", authority, org, ds),
+	}, nil
+}
+
 // TestStoredDataSourceConnection tests persisted data source config and stored credentials.
 func (s *server) TestStoredDataSourceConnection(
 	c fiber.Ctx,

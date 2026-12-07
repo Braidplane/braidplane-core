@@ -70,6 +70,15 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 }
 
 func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, error) {
+	if tool.Operation == "executePipeline" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineRunStartReceipt")
+		contract.Description += " Pass a stable run_slug to recover its identity if the response is interrupted. With pipeline read permission, use read_run_progress or get_pipeline_run to follow the returned run."
+		return contract, err
+	}
 	if tool.Operation == "exportSecurityAuditEvents" {
 		contract, err := apischema.MCPTextOperationSchema(tool.Operation, tool.SuccessStatus, "text/csv", "csv", tool.Omissions...)
 		if err != nil {
@@ -81,6 +90,15 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 	if tool.Operation == "listProofConfigurations" {
 		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, mcpProofConfigurationsField)
 	}
+	if tool.Operation == "publishPipelineDraft" || tool.Operation == "refreshPipelineDraftProposal" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineDraftProposalReceipt")
+		contract.Description += " Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint."
+		return contract, err
+	}
 	if tool.Operation == "validatePipeline" {
 		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 		if err != nil {
@@ -88,6 +106,15 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 		}
 		contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineValidationMCPResult")
 		contract.Description += " Oversized results retain the validation verdict and any stored record identifiers, with details_truncated set. Use get_pipeline_validation_result or get_drift_impact_report to check the retained record when an identifier is present."
+		return contract, err
+	}
+	if tool.Operation == "testAlertDestination" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("AlertDestinationTestMCPReceipt")
+		contract.Description += " The MCP receipt includes the number of recipients without per-delivery job metadata."
 		return contract, err
 	}
 	if tool.Operation == "listNotificationConnections" {
@@ -103,6 +130,15 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 		}
 		contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineDraftSaveReceipt")
 		contract.Description += " The MCP tool returns the pipeline slug and draft hash. Use `get_pipeline_draft` to read the draft, or the authorized REST draft endpoint if the draft exceeds the MCP result limit. On `PIPELINE_DRAFT_CONFLICT`, read the current pipeline version, reapply your edits to its spec, and retry with that version's hash."
+		return contract, err
+	}
+	if tool.Operation == "createPipelineProposal" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineCreationMCPReceipt")
+		contract.Description += " With pipeline read permission, use get_pipeline_creation_proposal and the returned creation_slug to follow the saved proposal. Use the authorized REST detail endpoint if the full definition exceeds the MCP result limit."
 		return contract, err
 	}
 	if tool.Operation == "replayPipelineWebhookDelivery" {
@@ -128,6 +164,7 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_alert_destinations", "listAlertDestinations", "200", "lists authorized alert destinations", "organization scope and legacy configuration redaction", nil},
 	{"get_alert_destination", "getAlertDestination", "200", "reads one alert destination", "exact destination scope and legacy configuration redaction", nil},
+	{"test_alert_destination", "testAlertDestination", "202", "queues an ephemeral test notification to the selected saved destination", "exact destination update, shared organization rate limit and worker authorization", nil},
 	{"list_alert_policies", "listAlertPolicies", "200", "lists authorized alert policies", "organization scope and page parity", nil},
 	{"get_alert_policy", "getAlertPolicy", "200", "reads one alert policy", "exact policy scope", nil},
 	{"list_alert_policy_source_metadata", "listAlertPolicySourceMetadata", "200", "lists source selector metadata for alert policies", "independent event read scope for observed source references", nil},
@@ -169,6 +206,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		"get_project_repository_setup_attempt", "getProjectRepositorySetupAttempt", "200", "reads one retained repository setup attempt", "exact setup scope and redacted provider URLs",
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
 	},
+	{"create_pipeline_proposal", "createPipelineProposal", "200", "queues or resumes a proposal to create a Git-authored pipeline", "exact project scope, initiating user consent, original provider authority and bounded status receipt", nil},
 	{
 		"abandon_project_repository_setup", "abandonProjectRepositorySetup", "200", "archives an exact incomplete setup attempt and keeps existing repository resources", "organization, project and attempt update authority, preservation consent and redacted provider URLs",
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
@@ -201,6 +239,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline", "getPipeline", "200", "reads the authored pipeline and current member's own draft", "exact pipeline scope and draft isolation", nil},
 	{"get_pipeline_draft", "getPipelineDraft", "200", "reads the delegated member's draft for one pipeline", "draft owner scope and redacted provider diagnostics", nil},
 	{"delete_pipeline_draft", "deletePipelineDraft", "204", "discards the delegated member's draft for one pipeline", "exact pipeline update, change consent, owner isolation and mutation audit", nil},
+	{"publish_pipeline_draft", "publishPipelineDraft", "200", "queues Git publication for the caller's saved draft", "exact pipeline update and draft owner with rechecked delegated publication", nil},
+	{"refresh_pipeline_draft_proposal", "refreshPipelineDraftProposal", "200", "queues a status check for the proposal attached to the caller's saved draft", "exact draft owner, provider target and current originating grant", nil},
 	{"list_pipeline_versions", "listPipelineVersions", "200", "lists retained immutable versions of one pipeline", "exact pipeline scope and version identity parity", nil},
 	{"get_pipeline_version", "getPipelineVersion", "200", "reads a retained pipeline spec at an immutable version", "exact pipeline scope and spec parity", nil},
 	{"list_pipeline_deployments", "listPipelineDeployments", "200", "lists deployment pointers for one project environment", "environment scope and tenant isolation", nil},
@@ -223,6 +263,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"refresh_data_source_schema", "refreshDataSourceSchema", "202", "queues an authorized refresh for the selected saved source", "exact source write scope, shared organization rate limit and originating worker authority", nil},
 	{"get_cached_data_source_schema", "introspectDataSourceSchema", "200", "reads the stored schema without contacting a provider", "exact source scope and cache-only redaction parity", nil},
 	{"get_cached_data_source_schema_page", "getCachedDataSourceSchemaPage", "200", "reads a bounded fragment of the stored schema without contacting a provider", "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change", nil},
+	{"prepare_stored_data_source_connection_test", "prepareStoredDataSourceConnectionTest", "200", "opens browser review to test the selected saved connection", "exact source update, no provider contact before independent browser confirmation", nil},
 	{"get_data_source", "getDataSource", "200", "reads data source metadata and cache-only schema with delegated redaction. If schema_included is false, use get_cached_data_source_schema_page", "exact source scope, public field parity, and metadata returned for large cached schemas", nil},
 	{"get_environment", "getEnvironment", "200", "reads metadata for one organization environment", "resource scope and tenant isolation", nil},
 	{"get_environment_runtime_variable", "getEnvironmentRuntimeVariable", "200", "reads one non-secret runtime variable override", "resource scope and value parity", nil},
@@ -286,6 +327,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
 		[]apischema.MCPFieldOmission{{Component: "PipelineDeploymentPreviewRequest", Property: "resolution_digest", FromInput: true}},
 	},
+	{"execute_pipeline", "executePipeline", "202", "queues a manual run or backfill for the selected deployed pipeline", "exact deployed pipeline, protected environment and original worker authority", nil},
 	{
 		"read_run_progress", "getPipelineRunProgress", "200", "reads a retained page of attempt progress", "bounded polling for one authorized attempt",
 		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
@@ -309,6 +351,10 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	queryWritesAvailable := func() bool { return queriesAvailable() && s.admissionService != nil }
 	repositorySetupAvailable := func() bool { return s.repositorySetupService != nil }
 	pipelineCreationsAvailable := func() bool { return s.pipelineCreationsService != nil }
+	pipelineCreationQueueAvailable := func() bool {
+		_, available := s.pipelineCreationsService.(mcpPipelineCreationQueue)
+		return available && s.admissionService != nil
+	}
 	triggersAvailable := func() bool { return s.pipelineTriggersService != nil }
 	webhooksAvailable := func() bool { return s.pipelineWebhookService != nil }
 	pipelinesAvailable := func() bool { return s.pipelinesService != nil }
@@ -331,6 +377,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listProofConfigurations":             {s.prepareMCPListProofConfigurations, proofConfigurationAvailable},
 		"listAlertDestinations":               {s.prepareMCPListAlertDestinations, notificationsAvailable},
 		"getAlertDestination":                 {s.prepareMCPGetAlertDestination, notificationsAvailable},
+		"testAlertDestination":                {s.prepareMCPTestAlertDestination, notificationsWritable},
 		"listAlertPolicies":                   {s.prepareMCPListAlertPolicies, notificationsAvailable},
 		"getAlertPolicy":                      {s.prepareMCPGetAlertPolicy, notificationsAvailable},
 		"listAlertPolicySourceMetadata":       {s.prepareMCPListAlertPolicySourceMetadata, func() bool { return s.eventsService != nil }},
@@ -388,6 +435,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listPipelineValidationResults":      {s.prepareMCPListPipelineValidationResults, pipelinesAvailable},
 		"getPipelineValidationResult":        {s.prepareMCPGetPipelineValidationResult, pipelinesAvailable},
 		"listPipelineCreationProposals":      {s.prepareMCPListPipelineCreationProposals, pipelineCreationsAvailable},
+		"createPipelineProposal":             {s.prepareMCPCreatePipelineProposal, pipelineCreationQueueAvailable},
 		"getPipelineCreationProposal":        {s.prepareMCPGetPipelineCreationProposal, pipelineCreationsAvailable},
 		"listPipelines":                      {s.prepareMCPListPipelines, pipelinesAvailable},
 		"getProjectReadiness":                {s.prepareMCPReadiness, func() bool { return readinessAvailable() && s.projectsService != nil }},
@@ -395,6 +443,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getPipeline":                        {s.prepareMCPGetPipeline, pipelinesAvailable},
 		"getPipelineDraft":                   {s.prepareMCPGetPipelineDraft, pipelinesAvailable},
 		"deletePipelineDraft":                {s.prepareMCPDeletePipelineDraft, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
+		"publishPipelineDraft":               {s.prepareMCPPublishPipelineDraft, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
+		"refreshPipelineDraftProposal":       {s.prepareMCPRefreshPipelineDraftProposal, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"listPipelineVersions":               {s.prepareMCPListPipelineVersions, pipelinesAvailable},
 		"getPipelineVersion":                 {s.prepareMCPGetPipelineVersion, pipelinesAvailable},
 		"listPipelineDeployments":            {s.prepareMCPListPipelineDeployments, pipelinesAvailable},
@@ -433,6 +483,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listProjects":                       {s.prepareMCPListProjects, func() bool { return s.projectsService != nil }},
 		"previewPipelineDeployment":          {s.prepareMCPPreviewDeployment, func() bool { return s.pipelinesService != nil }},
 		"getPipelineRunProgress":             {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
+		"executePipeline":                    {s.prepareMCPExecutePipeline, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"getProofObservationPolicy":          {s.prepareMCPGetProofObservationPolicy, proofObservationsAvailable},
 		"getProofObservation":                {s.prepareMCPGetProofObservation, proofObservationsAvailable},
 		"compileObservedProofReceipt":        {s.prepareMCPCompileObservedProofReceipt, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
@@ -469,6 +520,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"compareRuntimeVariables":          {s.prepareMCPCompareRuntimeVariables, environmentsAvailable},
 		"upsertRuntimeVariableDefinition":  {s.prepareMCPUpsertRuntimeVariableDefinition, environmentsWritable},
 		"deleteRuntimeVariableDefinition":  {s.prepareMCPDeleteRuntimeVariableDefinition, environmentsWritable},
+
+		"prepareStoredDataSourceConnectionTest": {s.prepareMCPStoredDataSourceConnectionTest, func() bool { _, ok := s.dataSourceSetupAuthority(); return ok }},
 	}
 	contracts, err := PublicMCPToolContracts()
 	if err != nil {

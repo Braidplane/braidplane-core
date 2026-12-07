@@ -1077,6 +1077,64 @@ func (_d ServiceWithLogging) PublishDraft(ctx context.Context, orgSlug slug.Slug
 	return
 }
 
+// QueueDraftProposalRefresh implements Service.
+func (_d ServiceWithLogging) QueueDraftProposalRefresh(ctx context.Context, orgSlug slug.Slug, projectSlug slug.Slug, pipelineSlug slug.Slug, memberSlug slug.Slug, actor model.EventActor) (err error) {
+	_startedAt := time.Now()
+	_ctx := ctx
+	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
+		Layer:     "service",
+		Package:   "service/pipelinesvc",
+		Interface: "Service",
+		Method:    "QueueDraftProposalRefresh",
+	})
+	defer _span.End()
+	defer func() {
+		if err != nil {
+			tracing.RecordError(_span, err)
+		}
+		logging.LogMethodCompletion(_ctx, _d._logger, logging.MethodCompletion{
+			Layer:       "service",
+			Package:     "service/pipelinesvc",
+			Interface:   "Service",
+			Method:      "QueueDraftProposalRefresh",
+			StartedAt:   _startedAt,
+			CompletedAt: time.Now(),
+			Err:         err,
+		})
+	}()
+	err = _d._base.QueueDraftProposalRefresh(_ctx, orgSlug, projectSlug, pipelineSlug, memberSlug, actor)
+	return
+}
+
+// QueueDraftPublication implements Service.
+func (_d ServiceWithLogging) QueueDraftPublication(ctx context.Context, orgSlug slug.Slug, projectSlug slug.Slug, pipelineSlug slug.Slug, memberSlug slug.Slug, actor model.EventActor, expectedSpecHash *string, force bool) (err error) {
+	_startedAt := time.Now()
+	_ctx := ctx
+	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
+		Layer:     "service",
+		Package:   "service/pipelinesvc",
+		Interface: "Service",
+		Method:    "QueueDraftPublication",
+	})
+	defer _span.End()
+	defer func() {
+		if err != nil {
+			tracing.RecordError(_span, err)
+		}
+		logging.LogMethodCompletion(_ctx, _d._logger, logging.MethodCompletion{
+			Layer:       "service",
+			Package:     "service/pipelinesvc",
+			Interface:   "Service",
+			Method:      "QueueDraftPublication",
+			StartedAt:   _startedAt,
+			CompletedAt: time.Now(),
+			Err:         err,
+		})
+	}()
+	err = _d._base.QueueDraftPublication(_ctx, orgSlug, projectSlug, pipelineSlug, memberSlug, actor, expectedSpecHash, force)
+	return
+}
+
 // ReconcileInterruptedRuns implements Service.
 func (_d ServiceWithLogging) ReconcileInterruptedRuns(ctx context.Context, t1 time.Time) (err error) {
 	_startedAt := time.Now()

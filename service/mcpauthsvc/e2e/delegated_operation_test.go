@@ -62,6 +62,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/contractplansvc"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
@@ -248,6 +249,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	githubApps, err := githubappsvc.New(txm, githubapps.New(), githubReadProvider, eventtest.NewProducer(nil), "")
 	require.NoError(t, err)
 	var schemaIntrospection func(context.Context) (*sqlconnector.Schema, error)
+	var testDataSourceConnection func(context.Context) error
 	dataSources := sourceStack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{
 		SchemaImportProducer: schemaJobs,
 		GitHubApps:           githubApps,
@@ -255,6 +257,7 @@ WHERE credential_hash = ANY($1)`, []string{
 			if dsType == model.DataSourceTypePostgres && strings.Contains(string(config), "queued-schema.example.test") {
 				synthetic := testutil.NewFakeSQLConnector()
 				synthetic.IntrospectSchemaFn = schemaIntrospection
+				synthetic.TestConnectionFn = testDataSourceConnection
 				return synthetic, nil
 			}
 			return connector.NewConnector(ctx, dsType, config, credential)
@@ -306,7 +309,9 @@ WHERE credential_hash = ANY($1)`, []string{
 		}
 		notificationEvents = append(notificationEvents, lifecycleEvent{actor, record.Action})
 	})
-	notificationService := newNotificationCatalog(txm, enqueuer, slackTest.adapter, notificationAudit)
+	notificationBatchQueue, ok := enqueuer.(queue.BatchEnqueuer)
+	require.True(t, ok)
+	notificationService := newNotificationCatalog(txm, reversedNotificationQueue{notificationBatchQueue}, slackTest.adapter, notificationAudit)
 	eventsService := eventssvc.New(txm, events.New(), nil)
 	gitJobs, err := workerproducer.NewPipelineGitProducer(enqueuer)
 	require.NoError(t, err)
@@ -449,6 +454,71 @@ VALUES (10,19,NULL,6177,'organization','organizations',10),(10,NULL,15,6177,'org
 		server.WithConnectorRegistry(nil)
 		require.Contains(t, modern(writer, tool, "{}", http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
 		request(t, http.MethodGet, first+path, writer, "", http.StatusServiceUnavailable)
+	})
+	t.Run("first-party stored data source connection review", func(t *testing.T) {
+		const path = "/data-sources/stored-review-fixture/test-connection"
+		const tool = "prepare_stored_data_source_connection_test"
+		const args = `{"path":{"ds_slug":"stored-review-fixture"}}`
+		const want = `{"review_url":"https://api.example.test/orgs/first/data-sources/stored-review-fixture/test-connection/review"}`
+		configured, err := connector.NewRegistry([]string{"postgres"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(configured)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
+		tests := 0
+		testDataSourceConnection = func(context.Context) error {
+			tests++
+			return nil
+		}
+		t.Cleanup(func() { testDataSourceConnection = nil })
+		_, err = dataSources.Create(t.Context(), "first", model.SystemEventActor(), &datasourcessvc.CreateParams{
+			Name: "Stored review fixture", Slug: "stored-review-fixture", Type: model.DataSourceTypePostgres,
+			ConfigJSON:  json.RawMessage(`{"host":"queued-schema.example.test","port":5432,"database":"fixture","ssl_mode":"verify-full"}`),
+			Credentials: map[string]any{"username": "fixture", "password": "synthetic-stored-review"},
+		})
+		require.NoError(t, err)
+		tests = 0
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		requireMCPErrorCode(t, modern(writer, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		_, err = db.Exec(t.Context(), `
+INSERT INTO roles (id,organization_id,name,slug) VALUES (6178,10,'Connection tester','connection-tester');
+INSERT INTO permissions (resource,action) VALUES ('datasources','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 6178,id FROM permissions WHERE (resource,action)=('datasources','update');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,19,NULL,6178,'resource','datasources',id FROM data_sources WHERE organization_id=10 AND slug='stored-review-fixture'
+UNION ALL SELECT 10,NULL,15,6178,'resource','datasources',id FROM data_sources WHERE organization_id=10 AND slug='stored-review-fixture';
+`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `
+DELETE FROM authorization_scoped_grants WHERE role_id=6178;
+DELETE FROM roles WHERE id=6178;
+DELETE FROM river_job WHERE kind='data_source_schema_import' AND args->>'data_source_slug'='stored-review-fixture'
+    AND args->>'organization_slug'='first';
+DELETE FROM data_sources WHERE organization_id=10 AND slug='stored-review-fixture';`)
+			require.NoError(t, err)
+		})
+		for _, token := range []string{writer, machineToken} {
+			require.JSONEq(t, want, request(t, http.MethodGet, first+path, token, "", http.StatusOK))
+			require.JSONEq(t, want, mcpStructuredResult(t, modern(token, tool, args, http.StatusOK)))
+			require.JSONEq(t, want, mcpStructuredResult(t, legacy(token, tool, args, http.StatusOK)))
+			requireMCPErrorCode(t, modern(token, tool, `{"path":{"ds_slug":"warehouse"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+			request(t, http.MethodGet, second+path, token, "", http.StatusUnauthorized)
+			request(t, http.MethodPost, first+path, token, "", http.StatusForbidden)
+		}
+		requireMCPErrorCode(t, modern(reader, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		require.Zero(t, tests)
+		other, err := connector.NewRegistry([]string{"mysql"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(other)
+		requireMCPErrorCode(t, modern(writer, tool, args, http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+		request(t, http.MethodGet, first+path, writer, "", http.StatusBadRequest)
+		require.Zero(t, tests)
+		server.WithConnectorRegistry(configured)
+		request(t, http.MethodPost, first+path, nativeKey, "", http.StatusNoContent)
+		require.Equal(t, 1, tests)
 	})
 	t.Run("role inventory uses organization authority and live restore permission", func(t *testing.T) {
 		const rolesPath, grantsPath = first + "/roles", first + "/authorization/grants"
@@ -1913,7 +1983,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		}, func(t *testing.T) {
 			_, err := pipelineService.PublishDraft(t.Context(), "first", "visible", "queued-proposal", "member", model.UserEventActor("member"), nil, false)
 			require.NoError(t, err)
-		})
+		}, server, tokens)
 	})
 	t.Run("queued schema refresh", func(t *testing.T) {
 		grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
@@ -2255,7 +2325,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 			})
 	})
 	t.Run("queued manual pipeline run", func(t *testing.T) {
-		checkQueuedManualRun(t, db, pipelineService, dataSources, request, issueUserToken, &executePipelineQuery)
+		checkQueuedManualRun(t, db, pipelineService, dataSources, request, issueUserToken, &executePipelineQuery, server, tokens, machineToken)
 	})
 	t.Run("isolated manual connector provider calls", func(t *testing.T) {
 		checkIsolatedManualConnectorCalls(t, db, pipelineService, bindingService, sourceStack, request, issueUserToken, machineToken, &queuedConnectorExecutor)
@@ -2268,7 +2338,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		checkIsolatedPipelineSinks(t, db, pipelineService, sourceStack, dataSources, providerFixtures, request, issueUserToken, &queuedConnectorExecutor, &executePipelineQuery)
 	})
 	t.Run("queued alert destination tests", func(t *testing.T) {
-		checkQueuedAlertTests(t, db, notificationService, slackTest, request, issueUserToken, machineToken)
+		checkQueuedAlertTests(t, db, notificationService, slackTest, request, issueUserToken, machineToken, server, tokens)
 	})
 	t.Run("invitations and remote cleanup require native authority", func(t *testing.T) {
 		token := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken

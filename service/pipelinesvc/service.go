@@ -180,12 +180,14 @@ type Service interface {
 		expectedSpecHash *string,
 		force bool,
 	) (*PipelineDetail, error)
+	QueueDraftPublication(ctx context.Context, orgSlug, projectSlug, pipelineSlug, memberSlug slug.Slug, actor model.EventActor, expectedSpecHash *string, force bool) error
 	AuthorizeProposalPublish(ctx context.Context, args jobs.PipelineGitPublishProposalArgs) error
 	RefreshDraftProposal(
 		ctx context.Context,
 		orgSlug, projectSlug, pipelineSlug, memberSlug slug.Slug,
 		actor model.EventActor,
 	) (*PipelineDetail, error)
+	QueueDraftProposalRefresh(ctx context.Context, orgSlug, projectSlug, pipelineSlug, memberSlug slug.Slug, actor model.EventActor) error
 	DeleteDraft(
 		ctx context.Context,
 		orgSlug, projectSlug, pipelineSlug, memberSlug slug.Slug,
@@ -1836,10 +1838,17 @@ func (s *service) PublishDraft(
 	expectedSpecHash *string,
 	force bool,
 ) (*PipelineDetail, error) {
-	if err := authorizeProposalMember(memberSlug, actor); err != nil {
+	if err := s.QueueDraftPublication(ctx, orgSlug, projectSlug, pipelineSlug, memberSlug, actor, expectedSpecHash, force); err != nil {
 		return nil, err
 	}
-	if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	return s.Get(ctx, orgSlug, projectSlug, pipelineSlug, memberSlug)
+}
+
+func (s *service) QueueDraftPublication(ctx context.Context, orgSlug, projectSlug, pipelineSlug, memberSlug slug.Slug, actor model.EventActor, expectedSpecHash *string, force bool) error {
+	if err := authorizeProposalMember(memberSlug, actor); err != nil {
+		return err
+	}
+	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		backend, err := s.resolveProjectPipelineBackend(ctx, orgSlug, projectSlug)
 		if err != nil {
 			return err
@@ -1916,11 +1925,7 @@ func (s *service) PublishDraft(
 				"authority_source":    publishReq.Authority.AuthoritySource,
 			},
 		)
-	}); err != nil {
-		return nil, err
-	}
-
-	return s.Get(ctx, orgSlug, projectSlug, pipelineSlug, memberSlug)
+	})
 }
 
 // AuthorizeProposalPublish rechecks the exact member, repository, draft, and provider identity before mutation.
@@ -2030,7 +2035,14 @@ func (s *service) RefreshDraftProposal(
 	orgSlug, projectSlug, pipelineSlug, memberSlug slug.Slug,
 	actor model.EventActor,
 ) (*PipelineDetail, error) {
-	if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	if err := s.QueueDraftProposalRefresh(ctx, orgSlug, projectSlug, pipelineSlug, memberSlug, actor); err != nil {
+		return nil, err
+	}
+	return s.Get(ctx, orgSlug, projectSlug, pipelineSlug, memberSlug)
+}
+
+func (s *service) QueueDraftProposalRefresh(ctx context.Context, orgSlug, projectSlug, pipelineSlug, memberSlug slug.Slug, actor model.EventActor) error {
+	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		backend, err := s.resolveProjectPipelineBackend(ctx, orgSlug, projectSlug)
 		if err != nil {
 			return err
@@ -2080,10 +2092,7 @@ func (s *service) RefreshDraftProposal(
 		}
 		return s.recordPipelineEventWithMetadata(ctx, tx, orgSlug, projectSlug, actor, pipelineSlug,
 			model.EventActionUpdate, map[string]any{"mutation": "git_proposal_refresh_queued"})
-	}); err != nil {
-		return nil, err
-	}
-	return s.Get(ctx, orgSlug, projectSlug, pipelineSlug, memberSlug)
+	})
 }
 
 func (s *service) DeleteDraft(

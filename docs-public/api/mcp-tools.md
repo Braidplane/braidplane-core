@@ -72,6 +72,22 @@ REST responses
 - `200` Alert destination details
 - `404` Organization or alert destination not found
 
+## `test_alert_destination`
+
+Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic. The MCP receipt includes the number of recipients without per-delivery job metadata.
+
+OpenAPI operation `testAlertDestination` uses `POST /organizations/{slug}/alert-destinations/{alert_destination_slug}/test`.
+
+REST responses
+
+- `202` Alert destination test accepted for delivery
+- `400` Alert destination is disabled or has invalid test configuration
+- `401` Authentication required or delegated credential outside its organization
+- `403` Permission to test the selected alert destination is required
+- `404` Organization or alert destination not found
+- `422` Alert destination type does not support test delivery
+- `429` Test notification rate limit reached
+
 ## `list_alert_policies`
 
 Lists tenant-scoped alert policies that select notifications for delivery.
@@ -615,6 +631,21 @@ REST responses
 - `200` Safe attempt details scoped to this project
 - `404` Attempt not found in this project
 
+## `create_pipeline_proposal`
+
+Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file. With pipeline read permission, use get_pipeline_creation_proposal and the returned creation_slug to follow the saved proposal. Use the authorized REST detail endpoint if the full definition exceeds the MCP result limit.
+
+OpenAPI operation `createPipelineProposal` uses `POST /organizations/{slug}/projects/{project_slug}/pipeline-creations`.
+
+REST responses
+
+- `200` Saved creation proposal; not yet a canonical pipeline
+- `400` Invalid definition or missing repository prerequisites
+- `401` A valid authenticated principal is required
+- `403` Permission or user principal required
+- `409` Existing pipeline or conflicting creation proposal
+- `429` Pipeline Git operation rate limit exceeded
+
 ## `abandon_project_repository_setup`
 
 Archives the exact incomplete attempt without deleting its repository or connection.
@@ -906,6 +937,33 @@ REST responses
 ```json
 {}
 ```
+
+## `publish_pipeline_draft`
+
+Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.
+
+OpenAPI operation `publishPipelineDraft` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:publish`.
+
+REST responses
+
+- `200` Pipeline draft proposal queued
+- `400` Invalid input (validation error, malformed slug)
+- `403` Forbidden
+- `404` Pipeline draft not found
+- `409` Drafts are not supported for this pipeline or the caller is publishing a stale version
+
+## `refresh_pipeline_draft_proposal`
+
+Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.
+
+OpenAPI operation `refreshPipelineDraftProposal` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal`.
+
+REST responses
+
+- `200` Proposal refresh queued
+- `400` Invalid input or no proposal is attached to this draft
+- `403` Forbidden
+- `404` Pipeline draft not found
 
 ## `list_pipeline_versions`
 
@@ -1332,6 +1390,21 @@ REST responses
 - `401` Authentication required or delegated credential outside its organization
 - `403` Data source access or delegated consent denied
 - `404` Data source not found
+
+## `prepare_stored_data_source_connection_test`
+
+Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+
+OpenAPI operation `prepareStoredDataSourceConnectionTest` uses `GET /organizations/{slug}/data-sources/{ds_slug}/test-connection`.
+
+REST responses
+
+- `200` Safe review link for the selected data source
+- `400` Invalid data source or unavailable connector method
+- `401` Authentication required
+- `403` Forbidden
+- `404` Data source not found
+- `503` The installation cannot provide first-party connection test review
 
 ## `get_data_source`
 
@@ -2393,6 +2466,38 @@ REST responses
 - `400` Invalid selection or unresolved binding
 - `403` Forbidden
 - `404` Pipeline, version, or environment not found
+
+## `execute_pipeline`
+
+Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+ Pass a stable run_slug to recover its identity if the response is interrupted. With pipeline read permission, use read_run_progress or get_pipeline_run to follow the returned run.
+
+OpenAPI operation `executePipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:execute`.
+
+REST responses
+
+- `202` Pipeline run accepted for background execution
+- `400` Bad request (validation failed)
+- `401` A valid authenticated principal is required
+- `403` Forbidden
+- `404` Pipeline not found
+- `409` Pipeline execution is paused or the run slug already exists in the project environment
+- `429` Pipeline run rate limit exceeded
+- `500` Internal server error
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "input": {
+      "customer_id": "cus_123",
+      "dry_run": true
+    },
+    "run_slug": "acme-users-sync-run-001"
+  }
+}
+```
 
 ## `read_run_progress`
 

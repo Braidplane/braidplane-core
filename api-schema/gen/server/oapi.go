@@ -10045,6 +10045,12 @@ type DataSourceConfig struct {
 	union json.RawMessage
 }
 
+// DataSourceConnectionTestReview defines model for DataSourceConnectionTestReview.
+type DataSourceConnectionTestReview struct {
+	// ReviewUrl First-party browser URL that requires its own signed-in session.
+	ReviewUrl string `json:"review_url"`
+}
+
 // DataSourceCredentials defines model for DataSourceCredentials.
 type DataSourceCredentials struct {
 	union json.RawMessage
@@ -30679,6 +30685,9 @@ type ServerInterface interface {
 	// GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding)
 	GetSnowflakeOnboarding(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	// PrepareStoredDataSourceConnectionTest Prepare a stored data source connection test
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/test-connection)
+	PrepareStoredDataSourceConnectionTest(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
 	// TestStoredDataSourceConnection Test stored data source connection
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/test-connection)
 	TestStoredDataSourceConnection(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
@@ -34969,6 +34978,43 @@ func (siw *ServerInterfaceWrapper) GetSnowflakeOnboarding(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.GetSnowflakeOnboarding(c, slug, dsSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// PrepareStoredDataSourceConnectionTest operation middleware
+func (siw *ServerInterfaceWrapper) PrepareStoredDataSourceConnectionTest(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "ds_slug" -------------
+	var dsSlug DataSourceSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ds_slug", c.Params("ds_slug"), &dsSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PrepareStoredDataSourceConnectionTest(c, slug, dsSlug)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -43801,6 +43847,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/snowflake-onboarding", wrapper.GetSnowflakeOnboarding)
 
+	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/test-connection", wrapper.PrepareStoredDataSourceConnectionTest)
+
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/test-connection", wrapper.TestStoredDataSourceConnection)
 
 	router.Get(options.BaseURL+"/organizations/:slug/environments", wrapper.ListEnvironments)
@@ -45037,6 +45085,24 @@ func (response TestAlertDestination400JSONResponse) VisitTestAlertDestinationRes
 	return ctx.JSON(&response)
 }
 
+type TestAlertDestination401JSONResponse ErrorResponse
+
+func (response TestAlertDestination401JSONResponse) VisitTestAlertDestinationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type TestAlertDestination403JSONResponse ErrorResponse
+
+func (response TestAlertDestination403JSONResponse) VisitTestAlertDestinationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type TestAlertDestination404JSONResponse ErrorResponse
 
 func (response TestAlertDestination404JSONResponse) VisitTestAlertDestinationResponse(ctx fiber.Ctx) error {
@@ -45051,6 +45117,15 @@ type TestAlertDestination422JSONResponse ErrorResponse
 func (response TestAlertDestination422JSONResponse) VisitTestAlertDestinationResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
+type TestAlertDestination429JSONResponse ErrorResponse
+
+func (response TestAlertDestination429JSONResponse) VisitTestAlertDestinationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
 
 	return ctx.JSON(&response)
 }
@@ -47647,6 +47722,69 @@ type GetSnowflakeOnboarding404JSONResponse ErrorResponse
 func (response GetSnowflakeOnboarding404JSONResponse) VisitGetSnowflakeOnboardingResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareStoredDataSourceConnectionTestRequestObject struct {
+	Slug   SlugParam           `json:"slug"`
+	DsSlug DataSourceSlugParam `json:"ds_slug"`
+}
+
+type PrepareStoredDataSourceConnectionTestResponseObject interface {
+	VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error
+}
+
+type PrepareStoredDataSourceConnectionTest200JSONResponse DataSourceConnectionTestReview
+
+func (response PrepareStoredDataSourceConnectionTest200JSONResponse) VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareStoredDataSourceConnectionTest400JSONResponse ErrorResponse
+
+func (response PrepareStoredDataSourceConnectionTest400JSONResponse) VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareStoredDataSourceConnectionTest401JSONResponse ErrorResponse
+
+func (response PrepareStoredDataSourceConnectionTest401JSONResponse) VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareStoredDataSourceConnectionTest403JSONResponse ErrorResponse
+
+func (response PrepareStoredDataSourceConnectionTest403JSONResponse) VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareStoredDataSourceConnectionTest404JSONResponse ErrorResponse
+
+func (response PrepareStoredDataSourceConnectionTest404JSONResponse) VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareStoredDataSourceConnectionTest503JSONResponse ErrorResponse
+
+func (response PrepareStoredDataSourceConnectionTest503JSONResponse) VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }
@@ -51943,6 +52081,15 @@ func (response ExecutePipeline400JSONResponse) VisitExecutePipelineResponse(ctx 
 	return ctx.JSON(&response)
 }
 
+type ExecutePipeline401JSONResponse ErrorResponse
+
+func (response ExecutePipeline401JSONResponse) VisitExecutePipelineResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type ExecutePipeline403JSONResponse ErrorResponse
 
 func (response ExecutePipeline403JSONResponse) VisitExecutePipelineResponse(ctx fiber.Ctx) error {
@@ -51968,6 +52115,25 @@ func (response ExecutePipeline409JSONResponse) VisitExecutePipelineResponse(ctx 
 	ctx.Status(409)
 
 	return ctx.JSON(&response)
+}
+
+type ExecutePipeline429ResponseHeaders struct {
+	RetryAfter *int
+}
+
+type ExecutePipeline429JSONResponse struct {
+	Body    ErrorResponse
+	Headers ExecutePipeline429ResponseHeaders
+}
+
+func (response ExecutePipeline429JSONResponse) VisitExecutePipelineResponse(ctx fiber.Ctx) error {
+	if response.Headers.RetryAfter != nil {
+		ctx.Response().Header.Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
+
+	return ctx.JSON(&response.Body)
 }
 
 type ExecutePipeline500JSONResponse ErrorResponse
@@ -53226,6 +53392,15 @@ func (response CreatePipelineProposal400JSONResponse) VisitCreatePipelineProposa
 	return ctx.JSON(&response)
 }
 
+type CreatePipelineProposal401JSONResponse ErrorResponse
+
+func (response CreatePipelineProposal401JSONResponse) VisitCreatePipelineProposalResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type CreatePipelineProposal403JSONResponse ErrorResponse
 
 func (response CreatePipelineProposal403JSONResponse) VisitCreatePipelineProposalResponse(ctx fiber.Ctx) error {
@@ -53242,6 +53417,25 @@ func (response CreatePipelineProposal409JSONResponse) VisitCreatePipelineProposa
 	ctx.Status(409)
 
 	return ctx.JSON(&response)
+}
+
+type CreatePipelineProposal429ResponseHeaders struct {
+	RetryAfter *int
+}
+
+type CreatePipelineProposal429JSONResponse struct {
+	Body    ErrorResponse
+	Headers CreatePipelineProposal429ResponseHeaders
+}
+
+func (response CreatePipelineProposal429JSONResponse) VisitCreatePipelineProposalResponse(ctx fiber.Ctx) error {
+	if response.Headers.RetryAfter != nil {
+		ctx.Response().Header.Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
+
+	return ctx.JSON(&response.Body)
 }
 
 type GetPipelineCreationProposalRequestObject struct {
@@ -56282,6 +56476,9 @@ type StrictServerInterface interface {
 	// GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding)
 	GetSnowflakeOnboarding(ctx context.Context, request GetSnowflakeOnboardingRequestObject) (GetSnowflakeOnboardingResponseObject, error)
+	// PrepareStoredDataSourceConnectionTest Prepare a stored data source connection test
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/test-connection)
+	PrepareStoredDataSourceConnectionTest(ctx context.Context, request PrepareStoredDataSourceConnectionTestRequestObject) (PrepareStoredDataSourceConnectionTestResponseObject, error)
 	// TestStoredDataSourceConnection Test stored data source connection
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/test-connection)
 	TestStoredDataSourceConnection(ctx context.Context, request TestStoredDataSourceConnectionRequestObject) (TestStoredDataSourceConnectionResponseObject, error)
@@ -59649,6 +59846,34 @@ func (sh *strictHandler) GetSnowflakeOnboarding(ctx fiber.Ctx, slug SlugParam, d
 		return err
 	} else if validResponse, ok := response.(GetSnowflakeOnboardingResponseObject); ok {
 		if err := validResponse.VisitGetSnowflakeOnboardingResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PrepareStoredDataSourceConnectionTest operation middleware
+func (sh *strictHandler) PrepareStoredDataSourceConnectionTest(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
+	var request PrepareStoredDataSourceConnectionTestRequestObject
+
+	request.Slug = slug
+	request.DsSlug = dsSlug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PrepareStoredDataSourceConnectionTest(ctx.Context(), request.(PrepareStoredDataSourceConnectionTestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrepareStoredDataSourceConnectionTest")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PrepareStoredDataSourceConnectionTestResponseObject); ok {
+		if err := validResponse.VisitPrepareStoredDataSourceConnectionTestResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

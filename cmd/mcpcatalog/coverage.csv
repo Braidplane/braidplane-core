@@ -1,4 +1,5 @@
 id,status,workflow,effects,sensitive_channel,acceptance
+UI GET /orgs/:slug/data-sources/:dsSlug/test-connection/review,workflow_stage,Stored data source connection test,confirms the selected saved connection,first-party browser,Verify exact update permission without provider contact
 UI ANY /api/mcp,workflow_stage,MCP access and setup,forward the fixed MCP resource path to Core,MCP protocol,Verify that only the exact HTTPS resource path reaches delegated bearer authentication
 UI DELETE /oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients/:client_id,workflow_stage,MCP access and setup,require CSRF proof plus api_keys:delete on the key bound to the client,first-party browser,Verify route guards and the browser-side effect
 UI GET /,workflow_stage,Core sign-in,redirect to login,first-party browser,Verify route guards and the browser-side effect
@@ -23,6 +24,7 @@ UI POST /oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients,wo
 UI POST /oauth/mcp/revoke,workflow_stage,MCP access and setup,revoke a token bound to this client and audience,OAuth client,Verify that each authorized public or machine client can revoke only its own token
 UI POST /oauth/mcp/token,workflow_stage,MCP access and setup,validate the authorization code and PKCE or a scoped client credential or refresh token,OAuth client,Verify public-client code and refresh and confidential machine credential and refresh exchanges
 UI POST /organizations/:slug/switch,workflow_stage,Core workspace navigation,select a returned membership in the current session,,Verify route guards and the browser-side effect
+UI POST /orgs/:slug/data-sources/:dsSlug/test-connection/review,workflow_stage,Stored data source connection test,tests the authorized connection and shows a safe result,first-party browser,Verify session and CSRF without exposing provider diagnostics
 UI POST /orgs/:slug/data-sources/parse-uri,workflow_stage,Browser action,parse submitted connection URI,first-party browser,Verify route guards and the browser-side effect
 UI POST /workspace,workflow_stage,Core workspace navigation,select a returned membership or newly created organization in the current session,,Verify route guards and the browser-side effect
 abandonProjectRepositorySetup,tool,,,,
@@ -56,7 +58,7 @@ createODCSContract,tool,,,,
 createODCSRevision,tool,,,,
 createOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
-createPipelineProposal,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
+createPipelineProposal,tool,,,,
 createPipelineTrigger,partial_tool,,creates a schedule or disabled completion definition; an enabled schedule and its preflight and retries retain their originating authorization,,Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
 createProject,tool,,,project admission and actor attribution,
 createProjectRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
@@ -92,7 +94,7 @@ disconnectNotificationConnection,pending_policy,,product state change,,Map deleg
 disconnectOrganizationGitHubAppConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 disconnectOrganizationGitLabConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 enableProjectEnvironment,tool,,,,
-executePipeline,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+executePipeline,tool,,,,
 executeQuery,tool,,,,
 exportSecurityAuditEvents,tool,,,,
 formatPipelineSpec,tool,,,submitted spec only,
@@ -217,16 +219,17 @@ listSecurityAuditEvents,tool,,read,,
 patchUsersProfile,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 prepareDataSourceSetup,tool,,,,
 prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+prepareStoredDataSourceConnectionTest,tool,,,,
 previewODCSRevisionImpact,tool,,,,
 previewPipelineDeployment,tool,,,,
-publishPipelineDraft,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
+publishPipelineDraft,tool,,,,
 purgeQuery,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 receivePipelineWebhook,workflow_stage,Pipeline trigger delivery,product state change,signed provider ingress,Verify receiver proof and queued authority
 reconcilePipelines,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 recoverPipelineRun,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 refreshDataSourceProviderGrant,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 refreshDataSourceSchema,tool,,,,
-refreshPipelineDraftProposal,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
+refreshPipelineDraftProposal,tool,,,,
 registerGoogleAccount,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 removeMember,tool,,product state change,,
 replayPipelineWebhookDelivery,tool,,,,
@@ -257,9 +260,9 @@ startOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product 
 startOrganizationGitLabAuthorization,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startProviderConnectorInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startProviderDataSourceInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
-testAlertDestination,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
+testAlertDestination,tool,,,,
 testDataSourceConnection,workflow_stage,Data source setup,tests draft connection settings without creating a source,prepare_data_source_setup opens the Core form,Verify a draft test keeps credentials in the authorized setup path and creates no source
-testStoredDataSourceConnection,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
+testStoredDataSourceConnection,workflow_stage,Stored data source connection test,tests the saved connection and records its outcome,prepare_stored_data_source_connection_test opens Core review,Verify exact native authority and deny delegated provider contact
 updateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 updateAlertPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity

@@ -13,6 +13,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
@@ -332,6 +333,41 @@ func (c *Client) enqueueTx(
 	}
 
 	return result.Job.ID, result.UniqueSkippedAsDuplicate, nil
+}
+
+// enqueueBatchTx admits fresh jobs for one account under the same lock as single inserts.
+func (c *Client) enqueueBatchTx(ctx context.Context, tx postgres.DBTX, account slug.Slug, requests []EnqueueRequest) ([]QueuedJob, error) {
+	pgxTx, err := postgres.AsPgxTx(tx)
+	if err != nil {
+		return nil, err
+	}
+	if account != "" {
+		if err := executionrequests.New().LockInitiatingAccount(ctx, tx, account); err != nil {
+			return nil, err
+		}
+	}
+	params := make([]river.InsertManyParams, 0, len(requests))
+	for _, req := range requests {
+		if req.Args == nil || req.InitiatingAccount != "" {
+			return nil, xerror.Unexpected().Detail("batch job requires args and a shared initiating account")
+		}
+		params = append(params, river.InsertManyParams{Args: req.Args, InsertOpts: toRiverInsertOpts(req.Args, req.Queue)})
+	}
+	inserted, err := c.riverClient.InsertManyTx(ctx, pgxTx, params)
+	if err != nil {
+		return nil, xerror.Wrapf("enqueue River batch: %w", err)
+	}
+	if len(inserted) != len(requests) {
+		return nil, xerror.Unexpected().Detail("queue batch omitted jobs")
+	}
+	jobs := make([]QueuedJob, 0, len(inserted))
+	for _, result := range inserted {
+		if result.UniqueSkippedAsDuplicate {
+			return nil, xerror.Unexpected().Detail("queue batch requires fresh jobs")
+		}
+		jobs = append(jobs, QueuedJob{ID: result.Job.ID, Kind: result.Job.Kind, Queue: result.Job.Queue, State: queuedJobStateQueued})
+	}
+	return jobs, nil
 }
 
 // CancelJob uses River's transactional state machine and running-job notification.

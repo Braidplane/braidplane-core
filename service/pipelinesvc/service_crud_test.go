@@ -776,7 +776,7 @@ func TestService_PublishDraftEmitsGitProposalUpdateEvent(t *testing.T) {
 	}
 	svc := newCRUDTestServiceWithEvents(t, store, events)
 
-	_, err := svc.PublishDraft(
+	err := svc.QueueDraftPublication(
 		context.Background(),
 		orgSlug,
 		projectSlug,
@@ -787,6 +787,7 @@ func TestService_PublishDraftEmitsGitProposalUpdateEvent(t *testing.T) {
 		false,
 	)
 	require.NoError(t, err)
+	require.Zero(t, store.findSpecCalls, "queue acceptance must not read the full pipeline")
 	require.Len(t, events.calls, 1)
 	assertPipelineEventWithMetadata(
 		t,
@@ -925,10 +926,11 @@ func TestService_RefreshDraftProposalQueuesExactProposal(t *testing.T) {
 	producer := &recordingPipelineGitProducer{}
 	svc := newCRUDTestServiceWithProducer(t, store, producer)
 
-	_, err := svc.RefreshDraftProposal(context.Background(), orgSlug, projectSlug, pipelineSlug, memberSlug,
+	err := svc.QueueDraftProposalRefresh(context.Background(), orgSlug, projectSlug, pipelineSlug, memberSlug,
 		model.UserEventActor(must.Slug("alice")))
 
 	require.NoError(t, err)
+	require.Zero(t, store.findSpecCalls, "queue acceptance must not read the full pipeline")
 	require.Equal(t, "42", producer.refreshArgs.ProposalID)
 	require.Equal(t, memberSlug, producer.refreshArgs.MemberSlug)
 	require.Equal(t, "refresh-42", producer.refreshArgs.RefreshAttemptID)

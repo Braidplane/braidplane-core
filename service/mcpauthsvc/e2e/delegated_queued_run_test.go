@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"testing"
@@ -26,6 +27,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/Braidplane/braidplane-core/service/worker/consumer"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
 type queuedRunConnector func(context.Context, queriessvc.ConnectorExecutionRequest) (*result.ExecutionResult, error)
@@ -38,9 +40,12 @@ func checkQueuedManualRun(t *testing.T, db *pgxpool.Pool, service pipelinesvc.Se
 	request func(*testing.T, string, string, string, string, int) string,
 	issueToken func(*testing.T, slug.Slug, mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair,
 	execute *func(context.Context) (*result.ExecutionResult, error),
+	server *transport.Server, tokens *mcpauthsvc.TokenService, machineToken string,
 ) {
 	t.Helper()
 	const path = "/organizations/first/projects/visible/environments/manual-run-qa/pipelines/queued-manual-run:execute"
+	const route = `"path":{"project_slug":"visible","environment_slug":"manual-run-qa","pipeline_slug":"queued-manual-run"}`
+	const tool = "execute_pipeline"
 	params := datasourcee2e.NewPostgresDataSourceParams("queued-run-source", "Queued run source")
 	params.ConfigJSON = json.RawMessage(`{"host":"queued-schema.example.test","port":5432,"database":"app","ssl_mode":"verify-full"}`)
 	_, err := sources.Create(t.Context(), "first", model.SystemEventActor(), params)
@@ -69,16 +74,21 @@ INSERT INTO permissions (resource,action) VALUES ('pipelines','execute') ON CONF
 INSERT INTO role_permissions (role_id,permission_id) SELECT 962,id FROM permissions WHERE resource='pipelines' AND action='execute';
 INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
     VALUES (10,19,962,'resource','pipelines',962);
+INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
+    VALUES (10,15,962,'resource','pipelines',962);
 `)
 	require.NoError(t, err)
 	reader := issueToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 	request(t, http.MethodPost, path, reader, "{}", http.StatusForbidden)
+	modern := newMCPFixtureCall(t, server, tokens)
+	requireMCPErrorCode(t, modern(reader, tool, `{`+route+`,"body":{}}`, http.StatusOK), "AUTH_FORBIDDEN")
 	worker := consumer.NewPipelineRunExecutionWorker(service, slog.New(slog.DiscardHandler))
 	for _, tc := range []struct {
-		slug, revokeAt string
+		slug, revokeAt, version string
 	}{
-		{slug: "allowed-run"},
-		{slug: "denied-claim", revokeAt: "claim"},
+		{slug: "allowed-run", version: "2026-07-28"},
+		{slug: "allowed-machine", version: "2025-11-25"},
+		{slug: "denied-claim", revokeAt: "claim", version: "2026-07-28"},
 		{slug: "retired-legacy-queue", revokeAt: "legacy-queue"},
 		{slug: "denied-dispatch", revokeAt: "dispatch"},
 		{slug: "rotated-credential", revokeAt: "credential"},
@@ -87,13 +97,31 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope
 	} {
 		t.Run(tc.slug, func(t *testing.T) {
 			token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
-			require.Contains(t, request(t, http.MethodPost, path, token, `{"run_slug":"`+tc.slug+`"}`, http.StatusAccepted), "queued")
+			if tc.version == "2025-11-25" {
+				token = machineToken
+			}
+			requestBody := fmt.Sprintf(`{"run_slug":%q,"input":{"fixture_number":9007199254740993}}`, tc.slug)
+			if tc.version == "" {
+				require.Contains(t, request(t, http.MethodPost, path, token, fmt.Sprintf(`{"run_slug":%q}`, tc.slug), http.StatusAccepted), "queued")
+			} else {
+				call := newMCPFixtureCallForVersion(t, server, tokens, tc.version)
+				body := mcpStructuredResult(t, call(token, tool, `{`+route+`,"body":`+requestBody+`}`, http.StatusOK))
+				require.JSONEq(t, fmt.Sprintf(`{"project_slug":"visible","environment_slug":"manual-run-qa","pipeline_slug":"queued-manual-run","run_slug":%q,"status":"accepted"}`, tc.slug), body)
+			}
 			job := &river.Job[jobs.PipelineRunExecutionArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
 			require.NoError(t, db.QueryRow(t.Context(), `
                 SELECT j.id,j.args,j.queue FROM river_job j JOIN pipeline_runs r ON r.worker_job_id=j.id
                 WHERE r.project_id=11 AND r.run_slug=$1`, tc.slug).Scan(&job.ID, &job.EncodedArgs, &job.Queue))
 			require.Equal(t, jobs.DelegatedPipelineRunQueue, job.Queue)
 			require.NoError(t, json.Unmarshal(job.EncodedArgs, &job.Args))
+			if tc.version != "" {
+				require.Equal(t, "MCP run", job.Args.Source.Summary)
+				require.Equal(t, model.PipelineRunSourceTypeAPI, job.Args.Source.Type)
+				require.Equal(t, model.PipelineRunSourceEntrypointAPI, job.Args.Source.Entrypoint)
+				require.Equal(t, json.Number("9007199254740993"), job.Args.RuntimeInput["fixture_number"])
+				require.Contains(t, job.Args.Source.ParameterKeys, "input.fixture_number")
+				require.Equal(t, model.EventActor{Type: job.Args.Source.ActorType, Slug: job.Args.Source.ActorSlug}, job.Args.Actor)
+			}
 			if tc.revokeAt == "legacy-queue" {
 				job.Queue = jobs.LegacyDelegatedPipelineRunQueue
 				_, err := db.Exec(t.Context(), "UPDATE river_job SET queue=$1 WHERE id=$2", job.Queue, job.ID)
@@ -152,9 +180,14 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope
 			var before, after int
 			require.NoError(t, db.QueryRow(t.Context(), countResults).Scan(&before))
 			err := worker.Work(t.Context(), job)
-			var status, timeline string
+			var status, timeline, summary, sourceType string
 			require.NoError(t, db.QueryRow(t.Context(), `
-                SELECT status,timeline::text FROM pipeline_runs WHERE project_id=11 AND run_slug=$1`, tc.slug).Scan(&status, &timeline))
+                SELECT status,timeline::text,source_summary,source_type FROM pipeline_runs WHERE project_id=11 AND run_slug=$1`, tc.slug).Scan(&status, &timeline, &summary, &sourceType))
+			if tc.version != "" {
+				require.Equal(t, "MCP run", summary)
+				require.Equal(t, model.PipelineRunSourceTypeAPI.String(), sourceType)
+				require.NotContains(t, timeline, "9007199254740993")
+			}
 			if tc.revokeAt == "" {
 				require.NoError(t, err)
 				require.Equal(t, 1, calls, timeline)
@@ -210,7 +243,9 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope
 		`)
 		require.NoError(t, err)
 		token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
-		request(t, http.MethodPost, path, token, `{"run_slug":"bounded-backfill","backfill":{"source_windows":{"read":{"lower_bound":{"\u0076alue":9007199254740993},"upper_bound":{"value":9007199254740995}}}}}`, http.StatusAccepted)
+		const requestBody = `{"run_slug":"bounded-backfill","backfill":{"source_windows":{"read":{"lower_bound":{"\u0076alue":9007199254740993},"upper_bound":{"value":9007199254740995}}}}}`
+		call := newMCPFixtureCall(t, server, tokens)
+		require.Contains(t, mcpStructuredResult(t, call(token, tool, `{`+route+`,"body":`+requestBody+`}`, http.StatusOK)), "bounded-backfill")
 		job := &river.Job[jobs.PipelineRunExecutionArgs]{JobRow: &rivertype.JobRow{Attempt: 1}}
 		require.NoError(t, db.QueryRow(t.Context(), `
 			SELECT job.id, job.args, job.queue FROM river_job job JOIN pipeline_runs run ON run.worker_job_id = job.id

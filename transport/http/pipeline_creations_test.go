@@ -33,6 +33,23 @@ func (f fakeCreationService) Get(ctx context.Context, o, p, _, c slug.Slug) (*pi
 	return f.get(ctx, o, p, c)
 }
 
+func TestMCPCreatePipelineProposalRequiresWriteAdmission(t *testing.T) {
+	creation := struct {
+		pipelineCreationService
+		mcpPipelineCreationQueue
+	}{}
+	s := server{pipelineCreationsService: creation}
+	tools, err := s.coreMCPTools()
+	require.NoError(t, err)
+	for _, tool := range tools {
+		if tool.Name == "create_pipeline_proposal" {
+			require.False(t, tool.Available())
+			return
+		}
+	}
+	t.Fatal("create_pipeline_proposal registration is missing")
+}
+
 func TestPipelineCreationListReadPermissionAndPagination(t *testing.T) {
 	for _, allowed := range []bool{true, false} {
 		t.Run(map[bool]string{true: "allowed", false: "denied"}[allowed], func(t *testing.T) {

@@ -205,6 +205,24 @@
       }
     },
     {
+      "id": "UI GET /orgs/:slug/data-sources/:dsSlug/test-connection/review",
+      "status": "workflow_stage",
+      "workflow": "Stored data source connection test",
+      "effects": "confirms the selected saved connection",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify exact update permission without provider contact",
+      "policy": {
+        "method": "GET",
+        "path": "/orgs/:slug/data-sources/:dsSlug/test-connection/review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: review the exact saved connection"
+      }
+    },
+    {
       "id": "UI GET /verify-email",
       "status": "workflow_stage",
       "workflow": "Core sign-in",
@@ -404,6 +422,24 @@
           "session"
         ],
         "conditions": "local: select a returned membership in the current session"
+      }
+    },
+    {
+      "id": "UI POST /orgs/:slug/data-sources/:dsSlug/test-connection/review",
+      "status": "workflow_stage",
+      "workflow": "Stored data source connection test",
+      "effects": "tests the authorized connection and shows a safe result",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify session and CSRF without exposing provider diagnostics",
+      "policy": {
+        "method": "POST",
+        "path": "/orgs/:slug/data-sources/:dsSlug/test-connection/review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: show a safe result for the confirmed test"
       }
     },
     {
@@ -1211,9 +1247,10 @@
     },
     {
       "id": "createPipelineProposal",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues or resumes a proposal to create a Git-authored pipeline",
+      "acceptance": "exact project scope, initiating user consent, original provider authority and bounded status receipt",
+      "tool": "create_pipeline_proposal",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/pipeline-creations",
@@ -2047,9 +2084,10 @@
     },
     {
       "id": "executePipeline",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues a manual run or backfill for the selected deployed pipeline",
+      "acceptance": "exact deployed pipeline, protected environment and original worker authority",
+      "tool": "execute_pipeline",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:execute",
@@ -5177,6 +5215,32 @@
       }
     },
     {
+      "id": "prepareStoredDataSourceConnectionTest",
+      "status": "tool",
+      "effects": "opens browser review to test the selected saved connection",
+      "acceptance": "exact source update, no provider contact before independent browser confirmation",
+      "tool": "prepare_stored_data_source_connection_test",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/test-connection",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "datasources:update"
+        ],
+        "selectors": [
+          "datasources:update=datasources"
+        ],
+        "conditions": "Returns a first-party review link without resolving credentials or contacting the provider"
+      }
+    },
+    {
       "id": "previewODCSRevisionImpact",
       "status": "tool",
       "effects": "compares retained revisions and their persisted pipeline consumers",
@@ -5243,9 +5307,10 @@
     },
     {
       "id": "publishPipelineDraft",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues Git publication for the caller's saved draft",
+      "acceptance": "exact pipeline update and draft owner with rechecked delegated publication",
+      "tool": "publish_pipeline_draft",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:publish",
@@ -5406,9 +5471,10 @@
     },
     {
       "id": "refreshPipelineDraftProposal",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues a status check for the proposal attached to the caller's saved draft",
+      "acceptance": "exact draft owner, provider target and current originating grant",
+      "tool": "refresh_pipeline_draft_proposal",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal",
@@ -6121,9 +6187,10 @@
     },
     {
       "id": "testAlertDestination",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues an ephemeral test notification to the selected saved destination",
+      "acceptance": "exact destination update, shared organization rate limit and worker authorization",
+      "tool": "test_alert_destination",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}/test",
@@ -6170,9 +6237,11 @@
     },
     {
       "id": "testStoredDataSourceConnection",
-      "status": "pending_policy",
-      "effects": "provider contact",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Stored data source connection test",
+      "effects": "tests the saved connection and records its outcome",
+      "sensitiveChannel": "prepare_stored_data_source_connection_test opens Core review",
+      "acceptance": "Verify exact native authority and deny delegated provider contact",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/test-connection",
@@ -6187,7 +6256,8 @@
         ],
         "selectors": [
           "datasources:update=datasources"
-        ]
+        ],
+        "conditions": "The independently authorized native caller tests the selected stored connection"
       }
     },
     {
@@ -7342,6 +7412,167 @@
           {
             "status": "404",
             "description": "Organization or alert destination not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "test_alert_destination",
+      "operation": "testAlertDestination",
+      "successStatus": "202",
+      "effect": "queues an ephemeral test notification to the selected saved destination",
+      "acceptance": "exact destination update, shared organization rate limit and worker authorization",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}/test",
+        "description": "Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic. The MCP receipt includes the number of recipients without per-delivery job metadata.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "alert_destination_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the alert destination"
+                }
+              },
+              "required": [
+                "alert_destination_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Bounded acknowledgement of an alert destination test accepted for asynchronous delivery.",
+          "properties": {
+            "destination_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "destination_type": {
+              "$ref": "#/$defs/AlertDestinationType"
+            },
+            "diagnostics_persisted": {
+              "description": "The ephemeral test creates no notification record or alert delivery attempt.",
+              "type": "boolean"
+            },
+            "recipient_count": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "status": {
+              "enum": [
+                "accepted"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "destination_slug",
+            "destination_type",
+            "recipient_count",
+            "diagnostics_persisted"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "202",
+            "description": "Alert destination test accepted for delivery",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Alert destination is disabled or has invalid test configuration",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission to test the selected alert destination is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or alert destination not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "Alert destination type does not support test delivery",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Test notification rate limit reached",
             "mediaTypes": [
               "application/json"
             ]
@@ -21041,6 +21272,1247 @@
           {
             "status": "404",
             "description": "Attempt not found in this project",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "create_pipeline_proposal",
+      "operation": "createPipelineProposal",
+      "successStatus": "200",
+      "effect": "queues or resumes a proposal to create a Git-authored pipeline",
+      "acceptance": "exact project scope, initiating user consent, original provider authority and bounded status receipt",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipeline-creations",
+        "description": "Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file. With pipeline read permission, use get_pipeline_creation_proposal and the returned creation_slug to follow the saved proposal. Use the authorized REST detail endpoint if the full definition exceeds the MCP result limit.",
+        "inputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "PipelineIncrementalSourceContract": {
+              "description": "Optional source-step checkpoint contract for incremental execution. Only query steps can own source checkpoints; absence of this object means a full source read.",
+              "properties": {
+                "checkpoint_kind": {
+                  "description": "Checkpoint value shape used by the connector operation.",
+                  "enum": [
+                    "watermark",
+                    "cursor"
+                  ],
+                  "examples": [
+                    "watermark"
+                  ],
+                  "type": "string"
+                },
+                "cursor": {
+                  "description": "Connector-native cursor token name for cursor checkpoint operations.",
+                  "examples": [
+                    "next_page_token"
+                  ],
+                  "type": "string"
+                },
+                "dedupe_key": {
+                  "description": "Optional record identity used by downstream transforms or sinks to tolerate overlap.",
+                  "examples": [
+                    "id"
+                  ],
+                  "type": "string"
+                },
+                "field": {
+                  "description": "Source field used for watermark comparisons.",
+                  "examples": [
+                    "updated_at"
+                  ],
+                  "type": "string"
+                },
+                "lookback_window": {
+                  "description": "Optional positive duration overlap for watermark reads to tolerate late-arriving records.",
+                  "examples": [
+                    "15m"
+                  ],
+                  "type": "string"
+                },
+                "ordering": {
+                  "description": "Stable ordering fields used when the watermark field alone is not unique.",
+                  "examples": [
+                    [
+                      "updated_at",
+                      "id"
+                    ]
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "PipelineInputContractAttachment": {
+              "additionalProperties": false,
+              "description": "Independent requirement for one named transform input. Property names belong to the dataset, without SQL relation prefixes.",
+              "oneOf": [
+                {
+                  "required": [
+                    "contract"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "required": [
+                    "contract_ref"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "properties": {
+                "contract": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineSchemaContract"
+                    },
+                    {
+                      "properties": {
+                        "representation": {
+                          "enum": [
+                            "rows",
+                            "json",
+                            "csv"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                },
+                "contract_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineODCSContractRef"
+                    },
+                    {
+                      "properties": {
+                        "representation": {
+                          "enum": [
+                            "rows",
+                            "json",
+                            "csv"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              },
+              "type": "object"
+            },
+            "PipelineInputSpec": {
+              "additionalProperties": false,
+              "description": "Declares the one run-scoped JSON payload accepted by this pipeline.",
+              "not": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PipelineInputSpecWithNonJSONOutputContract"
+                  }
+                ]
+              },
+              "oneOf": [
+                {
+                  "required": [
+                    "output_contract"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "required": [
+                    "output_contract_ref"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "properties": {
+                "output_contract": {
+                  "$ref": "#/$defs/PipelineSchemaContract"
+                },
+                "output_contract_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineODCSContractRef"
+                    },
+                    {
+                      "properties": {
+                        "representation": {
+                          "enum": [
+                            "json"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "representation",
+                        "root_shape"
+                      ],
+                      "type": "object"
+                    }
+                  ],
+                  "description": "Exact ODCS reference with JSON representation and an explicit object or array root_shape."
+                }
+              },
+              "type": "object"
+            },
+            "PipelineInputSpecWithNonJSONOutputContract": {
+              "description": "Validation-only shape rejected because pipeline event input supports only JSON output contracts.",
+              "properties": {
+                "output_contract": {
+                  "properties": {
+                    "representation": {
+                      "not": {
+                        "enum": [
+                          "json"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "representation"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "output_contract"
+              ],
+              "type": "object"
+            },
+            "PipelineInputStep": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/PipelineStepBase"
+                },
+                {
+                  "properties": {
+                    "input": {
+                      "$ref": "#/$defs/PipelineInputSpec"
+                    },
+                    "kind": {
+                      "enum": [
+                        "input"
+                      ],
+                      "examples": [
+                        "input"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "input"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "PipelineMetadata": {
+              "description": "Human and machine identifiers for the pipeline.",
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "slug",
+                "name"
+              ],
+              "type": "object"
+            },
+            "PipelineODCSContractRef": {
+              "additionalProperties": false,
+              "description": "Exact project-owned ODCS schema object pinned to one immutable revision. Resolution occurs on the server.",
+              "properties": {
+                "contract_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "representation": {
+                  "enum": [
+                    "rows",
+                    "json",
+                    "csv",
+                    "file",
+                    "multipart_form"
+                  ],
+                  "type": "string"
+                },
+                "revision_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    },
+                    {
+                      "not": {
+                        "enum": [
+                          "latest"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ]
+                },
+                "root_shape": {
+                  "enum": [
+                    "array",
+                    "object"
+                  ],
+                  "type": "string"
+                },
+                "schema_object_id": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "contract_slug",
+                "revision_slug",
+                "schema_object_id"
+              ],
+              "type": "object"
+            },
+            "PipelineQueryRef": {
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "output_contract",
+                      "output_contract_ref"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "description": "Defines the data source operation to execute in a query step. Supports saved queries (operation_ref), inline definitions (operation_inline), and all connector types.",
+              "properties": {
+                "data_source_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Pipeline-scoped logical data-source reference resolved through environment bindings."
+                },
+                "include_csv_record_ordinal": {
+                  "description": "For structured FTP, Git, and S3 CSV reads, append the 1-based integer csv_record_ordinal column to the pipeline query result.",
+                  "type": "boolean"
+                },
+                "incremental": {
+                  "$ref": "#/$defs/PipelineIncrementalSourceContract"
+                },
+                "operation_inline": {
+                  "additionalProperties": true,
+                  "description": "Optional inline operation definition.",
+                  "type": "object"
+                },
+                "operation_ref": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "operation_type": {
+                  "description": "Operation type identifier. Must match the connector type of the referenced data source.",
+                  "enum": [
+                    "sql",
+                    "bigquery",
+                    "google_workspace",
+                    "snowflake",
+                    "http",
+                    "hubspot",
+                    "ftp",
+                    "mongodb",
+                    "git",
+                    "s3",
+                    "stripe",
+                    "registered"
+                  ],
+                  "examples": [
+                    "sql"
+                  ],
+                  "type": "string"
+                },
+                "output_contract": {
+                  "$ref": "#/$defs/PipelineSchemaContract"
+                },
+                "output_contract_ref": {
+                  "$ref": "#/$defs/PipelineODCSContractRef"
+                },
+                "parameters": {
+                  "additionalProperties": true,
+                  "description": "Query parameter map. Values may be literals or runtime step references.",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "data_source_ref",
+                "operation_type"
+              ],
+              "type": "object"
+            },
+            "PipelineQueryStep": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/PipelineStepBase"
+                },
+                {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "query"
+                      ],
+                      "examples": [
+                        "query"
+                      ],
+                      "type": "string"
+                    },
+                    "query": {
+                      "$ref": "#/$defs/PipelineQueryRef"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "query"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "PipelineSchemaContract": {
+              "description": "Optional structural contract for runtime validation and diagnostics.",
+              "properties": {
+                "fields": {
+                  "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineSchemaContractField"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "name": {
+                  "description": "Optional source-level contract label; an empty value represents an unnamed contract.",
+                  "examples": [
+                    "users_rows"
+                  ],
+                  "type": "string"
+                },
+                "representation": {
+                  "description": "Output payload representation expected at this boundary.",
+                  "enum": [
+                    "rows",
+                    "json",
+                    "csv",
+                    "file",
+                    "multipart_form"
+                  ],
+                  "examples": [
+                    "rows"
+                  ],
+                  "type": "string"
+                },
+                "root_shape": {
+                  "description": "Expected root container shape for JSON payloads.",
+                  "enum": [
+                    "array",
+                    "object"
+                  ],
+                  "examples": [
+                    "array"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            },
+            "PipelineSchemaContractField": {
+              "properties": {
+                "description": {
+                  "examples": [
+                    "User email address"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "examples": [
+                    "email"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "nullable": {
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "precision": {
+                  "description": "Required for decimal fields; maximum coefficient digits at the declared scale.",
+                  "maximum": 38,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "required": {
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "scale": {
+                  "description": "Required for decimal fields; fractional digits, at most precision. Decimal contract validation rejects inexact values; SQL casts quantize half-even explicitly.",
+                  "maximum": 38,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": {
+                  "description": "Logical field type used by pipeline contracts.",
+                  "enum": [
+                    "string",
+                    "number",
+                    "integer",
+                    "decimal",
+                    "boolean",
+                    "object",
+                    "array",
+                    "datetime"
+                  ],
+                  "examples": [
+                    "string"
+                  ],
+                  "type": "string"
+                },
+                "validations": {
+                  "$ref": "#/$defs/PipelineSchemaContractFieldValidations"
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "required"
+              ],
+              "type": "object"
+            },
+            "PipelineSchemaContractFieldValidations": {
+              "additionalProperties": false,
+              "description": "Optional field-level contract validations enforced as contract failures.",
+              "properties": {
+                "enum": {
+                  "description": "Accepted literal values for string, number, integer, or boolean fields.",
+                  "examples": [
+                    [
+                      "active",
+                      "paused"
+                    ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/PipelineSchemaContractValidationLiteral"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "format": {
+                  "description": "Known string format constraint.",
+                  "enum": [
+                    "email",
+                    "uuid",
+                    "url"
+                  ],
+                  "examples": [
+                    "email"
+                  ],
+                  "type": "string"
+                },
+                "max": {
+                  "$ref": "#/$defs/PipelineSchemaContractValidationBound"
+                },
+                "max_length": {
+                  "description": "Maximum string or array length.",
+                  "examples": [
+                    255
+                  ],
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "min": {
+                  "$ref": "#/$defs/PipelineSchemaContractValidationBound"
+                },
+                "min_length": {
+                  "description": "Minimum string or array length.",
+                  "examples": [
+                    1
+                  ],
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "unique": {
+                  "description": "Requires field values to be unique within row-like payloads when runtime data is available.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
+            "PipelineSchemaContractValidationBound": {
+              "description": "Numeric or RFC3339 datetime bound used by min/max validations.",
+              "examples": [
+                "2026-01-01T00:00:00Z"
+              ],
+              "oneOf": [
+                {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                {
+                  "format": "double",
+                  "not": {
+                    "type": "integer"
+                  },
+                  "type": "number"
+                },
+                {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              ]
+            },
+            "PipelineSchemaContractValidationLiteral": {
+              "description": "Literal value used by contract field enum validations.",
+              "examples": [
+                "active"
+              ],
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                {
+                  "format": "double",
+                  "not": {
+                    "type": "integer"
+                  },
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "PipelineSinkSpec": {
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "input_contract",
+                      "input_contract_ref"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "description": "Optional delivery definition for terminal pipeline output.",
+              "properties": {
+                "config": {
+                  "additionalProperties": true,
+                  "description": "Backend-specific sink options. FTP and Git file sinks accept path, format, delimiter, has_header, overwrite, sheet, and range. S3 sinks accept key, bucket, format, delimiter, has_header, overwrite, sheet, range, content_type, and metadata.",
+                  "type": "object"
+                },
+                "data_source_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Pipeline-scoped logical data-source reference resolved through environment bindings."
+                },
+                "empty_input_policy": {
+                  "description": "Explicit policy for zero-row input. skip records a no-op without dispatch; reject fails before dispatch. Omission retains connector behavior (SQL skips empty rows). Does not override input-contract validation.",
+                  "enum": [
+                    "skip",
+                    "reject"
+                  ],
+                  "type": "string"
+                },
+                "idempotency_class": {
+                  "description": "Required replay strategy for the sink operation. See doc/PIPELINE_DATA_MODEL.md#idempotency-and-replay-safety for the canonical class definitions, provider evidence requirements, and retry decisions. naturally_idempotent repeats the same deterministic external effect; idempotent_with_key passes a stable provider key; deduplicated_by_ledger blocks re-delivery after an uncertain durable attempt; unsafe is never retried automatically after an attempt begins.",
+                  "enum": [
+                    "naturally_idempotent",
+                    "idempotent_with_key",
+                    "deduplicated_by_ledger",
+                    "unsafe"
+                  ],
+                  "examples": [
+                    "idempotent_with_key"
+                  ],
+                  "type": "string"
+                },
+                "input": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of an input, query, or transform step consumed by this sink."
+                },
+                "input_contract": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineSchemaContract"
+                    }
+                  ],
+                  "description": "Optional expected schema of sink input payload."
+                },
+                "input_contract_ref": {
+                  "$ref": "#/$defs/PipelineODCSContractRef"
+                },
+                "operation_inline": {
+                  "additionalProperties": true,
+                  "description": "Optional inline operation definition.",
+                  "type": "object"
+                },
+                "operation_ref": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "operation_type": {
+                  "description": "Operation type identifier for sink delivery. Must match the connector type of the referenced data source and determines delivery routing.",
+                  "enum": [
+                    "sql",
+                    "bigquery",
+                    "google_workspace",
+                    "snowflake",
+                    "http",
+                    "hubspot",
+                    "ftp",
+                    "mongodb",
+                    "git",
+                    "s3"
+                  ],
+                  "examples": [
+                    "sql"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "input",
+                "data_source_ref",
+                "operation_type",
+                "idempotency_class"
+              ],
+              "type": "object"
+            },
+            "PipelineSinkStep": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/PipelineStepBase"
+                },
+                {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "sink"
+                      ],
+                      "examples": [
+                        "sink"
+                      ],
+                      "type": "string"
+                    },
+                    "sink": {
+                      "$ref": "#/$defs/PipelineSinkSpec"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "sink"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "PipelineSpec": {
+              "description": "Canonical pipeline spec persisted in pipeline storage. Executable pipelines require one weakly connected data-flow graph; multiple sources and sinks are allowed. Draft save and formatting preserve incomplete/disconnected work without executable validation.\n",
+              "properties": {
+                "metadata": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineMetadata"
+                    }
+                  ],
+                  "description": "Stable pipeline identity used by runtime and storage indexing."
+                },
+                "steps": {
+                  "description": "Ordered executable steps. A sink step is optional for query-only pipelines; runtime validation requires at least one sink when any transform step exists.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineStep"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "metadata",
+                "steps"
+              ],
+              "type": "object"
+            },
+            "PipelineStep": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PipelineInputStep"
+                },
+                {
+                  "$ref": "#/$defs/PipelineQueryStep"
+                },
+                {
+                  "$ref": "#/$defs/PipelineTransformStep"
+                },
+                {
+                  "$ref": "#/$defs/PipelineSinkStep"
+                }
+              ]
+            },
+            "PipelineStepBase": {
+              "properties": {
+                "kind": {
+                  "$ref": "#/$defs/PipelineStepKind"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "kind",
+                "slug"
+              ],
+              "type": "object"
+            },
+            "PipelineStepKind": {
+              "enum": [
+                "input",
+                "query",
+                "transform",
+                "sink"
+              ],
+              "examples": [
+                "query"
+              ],
+              "type": "string"
+            },
+            "PipelineTransformSpec": {
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "input_contracts",
+                      "input_contract"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "not": {
+                    "required": [
+                      "input_contracts",
+                      "input_contract_ref"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "not": {
+                    "required": [
+                      "input_contract",
+                      "input_contract_ref"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "not": {
+                    "required": [
+                      "output_contract",
+                      "output_contract_ref"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "description": "SQL transform definition executed against upstream step output.",
+              "properties": {
+                "input_contract": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineSchemaContract"
+                    }
+                  ],
+                  "description": "Optional expected schema of the transform input payload."
+                },
+                "input_contract_ref": {
+                  "$ref": "#/$defs/PipelineODCSContractRef"
+                },
+                "input_contracts": {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/PipelineInputContractAttachment"
+                  },
+                  "description": "Requirements keyed by existing `inputs` names. Mutually exclusive with the combined input contract/reference, including single-input transforms.",
+                  "minProperties": 1,
+                  "type": "object"
+                },
+                "inputs": {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/Slug"
+                  },
+                  "description": "Named upstream step outputs available to transform SQL as virtual input relations. Map keys must be valid unquoted SQL relation identifiers and values are input, query, or transform step slugs.",
+                  "examples": [
+                    {
+                      "accounts": "fetch-accounts",
+                      "orders": "fetch-orders"
+                    }
+                  ],
+                  "minProperties": 1,
+                  "type": "object"
+                },
+                "output_contract": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/PipelineSchemaContract"
+                    }
+                  ],
+                  "description": "Optional schema assertion applied to transform output."
+                },
+                "output_contract_ref": {
+                  "$ref": "#/$defs/PipelineODCSContractRef"
+                },
+                "output_kind": {
+                  "description": "CSV uses projection-order columns, comma delimiters, a header even for empty results, UTF-8 and LF. Use ORDER BY on projected fields for deterministic row order.",
+                  "enum": [
+                    "rows",
+                    "json",
+                    "csv"
+                  ],
+                  "examples": [
+                    "rows"
+                  ],
+                  "type": "string"
+                },
+                "sql": {
+                  "description": "SQL SELECT statement for transform execution. Bounded normalization supports searched CASE, COALESCE, NULLIF, one-argument TRIM, LOWER, UPPER, explicit DECIMAL casts, and STR_TO_DATE/DATE_FORMAT with literal %Y-%m-%d, %d.%m.%Y or %d/%m/%Y calendar-date formats. STR_TO_DATE returns an ISO date string without a timezone. TRY accepts a numeric CAST or STR_TO_DATE and returns NULL on conversion failure. Unsupported functions and date formats reject before execution.",
+                  "examples": [
+                    "SELECT id, email FROM input_rows"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sql",
+                "output_kind",
+                "inputs"
+              ],
+              "type": "object"
+            },
+            "PipelineTransformStep": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/PipelineStepBase"
+                },
+                {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "transform"
+                      ],
+                      "examples": [
+                        "transform"
+                      ],
+                      "type": "string"
+                    },
+                    "transform": {
+                      "$ref": "#/$defs/PipelineTransformSpec"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "transform"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/PipelineSpec"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies the retained creation proposal and its last recorded status after successful MCP submission.",
+          "properties": {
+            "creation_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "publish_queued",
+                "proposal_open",
+                "branch_pushed",
+                "publish_failed"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "creation_slug",
+            "project_slug",
+            "pipeline_slug",
+            "status"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Saved creation proposal; not yet a canonical pipeline",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid definition or missing repository prerequisites",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "A valid authenticated principal is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission or user principal required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Existing pipeline or conflicting creation proposal",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Pipeline Git operation rate limit exceeded",
             "mediaTypes": [
               "application/json"
             ]
@@ -36909,6 +38381,300 @@
       }
     },
     {
+      "name": "publish_pipeline_draft",
+      "operation": "publishPipelineDraft",
+      "successStatus": "200",
+      "effect": "queues Git publication for the caller's saved draft",
+      "acceptance": "exact pipeline update and draft owner with rechecked delegated publication",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:publish",
+        "description": "Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.",
+        "inputSchema": {
+          "$defs": {
+            "PublishPipelineDraftRequest": {
+              "additionalProperties": false,
+              "description": "Request to publish a saved draft as proposal-oriented Git branch work while keeping the materialized canonical artifact unchanged.",
+              "properties": {
+                "expected_spec_hash": {
+                  "anyOf": [
+                    {
+                      "description": "Canonical pipeline version hash the editor believes is current.",
+                      "examples": [
+                        "6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "force": {
+                  "default": false,
+                  "description": "Whether to queue the proposal when the expected materialized version is stale.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/PublishPipelineDraftRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies the member draft for an accepted proposal publication or refresh.",
+          "properties": {
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "queued"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "project_slug",
+            "pipeline_slug",
+            "status"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Pipeline draft proposal queued",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input (validation error, malformed slug)",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline draft not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Drafts are not supported for this pipeline or the caller is publishing a stale version",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "refresh_pipeline_draft_proposal",
+      "operation": "refreshPipelineDraftProposal",
+      "successStatus": "200",
+      "effect": "queues a status check for the proposal attached to the caller's saved draft",
+      "acceptance": "exact draft owner, provider target and current originating grant",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal",
+        "description": "Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies the member draft for an accepted proposal publication or refresh.",
+          "properties": {
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "queued"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "project_slug",
+            "pipeline_slug",
+            "status"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Proposal refresh queued",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input or no proposal is attached to this draft",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline draft not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "list_pipeline_versions",
       "operation": "listPipelineVersions",
       "successStatus": "200",
@@ -46911,6 +48677,116 @@
           {
             "status": "404",
             "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_stored_data_source_connection_test",
+      "operation": "prepareStoredDataSourceConnectionTest",
+      "successStatus": "200",
+      "effect": "opens browser review to test the selected saved connection",
+      "acceptance": "exact source update, no provider contact before independent browser confirmation",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/test-connection",
+        "description": "Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "review_url": {
+              "description": "First-party browser URL that requires its own signed-in session.",
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "review_url"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Safe review link for the selected data source",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid data source or unavailable connector method",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "The installation cannot provide first-party connection test review",
             "mediaTypes": [
               "application/json"
             ]
@@ -80002,6 +81878,266 @@
           {
             "status": "404",
             "description": "Pipeline, version, or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "execute_pipeline",
+      "operation": "executePipeline",
+      "successStatus": "202",
+      "effect": "queues a manual run or backfill for the selected deployed pipeline",
+      "acceptance": "exact deployed pipeline, protected environment and original worker authority",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:execute",
+        "description": "Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.\n Pass a stable run_slug to recover its identity if the response is interrupted. With pipeline read permission, use read_run_progress or get_pipeline_run to follow the returned run.",
+        "inputSchema": {
+          "$defs": {
+            "ExecutePipelineRequest": {
+              "additionalProperties": false,
+              "description": "Request body for executing a pipeline. Input values are non-secret per-run values that pipeline specs can reference as `{{runtime.input.key}}`, including from query parameters in connector operations; run records expose only input key names.",
+              "properties": {
+                "backfill": {
+                  "$ref": "#/$defs/PipelineBackfillRequest"
+                },
+                "input": {
+                  "additionalProperties": true,
+                  "description": "Non-secret per-run input values keyed by names matching `[A-Za-z_][A-Za-z0-9_]*`. Numbers support up to 38 coefficient digits, 38 integer digits and 38 fractional places after exponent expansion. Values are available to this run as `{{runtime.input.key}}` and are never stored in run records, events, logs, or UI.",
+                  "examples": [
+                    {
+                      "customer_id": "cus_123",
+                      "dry_run": true
+                    }
+                  ],
+                  "type": "object"
+                },
+                "protected_environment_confirmation": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "run_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "type": "object"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PipelineBackfillRequest": {
+              "additionalProperties": false,
+              "description": "One bounded historical run. Every incremental source requires a window. Replay-safe sinks are required. Never advances normal checkpoints. Reusing a run_slug returns a conflict rather than executing twice.",
+              "properties": {
+                "source_windows": {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/PipelineBackfillWindow"
+                  },
+                  "minProperties": 1,
+                  "type": "object"
+                }
+              },
+              "required": [
+                "source_windows"
+              ],
+              "type": "object"
+            },
+            "PipelineBackfillWindow": {
+              "additionalProperties": false,
+              "description": "Source bounds in normalized checkpoint envelopes; use value for watermarks or cursor for opaque cursors. Source operations must bind both runtime.incremental bounds.",
+              "properties": {
+                "lower_bound": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "upper_bound": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              },
+              "required": [
+                "lower_bound",
+                "upper_bound"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/ExecutePipelineRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies one pipeline run accepted for execution.",
+          "properties": {
+            "environment_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "run_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "accepted"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "project_slug",
+            "environment_slug",
+            "pipeline_slug",
+            "run_slug",
+            "status"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "input": {
+            "customer_id": "cus_123",
+            "dry_run": true
+          },
+          "run_slug": "acme-users-sync-run-001"
+        },
+        "responses": [
+          {
+            "status": "202",
+            "description": "Pipeline run accepted for background execution",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Bad request (validation failed)",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "A valid authenticated principal is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Pipeline execution is paused or the run slug already exists in the project environment",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Pipeline run rate limit exceeded",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "500",
+            "description": "Internal server error",
             "mediaTypes": [
               "application/json"
             ]
