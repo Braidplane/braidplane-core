@@ -41,9 +41,11 @@ class RuntimeSuiteTest(unittest.TestCase):
                 trace = "a" * 32
                 events = [
                     {"trace_id": "b" * 32, "braidplane.method": "postgres/queries.Repository.Create",
-                     "error.type": "unrelated_failure"},
+                     "error.type": "unrelated_failure", "error.sqlstate": "23505"},
                     {"trace_id": trace, "braidplane.method": "postgres/queries.Repository.Create",
-                     "error.type": "database_error", "error.category": "database_error", "msg": "synthetic private data"},
+                     "error.type": "database_error", "error.category": "database_error", "error.sqlstate": "40001", "msg": "synthetic private data"},
+                    {"trace_id": trace, "braidplane.method": "service/queriessvc.Service.Create",
+                     "error.type": "database_error", "error.sqlstate": "invalid state"},
                     {"trace_id": trace, "braidplane.event": "http.request.completed", "http.method": "POST",
                      "http.route": "/api/organizations/:slug/data-sources/:ds_slug/queries", "http.status_code": 500,
                      "error.type": "INTERNAL_ERROR", "authorization": "synthetic private data"},
@@ -66,6 +68,9 @@ class RuntimeSuiteTest(unittest.TestCase):
                     self.assertIn('Bruno query creation failure:', result.stderr)
                     self.assertIn('"method": "postgres/queries.Repository.Create"', result.stderr)
                     self.assertIn('"error.category": "database_error"', result.stderr)
+                    self.assertIn('"error.sqlstate": "40001"', result.stderr)
+                    self.assertNotIn('23505', result.stderr)
+                    self.assertNotIn('invalid state', result.stderr)
                     self.assertNotIn('unrelated_failure', result.stderr)
                     self.assertNotIn('synthetic private data', result.stderr)
                     self.assertNotIn(trace, result.stderr)
