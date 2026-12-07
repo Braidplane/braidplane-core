@@ -7529,7 +7529,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:publish:
     post:
       summary: Propose pipeline draft
-      description: Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
       tags:
         - pipelines
       operationId: publishPipelineDraft
@@ -7580,7 +7580,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal:
     post:
       summary: Refresh pipeline draft proposal
-      description: Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
       tags:
         - pipelines
       operationId: refreshPipelineDraftProposal
@@ -18531,6 +18531,20 @@ components:
           type: string
           pattern: '^[0-9a-f]{64}$'
           description: Hash of the saved draft specification.
+
+    PipelineDraftProposalReceipt:
+      type: object
+      description: Identifies the member draft for an accepted proposal publication or refresh.
+      additionalProperties: false
+      required: [project_slug, pipeline_slug, status]
+      properties:
+        project_slug:
+          $ref: '#/components/schemas/Slug'
+        pipeline_slug:
+          $ref: '#/components/schemas/Slug'
+        status:
+          type: string
+          enum: [queued]
 
     PublishPipelineDraftRequest:
       type: object

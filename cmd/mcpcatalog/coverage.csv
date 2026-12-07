@@ -219,14 +219,14 @@ prepareDataSourceSetup,tool,,,,
 prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 previewODCSRevisionImpact,tool,,,,
 previewPipelineDeployment,tool,,,,
-publishPipelineDraft,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
+publishPipelineDraft,tool,,,,
 purgeQuery,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 receivePipelineWebhook,workflow_stage,Pipeline trigger delivery,product state change,signed provider ingress,Verify receiver proof and queued authority
 reconcilePipelines,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 recoverPipelineRun,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 refreshDataSourceProviderGrant,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 refreshDataSourceSchema,tool,,,,
-refreshPipelineDraftProposal,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
+refreshPipelineDraftProposal,tool,,,,
 registerGoogleAccount,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 removeMember,tool,,product state change,,
 replayPipelineWebhookDelivery,tool,,,,
