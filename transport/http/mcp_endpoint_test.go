@@ -168,12 +168,16 @@ func TestMCPStreamableHTTP(t *testing.T) {
 	cfg := mcpEndpointConfig{
 		authenticate: func(ctx context.Context, token, resource string) (context.Context, authorization.DelegatedPrincipal, error) {
 			assert.Equal(t, "https://core.example.test/api/mcp", resource)
-			if token != "fixture" {
+			if token != "fixture" && token != "fixture-read-only" {
 				return ctx, authorization.DelegatedPrincipal{}, mcpauthsvc.ErrInvalidAccessToken
 			}
 			projects.deadline, _ = ctx.Deadline()
 			principal := authorization.DelegatedPrincipal{Organization: "first", User: "member", PrincipalID: "member:1"}
-			ctx = authorization.WithDelegatedPrincipal(ctx, principal, authorization.DelegationScopeKeys(principal.Source()),
+			scopes := authorization.DelegationScopeKeys(principal.Source())
+			if token == "fixture-read-only" {
+				scopes = authorization.ReadOnlyUserDelegationScopeKeys()
+			}
+			ctx = authorization.WithDelegatedPrincipal(ctx, principal, scopes,
 				func(context.Context, postgres.DBTX) error { return nil })
 			return ctx, principal, nil
 		},
@@ -219,6 +223,7 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		{name: "legacy typed read", protocol: mcpLegacy, body: call("tools/call", "get_project", "visible", false), token: "fixture", status: 200, contains: `"structuredContent":`, queries: 1},
 		{name: "modern checkpoint bootstrap", protocol: mcpModern, method: "tools/call", mirror: bootstrapTool, body: modernBootstrap, token: "fixture", status: 200, contains: `"structuredContent":{}`, bootstraps: 1},
 		{name: "legacy checkpoint bootstrap", protocol: mcpLegacy, body: legacyBootstrap, token: "fixture", status: 200, contains: `"structuredContent":{}`, bootstraps: 1},
+		{name: "deny bootstrap without change consent", protocol: mcpModern, method: "tools/call", mirror: bootstrapTool, body: modernBootstrap, token: "fixture-read-only", status: 200, contains: "AUTH_FORBIDDEN"},
 		{name: "deny bootstrap of sibling deployment", protocol: mcpModern, method: "tools/call", mirror: bootstrapTool, body: strings.Replace(modernBootstrap, "users-sync", "other-sync", 1), token: "fixture", status: 200, contains: "AUTH_FORBIDDEN"},
 		{name: "legacy without version", body: call("tools/call", "get_project", "visible", false), token: "fixture", status: 400, contains: `-32020`},
 		{name: "unsupported revision", protocol: "2025-03-26", body: initialize, token: "fixture", status: 400, contains: `-32022`},
