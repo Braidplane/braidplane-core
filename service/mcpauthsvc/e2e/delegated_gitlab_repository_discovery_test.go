@@ -20,6 +20,14 @@ import (
 	gitlabprovider "github.com/Braidplane/braidplane-core/service/credentialssvc/provider/gitlab"
 )
 
+type issuerlessGitLabFixture struct{ *gitlabprovider.Adapter }
+
+func (p issuerlessGitLabFixture) ExchangeCode(ctx context.Context, params credentialssvc.ExchangeCodeParams) (credentialssvc.OAuthTokenSet, error) {
+	tokens, err := p.Adapter.ExchangeCode(ctx, params)
+	tokens.GitLabBaseURL = ""
+	return tokens, err
+}
+
 func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials credentialssvc.Service, providers credentialssvc.ProviderRegistry,
 	reader, machine, nativeKey string, request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
 ) {
@@ -128,21 +136,23 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	})
 
 	owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: "first"}
-	_, err = credentials.CreateOrganizationGitLabConnection(ctx, credentialssvc.CreateOrganizationGitLabConnectionParams{OrganizationSlug: "first", Provider: "gitlab"})
+	created, err := credentials.CreateOrganizationGitLabConnection(ctx, credentialssvc.CreateOrganizationGitLabConnectionParams{OrganizationSlug: "first", Provider: "gitlab"})
 	require.NoError(t, err)
-	install, err := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentCreate})
-	require.NoError(t, err)
-	completed, err := credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
-	require.NoError(t, err)
+	credential := created.Credential.Slug
 	t.Cleanup(func() {
 		cleanup := context.WithoutCancel(ctx)
 		_, err := db.Exec(cleanup, `DELETE FROM organization_gitlab_connections WHERE organization_id=10;
 			DELETE FROM authorization_scoped_grants WHERE role_id=3822;
 			DELETE FROM roles WHERE id=3822;`)
 		require.NoError(t, err)
-		_, err = db.Exec(cleanup, `DELETE FROM credentials WHERE organization_id=10 AND slug=$1`, completed.Credential.Slug)
+		_, err = db.Exec(cleanup, `DELETE FROM credentials WHERE organization_id=10 AND slug=$1`, credential)
 		require.NoError(t, err)
 	})
+	install, err := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentCreate})
+	require.NoError(t, err)
+	completed, err := credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
+	require.NoError(t, err)
+	credential = completed.Credential.Slug
 
 	requireMCPErrorCode(t, modern(reader, tool, "{}", http.StatusOK), "AUTH_FORBIDDEN")
 	require.Zero(t, pageCalls.Load())
@@ -170,7 +180,6 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	require.Contains(t, large, "authorized Core REST GitLab repository list")
 	oversizedInventory.Store(false)
 
-	credential := completed.Credential.Slug
 	const readStoredToken = `SELECT encrypted_token_set FROM credential_oauth_grants
 		WHERE credential_id=(SELECT id FROM credentials WHERE organization_id=10 AND slug=$1)`
 	_, err = db.Exec(ctx, `UPDATE credential_oauth_grants SET access_token_expires_at=NULL
@@ -231,4 +240,33 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	requireMCPErrorCode(t, rejected, "AUTH_FORBIDDEN")
 	require.NotContains(t, rejected, "Fixture repository")
 	require.Equal(t, baseline+1, pageCalls.Load(), "revocation must stop the next provider page")
+
+	t.Run("legacy unbound credential requires reconnect", func(t *testing.T) {
+		ctx := t.Context()
+		owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: "second"}
+		created, err := credentials.CreateOrganizationGitLabConnection(ctx, credentialssvc.CreateOrganizationGitLabConnectionParams{OrganizationSlug: owner.OrgSlug, Provider: "gitlab"})
+		require.NoError(t, err)
+		credential := created.Credential.Slug
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM organization_gitlab_connections WHERE organization_id=20;`)
+			require.NoError(t, err)
+			_, err = db.Exec(context.WithoutCancel(ctx), `DELETE FROM credentials WHERE organization_id=20 AND slug=$1`, credential)
+			require.NoError(t, err)
+		})
+		providers["gitlab"] = issuerlessGitLabFixture{Adapter: provider}
+		t.Cleanup(func() { providers["gitlab"] = provider })
+		install, err := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentCreate})
+		require.NoError(t, err)
+		completed, err := credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
+		require.NoError(t, err)
+		credential = completed.Credential.Slug
+		providers["gitlab"] = different
+		_, err = credentials.ListOrganizationGitLabRepositories(ctx, owner.OrgSlug)
+		require.ErrorIs(t, err, credentialssvc.ErrGitLabRepositoryGrantUnverified)
+		_, err = db.Exec(ctx, `UPDATE credential_oauth_grants SET access_token_expires_at=clock_timestamp()-interval '1 minute'
+WHERE credential_id=(SELECT id FROM credentials WHERE organization_id=20 AND slug=$1)`, credential)
+		require.NoError(t, err)
+		_, err = credentials.ResolveRuntimeCredential(ctx, credentialssvc.ResolveRuntimeCredentialParams{Owner: owner})
+		require.ErrorIs(t, err, credentialssvc.ErrGitLabRepositoryGrantUnverified)
+	})
 }

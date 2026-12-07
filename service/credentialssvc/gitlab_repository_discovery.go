@@ -51,13 +51,10 @@ func (s *service) ListOrganizationGitLabRepositories(ctx context.Context, org sl
 		return nil, err
 	}
 	delegated := authorization.DelegatedSource(ctx) != ""
-	bound := tokens.GitLabBaseURL != ""
-	if (delegated && !bound) || (bound && (grant.Account.ID == "" || tokens.Account.ID != grant.Account.ID || !gitLabRepositoryReadScopes(grant.Scopes))) {
+	if tokens.GitLabBaseURL == "" || grant.Account.ID == "" || tokens.Account.ID != grant.Account.ID || !gitLabRepositoryReadScopes(grant.Scopes) {
 		return nil, ErrGitLabRepositoryGrantUnverified
 	}
-	if bound {
-		ctx = gitlaboauth.WithExpectedBaseURL(ctx, tokens.GitLabBaseURL)
-	}
+	ctx = gitlaboauth.WithExpectedBaseURL(ctx, tokens.GitLabBaseURL)
 	// The fresh read also replays the requesting grant and the HTTP authorization decision.
 	version := RuntimeCredentialVersion(grant.Slug, grant.UpdatedAt)
 	guarded := providercall.WithCheck(ctx, func(ctx context.Context) error {
@@ -67,7 +64,7 @@ func (s *service) ListOrganizationGitLabRepositories(ctx context.Context, org sl
 		}
 		if current.Status != CredentialStatusActive || current.Provider != grant.Provider ||
 			RuntimeCredentialVersion(current.Slug, current.UpdatedAt) != version ||
-			bound && (current.Account.ID != grant.Account.ID || !gitLabRepositoryReadScopes(current.Scopes)) {
+			current.Account.ID != grant.Account.ID || !gitLabRepositoryReadScopes(current.Scopes) {
 			return ErrRuntimeCredentialChanged
 		}
 		if delegated && !current.AccessTokenExpires.IsZero() && !current.AccessTokenExpires.After(s.now()) {
@@ -87,9 +84,7 @@ func (s *service) ListOrganizationGitLabRepositories(ctx context.Context, org sl
 		return nil, err
 	}
 	version = runtime.Version
-	if bound {
-		guarded = gitlaboauth.WithExpectedAccountID(guarded, grant.Account.ID)
-	}
+	guarded = gitlaboauth.WithExpectedAccountID(guarded, grant.Account.ID)
 	if err := providercall.Check(guarded); err != nil {
 		return nil, err
 	}
