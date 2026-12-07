@@ -130,6 +130,190 @@ VALUES ($1,$2,'access','','',now()+interval '1 minute'), ($3,$4,'access','','',n
 		require.Equal(t, wanted, principal)
 	}
 
+	exec(`
+INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload)
+VALUES (81200,81200,'standing-http-key','static_secret','http','active','synthetic'::bytea);
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active)
+VALUES (81200,81200,81200,'standing-source','Standing source','http','{}',true);
+`)
+
+	t.Run("webhook connector authorization uses only the exact live origin", func(t *testing.T) {
+		for _, fixture := range []struct {
+			id                  int64
+			suffix, scope, hash string
+			grantID             int64
+			principal           authorization.DelegatedPrincipal
+		}{
+			{81204, "user", userScope, userHash, userGrantID, userPrincipal},
+			{81205, "machine", machineScope, machineHash, machineGrantID, machinePrincipal},
+		} {
+			t.Run(fixture.suffix, func(t *testing.T) {
+				ctx := t.Context()
+				tx, err := tx.Begin(ctx)
+				require.NoError(t, err)
+				defer func() { require.NoError(t, tx.Rollback(context.WithoutCancel(ctx))) }()
+				exec := func(statement string, args ...any) {
+					t.Helper()
+					_, err := tx.Exec(ctx, statement, args...)
+					require.NoError(t, err)
+				}
+				target := userTarget
+				target.Trigger = slug.Slug("provider-hook-" + fixture.suffix)
+				receiver, root := "provider-receiver-"+fixture.suffix, "provider-root-"+fixture.suffix
+				exec(`
+INSERT INTO pipeline_triggers (id, project_id, project_environment_id, pipeline_id, pipeline_slug, slug, name, trigger_type,
+    enabled, revision, version_policy, receiver_id, webhook_verification_strategy, webhook_input_mappings, created_by_actor_type, updated_by_actor_type)
+VALUES ($1,81200,81200,81200,'pipe',$2,'Fixture provider webhook','webhook',true,2,'latest_deployed',$3,'hmac_sha256','[]','system','system');
+`, fixture.id, target.Trigger, receiver)
+				require.NoError(t, authorization.SaveStandingTriggerDelegation(
+					requestContext(ctx, fixture.principal, fixture.scope, fixture.grantID, fixture.hash), tx, target, operation))
+				var job, run, delivery int64
+				require.NoError(t, tx.QueryRow(ctx, `
+INSERT INTO pipeline_webhook_deliveries (organization_id,project_id,project_environment_id,pipeline_trigger_id,receiver_id,
+    delivery_id,payload_digest,payload_size_bytes,key_version,trigger_revision,pipeline_slug,version_policy,run_slug,status,
+    encrypted_envelope,envelope_expires_at,received_at)
+VALUES (81200,81200,81200,$1,$2,'provider-delivery',repeat('a',64),1,1,2,'pipe','latest_deployed',$3,'running',
+    'synthetic'::bytea,now()+interval '1 hour',now()) RETURNING id
+`, fixture.id, receiver, root).Scan(&delivery))
+				require.NoError(t, tx.QueryRow(ctx, `
+INSERT INTO river_job (kind,queue,args,state,attempt,max_attempts,attempted_at)
+VALUES ('pipeline_webhook_delivery','pipeline_webhook_standing',
+    jsonb_build_object('receiver_id',$1::text,'delivery_id','provider-delivery','run_attempt',1,'standing',true),
+    'running',1,1,now()) RETURNING id
+`, receiver).Scan(&job))
+				actor := fixture.principal.EventActor()
+				require.NoError(t, tx.QueryRow(ctx, `
+INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+    pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_slug,timeline,source_type,source_root_run_slug,
+    source_actor_type,source_actor_slug,source_webhook_delivery_id,worker_job_id,deployment_id,deployment_revision,deployment_resolution_digest)
+SELECT 81200,81200,81200,'fixture-version','v1','pipe',$1,'env','running',0,'','{}','webhook',$1,$2,$3,$4,$5,id,revision,
+    'sha256:' || repeat('a',64)
+FROM pipeline_deployments WHERE project_environment_id=81200 AND pipeline_slug='pipe' RETURNING id
+`, root, actor.Type.String(), actor.Slug, delivery, job).Scan(&run))
+
+				var principalID, scopeKey string
+				require.NoError(t, tx.QueryRow(ctx, `
+SELECT principal_id, operation_scope_key FROM pipeline_connector_origins_for_run($1,$2)
+WHERE related_kind='standing_update' AND (related_locator,related_slug,related_permission)=
+    ('pipeline_triggers',$3,'pipeline_triggers:update')
+`, job, run, target.Trigger).Scan(&principalID, &scopeKey))
+				require.Equal(t, fixture.principal.PrincipalID, principalID)
+				require.Equal(t, fixture.scope, scopeKey)
+
+				requestID, requestClaim := uuid.New(), uuid.New()
+				exec(`
+INSERT INTO execution_requests (id,claim_token,organization_id,data_source_id,kind,request_ciphertext,deadline_at,expires_at)
+VALUES ($1,$2,81200,81200,'delegated_pipeline_connector','synthetic',now()+interval '10 minutes',now()+interval '1 hour')
+`, requestID.String(), requestClaim.String())
+				digest := sha256.Sum256([]byte("{}"))
+				connector := executionrequests.PipelineConnectorTarget{
+					JobID: job, Source: "standing-source", Credential: "standing-http-key", Type: model.DataSourceTypeHTTP,
+					ConfigDigest: hex.EncodeToString(digest[:]), ConnectionRevision: 1,
+				}
+				require.NoError(t, tx.QueryRow(ctx, "SELECT updated_at FROM credentials WHERE id=81200").Scan(&connector.CredentialRevision))
+				requests := executionrequests.Repository{}
+				bound, err := requests.BindDelegatedPipelineConnector(ctx, tx, requestID, connector)
+				require.NoError(t, err)
+				require.False(t, bound, "token-bound callers cannot bind a standing delivery")
+				connector.StandingSchedule = true // The broker's standing flag selects durable trigger grants.
+				bound, err = requests.BindDelegatedPipelineConnector(ctx, tx, requestID, connector)
+				require.NoError(t, err)
+				require.True(t, bound)
+				exec("UPDATE execution_requests SET state='running', lease_expires_at=now()+interval '1 minute' WHERE id=$1", requestID.String())
+				readProviderClaim := func() executionrequests.PipelineConnectorAuthorization {
+					t.Helper()
+					facts, err := requests.ClaimedPipelineConnectorAuthorization(ctx, tx, requestID, requestClaim, connector, "standing", "standing")
+					require.NoError(t, err)
+					return facts
+				}
+				claimed := readProviderClaim()
+				require.Equal(t, fixture.principal.PrincipalID, claimed.Pipeline.PrincipalID)
+				require.Equal(t, fixture.scope, claimed.StandingScope)
+				require.Equal(t, principalID, claimed.StandingUpdate.PrincipalID)
+				allowed, err := authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourcePipelines, claimed.Pipeline)
+				require.NoError(t, err)
+				require.True(t, allowed)
+
+				exec(`
+DELETE FROM role_permissions rp USING permissions p
+WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('pipelines','execute');
+`)
+				allowed, err = authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourcePipelines, readProviderClaim().Pipeline)
+				require.NoError(t, err)
+				require.False(t, allowed)
+				exec(`
+INSERT INTO role_permissions (role_id,permission_id) SELECT 81200,id FROM permissions WHERE (resource,action)=('pipelines','execute');
+`)
+
+				deny := func(jobID, runID int64) {
+					t.Helper()
+					var found bool
+					require.NoError(t, tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM pipeline_connector_origins_for_run($1,$2))", jobID, runID).Scan(&found))
+					require.False(t, found)
+				}
+				deny(job+100000, run)
+				deny(job, run+100000)
+
+				exec("SAVEPOINT standing_webhook_retry")
+				exec("UPDATE pipeline_runs SET status='failed', ended_at=now() WHERE id=$1", run)
+				exec("UPDATE pipeline_webhook_deliveries SET attempt_number=2,pipeline_version_spec_hash='fixture-version' WHERE id=$1", delivery)
+				var retryJob, retryRun int64
+				require.NoError(t, tx.QueryRow(ctx, `
+INSERT INTO river_job (kind,queue,args,state,attempt,max_attempts,attempted_at)
+SELECT kind,queue,jsonb_set(args,'{run_attempt}','2'),'running',1,1,now() FROM river_job WHERE id=$1
+RETURNING id
+`, job).Scan(&retryJob))
+				require.NoError(t, tx.QueryRow(ctx, `
+INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+    pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_slug,timeline,source_type,source_root_run_slug,
+    source_attempt_number,source_retry_of_run_slug,source_actor_type,source_actor_slug,source_webhook_delivery_id,worker_job_id,
+    deployment_id,deployment_revision,deployment_resolution_digest)
+SELECT project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+    pipeline_slug,run_slug || '-retry-2',source_environment_slug,'running',0,'','{}',source_type,source_root_run_slug,
+    2,run_slug,source_actor_type,source_actor_slug,source_webhook_delivery_id,$2,
+    deployment_id,deployment_revision,deployment_resolution_digest
+FROM pipeline_runs WHERE id=$1 RETURNING id
+`, run, retryJob).Scan(&retryRun))
+				var retryPrincipal string
+				exec("UPDATE pipeline_webhook_deliveries SET retry_max_attempts=2 WHERE id=$1", delivery)
+				deny(retryJob, retryRun)
+				exec("UPDATE pipeline_webhook_deliveries SET retry_enabled=true, retry_max_attempts=1 WHERE id=$1", delivery)
+				deny(retryJob, retryRun)
+				exec(`
+UPDATE pipeline_webhook_deliveries SET retry_max_attempts=2, retry_max_elapsed_seconds=60,
+    received_at=now()-interval '2 minutes' WHERE id=$1
+`, delivery)
+				deny(retryJob, retryRun)
+				exec("UPDATE pipeline_webhook_deliveries SET received_at=now() WHERE id=$1", delivery)
+				require.NoError(t, tx.QueryRow(ctx, "SELECT principal_id FROM pipeline_connector_origins_for_run($1,$2)", retryJob, retryRun).Scan(&retryPrincipal))
+				require.Equal(t, principalID, retryPrincipal)
+				exec(`UPDATE pipeline_runs SET timeline='{"failure":{"outcome_uncertain":true}}' WHERE id=$1`, run)
+				deny(retryJob, retryRun)
+				exec("ROLLBACK TO SAVEPOINT standing_webhook_retry")
+				exec("RELEASE SAVEPOINT standing_webhook_retry")
+
+				exec("UPDATE river_job SET queue='pipeline_webhook_replay_delegated_v2' WHERE id=$1", job)
+				deny(job, run)
+				exec("UPDATE river_job SET queue='pipeline_webhook_standing', args=jsonb_set(args,'{run_attempt}','2') WHERE id=$1", job)
+				deny(job, run)
+				exec("UPDATE river_job SET args=jsonb_set(args,'{run_attempt}','1') WHERE id=$1", job)
+				if fixture.suffix == "user" {
+					exec("UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1", userGrantID)
+					deny(job, run)
+					require.False(t, readProviderClaim().Pipeline.Valid)
+					exec("UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", userGrantID)
+				} else {
+					exec("UPDATE mcp_oauth_machine_clients SET expires_at=now()-interval '1 minute' WHERE client_id='standing-machine'")
+					deny(job, run)
+					require.False(t, readProviderClaim().Pipeline.Valid)
+					exec("UPDATE mcp_oauth_machine_clients SET expires_at=now()+interval '1 hour' WHERE client_id='standing-machine'")
+				}
+				exec("UPDATE pipeline_triggers SET revision=3 WHERE id=$1", fixture.id)
+				deny(job, run)
+			})
+		}
+	})
+
 	t.Run("webhook delivery keeps exact revision ownership after replacement", func(t *testing.T) {
 		ctx := t.Context()
 		exec(`
@@ -408,12 +592,6 @@ VALUES (81200, 81200, NULL, NULL, 'v1', 'pipe', 'retry-run', 'env', 'queued', 0,
 	require.NoError(t, authorization.RunQueuedPublication(publication, txManager, publish))
 	require.True(t, published)
 
-	exec(`
-INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload)
-VALUES (81200,81200,'standing-http-key','static_secret','http','active','synthetic'::bytea);
-INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active)
-VALUES (81200,81200,81200,'standing-source','Standing source','http','{}',true);
-`)
 	requestID, requestClaim := uuid.New(), uuid.New()
 
 	t.Run("preflight schema scope stays with the origin and selected data source", func(t *testing.T) {
