@@ -17,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
@@ -405,6 +406,10 @@ RETURNING id`, raw).Scan(&childID))
 		require.ErrorIs(t, authorization.BindStandingPreflightSchemaJob(ctx, tx, worker, childID, source, 81200, raw), authorization.ErrQueuedDelegationDenied)
 		execArgs("UPDATE river_job SET metadata=metadata-'cancel_attempted_at' WHERE id=$1", parentID)
 		require.NoError(t, authorization.BindStandingPreflightSchemaJob(ctx, tx, worker, childID, source, 81200, raw))
+		imports := datasources.NewSchemaMetadataRepository()
+		next, err := imports.StartImportByDataSourceSlug(ctx, tx, machineTarget.Org, source, "next-attempt", now.Add(time.Second))
+		require.NoError(t, err)
+		require.False(t, next.Started, "a live standing attempt still coalesces an authorized refresh")
 		require.ErrorIs(t, authorization.RefuseStandingSchemaJobAsNative(ctx, tx, childID), authorization.ErrQueuedDelegationDenied)
 		require.NoError(t, authorization.RefuseStandingSchemaJobAsNative(ctx, tx, parentID))
 		_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
@@ -501,6 +506,9 @@ VALUES ($1,$2,81200,81200,81200,'delegated_schema_introspection','synthetic',now
 		require.ErrorIs(t, authorization.RefuseStandingSchemaJobAsNative(ctx, tx, childID), authorization.ErrQueuedDelegationDenied)
 		execArgs("DELETE FROM river_job WHERE id=$1", childID)
 		require.NoError(t, authorization.RefuseStandingSchemaJobAsNative(ctx, tx, childID))
+		next, err = imports.StartImportByDataSourceSlug(ctx, tx, machineTarget.Org, source, "next-attempt", now.Add(time.Second))
+		require.NoError(t, err)
+		require.True(t, next.Started, "a retired child cannot strand the source in importing state")
 		exec("ROLLBACK TO SAVEPOINT remove_standing_parent")
 
 		exec(`

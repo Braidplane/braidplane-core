@@ -10,6 +10,7 @@ import (
 
 // DataSource represents a registered data source.
 type DataSource struct {
+	ID                           int
 	OrganizationGitLabConnection bool
 	Slug                         slug.Slug
 	Name                         string

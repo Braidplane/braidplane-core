@@ -385,6 +385,7 @@ type DataSource struct {
 	OrganizationGitlabConnectionID pgtype.Int8
 	ProofEnabled                   bool
 	ProofChecksEnabled             bool
+	SchemaImportStandingJobID      pgtype.Int8
 }
 
 type DataSourceBinding struct {

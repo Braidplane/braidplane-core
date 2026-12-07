@@ -2146,6 +2146,27 @@ func (s *service) RefreshSchema(
 	orgSlug, dsSlug slug.Slug,
 	actor model.EventActor,
 ) (*SchemaImportResult, error) {
+	return s.refreshSchema(ctx, orgSlug, dsSlug, actor, nil)
+}
+
+func (s *service) RefreshStandingPreflightSchema(ctx context.Context, worker authorization.StandingPreflightWorker, dsSlug slug.Slug) (*SchemaImportResult, error) {
+	if worker.JobID <= 0 || worker.JobID != authorization.QueuedJobID(ctx) || authorization.DelegatedSource(ctx) != "" {
+		return nil, authorization.ErrQueuedDelegationDenied
+	}
+	return s.refreshSchema(ctx, worker.Target.Org, dsSlug, model.EventActor{}, &worker)
+}
+
+func (s ServiceWithLogging) RefreshStandingPreflightSchema(ctx context.Context, worker authorization.StandingPreflightWorker, dsSlug slug.Slug) (*SchemaImportResult, error) {
+	service, ok := s._base.(interface {
+		RefreshStandingPreflightSchema(context.Context, authorization.StandingPreflightWorker, slug.Slug) (*SchemaImportResult, error)
+	})
+	if !ok {
+		return nil, ErrDelegatedSchemaUnavailable
+	}
+	return service.RefreshStandingPreflightSchema(ctx, worker, dsSlug)
+}
+
+func (s *service) refreshSchema(ctx context.Context, orgSlug, dsSlug slug.Slug, actor model.EventActor, standing *authorization.StandingPreflightWorker) (*SchemaImportResult, error) {
 	var result *SchemaImportResult
 	requestedAt := time.Now().UTC()
 	attemptID := uuid.New().String()
@@ -2160,8 +2181,15 @@ func (s *service) RefreshSchema(
 			return err
 		}
 
+		if standing != nil {
+			principal, err := authorization.CheckStandingPreflightSchemaAccess(ctx, tx, standing.Target, dsSlug, int64(ds.ID))
+			if err != nil {
+				return err
+			}
+			actor = principal.EventActor()
+		}
 		var provider *jobs.SchemaImportProvider
-		delegated := authorization.DelegatedSource(ctx) != ""
+		delegated := standing != nil || authorization.DelegatedSource(ctx) != ""
 		if delegated {
 			version := schemaProviderVersion(ds)
 			if !supportsDelegatedSchema(ds.Type) || version == "" {
@@ -2205,23 +2233,37 @@ func (s *service) RefreshSchema(
 
 		result = schemaImportResultFromRepoState(state)
 		if !state.Started {
+			if standing != nil {
+				// An unrelated import cannot satisfy this occurrence's preflight.
+				return authorization.ErrQueuedAuthorityLost
+			}
 			return nil
 		}
 
 		args := jobs.DataSourceSchemaImportArgs{
-			Delegated:        delegated,
-			OrganizationSlug: orgSlug,
-			DataSourceSlug:   dsSlug,
-			AttemptID:        attemptID,
-			RequestedAt:      requestedAt,
-			Actor:            actor,
-			Provider:         provider,
+			Delegated:         delegated,
+			StandingPreflight: standing != nil,
+			OrganizationSlug:  orgSlug,
+			DataSourceSlug:    dsSlug,
+			AttemptID:         attemptID,
+			RequestedAt:       requestedAt,
+			Actor:             actor,
+			Provider:          provider,
 		}
 		queued, err := s.schemaImportProducer.EnqueueDataSourceSchemaImport(ctx, tx, args)
 		if err != nil {
 			return xerror.Wrapf("enqueue data source schema import: %w", err)
 		}
-		if args.Delegated {
+		switch {
+		case standing != nil:
+			payload, err := json.Marshal(args)
+			if err != nil {
+				return xerror.Unexpected().With(err)
+			}
+			if err := authorization.BindStandingPreflightSchemaJob(ctx, tx, *standing, queued.ID, dsSlug, int64(ds.ID), payload); err != nil {
+				return err
+			}
+		case args.Delegated:
 			if err := authorization.SaveQueuedDelegation(ctx, tx, queued.ID, schemaImportAuthorization(args), args); err != nil {
 				return err
 			}
