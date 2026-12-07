@@ -31094,7 +31094,7 @@ type ClientInterface interface {
 
 	// DeleteDataSource Delete a data source
 	//
-	// Soft-deletes a data source from the organization. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+	// Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
 	//
 	// Corresponds with DELETE /organizations/{slug}/data-sources/{ds_slug} (the `DeleteDataSource` operationId).
 	DeleteDataSource(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34659,7 +34659,7 @@ func (c *Client) TestDataSourceConnection(ctx context.Context, slug SlugParam, b
 
 // DeleteDataSource Delete a data source
 //
-// Soft-deletes a data source from the organization. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+// Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
 //
 // Corresponds with DELETE /organizations/{slug}/data-sources/{ds_slug} (the `DeleteDataSource` operationId).
 func (c *Client) DeleteDataSource(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56712,7 +56712,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteDataSourceWithResponse Delete a data source
 	//
-	// Soft-deletes a data source from the organization. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+	// Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -61936,8 +61936,29 @@ func (r TestDataSourceConnectionResponse) ContentType() string {
 type DeleteDataSourceResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r DeleteDataSourceResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteDataSourceResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteDataSourceResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -76165,7 +76186,7 @@ func (c *ClientWithResponses) TestDataSourceConnectionWithResponse(ctx context.C
 
 // DeleteDataSourceWithResponse Delete a data source
 //
-// Soft-deletes a data source from the organization. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+// Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -82292,6 +82313,27 @@ func ParseDeleteDataSourceResponse(rsp *http.Response) (*DeleteDataSourceRespons
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse

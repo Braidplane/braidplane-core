@@ -1580,9 +1580,10 @@
     },
     {
       "id": "deleteDataSource",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "archives a data source after its project pipeline backend references are removed",
+      "acceptance": "exact data source scope, write consent, admission, and audit actor parity",
+      "tool": "archive_data_source",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/data-sources/{ds_slug}",
@@ -1590,7 +1591,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:delete"
@@ -51244,6 +51247,97 @@
           {
             "status": "503",
             "description": "The installation cannot provide first-party connection test review",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "archive_data_source",
+      "operation": "deleteDataSource",
+      "successStatus": "204",
+      "effect": "archives a data source after its project pipeline backend references are removed",
+      "acceptance": "exact data source scope, write consent, admission, and audit actor parity",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}",
+        "description": "Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Data source deleted"
+          },
+          {
+            "status": "400",
+            "description": "Invalid input or the source is still used as a project pipeline backend",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
             "mediaTypes": [
               "application/json"
             ]

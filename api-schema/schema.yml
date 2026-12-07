@@ -4769,7 +4769,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete a data source
-      description: Soft-deletes a data source from the organization. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+      description: Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
       tags:
         - data-sources
       operationId: deleteDataSource
@@ -4779,6 +4779,24 @@ paths:
       responses:
         '204':
           description: Data source deleted
+        '400':
+          description: Invalid input or the source is still used as a project pipeline backend
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Data source not found
           content:

@@ -1510,6 +1510,26 @@ REST responses
 - `404` Data source not found
 - `503` The installation cannot provide first-party connection test review
 
+## `archive_data_source`
+
+Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+
+OpenAPI operation `deleteDataSource` uses `DELETE /organizations/{slug}/data-sources/{ds_slug}`.
+
+REST responses
+
+- `204` Data source deleted
+- `400` Invalid input or the source is still used as a project pipeline backend
+- `401` Authentication required
+- `403` Forbidden
+- `404` Data source not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `restore_data_source`
 
 Restores a soft-deleted data source. Retained schema metadata, queries, and query executions become visible again through normal paths unless they have their own tombstone.
