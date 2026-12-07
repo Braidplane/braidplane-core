@@ -308,6 +308,7 @@ func proposalExecutorPool(t *testing.T, db *pgxpool.Pool) *pgxpool.Pool {
 	GRANT EXECUTE ON FUNCTION public.claim_execution_request(uuid), public.heartbeat_execution_request(uuid,uuid),
 		public.complete_execution_request(uuid,uuid,bytea,boolean), public.claimed_proposal_authorization(uuid,uuid),
 		public.claimed_proposal_refresh_authorization(uuid,uuid,text),
+		public.claimed_git_branch_authorization(uuid,uuid,text,text),
 		public.claimed_schema_authorization(uuid,uuid,text,text), public.claimed_saved_query_authorization(uuid,uuid,text,text),
 		public.claimed_standing_schema_authorization(uuid,uuid,text,text,text,text,text,text),
 		public.claimed_pipeline_connector_authorization(uuid,uuid,bigint,text,text,text,text,timestamptz,boolean,text,text),

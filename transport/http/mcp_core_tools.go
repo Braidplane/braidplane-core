@@ -384,6 +384,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"disconnect_organization_github_app_connection", "disconnectOrganizationGitHubAppConnection", "204", "disconnects the saved GitHub App installation in Braidplane", "organization user update with required audit and no provider call", nil},
 	{"get_organization_github_app_connection", "getOrganizationGitHubAppConnection", "200", "reads the saved GitHub App installation and repository bindings", "organization user read without a provider call", []apischema.MCPFieldOmission{{Component: "GitHubAppConnection", Property: "repository_setup"}}},
 	{"disconnect_organization_gitlab_connection", "disconnectOrganizationGitLabConnection", "200", "revokes the organization's shared GitLab connection and disables attached data sources", "organization user update, local audit, exact credential revision and provider authority at dispatch", []apischema.MCPFieldOmission{{Component: "CredentialOAuthMetadata", Property: "failure_code"}, {Component: "CredentialOAuthMetadata", Property: "failure_message"}}},
+	{"list_data_source_branches", "listDataSourceBranches", "200", "lists branches and the default branch on the saved Git repository", "exact source read authority and guarded provider dispatch on the isolated executor", nil},
 	{"list_data_source_provider_repositories", "listDataSourceProviderRepositories", "200", "lists repositories available to the saved data source", "exact source update permission and saved provider authority", nil},
 	{"list_organization_gitlab_repositories", "listOrganizationGitLabRepositories", "200", "contacts GitLab to list repository metadata for the shared organization connection", "organization-wide data source read and live delegation, credential revision, issuer and account checks", nil},
 	{"get_organization_gitlab_connection", "getOrganizationGitLabConnection", "200", "reads the saved GitLab authorization status", "organization user read without a provider call and with diagnostics omitted", []apischema.MCPFieldOmission{{Component: "CredentialOAuthMetadata", Property: "failure_code"}, {Component: "CredentialOAuthMetadata", Property: "failure_message"}}},
@@ -657,6 +658,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 
 		"disconnectOrganizationGitHubAppConnection": {s.prepareMCPDisconnectOrganizationGitHubAppConnection, func() bool { return s.githubAppService != nil && s.admissionService != nil }},
 		"getOrganizationGitHubAppConnection":        {s.prepareMCPGetOrganizationGitHubAppConnection, func() bool { return s.githubAppService != nil }},
+		"listDataSourceBranches":                    {s.prepareMCPListDataSourceBranches, s.mcpGitBranchListingAvailable},
 		"listDataSourceProviderRepositories": {s.prepareMCPListDataSourceProviderRepositories, func() bool {
 			return dataSourcesAvailable() && (s.githubAppService != nil || s.mcpGitLabRepositoryDiscoveryAvailable())
 		}},

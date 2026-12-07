@@ -308,14 +308,19 @@ func (s *server) ListDataSourceBranches(
 		return err
 	}
 
-	branches, err := s.datasourcesService.ListBranches(c.Context(), orgSlug, dsSlug)
+	response, err := s.listDataSourceBranches(c.Context(), orgSlug, dsSlug)
 	if err != nil {
-		return mapServiceError(err)
+		return mapServiceErrorContext(c.Context(), err)
 	}
+	return c.JSON(response)
+}
 
-	return c.JSON(api.DataSourceBranchListResponse{
-		Branches: dataSourceBranchesToHTTP(branches),
-	})
+func (s *server) listDataSourceBranches(ctx context.Context, org, source slug.Slug) (api.DataSourceBranchListResponse, error) {
+	branches, err := s.datasourcesService.ListBranches(ctx, org, source)
+	if err != nil {
+		return api.DataSourceBranchListResponse{}, err
+	}
+	return api.DataSourceBranchListResponse{Branches: dataSourceBranchesToHTTP(branches)}, nil
 }
 
 func (s *server) ListDataSourceProviderRepositories(

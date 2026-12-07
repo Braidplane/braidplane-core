@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -129,6 +130,28 @@ func (gitRemoteAdapter) ListRemoteBranches(
 
 	safeRepoURL := SanitizeRemoteURL(repoURL)
 
+	var relay *gitReadRelay
+	if providercall.HasCheck(ctx) {
+		var stop func()
+		var err error
+		policy, guardedSSH := ctx.Value(guardedSSHReadKey{}).(hostguard.DestinationPolicy)
+		transport, _ := ctx.Value(guardedHTTPSReadKey{}).(http.RoundTripper)
+		switch {
+		case guardedSSH:
+			ctx, env, relay, stop, err = startGitSSHRelay(ctx, repoURL, env, policy)
+		case transport != nil:
+			relay, stop, err = startGitReadRelay(ctx, repoURL, env, transport)
+			env = gitReadRelayEnv()
+		default:
+			return nil, xerror.Unavailable(xerror.DataSource).Detail("guarded Git branch listing requires a guarded transport")
+		}
+		if err != nil {
+			return nil, err
+		}
+		defer stop()
+		repoURL = relay.endpoint
+	}
+
 	stdoutMsg, stderrMsg, err := runGitCommandOutput(
 		ctx,
 		"",
@@ -139,6 +162,14 @@ func (gitRemoteAdapter) ListRemoteBranches(
 		"HEAD",
 		"refs/heads/*",
 	)
+	if relay != nil {
+		if failure := relay.err(); failure != nil {
+			return nil, failure
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if err != nil {
 		if xerror.Is(err, errGitCommandOutputExceeded) {
 			return nil, ErrRepositorySetup.Detail("git ls-remote output exceeded its byte limit").WithPublicDetail(

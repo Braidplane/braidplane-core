@@ -496,6 +496,25 @@ type Event struct {
 	SchemaVersion  int32
 }
 
+type ExecutionGitBranchTarget struct {
+	RequestID            pgtype.UUID
+	SourceID             int64
+	ConfigDigest         []byte
+	ConnectionRevision   int64
+	CredentialID         int64
+	CredentialUpdatedAt  pgtype.Timestamptz
+	GrantID              int64
+	CredentialHash       string
+	Issuer               string
+	Audience             string
+	PrincipalID          string
+	OperationScopeKey    string
+	GithubInstallationID pgtype.Int8
+	GithubAccountID      pgtype.Int8
+	GithubTokenExpiresAt pgtype.Timestamptz
+	GitlabAccountID      pgtype.Text
+}
+
 type ExecutionPipelineConnectorTarget struct {
 	RequestID             pgtype.UUID
 	JobID                 int64

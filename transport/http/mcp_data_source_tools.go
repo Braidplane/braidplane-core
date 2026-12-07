@@ -234,3 +234,28 @@ func mcpDataSourceTarget(raw json.RawMessage) (model.AuthorizationTarget, error)
 	source, err := slug.New(args.Path.Source)
 	return model.AuthorizationTarget{Kind: "datasources", Slug: source}, err
 }
+
+func (s *server) mcpGitBranchListingAvailable() bool {
+	if s.datasourcesService == nil || s.connectorRegistry == nil {
+		return false
+	}
+	return s.connectorRegistry.Availability(model.DataSourceTypeGit, "").Code == connector.Available ||
+		s.connectorRegistry.Availability(model.DataSourceTypeGithub, "").Code == connector.Available ||
+		s.connectorRegistry.Availability(model.DataSourceTypeGitlab, "").Code == connector.Available
+}
+
+func (s *server) prepareMCPListDataSourceBranches(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceDataSources, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "connector.remote_metadata"); err != nil {
+				return nil, err
+			}
+			return s.listDataSourceBranches(ctx, org, target.Slug)
+		},
+	}, nil
+}

@@ -174,7 +174,7 @@ listAlertPolicies,tool,,,,
 listAlertPolicySourceMetadata,tool,,,,
 listConnectorDescriptors,tool,,,,
 listDataSourceBindings,tool,,,,
-listDataSourceBranches,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
+listDataSourceBranches,partial_tool,,reads branches for exact saved Git sources with supported Git HTTPS or SSH and scoped GitHub or GitLab credentials,,Legacy OAuth sources need a verified provider repository binding.
 listDataSourceProviderRepositories,partial_tool,,reads saved GitHub bindings or discovers GitLab repositories through the attached grant,,Expired GitLab credentials need authorized Core renewal before delegated discovery can retry
 listDataSourceRefs,tool,,,,
 listDataSources,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter

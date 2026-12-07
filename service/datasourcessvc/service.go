@@ -572,10 +572,11 @@ type SchemaIntrospectionExecutor interface {
 }
 
 type GitBranchRequest struct {
-	OrganizationSlug slug.Slug        `json:"organization_slug"`
-	Auth             GitExecutionAuth `json:"auth"`
-	MaxResultBytes   int              `json:"max_result_bytes"`
-	MaxResultItems   int              `json:"max_result_items"`
+	OrganizationSlug slug.Slug                  `json:"organization_slug"`
+	Auth             GitExecutionAuth           `json:"auth"`
+	MaxResultBytes   int                        `json:"max_result_bytes"`
+	MaxResultItems   int                        `json:"max_result_items"`
+	Delegated        *DelegatedGitBranchBinding `json:"delegated,omitempty"`
 }
 
 type GitBranchExecutor interface {
@@ -592,7 +593,18 @@ func ExecuteGitBranchList(ctx context.Context, request GitBranchRequest) ([]Data
 	if request.MaxResultBytes <= 0 || request.MaxResultItems <= 0 {
 		return nil, xerror.ExecutionUnavailable().Detail("Git branch result limits are required")
 	}
-	auth, err := PrepareGitExecutionAuth(ctx, request.Auth)
+	authInput := request.Auth
+	if request.Delegated != nil {
+		var err error
+		ctx, authInput, err = bindGitBranchRead(ctx, request)
+		if err != nil {
+			return nil, err
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+	}
+	auth, err := PrepareGitExecutionAuth(ctx, authInput)
 	if err != nil {
 		return nil, err
 	}
@@ -2079,6 +2091,9 @@ func (s *service) ListBranches(
 	ctx context.Context,
 	orgSlug, dsSlug slug.Slug,
 ) ([]DataSourceBranch, error) {
+	if authorization.DelegatedSource(ctx) != "" {
+		return s.listDelegatedGitBranches(ctx, orgSlug, dsSlug)
+	}
 	auth, err := s.ResolveGitExecutionAuth(ctx, orgSlug, dsSlug)
 	if err != nil {
 		return nil, err

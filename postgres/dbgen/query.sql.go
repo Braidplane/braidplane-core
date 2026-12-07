@@ -1207,6 +1207,79 @@ func (q *Queries) BindAlertPolicyDestination(ctx context.Context, arg BindAlertP
 	return i, err
 }
 
+const bindDelegatedGitBranch = `-- name: BindDelegatedGitBranch :execrows
+INSERT INTO execution_git_branch_targets (
+    request_id, source_id, config_digest, connection_revision, credential_id, credential_updated_at,
+    grant_id, credential_hash, issuer, audience, principal_id, operation_scope_key,
+    github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id
+)
+SELECT req.id, ds.id, sha256(convert_to(ds.config::text, 'UTF8')), ds.connection_test_revision, c.id, c.updated_at,
+    $1::bigint, $2::text, $3::text,
+    $4::text, $5::text, $6::text,
+    $7::bigint, $8::bigint,
+    $9::timestamptz, $10::text
+FROM execution_requests req
+JOIN data_sources ds ON ds.organization_id = req.organization_id AND ds.slug = $11::text
+JOIN credentials c ON c.organization_id = ds.organization_id AND c.id = ds.credential_id
+WHERE req.id = $12::uuid AND req.kind = 'delegated_git_branch_list'
+    AND req.organization_id::text = $13::text
+    AND 'datasources:' || ds.id::text = $14::text
+    AND ds.is_active AND ds.deleted_at IS NULL AND ds.type = $15::text
+    AND ds.config = $16::jsonb AND ds.connection_test_revision = $17::bigint
+    AND c.slug = $18::text AND c.updated_at = $19::timestamptz
+    AND c.status = 'active' AND c.revoked_at IS NULL
+`
+
+type BindDelegatedGitBranchParams struct {
+	GrantID              int64
+	CredentialHash       string
+	Issuer               string
+	Audience             string
+	PrincipalID          string
+	OperationScopeKey    string
+	GithubInstallationID pgtype.Int8
+	GithubAccountID      pgtype.Int8
+	GithubTokenExpiresAt pgtype.Timestamptz
+	GitlabAccountID      pgtype.Text
+	SourceSlug           string
+	RequestID            pgtype.UUID
+	OrganizationID       string
+	TargetID             string
+	SourceType           string
+	Config               []byte
+	ConnectionRevision   int64
+	CredentialSlug       string
+	CredentialUpdatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) BindDelegatedGitBranch(ctx context.Context, arg BindDelegatedGitBranchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindDelegatedGitBranch,
+		arg.GrantID,
+		arg.CredentialHash,
+		arg.Issuer,
+		arg.Audience,
+		arg.PrincipalID,
+		arg.OperationScopeKey,
+		arg.GithubInstallationID,
+		arg.GithubAccountID,
+		arg.GithubTokenExpiresAt,
+		arg.GitlabAccountID,
+		arg.SourceSlug,
+		arg.RequestID,
+		arg.OrganizationID,
+		arg.TargetID,
+		arg.SourceType,
+		arg.Config,
+		arg.ConnectionRevision,
+		arg.CredentialSlug,
+		arg.CredentialUpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const bindDelegatedPipelineConnector = `-- name: BindDelegatedPipelineConnector :execrows
 INSERT INTO execution_pipeline_connector_targets
     (request_id, job_id, run_id, source_id, config_digest, connection_revision, credential_id, credential_revision, read_only,
@@ -3072,6 +3145,30 @@ func (q *Queries) ClaimSchedulePreflight(ctx context.Context, arg ClaimScheduleP
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const claimedGitBranchAuthorization = `-- name: ClaimedGitBranchAuthorization :one
+SELECT claimed_git_branch_authorization($1::uuid, $2::uuid,
+    $3::text, $4::text)::jsonb AS facts
+`
+
+type ClaimedGitBranchAuthorizationParams struct {
+	RequestID    pgtype.UUID
+	ClaimToken   pgtype.UUID
+	UserScope    string
+	MachineScope string
+}
+
+func (q *Queries) ClaimedGitBranchAuthorization(ctx context.Context, arg ClaimedGitBranchAuthorizationParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, claimedGitBranchAuthorization,
+		arg.RequestID,
+		arg.ClaimToken,
+		arg.UserScope,
+		arg.MachineScope,
+	)
+	var facts []byte
+	err := row.Scan(&facts)
+	return facts, err
 }
 
 const claimedPipelineConnectorAuthorization = `-- name: ClaimedPipelineConnectorAuthorization :one

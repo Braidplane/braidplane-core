@@ -72,6 +72,7 @@ const (
 	kindGitRepository                     = "git_repository"
 	kindGitSource                         = "git_source_snapshot"
 	kindGitBranchList                     = "git_branch_list"
+	kindDelegatedGitBranchList            = "delegated_git_branch_list"
 	requestRetention                      = 15 * time.Minute
 	cancelGracePeriod                     = time.Second
 	pollInterval                          = 25 * time.Millisecond
@@ -692,7 +693,11 @@ func (b *Broker) ListGitBranches(
 	ctx context.Context,
 	request datasourcessvc.GitBranchRequest,
 ) ([]datasourcessvc.DataSourceBranch, error) {
-	response, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kindGitBranchList, request)
+	kind := kindGitBranchList
+	if request.Delegated != nil {
+		kind = kindDelegatedGitBranchList
+	}
+	response, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kind, request)
 	if err != nil {
 		return nil, err
 	}
@@ -1191,6 +1196,11 @@ func (b *Broker) submitAndWait(
 				return err
 			}
 		}
+		if kind == kindDelegatedGitBranchList {
+			if err := bindDelegatedGitBranch(ctx, tx, id, payload.(datasourcessvc.GitBranchRequest)); err != nil {
+				return err
+			}
+		}
 		if isPipelineConnectorRequest(kind) {
 			if err := b.bindPipelineConnector(ctx, tx, id, payload.(queriessvc.ConnectorExecutionRequest)); err != nil {
 				return err
@@ -1384,7 +1394,7 @@ func executionMayHaveExternalSideEffects(kind string) bool {
 	}
 	switch kind {
 	case "connection_test", kindSchema,
-		kindDelegatedProposalRefresh, "transform", "git_source_snapshot", "git_branch_list", kindPrepareS3Write,
+		kindDelegatedProposalRefresh, "transform", "git_source_snapshot", kindGitBranchList, kindDelegatedGitBranchList, kindPrepareS3Write,
 		kindDelegatedPipelineGitHubRead, kindDelegatedPipelineGitLabRead, kindDelegatedPipelineBigQuery, kindDelegatedPipelineS3Preparation, kindFTPArtifactPrepare, kindFTPArtifactRead:
 		return false
 	default:
@@ -2054,13 +2064,31 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			if err != nil {
 				response.ErrorCode, succeeded = errorCodeGitFailed, false
 			}
-		case kindGitBranchList:
+		case kindGitBranchList, kindDelegatedGitBranchList:
 			var payload datasourcessvc.GitBranchRequest
-			if err := json.Unmarshal(plaintext, &payload); err != nil {
+			delegated := request.Kind == kindDelegatedGitBranchList
+			if err := json.Unmarshal(plaintext, &payload); err != nil || delegated != (payload.Delegated != nil) {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
 			}
+			defer clear(payload.Auth.CredentialsJSON)
+			if delegated && b.registry != nil {
+				if err := b.registry.RequireRuntime(payload.Auth.DataSourceType, payload.Auth.CredentialsJSON); err != nil {
+					response, succeeded = unavailableConnectorResponse(err), false
+					break
+				}
+			}
+			if delegated {
+				execCtx = providercall.WithCheck(execCtx, func(ctx context.Context) error {
+					return b.checkDelegatedGitBranch(ctx, id, claimToken)
+				})
+			}
 			response.Branches, err = datasourcessvc.ExecuteGitBranchList(execCtx, payload)
+			if delegated {
+				if authorityErr := providercall.Check(execCtx); authorityErr != nil {
+					response.Branches, err = nil, authorityErr
+				}
+			}
 			if err != nil {
 				response.ErrorCode, succeeded = safeQueryErrorCode(err), false
 			}

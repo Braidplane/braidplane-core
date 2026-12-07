@@ -294,7 +294,14 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	var schemaIntrospection func(context.Context) (*sqlconnector.Schema, error)
 	var testDataSourceConnection func(context.Context) error
 	sourceUpdateAudit := &dataSourceUpdateAudit{EventProducer: eventtest.NewProducer(eventsService)}
+	var delegatedBranchExecutor datasourcessvc.GitBranchExecutor
 	dataSources := sourceStack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{
+		GitBranchExecutor: datasourcee2e.GitBranchExecutorFunc(func(ctx context.Context, args datasourcessvc.GitBranchRequest) ([]datasourcessvc.DataSourceBranch, error) {
+			if delegatedBranchExecutor != nil {
+				return delegatedBranchExecutor.ListGitBranches(ctx, args)
+			}
+			return datasourcessvc.ExecuteGitBranchList(ctx, args)
+		}),
 		EventProducer:        sourceUpdateAudit,
 		SchemaImportProducer: schemaJobs,
 		GitHubApps:           githubApps,
@@ -2736,6 +2743,17 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		require.NoError(t, err)
 		user := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite)
 		checkLegacyManagedGitSources(t, db, sourceStack, dataSources, &nativeConnectorExecutor, request, nativeKey, user.AccessToken, grant.AccessToken)
+	})
+	t.Run("isolated delegated Git branch listing", func(t *testing.T) {
+		registry, err := connector.NewRegistry([]string{"git", "github", "gitlab"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(registry)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
+		grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+		require.NoError(t, err)
+		checkDelegatedGitBranchListing(t, db, sourceStack, &delegatedBranchExecutor, request,
+			issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken, grant.AccessToken,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("isolated GitLab file provider authority", func(t *testing.T) {
 		checkDelegatedGitLabFileReads(t, db, sourceStack, providerFixtures, schemaJobs, queryService, &delegatedQueryExecutor, pipelineService, &queuedConnectorExecutor,

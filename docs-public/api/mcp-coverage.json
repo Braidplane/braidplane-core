@@ -4189,9 +4189,11 @@
     },
     {
       "id": "listDataSourceBranches",
-      "status": "pending_policy",
-      "effects": "provider contact",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "lists branches and the default branch on the saved Git repository",
+      "acceptance": "exact source read authority and guarded provider dispatch on the isolated executor",
+      "pendingVariant": "Legacy OAuth sources need a verified provider repository binding.",
+      "tool": "list_data_source_branches",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/branches",
@@ -4199,14 +4201,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:read"
         ],
         "selectors": [
           "datasources:read=datasources"
-        ]
+        ],
+        "conditions": "Rechecks exact source and current authority across isolated Git branch discovery"
       }
     },
     {
@@ -62441,6 +62446,144 @@
           {
             "status": "default",
             "description": "Request failed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_data_source_branches",
+      "operation": "listDataSourceBranches",
+      "successStatus": "200",
+      "effect": "lists branches and the default branch on the saved Git repository",
+      "acceptance": "exact source read authority and guarded provider dispatch on the isolated executor",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/branches",
+        "description": "Lists remote branches for a git-compatible data source. Only git, GitHub, and GitLab data sources support this endpoint.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceBranch": {
+              "additionalProperties": false,
+              "description": "Remote branch visible from a git-compatible data source.",
+              "properties": {
+                "is_default": {
+                  "description": "Whether this branch is the remote or configured default branch.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "name": {
+                  "description": "Branch name without the refs/heads/ prefix.",
+                  "examples": [
+                    "main"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "is_default"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "List of remote branches for a git-compatible data source.",
+          "properties": {
+            "branches": {
+              "items": {
+                "$ref": "#/$defs/DataSourceBranch"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "branches"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Git branches listed successfully",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "branches": [
+                {
+                  "is_default": true,
+                  "name": "main"
+                },
+                {
+                  "is_default": false,
+                  "name": "release"
+                }
+              ]
+            }
+          },
+          {
+            "status": "400",
+            "description": "Invalid input or unsupported data source type",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "Branch listing failed because the remote repository could not be reached",
             "mediaTypes": [
               "application/json"
             ]
