@@ -557,12 +557,22 @@ func (r *repository) FindRunBySlug(
 	orgSlug, projectSlug, environmentSlug slug.Slug,
 	runSlug string,
 ) (*PipelineRun, error) {
+	return findRunBySlug(ctx, tx, orgSlug, projectSlug, environmentSlug, runSlug, 0)
+}
+
+// FindRetainedStandingWebhookRun lets the bound worker recover evidence after pipeline deletion.
+func FindRetainedStandingWebhookRun(ctx context.Context, tx postgres.DBTX, org, project, environment slug.Slug, run string, jobID int64) (*PipelineRun, error) {
+	if jobID <= 0 {
+		return nil, ErrRunNotFound
+	}
+	return findRunBySlug(ctx, tx, org, project, environment, run, jobID)
+}
+
+func findRunBySlug(ctx context.Context, tx postgres.DBTX, org, project, environment slug.Slug, runSlug string, standingJobID int64) (*PipelineRun, error) {
 	queries := dbgen.New(tx)
 	row, err := queries.FindPipelineRunByRunSlug(ctx, dbgen.FindPipelineRunByRunSlugParams{
-		OrgSlug:         orgSlug,
-		ProjectSlug:     projectSlug,
-		EnvironmentSlug: environmentSlug,
-		RunSlug:         runSlug,
+		OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment, RunSlug: runSlug,
+		RetainedStandingWebhookJobID: standingJobID,
 	})
 	if err != nil {
 		if xerror.Is(err, sql.ErrNoRows) {
@@ -571,7 +581,7 @@ func (r *repository) FindRunBySlug(
 		return nil, err
 	}
 
-	run := toPipelineRun(row.PipelineRun, environmentSlug.String(), row.SourceWebhook)
+	run := toPipelineRun(row.PipelineRun, environment.String(), row.SourceWebhook)
 	run.HasArtifactEvidence = row.HasArtifactEvidence
 	return run, nil
 }

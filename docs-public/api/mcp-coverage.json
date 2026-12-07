@@ -673,23 +673,26 @@
     },
     {
       "id": "cancelProofObservation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "cancels a pending observation or requests cancellation of a running observation",
+      "acceptance": "audited delegated user with execute authority on the selected observation",
+      "tool": "cancel_proof_observation",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}/cancel",
         "scope": "tenant",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated user"
         ],
         "permissions": [
           "pipelines:execute"
         ],
         "selectors": [
           "pipelines:execute=proof_observations"
-        ]
+        ],
+        "conditions": "An audited user cancellation of the selected observation"
       }
     },
     {
@@ -1580,9 +1583,10 @@
     },
     {
       "id": "deleteDataSource",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "archives a data source after its project pipeline backend references are removed",
+      "acceptance": "exact data source scope, write consent, admission, and audit actor parity",
+      "tool": "archive_data_source",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/data-sources/{ds_slug}",
@@ -1590,7 +1594,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:delete"
@@ -51252,6 +51258,97 @@
       }
     },
     {
+      "name": "archive_data_source",
+      "operation": "deleteDataSource",
+      "successStatus": "204",
+      "effect": "archives a data source after its project pipeline backend references are removed",
+      "acceptance": "exact data source scope, write consent, admission, and audit actor parity",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}",
+        "description": "Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Data source deleted"
+          },
+          {
+            "status": "400",
+            "description": "Invalid input or the source is still used as a project pipeline backend",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "restore_data_source",
       "operation": "restoreDataSource",
       "successStatus": "204",
@@ -62449,6 +62546,183 @@
           {
             "status": "503",
             "description": "Required observation access audit could not be recorded",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "cancel_proof_observation",
+      "operation": "cancelProofObservation",
+      "successStatus": "200",
+      "effect": "cancels a pending observation or requests cancellation of a running observation",
+      "acceptance": "audited delegated user with execute authority on the selected observation",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}/cancel",
+        "description": "Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "observation_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "observation_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ProofObservationOutcome": {
+              "enum": [
+                "complete",
+                "unsupported",
+                "denied",
+                "unreachable",
+                "rate_limited",
+                "timed_out",
+                "over_budget",
+                "canceled",
+                "worker_lost",
+                "partial",
+                "provider_error",
+                "attestation_failed",
+                "cleanup_uncertain"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Sanitized job state; no target, credential payload, or provider metadata is included. A complete outcome describes metadata collection, not pipeline success. Terminal outcomes are absent while pending or running.",
+          "properties": {
+            "cancellation_requested": {
+              "type": "boolean"
+            },
+            "deadline_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "outcome": {
+              "$ref": "#/$defs/ProofObservationOutcome"
+            },
+            "request_digest": {
+              "pattern": "^sha256:[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "state": {
+              "enum": [
+                "pending",
+                "running",
+                "finished"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "state",
+            "request_digest",
+            "deadline_at",
+            "cancellation_requested"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Protected observation control result",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authenticated user required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Observation not authorized or evidence no longer usable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Control or scoped resource not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Required observation cancellation audit could not be recorded",
             "mediaTypes": [
               "application/json"
             ]

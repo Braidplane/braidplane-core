@@ -15554,19 +15554,38 @@ FROM
     JOIN environments e ON pe.environment_id = e.id
     JOIN pipeline_specs ps ON ps.project_id = pe.project_id
         AND ps.slug = pr.pipeline_slug
-        AND (ps.deleted_at IS NULL OR pr.source_type = 'completion')
 WHERE
     o.slug = $1
     AND p.slug = $2
     AND e.slug = $3
     AND pr.run_slug = $4
+    AND (($5::bigint = 0 AND (ps.deleted_at IS NULL OR pr.source_type = 'completion'))
+        OR ($5::bigint > 0 AND pr.source_type = 'webhook'
+            AND pr.worker_job_id = $5::bigint AND EXISTS (
+                SELECT 1 FROM pipeline_webhook_deliveries delivery
+                JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) =
+                    (delivery.pipeline_trigger_id, delivery.trigger_revision)
+                JOIN river_job job ON job.id = pr.worker_job_id
+                WHERE (delivery.id, delivery.organization_id, delivery.project_id, delivery.project_environment_id) =
+                    (pr.source_webhook_delivery_id, o.id, p.id, pe.id)
+                    AND (delivery.pipeline_slug, delivery.run_slug, delivery.attempt_number) =
+                        (pr.pipeline_slug, pr.source_root_run_slug, pr.source_attempt_number)
+                    AND pr.source_environment_slug = e.slug
+                    AND job.kind = 'pipeline_webhook_delivery' AND job.queue = 'pipeline_webhook_standing'
+                    AND job.args @> jsonb_build_object('receiver_id', delivery.receiver_id,
+                        'delivery_id', delivery.delivery_id, 'run_attempt', delivery.attempt_number, 'standing', true)
+                    AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
+                    AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+                    AND COALESCE(job.args->'cleanup', 'false'::jsonb) = 'false'::jsonb
+            )))
 `
 
 type FindPipelineRunByRunSlugParams struct {
-	OrgSlug         slug.Slug
-	ProjectSlug     slug.Slug
-	EnvironmentSlug slug.Slug
-	RunSlug         string
+	OrgSlug                      slug.Slug
+	ProjectSlug                  slug.Slug
+	EnvironmentSlug              slug.Slug
+	RunSlug                      string
+	RetainedStandingWebhookJobID int64
 }
 
 type FindPipelineRunByRunSlugRow struct {
@@ -15583,6 +15602,7 @@ func (q *Queries) FindPipelineRunByRunSlug(ctx context.Context, arg FindPipeline
 		arg.ProjectSlug,
 		arg.EnvironmentSlug,
 		arg.RunSlug,
+		arg.RetainedStandingWebhookJobID,
 	)
 	var i FindPipelineRunByRunSlugRow
 	err := row.Scan(

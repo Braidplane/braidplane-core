@@ -89,6 +89,17 @@ func (s *server) prepareMCPGetProofObservation(raw json.RawMessage) (MCPInvocati
 	}), nil
 }
 
+func (s *server) prepareMCPCancelProofObservation(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPProofArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return s.mcpProofOperation(path, model.Execute, model.ResourcePipelines, "proof_observations", path.Observation, func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.cancelProofObservation(ctx, path.proofScope(org), executiondelivery.InitiatingUser(ctx), path.Observation)
+	}), nil
+}
+
 func (s *server) prepareMCPListProofReceipts(raw json.RawMessage) (MCPInvocation, error) {
 	type query struct {
 		api.ListProofReceiptsParams

@@ -390,7 +390,7 @@ UPDATE pipeline_webhook_deliveries SET retry_max_attempts=2, retry_max_elapsed_s
 				}
 				checkSignedStandingWebhookIntake(t, tx, deliveryTarget, actor)
 				checkStandingWebhookDispatch(t, tx, deliveryTarget, job, run, actor)
-				checkStandingWebhookWorkerLoss(t, tx, deliveryTarget, job, run, actor)
+				checkStandingWebhookWorkerLoss(t, pool, tx, deliveryTarget, job, run, actor)
 				exec("UPDATE pipeline_triggers SET revision=3 WHERE id=$1", fixture.id)
 				deny(job, run)
 			})

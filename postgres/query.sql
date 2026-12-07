@@ -7837,12 +7837,30 @@ FROM
     JOIN environments e ON pe.environment_id = e.id
     JOIN pipeline_specs ps ON ps.project_id = pe.project_id
         AND ps.slug = pr.pipeline_slug
-        AND (ps.deleted_at IS NULL OR pr.source_type = 'completion')
 WHERE
     o.slug = sqlc.arg ('org_slug')
     AND p.slug = sqlc.arg ('project_slug')
     AND e.slug = sqlc.arg ('environment_slug')
-    AND pr.run_slug = sqlc.arg ('run_slug');
+    AND pr.run_slug = sqlc.arg ('run_slug')
+    AND ((sqlc.arg('retained_standing_webhook_job_id')::bigint = 0 AND (ps.deleted_at IS NULL OR pr.source_type = 'completion'))
+        OR (sqlc.arg('retained_standing_webhook_job_id')::bigint > 0 AND pr.source_type = 'webhook'
+            AND pr.worker_job_id = sqlc.arg('retained_standing_webhook_job_id')::bigint AND EXISTS (
+                SELECT 1 FROM pipeline_webhook_deliveries delivery
+                JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) =
+                    (delivery.pipeline_trigger_id, delivery.trigger_revision)
+                JOIN river_job job ON job.id = pr.worker_job_id
+                WHERE (delivery.id, delivery.organization_id, delivery.project_id, delivery.project_environment_id) =
+                    (pr.source_webhook_delivery_id, o.id, p.id, pe.id)
+                    AND (delivery.pipeline_slug, delivery.run_slug, delivery.attempt_number) =
+                        (pr.pipeline_slug, pr.source_root_run_slug, pr.source_attempt_number)
+                    AND pr.source_environment_slug = e.slug
+                    AND job.kind = 'pipeline_webhook_delivery' AND job.queue = 'pipeline_webhook_standing'
+                    AND job.args @> jsonb_build_object('receiver_id', delivery.receiver_id,
+                        'delivery_id', delivery.delivery_id, 'run_attempt', delivery.attempt_number, 'standing', true)
+                    AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
+                    AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+                    AND COALESCE(job.args->'cleanup', 'false'::jsonb) = 'false'::jsonb
+            )));
 
 -- name: FindLatestPipelineRunByPipelineSlug :one
 -- Historical reads intentionally do not filter environments.deleted_at.

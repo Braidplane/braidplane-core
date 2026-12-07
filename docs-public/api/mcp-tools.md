@@ -1510,6 +1510,26 @@ REST responses
 - `404` Data source not found
 - `503` The installation cannot provide first-party connection test review
 
+## `archive_data_source`
+
+Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+
+OpenAPI operation `deleteDataSource` uses `DELETE /organizations/{slug}/data-sources/{ds_slug}`.
+
+REST responses
+
+- `204` Data source deleted
+- `400` Invalid input or the source is still used as a project pipeline backend
+- `401` Authentication required
+- `403` Forbidden
+- `404` Data source not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `restore_data_source`
 
 Restores a soft-deleted data source. Retained schema metadata, queries, and query executions become visible again through normal paths unless they have their own tombstone.
@@ -1928,6 +1948,21 @@ REST responses
 - `403` Observation not authorized or evidence no longer usable
 - `404` Control or scoped resource not found
 - `503` Required observation access audit could not be recorded
+
+## `cancel_proof_observation`
+
+Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+
+OpenAPI operation `cancelProofObservation` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}/cancel`.
+
+REST responses
+
+- `200` Protected observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized or evidence no longer usable
+- `404` Control or scoped resource not found
+- `503` Required observation cancellation audit could not be recorded
 
 ## `compile_observed_proof_receipt`
 

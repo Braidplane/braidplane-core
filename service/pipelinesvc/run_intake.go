@@ -112,7 +112,7 @@ func (s *service) ReconcileInterruptedRuns(ctx context.Context, now time.Time) e
 			return err
 		}
 		for _, ref := range refs {
-			row, err := s.runRepo.FindRunBySlug(ctx, db, ref.OrgSlug, ref.ProjectSlug, ref.EnvironmentSlug, ref.RunSlug)
+			row, err := s.findRunForWorkerFailure(ctx, db, ref.OrgSlug, ref.ProjectSlug, ref.EnvironmentSlug, ref.RunSlug, ref.StandingWebhookJobID)
 			if err != nil {
 				return err
 			}
@@ -166,8 +166,12 @@ func (s *service) CancelRefusedScheduleRun(ctx context.Context, org, project, en
 }
 
 func (s *service) cancelRefusedTriggerRun(ctx context.Context, org, project, environment, run slug.Slug, workerJobID int64, source model.PipelineRunSourceType, cause error) error {
+	var cancelOwnedWebhookJobID int64
+	if source == model.PipelineRunSourceTypeWebhook && authorization.QueuedJobQueue(ctx) == jobs.StandingWebhookDeliveryQueue {
+		cancelOwnedWebhookJobID = workerJobID
+	}
 	return s.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
-		row, err := s.runRepo.FindRunBySlug(ctx, db, org, project, environment, run.String())
+		row, err := s.findRunForWorkerFailure(ctx, db, org, project, environment, run.String(), cancelOwnedWebhookJobID)
 		if xerror.Is(err, pipelineruns.ErrRunNotFound) {
 			return nil
 		}
@@ -178,13 +182,16 @@ func (s *service) cancelRefusedTriggerRun(ctx context.Context, org, project, env
 			(row.Status != pipelineRunStatusQueued && row.Status != pipelineRunStatusRunning) {
 			return nil
 		}
-		var cancelOwnedWebhookJobID int64
-		if source == model.PipelineRunSourceTypeWebhook && authorization.QueuedJobQueue(ctx) == jobs.StandingWebhookDeliveryQueue {
-			cancelOwnedWebhookJobID = workerJobID
-		}
 		return s.completeQueuedRunFailureForJob(ctx, jobs.PipelineRunExecutionArgs{
 			Delegated: true, OrganizationSlug: org, ProjectSlug: project, EnvironmentSlug: environment,
 			PipelineSlug: slug.FromString(row.PipelineSlug), RunSlug: run, Actor: model.SystemEventActor(), AcceptedAt: row.StartedAt,
 		}, row.StartedAt, xerror.Join(authorization.ErrQueuedAuthorityLost, cause), cancelOwnedWebhookJobID)
 	})
+}
+
+func (s *service) findRunForWorkerFailure(ctx context.Context, db postgres.DBTX, org, project, environment slug.Slug, run string, standingWebhookJobID int64) (*pipelineruns.PipelineRun, error) {
+	if standingWebhookJobID > 0 {
+		return pipelineruns.FindRetainedStandingWebhookRun(ctx, db, org, project, environment, run, standingWebhookJobID)
+	}
+	return s.runRepo.FindRunBySlug(ctx, db, org, project, environment, run)
 }
