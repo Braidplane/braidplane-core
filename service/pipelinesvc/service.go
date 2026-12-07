@@ -2266,6 +2266,11 @@ func (s *service) Deploy(
 	actor model.EventActor,
 	req DeployPipelineRequest,
 ) (*PipelineDeploymentDetail, error) {
+	delegated := authorization.DelegatedSource(ctx) != ""
+	if delegated && (req.PreviewDigest == nil || req.ExpectedRevision == nil || req.CompiledPlanDigest != nil || req.ResolutionDigest != nil ||
+		len(req.ResolutionInputs) != 0 || req.SourceEnvironmentSlug != nil || req.ProofReceiptSlug != nil) {
+		return nil, ErrDelegatedDeploymentReviewRequired
+	}
 	if req.ExpectedRevision != nil && *req.ExpectedRevision < 0 {
 		return nil, xerror.InvalidInput(xerror.PipelineDeployment).Detail("deployment revision must be nonnegative")
 	}
@@ -2346,6 +2351,16 @@ func (s *service) Deploy(
 		if err := s.admission.CheckPipelineDeploymentAdmission(ctx, orgSlug, projectSlug, pipelineSlug); err != nil {
 			return err
 		}
+		if delegated {
+			locked, err := lockDeploymentEnvironment(ctx, tx, orgSlug, projectSlug, environmentSlug)
+			if err != nil {
+				return err
+			}
+			if err := protectedenv.Confirm(locked, req.ProtectedEnvironmentConfirmation); err != nil {
+				return err
+			}
+			protection = locked
+		}
 		var resolutionID string
 		var resolved *datasourcerefssvc.ResolvedPipeline
 		if req.PreviewDigest == nil {
@@ -2361,6 +2376,9 @@ func (s *service) Deploy(
 			candidate, reviewErr := s.deploymentPreviewCandidate(ctx, tx, orgSlug, projectSlug, environmentSlug, version, req, true)
 			if reviewErr != nil {
 				return deploymentPreviewConfirmationError(reviewErr)
+			}
+			if delegated && candidate.refSyncRequired {
+				return ErrDeploymentPreviewDenied
 			}
 			current, currentErr := s.pipelineStore.FindDeployment(ctx, orgSlug, projectSlug, environmentSlug, pipelineSlug)
 			if currentErr != nil && !xerror.Is(currentErr, ErrPipelineDeploymentNotFound) {

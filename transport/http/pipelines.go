@@ -1159,54 +1159,79 @@ func (s *server) DeployPipeline(
 		return apierror.InvalidRequestBody()
 	}
 
+	if authorization.DelegatedSource(c.Context()) != "" {
+		if err := s.canOrg(c, orgSlug, model.Read, model.ResourcePipelines); err != nil {
+			return err
+		}
+		authored := model.AuthorizationTarget{Kind: "pipelines", Slug: pipelineSlug, ProjectSlug: projectSlug}
+		if err := s.authorizeOrgTargetFor(c, orgSlug, model.Read, model.ResourcePipelines, authored, false, "authored"); err != nil {
+			return err
+		}
+	}
+	var previewAccess pipelinesvc.DeploymentPreviewAccess
+	if req.PreviewDigest != nil {
+		previewAccess = s.deploymentPreviewAccess(c, orgSlug)
+	}
+	result, err := s.deployPipeline(c.Context(), orgSlug, projectSlug, environmentSlug, pipelineSlug, s.eventActor(c), req, previewAccess)
+	if err != nil {
+		var invalid *apierror.Error
+		if xerror.As(err, &invalid) {
+			return invalid
+		}
+		return mapServiceError(err)
+	}
+	return c.JSON(result)
+}
+
+func (s *server) deployPipeline(ctx context.Context, orgSlug, projectSlug, environmentSlug, pipelineSlug slug.Slug, actor model.EventActor, req api.PipelineDeploymentRequest, previewAccess pipelinesvc.DeploymentPreviewAccess) (api.PipelineDeployment, error) {
+	if authorization.DelegatedSource(ctx) != "" {
+		if req.PreviewDigest == nil || req.ExpectedRevision == nil || req.CompiledPlanDigest != nil || req.ResolutionDigest != nil ||
+			req.ResolutionInputs != nil || req.SourceEnvironmentSlug != nil || req.ProofReceiptSlug != nil {
+			return api.PipelineDeployment{}, pipelinesvc.ErrDelegatedDeploymentReviewRequired
+		}
+		ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "deployPipeline")
+	}
 	var sourceEnvironmentSlug *slug.Slug
 	if req.SourceEnvironmentSlug != nil {
 		parsedSourceEnvironmentSlug, err := slug.New(*req.SourceEnvironmentSlug)
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid source environment slug: %v", err))
+			return api.PipelineDeployment{}, apierror.ValidationFailed(fmt.Sprintf("Invalid source environment slug: %v", err))
 		}
 		sourceEnvironmentSlug = &parsedSourceEnvironmentSlug
 	}
 	var confirmation *slug.Slug
 	if err := protectedConfirmationFromNullableSlug(req.ProtectedEnvironmentConfirmation, &confirmation); err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
+		return api.PipelineDeployment{}, apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
 	}
 	var proofReceiptSlug *slug.Slug
 	if req.ProofReceiptSlug != nil {
 		parsedProofReceiptSlug, err := slug.New(*req.ProofReceiptSlug)
 		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid proof receipt slug: %v", err))
+			return api.PipelineDeployment{}, apierror.ValidationFailed(fmt.Sprintf("Invalid proof receipt slug: %v", err))
 		}
 		proofReceiptSlug = &parsedProofReceiptSlug
 	}
 	if _, err := s.pipelinesService.GetDeployment(
-		c.Context(),
+		ctx,
 		orgSlug,
 		projectSlug,
 		environmentSlug,
 		pipelineSlug,
 	); xerror.Is(err, pipelinesvc.ErrPipelineDeploymentNotFound) {
-		if err := s.admissionService.CheckDeploymentAdmission(c.Context(), orgSlug); err != nil {
-			return mapServiceError(err)
+		if err := s.admissionService.CheckDeploymentAdmission(ctx, orgSlug); err != nil {
+			return api.PipelineDeployment{}, err
 		}
 	} else if err != nil {
-		return mapServiceError(err)
-	}
-
-	// The additional target checks apply to reviewed deployments. Existing
-	// clients can continue using the established deployment permission.
-	var previewAccess pipelinesvc.DeploymentPreviewAccess
-	if req.PreviewDigest != nil {
-		previewAccess = s.deploymentPreviewAccess(c, orgSlug)
+		return api.PipelineDeployment{}, err
 	}
 
 	deployment, err := s.pipelinesService.Deploy(
-		c.Context(),
+		ctx,
 		orgSlug,
 		projectSlug,
 		environmentSlug,
 		pipelineSlug,
-		s.eventActor(c),
+		actor,
 		pipelinesvc.DeployPipelineRequest{
 			ResolutionInputs:                 deploymentResolutionInputs(req.ResolutionInputs),
 			PreviewDigest:                    req.PreviewDigest,
@@ -1222,10 +1247,10 @@ func (s *server) DeployPipeline(
 		},
 	)
 	if err != nil {
-		return mapServiceError(err)
+		return api.PipelineDeployment{}, err
 	}
 
-	return c.JSON(toAPIPipelineDeployment(deployment))
+	return toAPIPipelineDeployment(deployment), nil
 }
 
 // ListPipelineRuns returns paginated run metadata for an organization.

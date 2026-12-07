@@ -62,7 +62,7 @@ func validateRawMCPArguments(operation string, raw json.RawMessage) error {
 			}
 		}
 		return nil
-	case "validatePipeline":
+	case "validatePipeline", "deployPipeline":
 		return odcs.CheckRequestJSON(raw)
 	default:
 		return nil

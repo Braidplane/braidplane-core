@@ -3043,6 +3043,23 @@ REST responses
 - `403` Forbidden
 - `404` Pipeline, version, or environment not found
 
+## `confirm_pipeline_deployment`
+
+Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, confirm a flat deployment with existing bindings and require the digest and matching revision from deployment preview. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
+
+
+OpenAPI operation `deployPipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy`.
+
+**Not covered:** Compiled plans and rollback and Proof links and reference reconciliation still require separate delegated authorization
+
+REST responses
+
+- `200` Pipeline deployment updated
+- `400` Invalid input (validation error, malformed JSON, malformed slug)
+- `403` Forbidden
+- `404` Pipeline, version, or environment not found
+- `409` Deployment precondition failed
+
 ## `bootstrap_pipeline_checkpoints`
 
 Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.

@@ -78,6 +78,12 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 				}
 			}
 		}
+		if tool.Operation == "deployPipeline" {
+			contract.InputSchema, err = reviewedDeploymentToolSchema(contract.InputSchema)
+			if err != nil {
+				return nil, err
+			}
+		}
 		if tool.Operation == "executeQuery" {
 			contract.Description += " The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit."
 		}
@@ -411,6 +417,13 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
 		[]apischema.MCPFieldOmission{{Component: "PipelineDeploymentPreviewRequest", Property: "resolution_digest", FromInput: true}},
 	},
+	{"confirm_pipeline_deployment", "deployPipeline", "200", "deploys the reviewed flat pipeline version without running it", "exact target and input authorization, protected confirmation and stale preview rejection", []apischema.MCPFieldOmission{
+		{Component: "PipelineDeploymentRequest", Property: "compiled_plan_digest", FromInput: true},
+		{Component: "PipelineDeploymentRequest", Property: "resolution_digest", FromInput: true},
+		{Component: "PipelineDeploymentRequest", Property: "resolution_inputs", FromInput: true},
+		{Component: "PipelineDeploymentRequest", Property: "source_environment_slug", FromInput: true},
+		{Component: "PipelineDeploymentRequest", Property: "proof_receipt_slug", FromInput: true},
+	}},
 	{"bootstrap_pipeline_checkpoints", "bootstrapPipelineCheckpoints", "204", "initializes incremental source checkpoints without starting a run", "exact deployed pipeline, protected environment and initial-only commit", nil},
 	{"execute_pipeline", "executePipeline", "202", "queues a manual run or backfill for the selected deployed pipeline", "exact deployed pipeline, protected environment and original worker authority", nil},
 	{
@@ -593,6 +606,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listPipelineRuns":                  {s.prepareMCPListPipelineRuns, func() bool { return s.pipelinesService != nil }},
 		"listProjects":                      {s.prepareMCPListProjects, func() bool { return s.projectsService != nil }},
 		"previewPipelineDeployment":         {s.prepareMCPPreviewDeployment, func() bool { return s.pipelinesService != nil }},
+		"deployPipeline":                    {s.prepareMCPConfirmPipelineDeployment, func() bool { return s.pipelinesService != nil && s.admissionService != nil }},
 		"getPipelineRunProgress":            {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
 		"bootstrapPipelineCheckpoints":      {s.prepareMCPBootstrapPipelineCheckpoints, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"executePipeline":                   {s.prepareMCPExecutePipeline, func() bool { return pipelinesAvailable() && s.admissionService != nil }},

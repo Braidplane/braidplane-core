@@ -63,7 +63,7 @@ func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.Transaction
 	return service, store
 }
 
-func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService) {
+func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService, admission *observedAdmission) {
 	t.Helper()
 	const (
 		org              = "/organizations/first"
@@ -626,7 +626,7 @@ VALUES (10,19,NULL,72,'organization','organizations',10),(10,NULL,15,72,'organiz
 		request(t, http.MethodPost, visible+pipeline+"/draft:publish", token, `{}`, http.StatusForbidden)
 	}
 	t.Run("project bindings retain independent shared-source authority", func(t *testing.T) {
-		checkBindingCatalog(t, db, user, writer, machine, native, request, server, tokens)
+		checkBindingCatalog(t, db, user, writer, machine, native, request, server, tokens, admission)
 	})
 	t.Run("trigger and delivery reads honor revision and completion endpoint authority", func(t *testing.T) {
 		modern := newMCPFixtureCall(t, server, tokens)
