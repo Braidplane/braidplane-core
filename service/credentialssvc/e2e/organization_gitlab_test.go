@@ -34,7 +34,18 @@ INSERT INTO credential_oauth_grants (credential_id,provider,encrypted_token_set,
 SELECT id,'gitlab',decode('66616b65','hex'),ARRAY['read_repository'],'{}'::jsonb FROM old`, source)
 	require.NoError(t, err)
 	now := time.Now().UTC()
-	provider := &fakeProviderAdapter{authURL: "https://gitlab.example/oauth", exchange: credentialssvc.OAuthTokenSet{AccessToken: "initial", RefreshToken: "refresh", ExpiresAt: now.Add(time.Hour), Scopes: []string{"read_repository"}}, refresh: credentialssvc.OAuthTokenSet{AccessToken: "refreshed", RefreshToken: "refresh-next", ExpiresAt: now.Add(2 * time.Hour), Scopes: []string{"read_repository"}}}
+	account := credentialssvc.ProviderAccount{ID: "42"}
+	provider := &fakeProviderAdapter{
+		authURL: "https://gitlab.example/oauth",
+		exchange: credentialssvc.OAuthTokenSet{
+			GitLabBaseURL: "https://gitlab.example", Account: account,
+			AccessToken: "initial", RefreshToken: "refresh", ExpiresAt: now.Add(time.Hour), Scopes: []string{"read_repository"},
+		},
+		refresh: credentialssvc.OAuthTokenSet{
+			Account: account, AccessToken: "refreshed", RefreshToken: "refresh-next",
+			ExpiresAt: now.Add(2 * time.Hour), Scopes: []string{"read_repository"},
+		},
+	}
 	cipher, err := crypto.NewCredentialKeyring("initial", map[string][]byte{"initial": []byte("0123456789abcdef0123456789abcdef")}, []byte("0123456789abcdef0123456789abcdef"))
 	require.NoError(t, err)
 	svc, err := credentialssvc.New(postgres.NewTransactionManager(pool), repocredentials.New(), cipher, credentialssvc.ProviderRegistry{"gitlab": provider}, testutil.FakeClock{NowFn: func() time.Time { return now }}, false)
