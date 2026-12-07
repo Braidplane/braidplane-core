@@ -70,6 +70,7 @@ type MCPInvocation struct {
 	AdditionalChecks          []MCPAdditionalCheck
 	Execute                   func(context.Context, slug.Slug) (any, error)
 	inspectOwnPermissions     bool
+	skipWriteAdmission        bool
 	projectDataSourceBindings bool
 	auditDenied               func(context.Context, authorization.Input)
 }
@@ -332,8 +333,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	if inbound != nil {
-		// The SDK detaches the legacy request context from inbound cancellation.
-		defer context.AfterFunc(inbound, cancel)() //nolint:contextcheck // Observe the bounded inbound context stored before SDK dispatch.
+		//nolint:contextcheck // The legacy SDK detaches the request context from inbound cancellation.
+		defer context.AfterFunc(inbound, cancel)()
 	}
 	if s.authorizationService == nil {
 		return mcpToolError(apierror.CodeInternalServerError, "Authorization is unavailable")
@@ -347,7 +348,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if policyInput.Source == authorization.SourceDelegatedAccount {
 		policyInput.OrgSlug, policyInput.ResourceOwnerSlug = nil, &principal.User
 	}
-	writeAdmission := !invocation.inspectOwnPermissions && (invocation.Action != model.Read || invocation.CheckWriteAdmission)
+	writeAdmission := !invocation.inspectOwnPermissions && (invocation.CheckWriteAdmission ||
+		invocation.Action != model.Read && !invocation.skipWriteAdmission)
 	if writeAdmission && policyInput.OrgSlug != nil && s.admissionService == nil {
 		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "This tool is unavailable on this installation")
 	}

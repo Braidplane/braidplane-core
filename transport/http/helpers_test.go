@@ -1607,7 +1607,7 @@ type fakePipelineTriggersService struct {
 	ListPipelineRunTriggerRetryAttemptsFn func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) ([]model.PipelineTriggerRetryAttempt, error)
 	UpdatePipelineTriggerFn               func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, model.UpdatePipelineTrigger, model.EventActor) (*model.PipelineTrigger, error)
 	DeletePipelineTriggerFn               func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, model.EventActor) error
-	RotatePipelineWebhookSecretFn         func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, model.EventActor) (model.PipelineWebhookSecret, error)
+	RotatePipelineWebhookSecretFn         func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, model.EventActor, *string) (model.PipelineWebhookSecret, error)
 }
 
 func (f *fakePipelineTriggersService) CreatePipelineTrigger(
@@ -1691,9 +1691,10 @@ func (f *fakePipelineTriggersService) RotatePipelineWebhookSecret(
 	ctx context.Context,
 	orgSlug, projectSlug, environmentSlug, triggerSlug slug.Slug,
 	actor model.EventActor,
+	expectedETag *string,
 ) (model.PipelineWebhookSecret, error) {
 	if f.RotatePipelineWebhookSecretFn != nil {
-		return f.RotatePipelineWebhookSecretFn(ctx, orgSlug, projectSlug, environmentSlug, triggerSlug, actor)
+		return f.RotatePipelineWebhookSecretFn(ctx, orgSlug, projectSlug, environmentSlug, triggerSlug, actor, expectedETag)
 	}
 	return model.PipelineWebhookSecret{}, errFakePipelineTriggersServiceFnNotSet
 }

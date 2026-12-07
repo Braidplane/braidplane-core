@@ -8607,6 +8607,58 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
 
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate:
+    get:
+      summary: Prepare pipeline webhook secret rotation
+      description: Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.
+      tags: [pipelines]
+      operationId: preparePipelineWebhookSecretRotation
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/ProjectSlugParam'
+        - $ref: '#/components/parameters/EnvironmentSlugParam'
+        - $ref: '#/components/parameters/PipelineTriggerSlugParam'
+      responses:
+        '200':
+          description: Safe rotation review metadata
+          headers:
+            ETag:
+              description: Current rotation state to use in If-Match when confirming.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PipelineWebhookSecretRotationReview'
+        '400':
+          description: Trigger is not a webhook trigger
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Organization, project, environment, or trigger not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: The installation has no trusted HTTPS browser origin for rotation review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     post:
       summary: Rotate pipeline webhook verification secret
       description: Issues a new webhook verification key version and returns its secret value once. Requires pipeline trigger update and pipeline execute permissions.
@@ -8617,6 +8669,12 @@ paths:
         - $ref: '#/components/parameters/ProjectSlugParam'
         - $ref: '#/components/parameters/EnvironmentSlugParam'
         - $ref: '#/components/parameters/PipelineTriggerSlugParam'
+        - name: If-Match
+          in: header
+          description: A single strong ETag returned by the rotation review, if the caller reviewed the rotation first.
+          schema:
+            type: string
+            pattern: '^"[a-f0-9]{64}"$'
       responses:
         '200':
           description: Rotated webhook verification secret
@@ -8644,6 +8702,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, environment, or trigger not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '412':
+          description: The reviewed trigger or key version changed
           content:
             application/json:
               schema:
@@ -22135,6 +22199,18 @@ components:
         secret_configured:
           type: boolean
       required: [receiver_id, verification_strategy, input_mappings, enabled_key_versions, secret_configured]
+
+    PipelineWebhookSecretRotationReview:
+      type: object
+      additionalProperties: false
+      properties:
+        review_url:
+          type: string
+          format: uri
+          description: First-party browser URL that requires its own signed-in session.
+        pipeline_slug:
+          $ref: '#/components/schemas/Slug'
+      required: [review_url, pipeline_slug]
 
     PipelineWebhookSecretIssuance:
       type: object

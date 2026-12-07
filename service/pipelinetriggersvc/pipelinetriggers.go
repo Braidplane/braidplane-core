@@ -3,11 +3,15 @@ package pipelinetriggersvc
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelineruntimevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
@@ -657,7 +661,17 @@ func webhookSecretParams(org, project, environment, trigger slug.Slug) credentia
 	return credentialssvc.PipelineWebhookSecretParams{OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment, TriggerSlug: trigger}
 }
 
-func (s *service) RotatePipelineWebhookSecret(ctx context.Context, orgSlug, projectSlug, environmentSlug, triggerSlug slug.Slug, actor model.EventActor) (model.PipelineWebhookSecret, error) {
+// WebhookSecretRotationETag binds the browser's confirmation to the reviewed trigger and active key.
+func WebhookSecretRotationETag(trigger *model.PipelineTrigger) string {
+	if trigger.Type != model.PipelineTriggerTypeWebhook || trigger.WebhookConfig == nil {
+		return ""
+	}
+	config := trigger.WebhookConfig
+	state := fmt.Sprintf("%q %q %d %v", config.ReceiverID, trigger.PipelineSlug, trigger.Revision, config.EnabledKeyVersions)
+	return fmt.Sprintf("\"%x\"", sha256.Sum256([]byte(state)))
+}
+
+func (s *service) RotatePipelineWebhookSecret(ctx context.Context, orgSlug, projectSlug, environmentSlug, triggerSlug slug.Slug, actor model.EventActor, expectedETag *string) (model.PipelineWebhookSecret, error) {
 	var result model.PipelineWebhookSecret
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		if _, err := s.repo.LockPipelineTriggerTopology(ctx, tx, orgSlug, projectSlug, environmentSlug); err != nil {
@@ -667,6 +681,10 @@ func (s *service) RotatePipelineWebhookSecret(ctx context.Context, orgSlug, proj
 		if err != nil {
 			return err
 		}
+		audited := toModelTrigger(trigger)
+		if expectedETag != nil && *expectedETag != WebhookSecretRotationETag(audited) {
+			return ErrWebhookSecretRotationChanged
+		}
 		if trigger.Type != model.PipelineTriggerTypeWebhook {
 			return ErrInvalidPipelineTriggerInput.Detail("webhook secret rotation requires a webhook trigger")
 		}
@@ -674,7 +692,6 @@ func (s *service) RotatePipelineWebhookSecret(ctx context.Context, orgSlug, proj
 		if err != nil {
 			return err
 		}
-		audited := toModelTrigger(trigger)
 		audited.WebhookConfig = &model.PipelineTriggerWebhookConfig{EnabledKeyVersions: []int{issued.KeyVersion}}
 		if err := s.recordPipelineTriggerEvent(ctx, tx, orgSlug, projectSlug, environmentSlug, actor, audited, model.EventActionRotate); err != nil {
 			return err
@@ -683,6 +700,11 @@ func (s *service) RotatePipelineWebhookSecret(ctx context.Context, orgSlug, proj
 		return nil
 	})
 	if err != nil {
+		var conflict *pgconn.PgError
+		if expectedETag != nil && (postgres.IsUniqueViolation(err, "uq_pipeline_webhook_secret_versions_trigger_version") ||
+			xerror.As(err, &conflict) && conflict.Code == "40001") {
+			return model.PipelineWebhookSecret{}, ErrWebhookSecretRotationChanged.With(err)
+		}
 		return model.PipelineWebhookSecret{}, err
 	}
 	return result, nil

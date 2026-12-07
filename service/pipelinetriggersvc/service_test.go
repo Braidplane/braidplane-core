@@ -799,7 +799,7 @@ func TestRotatePipelineWebhookSecret(t *testing.T) {
 	}}
 
 	got, err := newTestServiceWithSecrets(repo, secrets).RotatePipelineWebhookSecret(
-		context.Background(), org, project, environment, trigger, actor,
+		context.Background(), org, project, environment, trigger, actor, nil,
 	)
 
 	require.NoError(t, err)
@@ -816,7 +816,7 @@ func TestRotatePipelineWebhookSecretRejectsScheduleTrigger(t *testing.T) {
 	}}
 
 	_, err := newTestServiceWithSecrets(repo, secrets).RotatePipelineWebhookSecret(
-		context.Background(), must.Slug("acme"), must.Slug("ops"), must.Slug("prod"), must.Slug("nightly"), model.SystemEventActor(),
+		context.Background(), must.Slug("acme"), must.Slug("ops"), must.Slug("prod"), must.Slug("nightly"), model.SystemEventActor(), nil,
 	)
 
 	require.True(t, xerror.Is(err, ErrInvalidPipelineTriggerInput))
@@ -832,7 +832,7 @@ func TestRotatePipelineWebhookSecretPropagatesIssuanceFailure(t *testing.T) {
 	}}
 
 	_, err := newTestServiceWithSecrets(repo, secrets).RotatePipelineWebhookSecret(
-		context.Background(), must.Slug("acme"), must.Slug("ops"), must.Slug("prod"), must.Slug("incoming"), model.SystemEventActor(),
+		context.Background(), must.Slug("acme"), must.Slug("ops"), must.Slug("prod"), must.Slug("incoming"), model.SystemEventActor(), nil,
 	)
 
 	require.ErrorIs(t, err, wantErr)

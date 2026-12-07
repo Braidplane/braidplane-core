@@ -30,6 +30,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
@@ -68,7 +69,7 @@ func checkQueuedWebhookReplay(t *testing.T, db *pgxpool.Pool, service *pipelinew
 	request func(*testing.T, string, string, string, string, int) string,
 	issueToken func(*testing.T, slug.Slug, mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair,
 	machineToken string, executeProvider *func(context.Context) (*result.ExecutionResult, error), isolatedExecutor *queriessvc.ConnectorExecutor,
-	server *transport.Server, tokens *mcpauthsvc.TokenService,
+	server *transport.Server, tokens *mcpauthsvc.TokenService, admission *observedAdmission,
 ) {
 	t.Helper()
 	const path = "/organizations/first/projects/visible/environments/replay-qa/pipeline-triggers/replay-trigger/deliveries/"
@@ -99,6 +100,36 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope
 INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
     VALUES (10,15,971,'resource','pipeline_triggers',973),(10,15,972,'resource','pipelines',972);
 `)
+	t.Run("secret rotation review", func(t *testing.T) {
+		admission.afterWriteCheck = func(context.Context) error { return admissionsvc.ErrAdmissionDenied }
+		t.Cleanup(func() { admission.afterWriteCheck = nil })
+		const review = "/organizations/first/projects/visible/environments/replay-qa/pipeline-triggers/replay-trigger/webhook-secret/rotate"
+		const tool = "prepare_pipeline_webhook_secret_rotation"
+		const args = `{"path":{"project_slug":"visible","environment_slug":"replay-qa","pipeline_trigger_slug":"replay-trigger"}}`
+		const want = `{"pipeline_slug":"replay-pipeline","review_url":"https://api.example.test/orgs/first/projects/visible/environments/replay-qa/pipeline-triggers/replay-trigger/webhook-secret/rotate"}`
+		user := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		reader := issueToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		call := newMCPFixtureCallForVersion(t, server, tokens, "2026-07-28")
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		for _, token := range []string{user, machineToken} {
+			require.JSONEq(t, want, request(t, http.MethodGet, review, token, "", http.StatusOK))
+			require.JSONEq(t, want, mcpStructuredResult(t, call(token, tool, args, http.StatusOK)))
+			require.JSONEq(t, want, mcpStructuredResult(t, legacy(token, tool, args, http.StatusOK)))
+			request(t, http.MethodPost, review, token, "", http.StatusForbidden)
+		}
+		require.Contains(t, call(reader, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		exec(t, `DELETE FROM authorization_scoped_grants WHERE api_key_id=15 AND role_id=972`)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `INSERT INTO authorization_scoped_grants
+                (organization_id,api_key_id,role_id,scope,target_kind,target_id) VALUES (10,15,972,'resource','pipelines',972)`)
+			require.NoError(t, err)
+		})
+		require.Contains(t, call(machineToken, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		request(t, http.MethodGet, review, machineToken, "", http.StatusForbidden)
+		var keys int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_webhook_secret_versions WHERE pipeline_trigger_id=973`).Scan(&keys))
+		require.Zero(t, keys)
+	})
 	seedEvent := func(t *testing.T, name string, event json.RawMessage) {
 		t.Helper()
 		identity, err := json.Marshal([2]string{"replay-receiver", name})

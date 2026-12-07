@@ -315,6 +315,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
 	{"list_pipeline_webhook_deliveries", "listPipelineWebhookDeliveries", "200", "lists authorized webhook delivery diagnostics", "separate authority for deliveries from older trigger revisions", nil},
 	{"get_pipeline_webhook_delivery", "getPipelineWebhookDelivery", "200", "reads one authorized webhook delivery diagnostic", "recorded revision scope and payload isolation", nil},
+	{"prepare_pipeline_webhook_secret_rotation", "preparePipelineWebhookSecretRotation", "200", "returns a first-party review link for the selected webhook trigger", "exact trigger update and deployed pipeline execute scope with independent browser confirmation", nil},
 	{"replay_pipeline_webhook_delivery", "replayPipelineWebhookDelivery", "200", "queues another attempt for the selected retained webhook delivery", "exact delivery and deployed pipeline checks with rechecked delegated retry and finalization", nil},
 	{
 		"get_pipeline_run", "getPipelineRun", "200", "reads retained run diagnostics and authorized artifact handoffs; diagnostics_truncated marks omitted details", "exact run scope and retained evidence redaction",
@@ -714,6 +715,11 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"deleteRuntimeVariableDefinition":  {s.prepareMCPDeleteRuntimeVariableDefinition, environmentsWritable},
 
 		"prepareStoredDataSourceConnectionTest": {s.prepareMCPStoredDataSourceConnectionTest, func() bool { _, ok := s.dataSourceSetupAuthority(); return ok }},
+
+		"preparePipelineWebhookSecretRotation": {s.prepareMCPWebhookSecretRotation, func() bool {
+			_, ok := s.webhookSecretRotationAuthority()
+			return triggersAvailable() && ok
+		}},
 	}
 	contracts, err := PublicMCPToolContracts()
 	if err != nil {

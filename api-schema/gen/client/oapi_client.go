@@ -17606,6 +17606,17 @@ type PipelineWebhookSecretIssuance struct {
 	Value      string `json:"value"`
 }
 
+// PipelineWebhookSecretRotationReview defines model for PipelineWebhookSecretRotationReview.
+type PipelineWebhookSecretRotationReview struct {
+	// PipelineSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	PipelineSlug Slug `json:"pipeline_slug"`
+
+	// ReviewUrl First-party browser URL that requires its own signed-in session.
+	ReviewUrl string `json:"review_url"`
+}
+
 // PipelineWebhookVerificationStrategy defines model for PipelineWebhookVerificationStrategy.
 type PipelineWebhookVerificationStrategy string
 
@@ -21745,6 +21756,12 @@ type ListPipelineScheduleFiresParams struct {
 
 // ListPipelineScheduleFiresParamsDirection defines parameters for ListPipelineScheduleFires.
 type ListPipelineScheduleFiresParamsDirection string
+
+// RotatePipelineWebhookSecretParams defines parameters for RotatePipelineWebhookSecret.
+type RotatePipelineWebhookSecretParams struct {
+	// IfMatch A single strong ETag returned by the rotation review, if the caller reviewed the rotation first.
+	IfMatch *string `json:"If-Match,omitempty"`
+}
 
 // ListPipelineValidationResultsParams defines parameters for ListPipelineValidationResults.
 type ListPipelineValidationResultsParams struct {
@@ -32234,12 +32251,19 @@ type ClientInterface interface {
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/fires (the `ListPipelineScheduleFires` operationId).
 	ListPipelineScheduleFires(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *ListPipelineScheduleFiresParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PreparePipelineWebhookSecretRotation Prepare pipeline webhook secret rotation
+	//
+	// Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.
+	//
+	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate (the `PreparePipelineWebhookSecretRotation` operationId).
+	PreparePipelineWebhookSecretRotation(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// RotatePipelineWebhookSecret Rotate pipeline webhook verification secret
 	//
 	// Issues a new webhook verification key version and returns its secret value once. Requires pipeline trigger update and pipeline execute permissions.
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate (the `RotatePipelineWebhookSecret` operationId).
-	RotatePipelineWebhookSecret(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+	RotatePipelineWebhookSecret(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *RotatePipelineWebhookSecretParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ValidatePipelineWithBody Validate a pipeline spec
 	//
@@ -37236,13 +37260,30 @@ func (c *Client) ListPipelineScheduleFires(ctx context.Context, slug SlugParam, 
 	return c.Client.Do(req)
 }
 
+// PreparePipelineWebhookSecretRotation Prepare pipeline webhook secret rotation
+//
+// Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.
+//
+// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate (the `PreparePipelineWebhookSecretRotation` operationId).
+func (c *Client) PreparePipelineWebhookSecretRotation(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreparePipelineWebhookSecretRotationRequest(c.Server, slug, projectSlug, environmentSlug, pipelineTriggerSlug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // RotatePipelineWebhookSecret Rotate pipeline webhook verification secret
 //
 // Issues a new webhook verification key version and returns its secret value once. Requires pipeline trigger update and pipeline execute permissions.
 //
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate (the `RotatePipelineWebhookSecret` operationId).
-func (c *Client) RotatePipelineWebhookSecret(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRotatePipelineWebhookSecretRequest(c.Server, slug, projectSlug, environmentSlug, pipelineTriggerSlug)
+func (c *Client) RotatePipelineWebhookSecret(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *RotatePipelineWebhookSecretParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotatePipelineWebhookSecretRequest(c.Server, slug, projectSlug, environmentSlug, pipelineTriggerSlug, params)
 	if err != nil {
 		return nil, err
 	}
@@ -50170,8 +50211,63 @@ func NewListPipelineScheduleFiresRequest(server string, slug SlugParam, projectS
 	return req, nil
 }
 
+// NewPreparePipelineWebhookSecretRotationRequest constructs an http.Request for the PreparePipelineWebhookSecretRotation method
+func NewPreparePipelineWebhookSecretRotationRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "project_slug", projectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "environment_slug", environmentSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "pipeline_trigger_slug", pipelineTriggerSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/projects/%s/environments/%s/pipeline-triggers/%s/webhook-secret/rotate", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewRotatePipelineWebhookSecretRequest constructs an http.Request for the RotatePipelineWebhookSecret method
-func NewRotatePipelineWebhookSecretRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam) (*http.Request, error) {
+func NewRotatePipelineWebhookSecretRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *RotatePipelineWebhookSecretParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -50220,6 +50316,21 @@ func NewRotatePipelineWebhookSecretRequest(server string, slug SlugParam, projec
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -58130,6 +58241,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/fires (the `ListPipelineScheduleFires` operationId).
 	ListPipelineScheduleFiresWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *ListPipelineScheduleFiresParams, reqEditors ...RequestEditorFn) (*ListPipelineScheduleFiresResponse, error)
 
+	// PreparePipelineWebhookSecretRotationWithResponse Prepare pipeline webhook secret rotation
+	//
+	// Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate (the `PreparePipelineWebhookSecretRotation` operationId).
+	PreparePipelineWebhookSecretRotationWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*PreparePipelineWebhookSecretRotationResponse, error)
+
 	// RotatePipelineWebhookSecretWithResponse Rotate pipeline webhook verification secret
 	//
 	// Issues a new webhook verification key version and returns its secret value once. Requires pipeline trigger update and pipeline execute permissions.
@@ -58137,7 +58257,7 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate (the `RotatePipelineWebhookSecret` operationId).
-	RotatePipelineWebhookSecretWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*RotatePipelineWebhookSecretResponse, error)
+	RotatePipelineWebhookSecretWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *RotatePipelineWebhookSecretParams, reqEditors ...RequestEditorFn) (*RotatePipelineWebhookSecretResponse, error)
 
 	// ValidatePipelineWithBodyWithResponse Validate a pipeline spec
 	//
@@ -69434,6 +69554,89 @@ func (r ListPipelineScheduleFiresResponse) ContentType() string {
 	return ""
 }
 
+// PreparePipelineWebhookSecretRotationResponse200Headers the declared response headers of an HTTP 200 response for PreparePipelineWebhookSecretRotation
+type PreparePipelineWebhookSecretRotationResponse200Headers struct {
+	ETag *string
+}
+
+type PreparePipelineWebhookSecretRotationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PipelineWebhookSecretRotationReview
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *PreparePipelineWebhookSecretRotationResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PreparePipelineWebhookSecretRotationResponse) GetJSON200() *PipelineWebhookSecretRotationReview {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PreparePipelineWebhookSecretRotationResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r PreparePipelineWebhookSecretRotationResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PreparePipelineWebhookSecretRotationResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PreparePipelineWebhookSecretRotationResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PreparePipelineWebhookSecretRotationResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PreparePipelineWebhookSecretRotationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreparePipelineWebhookSecretRotationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreparePipelineWebhookSecretRotationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreparePipelineWebhookSecretRotationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type RotatePipelineWebhookSecretResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -69447,6 +69650,8 @@ type RotatePipelineWebhookSecretResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON412 the response for an HTTP 412 `application/json` response
+	JSON412 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -69472,6 +69677,11 @@ func (r RotatePipelineWebhookSecretResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r RotatePipelineWebhookSecretResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON412 returns the response for an HTTP 412 `application/json` response
+func (r RotatePipelineWebhookSecretResponse) GetJSON412() *ErrorResponse {
+	return r.JSON412
 }
 
 // GetBody returns the raw response body bytes
@@ -78835,6 +79045,21 @@ func (c *ClientWithResponses) ListPipelineScheduleFiresWithResponse(ctx context.
 	return ParseListPipelineScheduleFiresResponse(rsp)
 }
 
+// PreparePipelineWebhookSecretRotationWithResponse Prepare pipeline webhook secret rotation
+//
+// Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate (the `PreparePipelineWebhookSecretRotation` operationId).
+func (c *ClientWithResponses) PreparePipelineWebhookSecretRotationWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*PreparePipelineWebhookSecretRotationResponse, error) {
+	rsp, err := c.PreparePipelineWebhookSecretRotation(ctx, slug, projectSlug, environmentSlug, pipelineTriggerSlug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreparePipelineWebhookSecretRotationResponse(rsp)
+}
+
 // RotatePipelineWebhookSecretWithResponse Rotate pipeline webhook verification secret
 //
 // Issues a new webhook verification key version and returns its secret value once. Requires pipeline trigger update and pipeline execute permissions.
@@ -78842,8 +79067,8 @@ func (c *ClientWithResponses) ListPipelineScheduleFiresWithResponse(ctx context.
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate (the `RotatePipelineWebhookSecret` operationId).
-func (c *ClientWithResponses) RotatePipelineWebhookSecretWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*RotatePipelineWebhookSecretResponse, error) {
-	rsp, err := c.RotatePipelineWebhookSecret(ctx, slug, projectSlug, environmentSlug, pipelineTriggerSlug, reqEditors...)
+func (c *ClientWithResponses) RotatePipelineWebhookSecretWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *RotatePipelineWebhookSecretParams, reqEditors ...RequestEditorFn) (*RotatePipelineWebhookSecretResponse, error) {
+	rsp, err := c.RotatePipelineWebhookSecret(ctx, slug, projectSlug, environmentSlug, pipelineTriggerSlug, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -88581,6 +88806,80 @@ func ParseListPipelineScheduleFiresResponse(rsp *http.Response) (*ListPipelineSc
 	return response, nil
 }
 
+// ParsePreparePipelineWebhookSecretRotationResponse parses an HTTP response from a PreparePipelineWebhookSecretRotationWithResponse call
+func ParsePreparePipelineWebhookSecretRotationResponse(rsp *http.Response) (*PreparePipelineWebhookSecretRotationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PreparePipelineWebhookSecretRotationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PipelineWebhookSecretRotationReview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers PreparePipelineWebhookSecretRotationResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseRotatePipelineWebhookSecretResponse parses an HTTP response from a RotatePipelineWebhookSecretWithResponse call
 func ParseRotatePipelineWebhookSecretResponse(rsp *http.Response) (*RotatePipelineWebhookSecretResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -88629,6 +88928,13 @@ func ParseRotatePipelineWebhookSecretResponse(rsp *http.Response) (*RotatePipeli
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
 
 	}
 
