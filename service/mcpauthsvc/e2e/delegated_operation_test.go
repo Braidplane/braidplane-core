@@ -2033,6 +2033,7 @@ VALUES (10,19,NULL,94,'resource','environment_runtime_variables',94),(10,NULL,15
 			const removeProtection = `{"name":"Config QA","color":"blue","protected":false,"protected_environment_confirmation":"config-qa"}`
 			for _, token := range []string{writeUser, machineToken} {
 				request(t, http.MethodPut, first+catalog, token, keep, http.StatusForbidden)
+				request(t, http.MethodDelete, first+catalog+"?protected_environment_confirmation=config-qa", token, "", http.StatusForbidden)
 			}
 			exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -2042,7 +2043,6 @@ VALUES (10,19,NULL,94,'resource','environments',94),(10,NULL,15,94,'resource','e
 			for _, token := range []string{writeUser, machineToken} {
 				request(t, http.MethodPut, second+catalog, token, keep, http.StatusUnauthorized)
 				request(t, http.MethodPut, first+"/environments/sandbox", token, keep, http.StatusForbidden)
-				request(t, http.MethodDelete, first+catalog+"?protected_environment_confirmation=config-qa", token, "", http.StatusForbidden)
 				require.Contains(t, request(t, http.MethodPut, first+catalog, token, removeProtection, http.StatusForbidden), "ENVIRONMENT_PROTECTION_CHANGE_FORBIDDEN")
 				require.Contains(t, request(t, http.MethodPut, first+catalog, token, noConfirmation, http.StatusBadRequest), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
 			}
