@@ -3582,10 +3582,10 @@
     },
     {
       "id": "getSnowflakeOnboarding",
-      "status": "pending_policy",
-      "effects": "read",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "reads saved Snowflake identity status and SQL for customer administrator review",
+      "acceptance": "exact data source scope and configured workload identity without provider contact",
+      "tool": "get_snowflake_onboarding",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding",
@@ -3593,14 +3593,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:read"
         ],
         "selectors": [
           "datasources:read=datasources"
-        ]
+        ],
+        "conditions": "Delegated onboarding reads only the stored Snowflake identity and reports bounded diagnostics"
       }
     },
     {
@@ -53944,6 +53947,127 @@
           {
             "status": "404",
             "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_snowflake_onboarding",
+      "operation": "getSnowflakeOnboarding",
+      "successStatus": "200",
+      "effect": "reads saved Snowflake identity status and SQL for customer administrator review",
+      "acceptance": "exact data source scope and configured workload identity without provider contact",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding",
+        "description": "Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "active": {
+              "description": "True only after identity readiness and stored connection verification.",
+              "type": "boolean"
+            },
+            "audience": {
+              "type": "string"
+            },
+            "diagnostic": {
+              "description": "Safe readiness or verification instructions.",
+              "type": "string"
+            },
+            "identity_state": {
+              "enum": [
+                "pending",
+                "ready",
+                "failed",
+                "revoking",
+                "disabled"
+              ],
+              "type": "string"
+            },
+            "issuer": {
+              "type": "string"
+            },
+            "sql": {
+              "description": "Customer-admin script. Review and execute only in the exact configured account.",
+              "type": "string"
+            },
+            "subject": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "identity_state",
+            "active",
+            "issuer",
+            "subject",
+            "audience",
+            "sql",
+            "diagnostic"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Snowflake onboarding instructions",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Connection lacks valid onboarding settings or selected objects",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found or customer workload identity is not enabled for this connection",
             "mediaTypes": [
               "application/json"
             ]

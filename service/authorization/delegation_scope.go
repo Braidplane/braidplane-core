@@ -61,6 +61,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 	for _, operationID := range []string{
 		OperationGetEffectivePermissions,
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
+		"getSnowflakeOnboarding",
 		"getCachedDataSourceSchemaPage",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
 		"getDataSourceProofConfiguration", "listProofConfigurations",
@@ -140,6 +141,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create projects and enable their default environment"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "getSnowflakeOnboarding":
+			operation = "View a saved Snowflake identity and its setup instructions"
 		case "deleteDataSource":
 			operation = "Archive a data source"
 		case "restoreDataSource":

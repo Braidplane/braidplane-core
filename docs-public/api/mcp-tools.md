@@ -1588,6 +1588,18 @@ REST responses
 }
 ```
 
+## `get_snowflake_onboarding`
+
+Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.
+
+OpenAPI operation `getSnowflakeOnboarding` uses `GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding`.
+
+REST responses
+
+- `200` Snowflake onboarding instructions
+- `400` Connection lacks valid onboarding settings or selected objects
+- `404` Data source not found or customer workload identity is not enabled for this connection
+
 ## `get_environment`
 
 Returns an organization-scoped runtime environment catalog entry.

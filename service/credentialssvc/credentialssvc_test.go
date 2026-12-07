@@ -1005,6 +1005,34 @@ func TestServiceResolveRuntimeCredentialRefreshesExpiredGrant(t *testing.T) {
 	assert.Equal(t, now.Add(time.Hour), repo.grant.AccessTokenExpires)
 }
 
+func TestServiceResolveRuntimeCredentialWithRequiredStaticTypeSkipsOAuth(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 6, 3, 10, 0, 0, 0, time.UTC)
+	repo := newCredentialRepo()
+	repo.grant = activeRepoGrant(t, now.Add(-time.Minute))
+	provider := &fakeProviderAdapter{}
+	svc := newTestServiceAt(t, repo, ProviderRegistry{"fakecrm": provider}, now)
+	staticType := StaticCredentialTypeSnowflake
+	request := ResolveRuntimeCredentialParams{Owner: testOwner(), RequiredStaticType: &staticType}
+	payload := []byte(`{"auth_type":"workload_identity"}`)
+
+	_, err := svc.ResolveRuntimeCredential(t.Context(), request)
+	require.ErrorIs(t, err, ErrCredentialNotFound)
+	_, err = svc.CreateStaticSecret(t.Context(), CreateStaticSecretParams{
+		Owner: testOwner(), CredentialType: staticType, PlaintextJSON: payload,
+	})
+	require.NoError(t, err)
+	credential, err := svc.ResolveRuntimeCredential(t.Context(), request)
+	require.NoError(t, err)
+	require.Equal(t, CredentialKindStaticSecret, credential.Kind)
+	require.JSONEq(t, string(payload), string(credential.PlaintextJSON))
+	staticType = StaticCredentialTypePostgres
+	_, err = svc.ResolveRuntimeCredential(t.Context(), request)
+	require.ErrorIs(t, err, ErrCredentialNotFound)
+	require.Zero(t, provider.refreshCalls)
+}
+
 func TestServiceResolveRuntimeCredentialPreservesRefreshTokenWhenProviderOmitsReplacement(t *testing.T) {
 	t.Parallel()
 
@@ -1334,10 +1362,15 @@ func (r *credentialRepo) FindOrganizationGitLabConnection(_ context.Context, _ p
 }
 
 func (r *credentialRepo) FindStaticSecretByDataSource(
-	context.Context,
-	postgres.DBTX,
-	repocredentials.ResolveRuntimeCredentialParams,
+	_ context.Context,
+	_ postgres.DBTX,
+	owner repocredentials.ResolveRuntimeCredentialParams,
 ) (repocredentials.CredentialRecord, error) {
+	for _, record := range r.staticSecrets {
+		if record.OrgSlug == owner.OrgSlug && record.DataSourceSlug == owner.DataSourceSlug && record.Status == CredentialStatusActive.String() {
+			return record, nil
+		}
+	}
 	return repocredentials.CredentialRecord{}, ErrCredentialNotFound
 }
 

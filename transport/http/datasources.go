@@ -1605,6 +1605,16 @@ func optionalAnyMap(value map[string]any) *map[string]any {
 	return &copied
 }
 
+func (s *server) WithSnowflakeWorkloadIdentity(configured bool) *Server {
+	s.snowflakeWIFConfigured = configured
+	return s
+}
+
+func (s *server) snowflakeOnboardingAvailable() bool {
+	return s.datasourcesService != nil && s.snowflakeWIFConfigured &&
+		s.connectorRegistry.Availability(model.DataSourceTypeSnowflake, "").Code == connector.Available
+}
+
 func (s *server) GetSnowflakeOnboarding(c fiber.Ctx, slugParam api.SlugParam, dsSlugParam api.DataSourceSlugParam) error {
 	org, err := slug.New(slugParam)
 	if err != nil {
@@ -1617,9 +1627,28 @@ func (s *server) GetSnowflakeOnboarding(c fiber.Ctx, slugParam api.SlugParam, ds
 	if err := s.canOrg(c, org, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
-	onboarding, err := s.datasourcesService.GetSnowflakeOnboarding(c.Context(), org, ds)
+	if authorization.DelegatedSource(c.Context()) != "" && !s.snowflakeOnboardingAvailable() {
+		return mapServiceError(datasourcessvc.ErrDataSourceNotFound)
+	}
+	result, err := s.getSnowflakeOnboarding(c.Context(), org, ds)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(api.SnowflakeOnboarding{IdentityState: api.SnowflakeOnboardingIdentityState(onboarding.IdentityState), Active: onboarding.Active, Issuer: onboarding.Issuer, Subject: onboarding.Subject, Audience: onboarding.Audience, Sql: onboarding.SQL, Diagnostic: onboarding.Diagnostic})
+	return c.JSON(result)
+}
+
+func (s *server) getSnowflakeOnboarding(ctx context.Context, org, ds slug.Slug) (api.SnowflakeOnboarding, error) {
+	onboarding, err := s.datasourcesService.GetSnowflakeOnboarding(ctx, org, ds)
+	if err != nil {
+		return api.SnowflakeOnboarding{}, err
+	}
+	return api.SnowflakeOnboarding{
+		IdentityState: api.SnowflakeOnboardingIdentityState(onboarding.IdentityState),
+		Active:        onboarding.Active,
+		Issuer:        onboarding.Issuer,
+		Subject:       onboarding.Subject,
+		Audience:      onboarding.Audience,
+		Sql:           onboarding.SQL,
+		Diagnostic:    onboarding.Diagnostic,
+	}, nil
 }

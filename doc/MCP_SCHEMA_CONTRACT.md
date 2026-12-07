@@ -145,6 +145,10 @@ Listing uses the current
 installation configuration and the verified grant. Every tool still checks
 policy on its concrete resource before execution.
 
+Snowflake onboarding requires an enabled connector and a configured workload
+identity issuer. The tool reads the selected source's saved identity and
+returns SQL for the customer administrator to review and run in Snowflake.
+
 When the installation and grant expose both run inspection tools, discovery
 and legacy initialization describe how to investigate a failed run. Use
 `list_pipeline_runs` for the selected project and environment and follow its
