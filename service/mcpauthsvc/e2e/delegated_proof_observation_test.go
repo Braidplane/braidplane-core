@@ -249,7 +249,8 @@ INSERT INTO role_permissions (role_id,permission_id) SELECT 162,id FROM permissi
 FROM proof_observation_jobs WHERE organization_id=10 AND slug='sibling-observation'`).Scan(&stillPending))
 		require.True(t, stillPending)
 
-		modernResult := mcpStructuredResult(t, call(writer, setTool, setArgs, http.StatusOK))
+		modernArgs := strings.Replace(setArgs, `"timeout_seconds":6`, `"timeout_seconds":6.0`, 1)
+		modernResult := mcpStructuredResult(t, call(writer, setTool, modernArgs, http.StatusOK))
 		require.Contains(t, modernResult, `"enabled":false`)
 		require.NotContains(t, modernResult, policy.Version)
 		require.JSONEq(t, modernResult, request(t, http.MethodGet, policyPath, writer, "", http.StatusOK))
@@ -258,6 +259,7 @@ FROM proof_observation_jobs WHERE organization_id=10 AND slug='sibling-observati
 		require.True(t, stillPending)
 
 		legacyArgs := strings.Replace(setArgs, `"timeout_seconds":6`, `"timeout_seconds":7`, 1)
+		legacyArgs = strings.Replace(legacyArgs, `"max_requests":10`, `"max_requests":1e1`, 1)
 		legacyResult := mcpStructuredResult(t, legacy(writer, setTool, legacyArgs, http.StatusOK))
 		require.Contains(t, legacyResult, `"timeout_seconds":7`)
 		require.JSONEq(t, legacyResult, request(t, http.MethodGet, policyPath, writer, "", http.StatusOK))
