@@ -293,7 +293,10 @@ DELETE FROM roles WHERE id=3830; DELETE FROM data_sources WHERE id=3830;`)
 			mcpStructuredResult(t, modern(writer, refreshTool, refreshArgs, http.StatusOK)),
 			mcpStructuredResult(t, legacy(machine, refreshTool, refreshArgs, http.StatusOK)),
 		} {
-			require.Contains(t, raw, fixtureGrant)
+			require.Contains(t, raw, `"provider":"gitlab"`)
+			require.Contains(t, raw, `"status":"active"`)
+			require.Contains(t, raw, `"id":"42"`)
+			require.NotContains(t, raw, fixtureGrant)
 			require.NotContains(t, raw, access)
 			require.NotContains(t, raw, "synthetic-renewal")
 		}
