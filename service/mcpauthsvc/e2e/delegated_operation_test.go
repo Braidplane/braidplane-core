@@ -1913,7 +1913,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		}, func(t *testing.T) {
 			_, err := pipelineService.PublishDraft(t.Context(), "first", "visible", "queued-proposal", "member", model.UserEventActor("member"), nil, false)
 			require.NoError(t, err)
-		})
+		}, server, tokens)
 	})
 	t.Run("queued schema refresh", func(t *testing.T) {
 		grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)

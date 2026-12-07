@@ -5241,9 +5241,10 @@
     },
     {
       "id": "publishPipelineDraft",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues Git publication for the caller's saved draft",
+      "acceptance": "exact pipeline update and draft owner with rechecked delegated publication",
+      "tool": "publish_pipeline_draft",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:publish",
@@ -5404,9 +5405,10 @@
     },
     {
       "id": "refreshPipelineDraftProposal",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues a status check for the proposal attached to the caller's saved draft",
+      "acceptance": "exact draft owner, provider target and current originating grant",
+      "tool": "refresh_pipeline_draft_proposal",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal",
@@ -36709,6 +36711,300 @@
           {
             "status": "401",
             "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline draft not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "publish_pipeline_draft",
+      "operation": "publishPipelineDraft",
+      "successStatus": "200",
+      "effect": "queues Git publication for the caller's saved draft",
+      "acceptance": "exact pipeline update and draft owner with rechecked delegated publication",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:publish",
+        "description": "Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.",
+        "inputSchema": {
+          "$defs": {
+            "PublishPipelineDraftRequest": {
+              "additionalProperties": false,
+              "description": "Request to publish a saved draft as proposal-oriented Git branch work while keeping the materialized canonical artifact unchanged.",
+              "properties": {
+                "expected_spec_hash": {
+                  "anyOf": [
+                    {
+                      "description": "Canonical pipeline version hash the editor believes is current.",
+                      "examples": [
+                        "6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "force": {
+                  "default": false,
+                  "description": "Whether to queue the proposal when the expected materialized version is stale.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/PublishPipelineDraftRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies the member draft for an accepted proposal publication or refresh.",
+          "properties": {
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "queued"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "project_slug",
+            "pipeline_slug",
+            "status"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Pipeline draft proposal queued",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input (validation error, malformed slug)",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline draft not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Drafts are not supported for this pipeline or the caller is publishing a stale version",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "refresh_pipeline_draft_proposal",
+      "operation": "refreshPipelineDraftProposal",
+      "successStatus": "200",
+      "effect": "queues a status check for the proposal attached to the caller's saved draft",
+      "acceptance": "exact draft owner, provider target and current originating grant",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal",
+        "description": "Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies the member draft for an accepted proposal publication or refresh.",
+          "properties": {
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "queued"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "project_slug",
+            "pipeline_slug",
+            "status"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Proposal refresh queued",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input or no proposal is attached to this draft",
             "mediaTypes": [
               "application/json"
             ]

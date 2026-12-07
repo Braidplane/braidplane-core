@@ -78,6 +78,15 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 	if tool.Operation == "listProofConfigurations" {
 		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, mcpProofConfigurationsField)
 	}
+	if tool.Operation == "publishPipelineDraft" || tool.Operation == "refreshPipelineDraftProposal" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineDraftProposalReceipt")
+		contract.Description += " Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint."
+		return contract, err
+	}
 	if tool.Operation == "validatePipeline" {
 		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 		if err != nil {
@@ -188,6 +197,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline", "getPipeline", "200", "reads the authored pipeline and current member's own draft", "exact pipeline scope and draft isolation", nil},
 	{"get_pipeline_draft", "getPipelineDraft", "200", "reads the delegated member's draft for one pipeline", "draft owner scope and redacted provider diagnostics", nil},
 	{"delete_pipeline_draft", "deletePipelineDraft", "204", "discards the delegated member's draft for one pipeline", "exact pipeline update, change consent, owner isolation and mutation audit", nil},
+	{"publish_pipeline_draft", "publishPipelineDraft", "200", "queues Git publication for the caller's saved draft", "exact pipeline update and draft owner with rechecked delegated publication", nil},
+	{"refresh_pipeline_draft_proposal", "refreshPipelineDraftProposal", "200", "queues a status check for the proposal attached to the caller's saved draft", "exact draft owner, provider target and current originating grant", nil},
 	{"list_pipeline_versions", "listPipelineVersions", "200", "lists retained immutable versions of one pipeline", "exact pipeline scope and version identity parity", nil},
 	{"get_pipeline_version", "getPipelineVersion", "200", "reads a retained pipeline spec at an immutable version", "exact pipeline scope and spec parity", nil},
 	{"list_pipeline_deployments", "listPipelineDeployments", "200", "lists deployment pointers for one project environment", "environment scope and tenant isolation", nil},
@@ -378,6 +389,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getPipeline":                        {s.prepareMCPGetPipeline, pipelinesAvailable},
 		"getPipelineDraft":                   {s.prepareMCPGetPipelineDraft, pipelinesAvailable},
 		"deletePipelineDraft":                {s.prepareMCPDeletePipelineDraft, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
+		"publishPipelineDraft":               {s.prepareMCPPublishPipelineDraft, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
+		"refreshPipelineDraftProposal":       {s.prepareMCPRefreshPipelineDraftProposal, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"listPipelineVersions":               {s.prepareMCPListPipelineVersions, pipelinesAvailable},
 		"getPipelineVersion":                 {s.prepareMCPGetPipelineVersion, pipelinesAvailable},
 		"listPipelineDeployments":            {s.prepareMCPListPipelineDeployments, pipelinesAvailable},

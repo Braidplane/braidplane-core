@@ -32707,7 +32707,7 @@ type ClientInterface interface {
 
 	// PublishPipelineDraftWithBody Propose pipeline draft
 	//
-	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32716,7 +32716,7 @@ type ClientInterface interface {
 
 	// PublishPipelineDraft Propose pipeline draft
 	//
-	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32725,7 +32725,7 @@ type ClientInterface interface {
 
 	// RefreshPipelineDraftProposal Refresh pipeline draft proposal
 	//
-	// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal (the `RefreshPipelineDraftProposal` operationId).
 	RefreshPipelineDraftProposal(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -38325,7 +38325,7 @@ func (c *Client) SavePipelineDraft(ctx context.Context, slug SlugParam, projectS
 
 // PublishPipelineDraftWithBody Propose pipeline draft
 //
-// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38344,7 +38344,7 @@ func (c *Client) PublishPipelineDraftWithBody(ctx context.Context, slug SlugPara
 
 // PublishPipelineDraft Propose pipeline draft
 //
-// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -38363,7 +38363,7 @@ func (c *Client) PublishPipelineDraft(ctx context.Context, slug SlugParam, proje
 
 // RefreshPipelineDraftProposal Refresh pipeline draft proposal
 //
-// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 //
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal (the `RefreshPipelineDraftProposal` operationId).
 func (c *Client) RefreshPipelineDraftProposal(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -58476,7 +58476,7 @@ type ClientWithResponsesInterface interface {
 
 	// PublishPipelineDraftWithBodyWithResponse Propose pipeline draft
 	//
-	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58485,7 +58485,7 @@ type ClientWithResponsesInterface interface {
 
 	// PublishPipelineDraftWithResponse Propose pipeline draft
 	//
-	// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58494,7 +58494,7 @@ type ClientWithResponsesInterface interface {
 
 	// RefreshPipelineDraftProposalWithResponse Refresh pipeline draft proposal
 	//
-	// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+	// Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -78905,7 +78905,7 @@ func (c *ClientWithResponses) SavePipelineDraftWithResponse(ctx context.Context,
 
 // PublishPipelineDraftWithBodyWithResponse Propose pipeline draft
 //
-// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78920,7 +78920,7 @@ func (c *ClientWithResponses) PublishPipelineDraftWithBodyWithResponse(ctx conte
 
 // PublishPipelineDraftWithResponse Propose pipeline draft
 //
-// Records proposal continuity, queues an outbound Git branch update, and leaves the materialized canonical artifact unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78935,7 +78935,7 @@ func (c *ClientWithResponses) PublishPipelineDraftWithResponse(ctx context.Conte
 
 // RefreshPipelineDraftProposalWithResponse Refresh pipeline draft proposal
 //
-// Queues an idempotent provider read for the exact pull or merge request currently attached to this member draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Organization API keys are rejected with AUTH_USER_PRINCIPAL_REQUIRED.
+// Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication.
 //
 // Returns a wrapper object for the known response body format(s).
 //

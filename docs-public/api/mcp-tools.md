@@ -893,6 +893,33 @@ REST responses
 {}
 ```
 
+## `publish_pipeline_draft`
+
+Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.
+
+OpenAPI operation `publishPipelineDraft` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:publish`.
+
+REST responses
+
+- `200` Pipeline draft proposal queued
+- `400` Invalid input (validation error, malformed slug)
+- `403` Forbidden
+- `404` Pipeline draft not found
+- `409` Drafts are not supported for this pipeline or the caller is publishing a stale version
+
+## `refresh_pipeline_draft_proposal`
+
+Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.
+
+OpenAPI operation `refreshPipelineDraftProposal` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal`.
+
+REST responses
+
+- `200` Proposal refresh queued
+- `400` Invalid input or no proposal is attached to this draft
+- `403` Forbidden
+- `404` Pipeline draft not found
+
 ## `list_pipeline_versions`
 
 Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
