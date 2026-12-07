@@ -30,6 +30,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
@@ -68,7 +69,7 @@ func checkQueuedWebhookReplay(t *testing.T, db *pgxpool.Pool, service *pipelinew
 	request func(*testing.T, string, string, string, string, int) string,
 	issueToken func(*testing.T, slug.Slug, mcpauthsvc.ConsentDecision) mcpauthsvc.TokenPair,
 	machineToken string, executeProvider *func(context.Context) (*result.ExecutionResult, error), isolatedExecutor *queriessvc.ConnectorExecutor,
-	server *transport.Server, tokens *mcpauthsvc.TokenService,
+	server *transport.Server, tokens *mcpauthsvc.TokenService, admission *observedAdmission,
 ) {
 	t.Helper()
 	const path = "/organizations/first/projects/visible/environments/replay-qa/pipeline-triggers/replay-trigger/deliveries/"
@@ -100,6 +101,8 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
     VALUES (10,15,971,'resource','pipeline_triggers',973),(10,15,972,'resource','pipelines',972);
 `)
 	t.Run("secret rotation review", func(t *testing.T) {
+		admission.afterWriteCheck = func(context.Context) error { return admissionsvc.ErrAdmissionDenied }
+		t.Cleanup(func() { admission.afterWriteCheck = nil })
 		const review = "/organizations/first/projects/visible/environments/replay-qa/pipeline-triggers/replay-trigger/webhook-secret/rotate"
 		const tool = "prepare_pipeline_webhook_secret_rotation"
 		const args = `{"path":{"project_slug":"visible","environment_slug":"replay-qa","pipeline_trigger_slug":"replay-trigger"}}`

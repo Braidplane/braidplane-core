@@ -2999,7 +2999,7 @@ DELETE FROM roles WHERE id BETWEEN 8201 AND 8204;
 	})
 	t.Run("queued webhook replay", func(t *testing.T) {
 		scheduler := pipelineschedulesvc.New(txm, pipelinetriggers.NewRepository(), pipelineService, scheduleJobs, nil)
-		checkQueuedWebhookReplay(t, db, webhookService, webhookExecutor, webhookCipher, scheduler, dataSources, sourceStack, request, issueUserToken, machineToken, &executePipelineQuery, &queuedConnectorExecutor, server, tokens)
+		checkQueuedWebhookReplay(t, db, webhookService, webhookExecutor, webhookCipher, scheduler, dataSources, sourceStack, request, issueUserToken, machineToken, &executePipelineQuery, &queuedConnectorExecutor, server, tokens, admission)
 	})
 	t.Run("isolated pipeline sinks", func(t *testing.T) {
 		checkIsolatedPipelineSinks(t, db, pipelineService, sourceStack, dataSources, providerFixtures, request, issueUserToken, &queuedConnectorExecutor, &executePipelineQuery)

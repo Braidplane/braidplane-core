@@ -706,7 +706,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 
 		"preparePipelineWebhookSecretRotation": {s.prepareMCPWebhookSecretRotation, func() bool {
 			_, ok := s.webhookSecretRotationAuthority()
-			return triggersAvailable() && s.admissionService != nil && ok
+			return triggersAvailable() && ok
 		}},
 	}
 	contracts, err := PublicMCPToolContracts()

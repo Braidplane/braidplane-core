@@ -61,7 +61,8 @@ func (s *server) prepareMCPWebhookSecretRotation(raw json.RawMessage) (MCPInvoca
 	path := args.Path
 	return MCPInvocation{
 		Action: model.Update, Resource: model.ResourcePipelineTriggers,
-		Target: model.AuthorizationTarget{Kind: "pipeline_triggers", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: path.Trigger},
+		Target:             model.AuthorizationTarget{Kind: "pipeline_triggers", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: path.Trigger},
+		skipWriteAdmission: true,
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
 			input, err := mcpAuthorizedInput(ctx)
 			if err != nil {
