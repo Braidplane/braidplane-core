@@ -145,6 +145,22 @@ func mcpQueueDraftProposal(path mcpPipelinePath, queue func(context.Context, slu
 	return invocation
 }
 
+func (s *server) prepareMCPProposePipelineUpdate(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[json.RawMessage, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	spec, err := pipelineFromUpdateBody(args.Body, path.Pipeline)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return mcpQueueDraftProposal(path, func(ctx context.Context, org, owner slug.Slug) error {
+		_, err := s.pipelinesService.Update(ctx, org, path.Project, path.Pipeline, owner, reqctx.AuditActor(ctx), spec)
+		return err
+	}), nil
+}
+
 func (s *server) prepareMCPPublishPipelineDraft(raw json.RawMessage) (MCPInvocation, error) {
 	args, err := parseMCPPipelineArgs[api.PublishPipelineDraftRequest, struct{}](raw)
 	if err != nil {

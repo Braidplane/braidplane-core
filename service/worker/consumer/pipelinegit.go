@@ -106,6 +106,7 @@ func (a pipelineGitExecutorAdapter) PublishProposal(
 		ProjectSlug: args.ProjectSlug, PublishAttemptID: args.PublishAttemptID,
 		CreationSlug:     args.CreationSlug,
 		CreateOnly:       args.CreationSlug != "",
+		PipelineUpdate:   args.PipelineUpdate,
 		OrganizationSlug: args.OrganizationSlug,
 		DataSourceSlug:   args.DataSourceSlug,
 		PipelineSlug:     args.PipelineSlug,

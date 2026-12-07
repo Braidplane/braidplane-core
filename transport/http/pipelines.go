@@ -179,6 +179,10 @@ func (s *server) UpdatePipeline(
 		slog.Error("failed to map updated pipeline", logging.ErrorAttr(err))
 		return apierror.InternalServerError()
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		apiPipeline.HasPendingSpec = new(apiPipeline.Draft != nil)
+		redactPipelineDraftDiagnostics(apiPipeline.Draft)
+	}
 
 	return c.JSON(apiPipeline)
 }

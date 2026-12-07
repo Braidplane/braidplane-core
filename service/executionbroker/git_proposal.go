@@ -45,6 +45,10 @@ func (b *Broker) bindDelegatedProposalWrite(ctx context.Context, tx postgres.DBT
 	if op.CreateOnly {
 		request["creation_slug"] = op.CreationSlug
 		operation = "createPipelineProposal"
+	} else if op.PipelineUpdate {
+		operation = authorization.OperationUpdatePipeline
+		request["pipeline_update"] = true
+		request["pipeline_update_scopes"] = authorization.PipelineUpdateStageScopes(authorization.SourceDelegatedUser, operation)
 	}
 	args, err := json.Marshal(request)
 	if err != nil {
