@@ -1913,6 +1913,8 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		}, func(t *testing.T) {
 			_, err := pipelineService.PublishDraft(t.Context(), "first", "visible", "queued-proposal", "member", model.UserEventActor("member"), nil, false)
 			require.NoError(t, err)
+		}, func(t *testing.T, version string) mcpFixtureCall {
+			return newMCPFixtureCallForVersion(t, server, tokens, version)
 		})
 	})
 	t.Run("queued schema refresh", func(t *testing.T) {

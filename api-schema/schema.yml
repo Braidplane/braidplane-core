@@ -6281,7 +6281,7 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
     post:
       summary: Propose a new Git-authored pipeline
-      description: Queues a creation proposal without creating a canonical pipeline or version. Requires pipeline create permission. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
+      description: Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file.
       operationId: createPipelineProposal
       tags: [pipelines]
       parameters:
@@ -6305,6 +6305,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401':
+          description: A valid authenticated principal is required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '403':
           description: Permission or user principal required
           content:
@@ -6312,6 +6317,16 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '409':
           description: Existing pipeline or conflicting creation proposal
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+        '429':
+          description: Pipeline Git operation rate limit exceeded
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying
+              schema: { type: integer }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -12889,6 +12904,19 @@ components:
         has_more: { type: boolean }
         next_cursor: { type: string }
         prev_cursor: { type: string }
+
+    PipelineCreationMCPReceipt:
+      type: object
+      description: Identifies the retained creation proposal and its last recorded status after successful MCP submission.
+      additionalProperties: false
+      required: [creation_slug, project_slug, pipeline_slug, status]
+      properties:
+        creation_slug: { $ref: '#/components/schemas/Slug' }
+        project_slug: { $ref: '#/components/schemas/Slug' }
+        pipeline_slug: { $ref: '#/components/schemas/Slug' }
+        status:
+          type: string
+          enum: [publish_queued, proposal_open, branch_pushed, publish_failed]
 
     PipelineCreationProposal:
       type: object

@@ -53226,6 +53226,15 @@ func (response CreatePipelineProposal400JSONResponse) VisitCreatePipelineProposa
 	return ctx.JSON(&response)
 }
 
+type CreatePipelineProposal401JSONResponse ErrorResponse
+
+func (response CreatePipelineProposal401JSONResponse) VisitCreatePipelineProposalResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type CreatePipelineProposal403JSONResponse ErrorResponse
 
 func (response CreatePipelineProposal403JSONResponse) VisitCreatePipelineProposalResponse(ctx fiber.Ctx) error {
@@ -53242,6 +53251,25 @@ func (response CreatePipelineProposal409JSONResponse) VisitCreatePipelineProposa
 	ctx.Status(409)
 
 	return ctx.JSON(&response)
+}
+
+type CreatePipelineProposal429ResponseHeaders struct {
+	RetryAfter *int
+}
+
+type CreatePipelineProposal429JSONResponse struct {
+	Body    ErrorResponse
+	Headers CreatePipelineProposal429ResponseHeaders
+}
+
+func (response CreatePipelineProposal429JSONResponse) VisitCreatePipelineProposalResponse(ctx fiber.Ctx) error {
+	if response.Headers.RetryAfter != nil {
+		ctx.Response().Header.Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
+
+	return ctx.JSON(&response.Body)
 }
 
 type GetPipelineCreationProposalRequestObject struct {

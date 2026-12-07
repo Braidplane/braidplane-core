@@ -8,8 +8,10 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 )
 
@@ -136,6 +138,54 @@ func (s *server) prepareMCPListPipelineCreationProposals(raw json.RawMessage) (M
 		}
 		return s.listPipelineCreationProposals(ctx, org, path.Project, owner, args.Query.ListPipelineCreationProposalsParams)
 	}), nil
+}
+
+type mcpPipelineCreationQueue interface {
+	QueueCreation(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor, *pipelinespec.Pipeline) (pipelinesvc.CreationReceipt, error)
+}
+
+type mcpPipelineCreationReceipt struct {
+	CreationSlug slug.Slug                          `json:"creation_slug"`
+	ProjectSlug  slug.Slug                          `json:"project_slug"`
+	PipelineSlug slug.Slug                          `json:"pipeline_slug"`
+	Status       api.PipelineCreationProposalStatus `json:"status"`
+}
+
+func (s *server) prepareMCPCreatePipelineProposal(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[json.RawMessage, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	executor, available := s.pipelineCreationsService.(mcpPipelineCreationQueue)
+	if !available {
+		return MCPInvocation{}, xerror.Unexpected().Detail("pipeline creation queue is unavailable")
+	}
+	project := args.Path.Project
+	return MCPInvocation{
+		Action: model.Create, Resource: model.ResourcePipelines,
+		Target: model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			owner := executiondelivery.InitiatingUser(ctx)
+			if owner == "" {
+				return nil, apierror.UserPrincipalRequired()
+			}
+			spec, err := loadPipelineFromRawSpec("pipeline.pipeline.json", args.Body)
+			if err != nil {
+				return nil, err
+			}
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "pipeline.git"); err != nil {
+				return nil, err
+			}
+			result, err := executor.QueueCreation(ctx, org, project, owner, reqctx.AuditActor(ctx), spec)
+			if err != nil {
+				return nil, err
+			}
+			return mcpPipelineCreationReceipt{
+				CreationSlug: result.Slug, ProjectSlug: result.Project, PipelineSlug: result.Pipeline,
+				Status: api.PipelineCreationProposalStatus(result.Status),
+			}, nil
+		},
+	}, nil
 }
 
 func (s *server) prepareMCPGetPipelineCreationProposal(raw json.RawMessage) (MCPInvocation, error) {
