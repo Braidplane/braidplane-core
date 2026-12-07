@@ -21,13 +21,11 @@ test("Snowflake password setup shows relevant fields and supports a keyboard ret
 
         await activate(page.getByRole("button", { name: "Add Data Source", exact: true }));
         const form = page.locator("#create-data-source");
-        const type = form.getByRole("combobox", { name: "Type", exact: true });
-        await tabTo(page, type);
-        await page.keyboard.press("Space");
-        await page.keyboard.press("Home");
-        for (let step = 0; step < 5; step++) await page.keyboard.press("ArrowDown");
-        await page.keyboard.press("Enter");
-        await expect(type).toHaveValue("snowflake");
+        const search = form.getByRole("searchbox", { name: "Search connectors" });
+        await tabTo(page, search);
+        await page.keyboard.insertText("snowflake");
+        await activate(form.getByRole("button", { name: "Snowflake", exact: true }));
+        await expect(form.getByRole("heading", { name: "Set up Snowflake", exact: true })).toBeFocused();
 
         const auth = form.getByRole("combobox", { name: "Authentication", exact: true });
         const tables = form.getByRole("textbox", { name: "Source tables (SELECT)", exact: true });
@@ -55,7 +53,7 @@ test("Snowflake password setup shows relevant fields and supports a keyboard ret
         await expect(username).toHaveCount(0);
         await selectAuth("End");
 
-        const password = form.getByLabel("Password", { exact: true });
+        const password = form.getByLabel("Password", { exact: true }).filter({ visible: true });
         for (const [field, text] of [
             ["Name", "Synthetic Snowflake source"],
             ["Account", "synthetic-account"],

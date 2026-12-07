@@ -29,14 +29,70 @@ test("preserves sign-in feedback and email with JavaScript disabled", async ({ b
 // Keep this validation/redirect regression at the browser layer.
 test("keeps OAuth validation visible and focuses the invalid field before redirecting", async ({ page }, testInfo) => {
     await page.request.get(`${fixture.url}/_test/session`);
-    await page.goto(`${fixture.url}/orgs/acme/data-sources`);
+    await page.goto(`${fixture.url}/orgs/acme/queries`);
+    await page.getByRole("link", { name: "Connect a system", exact: true }).click();
     await page.getByRole("button", { name: "Add Data Source", exact: true }).click();
     const create = page.locator("#create-data-source");
-    await create.locator('[name="type"]').selectOption("hubspot");
+    const search = create.getByRole("searchbox", { name: "Search connectors" });
+    await expect(search).toBeFocused();
+    await search.fill("FTPS");
+    await expect(
+        create.getByRole("status").filter({ hasText: "No available connectors match your search." }),
+    ).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(create.getByText("Show unavailable", { exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(create.getByText("Ask the operator to enable it.", { exact: false })).toBeVisible();
+    await expect(create.getByRole("button", { name: "FTP", exact: true })).toHaveCount(0);
+    await search.fill("  PostgreSQL ");
+    const postgres = create.getByRole("button", { name: "Postgres", exact: true });
+    await expect(postgres).toHaveAccessibleDescription(/Can read and write in pipelines/);
+    await page.keyboard.press("ArrowDown");
+    await expect(postgres).toBeFocused();
+    expect(await postgres.evaluate((button) => getComputedStyle(button, "::after").outlineStyle)).toBe("solid");
+    await page.keyboard.press("Enter");
+    await expect(create.getByRole("heading", { name: "Set up Postgres" })).toBeFocused();
+    const name = create.getByRole("textbox", { name: "Name", exact: true });
+    const field = (key) => create.locator(`[name="${key}"]:enabled`);
+    await name.fill("HubSpot CRM");
     await create.getByText("Customize identifier", { exact: true }).click();
     await create.locator('[name="slug"]').fill("hubspot-crm");
+    await field("host").fill("db.example.test");
+    await field("database").fill("app");
+    await field("username").fill("fixture-user");
+    await field("port").fill("5433");
+    await field("password").fill("synthetic-draft-secret");
+    await create.getByRole("button", { name: "Test connection", exact: true }).click();
+    await expect(create.getByRole("status").filter({ hasText: "Connection successful." })).toBeFocused();
+    await expect(field("password")).toHaveValue("synthetic-draft-secret");
+    expect(await page.content()).not.toContain("synthetic-draft-secret");
+
+    const change = create.getByRole("button", { name: "Change connector" });
+    await change.click();
+    await expect(search).toBeFocused();
+    await expect(postgres).toHaveAttribute("aria-pressed", "true");
+    await create.getByRole("button", { name: "MySQL", exact: true }).click();
+    await expect(name).toHaveValue("HubSpot CRM");
+    await expect(field("host")).toHaveValue("db.example.test");
+    await expect(field("database")).toHaveValue("app");
+    await expect(field("username")).toHaveValue("fixture-user");
+    await expect(field("port")).toHaveValue("");
+    await expect(field("password")).toHaveValue("");
+    await expect(create.getByText("Connection successful.", { exact: true })).toHaveCount(0);
+    await change.click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await search.fill("crm");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await captureE2EEvidenceScreenshot(page, testInfo, "connector-picker-compact.png", { fullPage: true });
+    await page.keyboard.press("ArrowDown");
+    await expect(create.getByRole("button", { name: "HubSpot", exact: true })).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(create.getByRole("heading", { name: "Set up HubSpot" })).toBeFocused();
+    await expect(field("host")).toHaveCount(0);
+    await expect(create.locator('[name="slug"]')).toHaveValue("hubspot-crm");
+    await name.fill("");
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await create.getByRole("button", { name: "Connect HubSpot", exact: true }).click();
-    const name = create.locator('[name="name"]');
     await expect(create.locator("#data-source-create-feedback")).toContainText("name is required");
     await expect(name).toBeFocused();
     await expect(name).toHaveAttribute("aria-errormessage", "data-source-create-feedback");
@@ -57,6 +113,13 @@ test("keeps OAuth validation visible and focuses the invalid field before redire
     await timeout.fill("15");
     await create.getByRole("button", { name: "Connect HubSpot", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Synthetic OAuth consent" })).toBeVisible();
+    await page.getByRole("button", { name: "Allow access" }).click();
+    await expect(page).toHaveURL(/\/orgs\/acme\/data-sources\/hubspot-crm\?section=settings/);
+    await page.getByRole("link", { name: "Overview", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Get a result from this connection" })).toBeVisible();
+    await page.getByRole("link", { name: "Open queries", exact: true }).click();
+    await expect(page).toHaveURL(/\/orgs\/acme\/queries\?ds=hubspot-crm/);
+    await expect(page.locator('select[name="ds"]')).toHaveValue("hubspot-crm");
 });
 
 test("sets up HTTP OAuth and reconnects after replacing the app grant type", async ({ page }, testInfo) => {
@@ -64,7 +127,7 @@ test("sets up HTTP OAuth and reconnects after replacing the app grant type", asy
     await page.goto(`${fixture.url}/orgs/acme/data-sources?type=http`);
     const create = page.locator("#create-data-source");
     await expect(create).toBeVisible();
-    await expect(create.locator('[name="type"]')).toHaveValue("http");
+    await expect(create.getByRole("heading", { name: "Set up HTTP", exact: true })).toBeVisible();
     await create.locator('[name="name"]').fill("HTTP OAuth app");
     await create.getByText("Customize identifier", { exact: true }).click();
     await create.locator('[name="slug"]').fill("http-app");

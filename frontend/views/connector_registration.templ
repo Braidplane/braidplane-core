@@ -1,5 +1,6 @@
 package views
 
+import "fmt"
 import api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
 
 templ RegisteredConnectorFields(prefix string, fields *[]api.ConnectorField, values map[string]string, forType string, secret bool) {
@@ -37,25 +38,94 @@ func registeredInputType(kind api.ConnectorFieldType) string {
 	return "text"
 }
 
-templ unavailableConnectorChoices(form DataSourceCreateFormData) {
-	if form.HasUnavailableConnectors() {
-		<details class="mt-3 text-sm">
-			<summary class="cursor-pointer">Show unavailable</summary>
-			<ul class="mt-2 space-y-2">
-				for _, descriptor := range form.Connectors {
-					if !ConnectorAvailable(descriptor.Availability) {
-						<li><strong>{ form.ConnectorName(descriptor) }</strong> { ConnectorAvailabilityMessage(descriptor.Availability) }</li>
-					} else if message := form.setupChannelMessage(descriptor.Id); message != "" {
-						<li><strong>{ form.ConnectorName(descriptor) }</strong> { message }</li>
-					}
-					for _, method := range descriptor.Methods {
-						if !ConnectorAvailable(method.Availability) && descriptor.Availability.Code != api.ConnectorAvailabilityCodeOperatorDisabled {
-							<li><strong>{ form.ConnectorName(descriptor) } · { method.Name }</strong> { ConnectorAvailabilityMessage(method.Availability) }</li>
-						}
+templ connectorPicker(org string, form DataSourceCreateFormData, choices []ConnectorChoice, selected *ConnectorChoice) {
+	<section id="data-source-connector-picker" aria-labelledby="data-source-connector-picker-heading" data-ds-picker hidden?={ selected != nil }>
+		<h2 id="data-source-connector-picker-heading" class="text-base font-semibold">Choose a connector</h2>
+		<select id="data-source-type" name="type" data-ds-type-select hidden>
+			<option value="" selected?={ selected == nil }>Select a connector</option>
+			for _, choice := range choices {
+				if form.connectorUnavailableReason(choice.ID) == "" {
+					<option value={ choice.ID } selected?={ form.Type == choice.ID }>{ choice.Name }</option>
+				}
+			}
+		</select>
+		if form.ConnectorError != "" {
+			<p class="mt-2 text-sm text-error" role="status">{ form.ConnectorError }</p>
+		} else {
+			<label class="form-control mt-3 max-w-md">
+				<span class="label-text mb-1 text-xs">Search connectors</span>
+				<input class="input input-bordered input-sm w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="search" autocomplete="off" placeholder="PostgreSQL, REST, S3…" data-ds-search { FormFieldError(form.InvalidField == "type" && selected == nil, "data-source-create-feedback")... }/>
+			</label>
+			<ul aria-label="Available connectors" class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+				for _, choice := range choices {
+					if form.connectorUnavailableReason(choice.ID) == "" {
+						<li class="relative flex min-w-0 items-start gap-3 rounded-lg border border-base-300 p-3 hover:bg-base-200/50 has-[[aria-pressed=true]]:border-primary has-[[aria-pressed=true]]:bg-primary/10" data-ds-search-text={ choice.SearchText() }>
+							@DataSourceIcon(choice.ID, "sm")
+							<div class="min-w-0 break-words">
+								<button
+									class="block text-left text-sm font-semibold after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-primary"
+									type="button"
+									aria-describedby={ "connector-summary-" + choice.ID }
+									aria-pressed={ fmt.Sprint(form.Type == choice.ID) }
+									data-ds-choice={ choice.ID }
+								>{ choice.Name }</button>
+								<p id={ "connector-summary-" + choice.ID } class="mt-1 text-xs text-base-content/80">
+									{ choice.Summary }
+									if capability := form.connectorCapability(choice.ID); capability != "" {
+										<span class="mt-1 block">{ capability }.</span>
+									}
+								</p>
+								<span class="badge badge-sm badge-outline mt-2" aria-hidden="true" data-ds-selected hidden?={ form.Type != choice.ID }>Selected</span>
+							</div>
+						</li>
 					}
 				}
 			</ul>
-		</details>
+			<p class="mt-2 text-sm text-base-content/80" role="status" data-ds-search-status></p>
+			<details class="mt-3 text-sm" data-ds-unavailable hidden>
+				<summary class="cursor-pointer">Show unavailable</summary>
+				<ul class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+					for _, choice := range choices {
+						if reason := form.connectorUnavailableReason(choice.ID); reason != "" {
+							<li class="min-w-0 break-words rounded-lg border border-base-300 p-3" data-ds-search-text={ choice.SearchText() }>
+								<p class="font-semibold">{ choice.Name } <span class="badge badge-sm badge-outline">Unavailable</span></p>
+								<p class="mt-1 text-xs text-base-content/80">{ choice.Summary }</p>
+								<p class="mt-2 text-sm">{ reason }</p>
+								if descriptor := form.Connector(choice.ID); descriptor == nil || ConnectorAvailable(descriptor.Availability) {
+									if choice.ID == "github" {
+										<a class="link mt-2 inline-block" href={ templ.URL("/organizations/" + org + "/github") }>Manage GitHub connection</a>
+									} else if choice.ID == "gitlab" {
+										<a class="link mt-2 inline-block" href={ templ.URL("/organizations/" + org + "/connections") }>Manage provider connections</a>
+									}
+								}
+								@unavailableConnectorMethods(form, choice.ID)
+							</li>
+						}
+					}
+				</ul>
+			</details>
+		}
+	</section>
+}
+
+templ unavailableConnectorMethods(form DataSourceCreateFormData, id string) {
+	if methods := form.unavailableMethods(id); len(methods) > 0 {
+		<ul class="mt-2 space-y-2">
+			for _, method := range methods {
+				<li><strong>{ method.Name }</strong> { ConnectorAvailabilityMessage(method.Availability) }</li>
+			}
+		</ul>
+	}
+}
+
+templ connectorSetupUnavailableMethods(form DataSourceCreateFormData, choices []ConnectorChoice) {
+	for _, choice := range choices {
+		if form.connectorUnavailableReason(choice.ID) == "" && len(form.unavailableMethods(choice.ID)) > 0 {
+			<details class={ "mb-3 text-sm", templ.KV("hidden", form.Type != choice.ID) } data-ds-fields={ choice.ID }>
+				<summary class="cursor-pointer">Show unavailable authentication methods</summary>
+				@unavailableConnectorMethods(form, choice.ID)
+			</details>
+		}
 	}
 }
 

@@ -378,6 +378,12 @@ window.braidplaneDsInitCreateForms = (root) => {
         const parseURIPanel = form.querySelector("#data-source-uri-panel");
         const parseURIMessage = form.querySelector("#data-source-uri-parse-message");
         const databasePassword = form.querySelector("#data-source-create-database-password");
+        const picker = form.querySelector("[data-ds-picker]");
+        const search = picker?.querySelector("[data-ds-search]");
+        const setup = form.querySelector("[data-ds-setup]");
+        const heading = form.querySelector("[data-ds-setup-heading]");
+        const uriTools = form.querySelector("[data-ds-uri-tools]");
+        let parseRequest = 0;
 
         const updateVisibility = () => {
             const selectedType = typeSelect.value;
@@ -456,14 +462,102 @@ window.braidplaneDsInitCreateForms = (root) => {
             target.value = normalizedValue;
         };
 
+        const showConnectorSetup = (open) => {
+            if (!picker || !setup) return;
+            picker.hidden = open;
+            setup.hidden = !open;
+            setup.disabled = !open;
+            form.querySelector("[data-ds-setup-header]").hidden = !open;
+            form.querySelector("[data-ds-feedback]").hidden = !open && typeSelect.value !== "";
+            if (uriTools) {
+                uriTools.hidden = open && !["postgres", "mysql", "mongodb", "http"].includes(typeSelect.value);
+            }
+        };
+
+        const selectConnector = (id) => {
+            if (!id || !Array.from(typeSelect.options).some((option) => option.value === id)) return false;
+            if (id !== typeSelect.value && setup) {
+                // Only keep non-secret values from controls used by both connections.
+                const shared = [];
+                for (const field of setup.querySelectorAll("input, select, textarea")) {
+                    if (!field.closest("[data-ds-fields]")) continue;
+                    if (
+                        !field.disabled &&
+                        ["host", "database", "username", "connect_timeout", "timeout_seconds"].includes(field.name) &&
+                        !field.hasAttribute("hx-preserve")
+                    ) {
+                        shared.push([field, field.value]);
+                    }
+                    if (field instanceof HTMLSelectElement) field.selectedIndex = 0;
+                    else if (field.type === "checkbox") field.checked = false;
+                    else field.value = "";
+                }
+                typeSelect.value = id;
+                updateVisibility();
+                for (const [field, value] of shared) {
+                    if (!field.disabled) field.value = value;
+                }
+                form.querySelectorAll("[data-ds-feedback] > :not([data-request-error])").forEach((item) => {
+                    item.remove();
+                });
+                const requestError = form.querySelector("[data-ds-feedback] [data-request-error]");
+                if (requestError) requestError.hidden = true;
+                form.querySelectorAll('[aria-errormessage="data-source-create-feedback"]').forEach((field) => {
+                    for (const name of [
+                        "aria-invalid",
+                        "aria-errormessage",
+                        "aria-describedby",
+                        "autofocus",
+                        "data-form-error-focus",
+                    ]) {
+                        field.removeAttribute(name);
+                    }
+                });
+                if (parseURIInput) parseURIInput.value = "";
+                setParseMessage("");
+            } else {
+                typeSelect.value = id;
+                updateVisibility();
+            }
+            showConnectorSetup(true);
+            if (heading) {
+                heading.textContent = `Set up ${typeSelect.selectedOptions[0].textContent}`;
+                heading.focus();
+            }
+            return true;
+        };
+
+        const updateSearch = () => {
+            if (!search) return;
+            const terms = search.value.toLowerCase().trim().split(/\s+/);
+            picker.querySelectorAll("[data-ds-search-text]").forEach((item) => {
+                item.hidden = !terms.every((term) => item.dataset.dsSearchText.toLowerCase().includes(term));
+            });
+            picker.querySelectorAll("[data-ds-choice]").forEach((card) => {
+                const selected = card.dataset.dsChoice === typeSelect.value;
+                card.setAttribute("aria-pressed", String(selected));
+                card.closest("li").querySelector("[data-ds-selected]").hidden = !selected;
+            });
+            const unavailable = picker.querySelector("[data-ds-unavailable]");
+            unavailable.hidden = !unavailable.querySelector("[data-ds-search-text]:not([hidden])");
+            const count = picker.querySelectorAll("li:not([hidden]) [data-ds-choice]").length;
+            picker.querySelector("[data-ds-search-status]").textContent = count
+                ? search.value.trim()
+                    ? `${count} available ${count === 1 ? "connector" : "connectors"}`
+                    : ""
+                : search.value.trim()
+                  ? "No available connectors match your search."
+                  : "No connectors are available for setup.";
+        };
+
         const applyParsedFields = (payload) => {
-            if (!payload || typeof payload !== "object") {
+            if (!payload?.success) {
+                setParseMessage("Could not parse the URI. Check the scheme and connection settings.", false);
                 return;
             }
-
-            if (typeof payload.type === "string" && payload.type !== "") {
-                typeSelect.value = payload.type;
-                updateVisibility();
+            if (!selectConnector(payload.type || typeSelect.value)) {
+                setParseMessage("The connector for this URI is unavailable. Check Show unavailable.", false);
+                return;
             }
 
             const fields = payload.fields;
@@ -481,6 +575,8 @@ window.braidplaneDsInitCreateForms = (root) => {
             setFieldValue("base_url", fields.base_url || "");
             setFieldValue("health_path", fields.health_path || "");
             setFieldValue("bearer_token", fields.bearer_token || "");
+            parseURIInput.value = "";
+            setParseMessage("URI parsed. Review the connection settings.", true);
         };
 
         const parseURI = async () => {
@@ -491,6 +587,12 @@ window.braidplaneDsInitCreateForms = (root) => {
             const body = new URLSearchParams();
             body.set("type", typeSelect.value);
             body.set("uri", parseURIInput.value);
+            const request = ++parseRequest;
+            const stillCurrent = () =>
+                request === parseRequest &&
+                form.isConnected &&
+                typeSelect.value === body.get("type") &&
+                parseURIInput.value === body.get("uri");
 
             const headers = {
                 "Content-Type": "application/x-www-form-urlencoded",
@@ -505,7 +607,7 @@ window.braidplaneDsInitCreateForms = (root) => {
             }
 
             try {
-                const response = await fetch("data-sources/parse-uri", {
+                const response = await fetch(form.dataset.parseUriUrl, {
                     method: "POST",
                     headers,
                     body: body.toString(),
@@ -513,16 +615,39 @@ window.braidplaneDsInitCreateForms = (root) => {
                 });
 
                 const payload = await response.json();
-                applyParsedFields(payload);
-                setParseMessage(payload.message || "", payload.success === true);
+                if (stillCurrent()) applyParsedFields(payload);
             } catch (_) {
-                setParseMessage("Could not parse URI right now. Try again.", false);
+                if (stillCurrent()) setParseMessage("Could not parse URI right now. Try again.", false);
             }
         };
 
         if (typeSelect.dataset.dsTypeBound !== "true") {
             typeSelect.dataset.dsTypeBound = "true";
             typeSelect.addEventListener("change", updateVisibility);
+            search?.addEventListener("input", updateSearch);
+            search?.addEventListener("keydown", (event) => {
+                if (event.key === "Enter") event.preventDefault();
+                if (event.key === "ArrowDown") {
+                    const first = picker.querySelector("li:not([hidden]) [data-ds-choice]");
+                    if (first) {
+                        event.preventDefault();
+                        first.focus();
+                    }
+                }
+            });
+            picker?.querySelectorAll("[data-ds-choice]").forEach((card) => {
+                card.addEventListener("click", () => selectConnector(card.dataset.dsChoice));
+            });
+            form.querySelector("[data-ds-change]")?.addEventListener("click", () => {
+                parseRequest++;
+                showConnectorSetup(false);
+                search.value = "";
+                updateSearch();
+                search.focus();
+            });
+            form.addEventListener("braidplane:section-open", () => (picker?.hidden ? heading : search)?.focus());
+            showConnectorSetup(typeSelect.value !== "");
+            updateSearch();
         }
 
         if (
@@ -536,7 +661,7 @@ window.braidplaneDsInitCreateForms = (root) => {
                 }
                 const isHidden = parseURIPanel.classList.contains("hidden");
                 parseURIPanel.classList.toggle("hidden", !isHidden);
-                parseURIToggleButton.classList.toggle("hidden", isHidden);
+                parseURIToggleButton.setAttribute("aria-expanded", String(isHidden));
                 if (isHidden && parseURIInput instanceof HTMLInputElement) {
                     parseURIInput.focus();
                 }
@@ -1000,6 +1125,9 @@ if (document.readyState === "loading") {
 document.body?.addEventListener("htmx:afterSwap", (event) => {
     braidplaneInitSharedForms(event.target);
     if (event.target instanceof Element) {
+        if (event.detail?.requestConfig?.elt?.matches("[data-data-source-create-loader]")) {
+            event.target.querySelector("[data-ds-search]")?.focus();
+        }
         const snowflakeForm = event.target.closest("[data-snowflake-auth-form]");
         if (snowflakeForm instanceof HTMLFormElement) {
             window.braidplaneDsInitSnowflakeAuthForms(snowflakeForm);

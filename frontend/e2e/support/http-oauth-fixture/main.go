@@ -58,6 +58,17 @@ func main() {
 			encode(map[string]any{"projects": []any{}})
 		case "/api/organizations/acme/environments":
 			encode(map[string]any{"environments": []any{}})
+		case "/api/organizations/acme/connector-descriptors":
+			_, _ = w.Write([]byte(`{"connectors":[
+				{"id":"postgres","supports_pipeline_source":true,"supports_pipeline_sink":true,"availability":{"code":"available"}},
+				{"id":"mysql","availability":{"code":"available"}},
+				{"id":"git","availability":{"code":"available"}},
+				{"id":"snowflake","availability":{"code":"available"}},
+				{"id":"http","supports_pipeline_source":true,"availability":{"code":"available"},"methods":[{"id":"credentials","availability":{"code":"available"}},{"id":"oauth","availability":{"code":"available"}}]},
+				{"id":"hubspot","availability":{"code":"available"},"methods":[{"id":"oauth","availability":{"code":"available"}},{"id":"token","availability":{"code":"available"}}]},
+				{"id":"stripe","forced_read_only":true,"supports_pipeline_source":true,"availability":{"code":"available"},"methods":[{"id":"credentials","availability":{"code":"available"}},{"id":"oauth","availability":{"code":"available"}}]},
+				{"id":"ftp","availability":{"code":"operator_disabled","reason":"The operator disabled this connector.","action":"Ask the operator to enable it."}}
+			]}`))
 		case "/api/organizations/acme/provider-connectors/stripe/data-source-installs":
 			var input struct {
 				Type     string           `json:"type"`
@@ -86,8 +97,11 @@ func main() {
 			w.WriteHeader(http.StatusCreated)
 			encode(map[string]any{"authorization_url": origin + "/_test/consent"})
 		case "/api/organizations/acme/provider-connectors/hubspot/data-source-installs":
+			source = map[string]any{"slug": "hubspot-crm", "name": "HubSpot CRM", "type": "hubspot", "config": map[string]any{"timeout": 15}, "read_only": true}
+			pending()
+			source["credential"].(map[string]any)["oauth"] = map[string]any{"provider": "hubspot"}
 			w.WriteHeader(http.StatusCreated)
-			encode(map[string]any{"data_source": map[string]any{"slug": "hubspot-crm", "name": "HubSpot CRM", "type": "hubspot"}, "install": map[string]any{"authorization_url": origin + "/_test/consent"}})
+			encode(map[string]any{"data_source": source, "install": map[string]any{"authorization_url": origin + "/_test/consent"}})
 		case "/api/organizations/acme/data-sources/test-connection":
 			var input struct {
 				Type   string `json:"type"`
@@ -201,12 +215,15 @@ func main() {
 				}
 			}
 			encode(source)
-		case "/api/organizations/acme/data-sources/stripe-revenue", "/api/organizations/acme/data-sources/stripe-oauth":
-			if source == nil || source["type"] != "stripe" {
+		case "/api/organizations/acme/data-sources/hubspot-crm",
+			"/api/organizations/acme/data-sources/stripe-revenue", "/api/organizations/acme/data-sources/stripe-oauth":
+			if source == nil || source["slug"] != strings.TrimPrefix(r.URL.Path, "/api/organizations/acme/data-sources/") {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
 			encode(source)
+		case "/api/organizations/acme/data-sources/hubspot-crm/queries":
+			encode(map[string]any{"queries": []any{}, "has_more": false})
 		case "/api/organizations/acme/data-sources/snowflake-password":
 			if source == nil || source["type"] != "snowflake" {
 				w.WriteHeader(http.StatusNotFound)
