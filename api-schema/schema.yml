@@ -9298,8 +9298,15 @@ paths:
       summary: Revalidate pipeline
       description: >
         Revalidates the current canonical pipeline against one project runtime
-        target and stores the resulting non-run validation history record. This
-        endpoint never creates a pipeline run.
+        target and stores a validation history record. Delegated users require
+        Read and change consent, update access to the selected deployment target,
+        and read access to the current authored pipeline, data sources, and the
+        saved inputs used in validation.
+        Delegated revalidation stores diagnostics and returns the verdict and
+        validation record identifier without starting a run or sending validation
+        notifications. With separate permission to record validation impact, the
+        request can update saved contract impact reports. View diagnostic details
+        in the signed-in Core validation history.
       tags:
         - pipelines
       operationId: revalidatePipeline
@@ -9317,6 +9324,12 @@ paths:
                 $ref: '#/components/schemas/PipelineValidationResultRecord'
         '400':
           description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: A user principal is required
           content:
             application/json:
               schema:

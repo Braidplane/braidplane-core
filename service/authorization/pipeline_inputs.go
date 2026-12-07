@@ -47,7 +47,7 @@ func CanRecordPipelineImpact(ctx context.Context, org, project, pipeline slug.Sl
 		return true, nil
 	}
 	access, _ := ctx.Value(pipelineInputAuthorizationKey{}).(pipelineInputAuthorization)
-	if access.operation != "validatePipeline" {
+	if access.operation != "validatePipeline" && access.operation != "revalidatePipeline" {
 		return false, errPipelineInputForbidden
 	}
 	return canAccessPipelineInput(ctx, org, access.policy, Input{

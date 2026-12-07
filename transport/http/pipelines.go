@@ -1670,21 +1670,20 @@ func (s *server) RevalidatePipeline(
 		return err
 	}
 	principal := pipelinesvc.ValidationHistoryPrincipal{Source: s.authenticatedSource(c), UserSlug: userSlug}
-
-	record, err := s.pipelinesService.RevalidatePipeline(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		environmentSlug,
-		principal,
-		pipelineSlug,
-		userSlug,
-	)
+	scope := pipelinesvc.ExecutionScope{Org: orgSlug, Project: projectSlug, Environment: environmentSlug, Pipeline: pipelineSlug}
+	result, err := s.revalidatePipeline(c.Context(), scope, principal)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(result)
+}
 
-	return c.JSON(toAPIPipelineValidationResultRecord(record))
+func (s *server) revalidatePipeline(ctx context.Context, scope pipelinesvc.ExecutionScope, principal pipelinesvc.ValidationHistoryPrincipal) (api.PipelineValidationResultRecord, error) {
+	record, err := s.pipelinesService.RevalidatePipeline(ctx, scope.Org, scope.Project, scope.Environment, principal, scope.Pipeline, principal.UserSlug)
+	if err != nil {
+		return api.PipelineValidationResultRecord{}, err
+	}
+	return pipelineValidationStatus(ctx, record), nil
 }
 
 func pipelineRunSourceEntrypoint(c fiber.Ctx) model.PipelineRunSourceEntrypoint {

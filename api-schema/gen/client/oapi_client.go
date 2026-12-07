@@ -32391,7 +32391,7 @@ type ClientInterface interface {
 
 	// RevalidatePipeline Revalidate pipeline
 	//
-	// Revalidates the current canonical pipeline against one project runtime target and stores the resulting non-run validation history record. This endpoint never creates a pipeline run.
+	// Revalidates the current canonical pipeline against one project runtime target and stores a validation history record. Delegated users require Read and change consent, update access to the selected deployment target, and read access to the current authored pipeline, data sources, and the saved inputs used in validation. Delegated revalidation stores diagnostics and returns the verdict and validation record identifier without starting a run or sending validation notifications. With separate permission to record validation impact, the request can update saved contract impact reports. View diagnostic details in the signed-in Core validation history.
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:revalidate (the `RevalidatePipeline` operationId).
 	RevalidatePipeline(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -37611,7 +37611,7 @@ func (c *Client) ExecutePipeline(ctx context.Context, slug SlugParam, projectSlu
 
 // RevalidatePipeline Revalidate pipeline
 //
-// Revalidates the current canonical pipeline against one project runtime target and stores the resulting non-run validation history record. This endpoint never creates a pipeline run.
+// Revalidates the current canonical pipeline against one project runtime target and stores a validation history record. Delegated users require Read and change consent, update access to the selected deployment target, and read access to the current authored pipeline, data sources, and the saved inputs used in validation. Delegated revalidation stores diagnostics and returns the verdict and validation record identifier without starting a run or sending validation notifications. With separate permission to record validation impact, the request can update saved contract impact reports. View diagnostic details in the signed-in Core validation history.
 //
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:revalidate (the `RevalidatePipeline` operationId).
 func (c *Client) RevalidatePipeline(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -58295,7 +58295,7 @@ type ClientWithResponsesInterface interface {
 
 	// RevalidatePipelineWithResponse Revalidate pipeline
 	//
-	// Revalidates the current canonical pipeline against one project runtime target and stores the resulting non-run validation history record. This endpoint never creates a pipeline run.
+	// Revalidates the current canonical pipeline against one project runtime target and stores a validation history record. Delegated users require Read and change consent, update access to the selected deployment target, and read access to the current authored pipeline, data sources, and the saved inputs used in validation. Delegated revalidation stores diagnostics and returns the verdict and validation record identifier without starting a run or sending validation notifications. With separate permission to record validation impact, the request can update saved contract impact reports. View diagnostic details in the signed-in Core validation history.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -70302,6 +70302,8 @@ type RevalidatePipelineResponse struct {
 	JSON200 *PipelineValidationResultRecord
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -70316,6 +70318,11 @@ func (r RevalidatePipelineResponse) GetJSON200() *PipelineValidationResultRecord
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r RevalidatePipelineResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RevalidatePipelineResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -79053,7 +79060,7 @@ func (c *ClientWithResponses) ExecutePipelineWithResponse(ctx context.Context, s
 
 // RevalidatePipelineWithResponse Revalidate pipeline
 //
-// Revalidates the current canonical pipeline against one project runtime target and stores the resulting non-run validation history record. This endpoint never creates a pipeline run.
+// Revalidates the current canonical pipeline against one project runtime target and stores a validation history record. Delegated users require Read and change consent, update access to the selected deployment target, and read access to the current authored pipeline, data sources, and the saved inputs used in validation. Delegated revalidation stores diagnostics and returns the verdict and validation record identifier without starting a run or sending validation notifications. With separate permission to record validation impact, the request can update saved contract impact reports. View diagnostic details in the signed-in Core validation history.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -89171,6 +89178,13 @@ func ParseRevalidatePipelineResponse(rsp *http.Response) (*RevalidatePipelineRes
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
