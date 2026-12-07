@@ -87840,7 +87840,7 @@
           },
           {
             "status": "409",
-            "description": "Source checkpoint already initialized",
+            "description": "The checkpoint is already initialized, or the deployment or its source binding changed. Check the current deployment and binding before retrying.",
             "mediaTypes": [
               "application/json"
             ]

@@ -15857,7 +15857,7 @@ WITH locked_ref AS MATERIALIZED (
         AND ps.slug = sqlc.arg('pipeline_slug') AND ref.slug = sqlc.arg('reference_slug')
     FOR NO KEY UPDATE OF ref NOWAIT
 )
-SELECT ds.slug
+SELECT ds.slug, b.updated_at
 FROM locked_ref ref
 JOIN data_source_bindings b ON b.data_source_ref_id = ref.id AND b.pipeline_spec_id = ref.pipeline_spec_id
     AND b.project_id = ref.project_id AND b.organization_id = ref.organization_id

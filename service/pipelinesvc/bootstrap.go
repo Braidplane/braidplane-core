@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	pipelineruntimevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
@@ -53,19 +55,31 @@ func (s *service) BootstrapCheckpoints(ctx context.Context, org, project, enviro
 			Target:   model.AuthorizationTarget{Kind: "datasources", Slug: source},
 		})
 	}
-	pipeline, _, err := s.executionPipeline(ctx, org, project, environment, version, deployment.CurrentResolutionDigest, func(ctx context.Context, source, _ slug.Slug, _ bool) error {
+	pipeline, resolution, err := s.executionPipeline(ctx, org, project, environment, version, deployment.CurrentResolutionDigest, func(ctx context.Context, source, _ slug.Slug, _ bool) error {
 		return checkSource(ctx, source)
 	})
 	if err != nil {
 		return err
 	}
-	if deployment.CurrentResolutionDigest == nil && s.dataSourceRefResolver != nil {
+	var bindings []deploymentplan.Target
+	if deployment.CurrentResolutionDigest != nil {
+		plan, err := deploymentplan.Read(resolution, *deployment.CurrentResolutionDigest)
+		if err != nil {
+			return err
+		}
+		bindings = plan.Targets
+	} else if s.dataSourceRefResolver != nil {
 		resolved, err := s.dataSourceRefResolver.ResolvePipelineDataSourceRefs(ctx, org, project, environment, pipeline)
 		if err != nil {
 			return err
 		}
 		if resolved != nil && resolved.Pipeline != nil {
 			pipeline = resolved.Pipeline
+			for _, binding := range resolved.Resolutions {
+				bindings = append(bindings, deploymentplan.Target{
+					Reference: binding.RefSlug, DataSource: binding.DataSourceSlug, BindingRevision: binding.BindingRevision,
+				})
+			}
 		}
 	}
 	lookups, err := s.runtime.PrepareCheckpointBootstrap(ctx, pipelineruntime.RunRequest{OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment, Pipeline: pipeline, PipelineVersionID: version.ID, RuntimeInput: input})
@@ -112,6 +126,21 @@ func (s *service) BootstrapCheckpoints(ctx context.Context, org, project, enviro
 		if err := protectedenv.Confirm(&model.ProjectEnvironmentProtection{EnvironmentSlug: environment, Protected: current.Protected}, confirmation); err != nil {
 			return err
 		}
+		for _, binding := range bindings {
+			locked, err := dbgen.New(tx).LockDeploymentPreviewBinding(ctx, dbgen.LockDeploymentPreviewBindingParams{
+				OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment,
+				PipelineSlug: pipelineSlug, ReferenceSlug: binding.Reference,
+			})
+			if xerror.Is(err, pgx.ErrNoRows) {
+				return ErrPipelineDeploymentConflict.With(err)
+			}
+			if err != nil {
+				return err
+			}
+			if locked.Slug != binding.DataSource || binding.BindingRevision != "" && (!locked.UpdatedAt.Valid || locked.UpdatedAt.Time.UTC().Format(time.RFC3339Nano) != binding.BindingRevision) {
+				return ErrPipelineDeploymentConflict
+			}
+		}
 		for _, lookup := range lookups {
 			if err := s.checkpoints.EnsureCommitLock(ctx, tx, org, project, environment, lookup); err != nil {
 				return err
@@ -137,7 +166,7 @@ func (s *service) BootstrapCheckpoints(ctx context.Context, org, project, enviro
 		return err
 	})
 	var conflict *pgconn.PgError
-	if xerror.As(err, &conflict) && (conflict.Code == "40001" || conflict.Code == "40P01") {
+	if xerror.As(err, &conflict) && (conflict.Code == "40001" || conflict.Code == "40P01" || conflict.Code == "55P03") {
 		return ErrPipelineDeploymentConflict.With(err)
 	}
 	return err

@@ -29823,7 +29823,7 @@ WITH locked_ref AS MATERIALIZED (
         AND ps.slug = $4 AND ref.slug = $5
     FOR NO KEY UPDATE OF ref NOWAIT
 )
-SELECT ds.slug
+SELECT ds.slug, b.updated_at
 FROM locked_ref ref
 JOIN data_source_bindings b ON b.data_source_ref_id = ref.id AND b.pipeline_spec_id = ref.pipeline_spec_id
     AND b.project_id = ref.project_id AND b.organization_id = ref.organization_id
@@ -29843,7 +29843,12 @@ type LockDeploymentPreviewBindingParams struct {
 	ReferenceSlug   slug.Slug
 }
 
-func (q *Queries) LockDeploymentPreviewBinding(ctx context.Context, arg LockDeploymentPreviewBindingParams) (slug.Slug, error) {
+type LockDeploymentPreviewBindingRow struct {
+	Slug      slug.Slug
+	UpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) LockDeploymentPreviewBinding(ctx context.Context, arg LockDeploymentPreviewBindingParams) (LockDeploymentPreviewBindingRow, error) {
 	row := q.db.QueryRow(ctx, lockDeploymentPreviewBinding,
 		arg.EnvironmentSlug,
 		arg.OrgSlug,
@@ -29851,9 +29856,9 @@ func (q *Queries) LockDeploymentPreviewBinding(ctx context.Context, arg LockDepl
 		arg.PipelineSlug,
 		arg.ReferenceSlug,
 	)
-	var slug slug.Slug
-	err := row.Scan(&slug)
-	return slug, err
+	var i LockDeploymentPreviewBindingRow
+	err := row.Scan(&i.Slug, &i.UpdatedAt)
+	return i, err
 }
 
 const lockDeploymentPreviewOperation = `-- name: LockDeploymentPreviewOperation :one

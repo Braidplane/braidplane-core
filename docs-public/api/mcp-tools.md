@@ -2799,7 +2799,7 @@ REST responses
 - `401` Unauthorized
 - `403` Forbidden
 - `404` Deployment or source not found
-- `409` Source checkpoint already initialized
+- `409` The checkpoint is already initialized, or the deployment or its source binding changed. Check the current deployment and binding before retrying.
 
 **Request body in tool arguments**
 

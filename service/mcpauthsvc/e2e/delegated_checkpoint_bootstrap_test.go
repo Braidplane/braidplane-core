@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -17,11 +18,16 @@ import (
 
 func checkCheckpointBootstrap(t *testing.T, db *pgxpool.Pool, sources datasourcessvc.Service, server *transport.Server, tokens *mcpauthsvc.TokenService, user, machine, readOnly string,
 	rest func(*testing.T, string, string, string, string, int) string,
+	afterResolve *func(context.Context, model.AuthorizationTarget) error,
 ) {
 	t.Helper()
 	params := datasourcee2e.NewPostgresDataSourceParams("checkpoint-bootstrap-source", "Checkpoint bootstrap source")
 	params.ConfigJSON = json.RawMessage(`{"host":"queued-schema.example.test","port":5432,"database":"app","ssl_mode":"verify-full"}`)
 	_, err := sources.Create(t.Context(), "first", model.SystemEventActor(), params)
+	require.NoError(t, err)
+	other := datasourcee2e.NewPostgresDataSourceParams("checkpoint-bootstrap-rebound", "Checkpoint rebound source")
+	other.ConfigJSON = params.ConfigJSON
+	_, err = sources.Create(t.Context(), "first", model.SystemEventActor(), other)
 	require.NoError(t, err)
 	exec := func(statement string) {
 		t.Helper()
@@ -103,6 +109,24 @@ WHERE pipeline_slug='checkpoint-fixture' AND commit_status='committed'`).Scan(&c
 INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
   VALUES (10,19,8203,'resource','queries',8203);
 `)
+	t.Cleanup(func() { *afterResolve = nil })
+	*afterResolve = func(ctx context.Context, target model.AuthorizationTarget) error {
+		if target.Kind != "queries" || target.Slug != "fetch-rows" || target.DataSourceSlug != "checkpoint-bootstrap-source" {
+			return nil
+		}
+		*afterResolve = nil
+		_, err := db.Exec(ctx, `
+UPDATE data_source_bindings SET updated_at=clock_timestamp(), data_source_id=(
+    SELECT id FROM data_sources WHERE slug='checkpoint-bootstrap-rebound' AND organization_id=10
+) WHERE data_source_ref_id=8203`)
+		return err
+	}
+	requireMCPErrorCode(t, modern(user, tool, args, http.StatusOK), "CONFLICT")
+	require.Nil(t, *afterResolve)
+	exec(`
+UPDATE data_source_bindings SET updated_at=clock_timestamp(), data_source_id=(
+    SELECT id FROM data_sources WHERE slug='checkpoint-bootstrap-source' AND organization_id=10
+) WHERE data_source_ref_id=8203`)
 	require.JSONEq(t, `{}`, mcpStructuredResult(t, modern(user, tool, args, http.StatusOK)))
 	rest(t, http.MethodPost, route, user, body, http.StatusConflict)
 	requireMCPErrorCode(t, legacy(machine, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
