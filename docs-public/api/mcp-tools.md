@@ -2250,8 +2250,11 @@ REST responses
 
 - `200` Git branches listed successfully
 - `400` Invalid input or unsupported data source type
+- `401` Authentication required or the delegated identity changed
+- `403` Branch discovery requires current read permission on the selected data source
 - `404` Data source not found
 - `422` Branch listing failed because the remote repository could not be reached
+- `429` Remote metadata rate limit exceeded
 
 **MCP structured result**
 

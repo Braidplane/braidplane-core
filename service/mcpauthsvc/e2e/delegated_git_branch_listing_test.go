@@ -37,6 +37,10 @@ func checkDelegatedGitBranchListing(t *testing.T, db *pgxpool.Pool, stack *datas
 ) {
 	t.Helper()
 	ctx := t.Context()
+	local := stack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{})
+	availability, ok := local.(datasourcessvc.DelegatedGitBranchListing)
+	require.True(t, ok)
+	require.False(t, availability.SupportsDelegatedGitBranchListing())
 	const source = "delegated-branch-list"
 	const providerToken = "synthetic-git-branch-token"
 	const route = "/organizations/first/data-sources/" + source + "/branches"
@@ -155,6 +159,7 @@ WHERE r.organization_id=10 AND r.slug=$2;`, pgx.QueryExecModeSimpleProtocol, cre
 	}
 
 	require.Contains(t, modern(user, tool, `{"path":{"ds_slug":"unselected-source"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+	require.Contains(t, request(t, http.MethodGet, "/organizations/first/data-sources/unselected-source/branches", user, "", http.StatusForbidden), "AUTH_FORBIDDEN")
 	require.Zero(t, discoveries.Load())
 	for _, connector := range []string{"git", "github", "gitlab"} {
 		_, err := db.Exec(ctx, "UPDATE data_sources SET type=$1 WHERE organization_id=10 AND slug=$2", connector, source)

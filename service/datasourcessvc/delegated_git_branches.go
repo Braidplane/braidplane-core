@@ -25,7 +25,25 @@ type DelegatedGitBranchBinding struct {
 	Revision      int64
 }
 
+// DelegatedGitBranchListing reports whether the composition can use a guarded worker for branch reads.
+type DelegatedGitBranchListing interface {
+	SupportsDelegatedGitBranchListing() bool
+}
+
+func (s *service) SupportsDelegatedGitBranchListing() bool {
+	executor, ok := s.gitBranchLister.(DelegatedGitBranchListing)
+	return ok && executor.SupportsDelegatedGitBranchListing()
+}
+
+func (d ServiceWithLogging) SupportsDelegatedGitBranchListing() bool {
+	service, ok := d._base.(DelegatedGitBranchListing)
+	return ok && service.SupportsDelegatedGitBranchListing()
+}
+
 func (s *service) listDelegatedGitBranches(ctx context.Context, org, source slug.Slug) ([]DataSourceBranch, error) {
+	if !s.SupportsDelegatedGitBranchListing() {
+		return nil, connector.ErrConnectorUnavailable
+	}
 	admitted, err := s.findRepoDataSource(ctx, org, source)
 	if err != nil {
 		return nil, err

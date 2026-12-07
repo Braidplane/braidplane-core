@@ -124,6 +124,33 @@ class InstallationDatabaseTest(unittest.TestCase):
         for call in ("claim_next_execution_request()", "execution_request_metrics()", "connector_execution_admission_metrics()"):
             self.psql("SET ROLE braidplane_executor; SELECT * FROM " + call)
         self.psql("SET ROLE braidplane_executor; SELECT * FROM core_schema_migrations;")
+        request = "11111111-1111-4111-8111-111111111111"
+        old_claim = "22222222-2222-4222-8222-222222222222"
+        self.psql(f"""
+            INSERT INTO organizations (id, name, slug) VALUES (98, 'Inventory fixture', 'inventory-fixture');
+            INSERT INTO execution_requests (id, organization_id, kind, state, request_ciphertext,
+                deadline_at, lease_expires_at, expires_at, claim_token)
+            VALUES ('{request}', 98, 'delegated_git_branch_list', 'running', decode('aa','hex'),
+                now()+interval '1 minute', now()-interval '1 second', now()+interval '1 hour', '{old_claim}');
+        """)
+        reclaimed = self.psql(
+            "SET ROLE braidplane_executor; SELECT state, claim_token FROM public.claim_next_execution_request();"
+        ).stdout.strip().splitlines()[-1]
+        state, new_claim = reclaimed.split("|")
+        claim = str(uuid.UUID(new_claim))
+        self.assertEqual(state, "running")
+        self.assertNotEqual(claim, old_claim)
+        self.psql(f"UPDATE execution_requests SET cancel_requested_at=now() WHERE id='{request}';")
+        completed = self.psql(
+            "SET ROLE braidplane_executor; SELECT "
+            f"public.complete_execution_request('{request}','{claim}',decode('bb','hex'),true);"
+        ).stdout.strip().splitlines()[-1]
+        self.assertEqual(completed, "t")
+        final = self.psql(
+            f"SELECT state, result_ciphertext IS NULL FROM execution_requests WHERE id='{request}';"
+        ).stdout.strip()
+        self.assertEqual(final, "cancelled|t")
+
         unclaimed = self.psql("SET ROLE braidplane_executor; SELECT public.begin_retained_file(NULL,NULL,'fixture',1,now() + interval '1 minute');")
         self.assertEqual(unclaimed.stdout.strip().splitlines()[-1], "f")
         for sql in ("SELECT * FROM execution_proposal_targets", "SELECT * FROM authorization_scoped_grants",

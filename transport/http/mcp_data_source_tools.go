@@ -11,6 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
 func (s *server) prepareMCPGetSnowflakeOnboarding(raw json.RawMessage) (MCPInvocation, error) {
@@ -236,7 +237,8 @@ func mcpDataSourceTarget(raw json.RawMessage) (model.AuthorizationTarget, error)
 }
 
 func (s *server) mcpGitBranchListingAvailable() bool {
-	if s.datasourcesService == nil || s.connectorRegistry == nil {
+	listing, ok := s.datasourcesService.(datasourcessvc.DelegatedGitBranchListing)
+	if !ok || !listing.SupportsDelegatedGitBranchListing() || s.connectorRegistry == nil {
 		return false
 	}
 	return s.connectorRegistry.Availability(model.DataSourceTypeGit, "").Code == connector.Available ||

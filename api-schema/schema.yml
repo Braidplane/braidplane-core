@@ -5138,6 +5138,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or the delegated identity changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Branch discovery requires current read permission on the selected data source
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Data source not found
           content:
@@ -5146,6 +5158,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
           description: Branch listing failed because the remote repository could not be reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Remote metadata rate limit exceeded
           content:
             application/json:
               schema:

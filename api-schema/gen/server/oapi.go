@@ -46639,6 +46639,24 @@ func (response ListDataSourceBranches400JSONResponse) VisitListDataSourceBranche
 	return ctx.JSON(&response)
 }
 
+type ListDataSourceBranches401JSONResponse ErrorResponse
+
+func (response ListDataSourceBranches401JSONResponse) VisitListDataSourceBranchesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ListDataSourceBranches403JSONResponse ErrorResponse
+
+func (response ListDataSourceBranches403JSONResponse) VisitListDataSourceBranchesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type ListDataSourceBranches404JSONResponse ErrorResponse
 
 func (response ListDataSourceBranches404JSONResponse) VisitListDataSourceBranchesResponse(ctx fiber.Ctx) error {
@@ -46653,6 +46671,15 @@ type ListDataSourceBranches422JSONResponse ErrorResponse
 func (response ListDataSourceBranches422JSONResponse) VisitListDataSourceBranchesResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
+type ListDataSourceBranches429JSONResponse ErrorResponse
+
+func (response ListDataSourceBranches429JSONResponse) VisitListDataSourceBranchesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
 
 	return ctx.JSON(&response)
 }

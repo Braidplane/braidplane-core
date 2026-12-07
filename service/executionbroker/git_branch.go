@@ -13,6 +13,8 @@ import (
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
+func (b *Broker) SupportsDelegatedGitBranchListing() bool { return b != nil }
+
 func bindDelegatedGitBranch(ctx context.Context, tx postgres.DBTX, id uuid.UUID, request datasourcessvc.GitBranchRequest) error {
 	credential, revision, ok := strings.Cut(request.Auth.CredentialReference, "/")
 	at, err := time.Parse(time.RFC3339Nano, revision)

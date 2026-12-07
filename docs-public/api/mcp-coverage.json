@@ -62575,6 +62575,20 @@
             ]
           },
           {
+            "status": "401",
+            "description": "Authentication required or the delegated identity changed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Branch discovery requires current read permission on the selected data source",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
             "status": "404",
             "description": "Data source not found",
             "mediaTypes": [
@@ -62584,6 +62598,13 @@
           {
             "status": "422",
             "description": "Branch listing failed because the remote repository could not be reached",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Remote metadata rate limit exceeded",
             "mediaTypes": [
               "application/json"
             ]
