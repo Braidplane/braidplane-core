@@ -220,6 +220,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Archive a data source"
 		case "restoreDataSource":
 			operation = "Restore an archived data source"
+		case "refreshDataSourceProviderGrant":
+			operation = "Refresh an authorized data source’s saved GitLab grant"
 		case "prepareDataSourceProviderGrantRevocation":
 			operation = "Open browser review for revoking an authorized data source's provider grant"
 		case "prepareStoredDataSourceConnectionTest":

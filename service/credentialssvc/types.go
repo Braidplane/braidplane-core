@@ -336,8 +336,9 @@ type ProviderRepositoryService interface {
 }
 
 type RefreshGrantParams struct {
-	Owner CredentialOwner `validate:"required"`
-	Actor model.EventActor
+	Owner                  CredentialOwner `validate:"required"`
+	Actor                  model.EventActor
+	ExpectedSourceRevision *int64
 }
 
 type RevokeParams struct {

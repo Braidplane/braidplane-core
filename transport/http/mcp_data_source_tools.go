@@ -54,6 +54,35 @@ func (s *server) prepareMCPDataSourceProviderGrantRevocation(raw json.RawMessage
 	}, nil
 }
 
+func (s *server) mcpGitLabGrantRefreshAvailable() bool {
+	return s.datasourcesService != nil && s.admissionService != nil && s.connectorRegistry != nil &&
+		s.connectorRegistry.Availability(model.DataSourceTypeGitlab, "").Code == connector.Available &&
+		s.mcpGitLabRepositoryDiscoveryAvailable()
+}
+
+func (s *server) prepareMCPRefreshDataSourceProviderGrant(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			source, err := s.datasourcesService.FindBySlug(ctx, org, target.Slug)
+			if err != nil {
+				return nil, err
+			}
+			if err := s.requireDelegatedGitLabGrantRefresh(ctx, source); err != nil {
+				return nil, err
+			}
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "credential.mutation"); err != nil {
+				return nil, err
+			}
+			return s.refreshDataSourceProviderGrant(ctx, org, target.Slug, source, reqctx.AuditActor(ctx))
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPArchiveDataSource(raw json.RawMessage) (MCPInvocation, error) {
 	target, err := mcpDataSourceTarget(raw)
 	if err != nil {

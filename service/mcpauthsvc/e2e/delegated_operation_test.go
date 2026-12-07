@@ -1332,7 +1332,7 @@ AND (entity_slug,actor_type,actor_slug) IN (
 		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		checkGitLabRepositoryDiscovery(t, db, sourceStack.Credentials, providerFixtures, admission, reader, writer, machineToken, nativeKey, request,
-			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"), server)
 	})
 	t.Run("GitLab disconnect rechecks authority before provider revocation", func(t *testing.T) {
 		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
