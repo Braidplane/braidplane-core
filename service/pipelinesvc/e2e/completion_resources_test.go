@@ -155,6 +155,44 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 		require.Empty(t, pendingTarget)
 		require.Empty(t, acceptedTarget)
 	})
+	t.Run("standing completion revisions cannot use native editor authority", func(t *testing.T) {
+		for _, principal := range []struct {
+			name, id string
+			grant    *int64
+			machine  *string
+		}{
+			{name: "user", id: "member:9001", grant: new(int64(9001))},
+			{name: "machine", id: "api_key:9002", machine: new("synthetic-completion-machine")},
+		} {
+			t.Run(principal.name, func(t *testing.T) {
+				exec(`INSERT INTO pipeline_trigger_delegations(
+					pipeline_trigger_id,trigger_revision,operation,operation_scope_key,issuer,audience,user_grant_id,machine_client_id,principal_id)
+					SELECT id,revision+1,'updatePipelineTrigger','fixture-scope','fixture-issuer','fixture-audience',$3,$4,$5
+					FROM pipeline_triggers WHERE project_environment_id=$1 AND slug=$2`,
+					env, trigger.Slug, principal.grant, principal.machine, principal.id)
+				defer exec(`DELETE FROM pipeline_trigger_delegations d USING pipeline_triggers t
+					WHERE d.pipeline_trigger_id=t.id AND t.project_environment_id=$1 AND t.slug=$2`, env, trigger.Slug)
+
+				existing := closeRoot("native-before-standing-" + principal.name)
+				_, err := svc.CheckCompletionSnapshot(ctx, org, project, environment, existing)
+				require.NoError(t, err, "an unrelated revision does not affect native completion")
+
+				exec(`UPDATE pipeline_trigger_delegations d SET trigger_revision=t.revision FROM pipeline_triggers t
+					WHERE d.pipeline_trigger_id=t.id AND t.project_environment_id=$1 AND t.slug=$2`, env, trigger.Slug)
+				existingSnapshot, err := svc.CheckCompletionSnapshot(ctx, org, project, environment, existing)
+				require.ErrorContains(t, err, "authority_revoked")
+				require.Equal(t, "refused", existingSnapshot.State)
+
+				newID := closeRoot("closure-with-standing-" + principal.name)
+				newSnapshot, err := pipelinetriggers.NewRepository().LoadCompletionSnapshot(ctx, pool, org, project, environment, newID)
+				require.NoError(t, err)
+				require.Equal(t, "refused", newSnapshot.State)
+				require.Equal(t, "authority_revoked", newSnapshot.DecisionReason)
+				require.False(t, newSnapshot.ClosureAuthority.Valid)
+				require.False(t, newSnapshot.CurrentAuthority.Valid)
+			})
+		}
+	})
 	t.Run("disabled trigger skips the editor role lock", func(t *testing.T) {
 		editor, err := pool.Begin(ctx)
 		require.NoError(t, err)
