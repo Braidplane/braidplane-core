@@ -11354,7 +11354,7 @@
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/proof",
-        "description": "Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission.",
+        "description": "Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use get_data_source_proof_configuration to inspect the retained configuration with read permission.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -11396,61 +11396,6 @@
         },
         "outputSchema": {
           "$defs": {
-            "ProofAssessmentTarget": {
-              "additionalProperties": false,
-              "properties": {
-                "compare_deployed": {
-                  "description": "Compare the exact change head with the deployed version for this target. Defaults to false.",
-                  "type": "boolean"
-                },
-                "environment_slug": {
-                  "$ref": "#/$defs/Slug"
-                },
-                "pipeline_path": {
-                  "maxLength": 1024,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "project_slug": {
-                  "$ref": "#/$defs/Slug"
-                },
-                "target_ref": {
-                  "maxLength": 255,
-                  "minLength": 1,
-                  "type": "string"
-                }
-              },
-              "required": [
-                "project_slug",
-                "environment_slug",
-                "target_ref",
-                "pipeline_path"
-              ],
-              "type": "object"
-            },
-            "ProofTargetContext": {
-              "properties": {
-                "environment_slug": {
-                  "$ref": "#/$defs/Slug"
-                },
-                "pipeline_directory": {
-                  "type": "string"
-                },
-                "project_slug": {
-                  "$ref": "#/$defs/Slug"
-                },
-                "target_ref": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "project_slug",
-                "environment_slug",
-                "target_ref",
-                "pipeline_directory"
-              ],
-              "type": "object"
-            },
             "Slug": {
               "description": "URL-friendly identifier",
               "examples": [
@@ -11463,67 +11408,44 @@
             }
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies the source whose Proof controls were disabled.",
           "properties": {
-            "available_targets": {
-              "items": {
-                "$ref": "#/$defs/ProofTargetContext"
-              },
-              "type": "array"
-            },
             "data_source_slug": {
               "$ref": "#/$defs/Slug"
             },
             "enabled": {
+              "enum": [
+                false
+              ],
               "type": "boolean"
-            },
-            "name": {
-              "type": "string"
-            },
-            "provider": {
-              "type": "string"
             },
             "publish_checks": {
-              "type": "boolean"
-            },
-            "repository_id": {
-              "type": "string"
-            },
-            "status": {
-              "description": "Actionable explanation of eligibility or missing setup.",
-              "type": "string"
-            },
-            "targets": {
-              "items": {
-                "$ref": "#/$defs/ProofAssessmentTarget"
-              },
-              "type": "array"
-            },
-            "webhook_setup_required": {
-              "description": "Enabled GitLab configuration needs webhook setup retried.",
+              "enum": [
+                false
+              ],
               "type": "boolean"
             }
           },
           "required": [
             "data_source_slug",
-            "name",
-            "provider",
-            "repository_id",
             "enabled",
-            "publish_checks",
-            "webhook_setup_required",
-            "status",
-            "targets",
-            "available_targets"
+            "publish_checks"
           ],
           "type": "object"
         },
         "responses": [
           {
             "status": "200",
-            "description": "Saved settings",
+            "description": "Saved disablement receipt",
             "mediaTypes": [
               "application/json"
-            ]
+            ],
+            "example": {
+              "data_source_slug": "orders-repo",
+              "enabled": false,
+              "publish_checks": false
+            }
           },
           {
             "status": "400",

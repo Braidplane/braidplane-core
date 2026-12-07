@@ -52,12 +52,13 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 	)
 	modern := newMCPFixtureCall(t, server, tokens)
 	legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
-	requireMCPErrorCode(t, modern(readOnly, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 	requireMCPErrorCode(t, modern(writer, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
   VALUES (10,19,NULL,18454,'organization','organizations',10),(10,NULL,15,18454,'organization','organizations',10);
 `)
+	requireMCPErrorCode(t, modern(readOnly, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+	rest(t, http.MethodPut, route, readOnly, disable, http.StatusForbidden)
 	requireMCPErrorCode(t, modern(writer, tool, `{"path":{"ds_slug":"proof-disable-local"},"body":`+enable+`}`, http.StatusOK), "VALIDATION_FAILED")
 	require.Contains(t, rest(t, http.MethodPut, route, writer, enable, http.StatusForbidden), "PROOF_ENABLE_REQUIRES_PROVIDER_AUTHORITY")
 	requireMCPErrorCode(t, modern(writer, tool, `{"path":{"ds_slug":"foreign-only"}}`, http.StatusOK), "AUTH_FORBIDDEN")
@@ -71,9 +72,10 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		require.Contains(t, result, `"publish_checks":false`)
 		require.NotContains(t, result, "synthetic-proof-secret")
 	}
-	check(mcpStructuredResult(t, modern(writer, tool, args, http.StatusOK)))
+	const receipt = `{"data_source_slug":"proof-disable-local","enabled":false,"publish_checks":false}`
+	require.JSONEq(t, receipt, mcpStructuredResult(t, modern(writer, tool, args, http.StatusOK)))
 	exec(`UPDATE data_sources SET proof_enabled=true, proof_checks_enabled=true WHERE id=18453`)
-	check(mcpStructuredResult(t, legacy(machine, tool, args, http.StatusOK)))
+	require.JSONEq(t, receipt, mcpStructuredResult(t, legacy(machine, tool, args, http.StatusOK)))
 	check(rest(t, http.MethodPut, route, writer, disable, http.StatusOK))
 	require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker"), model.UserEventActor("member")}, audit.actors[startAudit:])
 

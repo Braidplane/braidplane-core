@@ -8,7 +8,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
-	"github.com/Braidplane/braidplane-core/service/proofconfigsvc"
 )
 
 const mcpProofConfigurationsField = "configurations"
@@ -17,13 +16,22 @@ func (s *server) prepareMCPGetProofConfiguration(raw json.RawMessage) (MCPInvoca
 	return prepareMCPProofConfiguration(raw, model.Read, s.getProofConfiguration)
 }
 
+type mcpProofDisableReceipt struct {
+	DataSourceSlug slug.Slug `json:"data_source_slug"`
+	Enabled        bool      `json:"enabled"`
+	PublishChecks  bool      `json:"publish_checks"`
+}
+
 func (s *server) prepareMCPDisableProofConfiguration(raw json.RawMessage) (MCPInvocation, error) {
-	return prepareMCPProofConfiguration(raw, model.Update, func(ctx context.Context, org, source slug.Slug) (api.DataSourceProofConfiguration, error) {
-		return s.setProofConfiguration(ctx, org, source, reqctx.AuditActor(ctx), proofconfigsvc.Settings{})
+	return prepareMCPProofConfiguration(raw, model.Update, func(ctx context.Context, org, source slug.Slug) (mcpProofDisableReceipt, error) {
+		if err := s.proofConfigurationService.Disable(ctx, org, source, reqctx.AuditActor(ctx)); err != nil {
+			return mcpProofDisableReceipt{}, err
+		}
+		return mcpProofDisableReceipt{DataSourceSlug: source}, nil
 	})
 }
 
-func prepareMCPProofConfiguration(raw json.RawMessage, action model.Action, execute func(context.Context, slug.Slug, slug.Slug) (api.DataSourceProofConfiguration, error)) (MCPInvocation, error) {
+func prepareMCPProofConfiguration[Result any](raw json.RawMessage, action model.Action, execute func(context.Context, slug.Slug, slug.Slug) (Result, error)) (MCPInvocation, error) {
 	var args struct {
 		Path struct {
 			Source string `json:"ds_slug"`

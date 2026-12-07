@@ -19578,6 +19578,20 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/ProofAssessmentTarget'
+    ProofDisableMCPReceipt:
+      type: object
+      description: Identifies the source whose Proof controls were disabled.
+      additionalProperties: false
+      required: [data_source_slug, enabled, publish_checks]
+      properties:
+        data_source_slug:
+          $ref: '#/components/schemas/Slug'
+        enabled:
+          type: boolean
+          enum: [false]
+        publish_checks:
+          type: boolean
+          enum: [false]
     DataSourceProofConfiguration:
       type: object
       required: [data_source_slug, name, provider, repository_id, enabled, publish_checks, webhook_setup_required, status, targets, available_targets]
