@@ -120,8 +120,8 @@ getODCSArtifact,tool,,,,
 getODCSContract,tool,,,,
 getODCSRevision,tool,,,,
 getOrganization,tool,,,,
-getOrganizationGitHubAppConnection,pending_policy,,read,,Map delegated principals and targets and verify REST parity
-getOrganizationGitLabConnection,pending_policy,,read,,Map delegated principals and targets and verify REST parity
+getOrganizationGitHubAppConnection,tool,,,retained installation and repository metadata,
+getOrganizationGitLabConnection,tool,,,retained credential metadata with provider diagnostics omitted,
 getOrganizationRetentionPolicy,tool,,read,,
 getPersonalAccessToken,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 getPipeline,tool,,,authored spec and authorized member draft,

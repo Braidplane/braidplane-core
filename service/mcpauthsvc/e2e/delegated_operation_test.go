@@ -355,7 +355,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
-		bindingService, queryService, eventsService, nil, notificationService, retentionService, pipelineService, proofObservationService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
+		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofObservationService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
 		"https://api.example.test", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -814,6 +814,11 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 			{model.UserEventActor("member"), model.EventActionUpdate},
 			{model.APIKeyEventActor("worker"), model.EventActionUpdate},
 		}, notificationEvents)
+	})
+	t.Run("provider connection status uses retained organization metadata", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkOrganizationConnectionReads(t, db, readOnly, machineToken, nativeKey, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)

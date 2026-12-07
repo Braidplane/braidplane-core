@@ -63,6 +63,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
 		"getCachedDataSourceSchemaPage",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
+		"getOrganizationGitHubAppConnection", "getOrganizationGitLabConnection",
 		"getDataSourceProofConfiguration", "listProofConfigurations",
 		"getProofObservationPolicy", "getProofObservation",
 		"listProofReceipts", "getProofReceipt",
@@ -126,6 +127,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View the organization"
 		case "updateOrganization":
 			operation = "Rename the organization"
+		case "getOrganizationGitHubAppConnection":
+			operation = "View the organization's saved GitHub App connection"
+		case "getOrganizationGitLabConnection":
+			operation = "View the organization's saved GitLab connection"
 		case "revokeMemberInvitation":
 			operation = "Revoke a pending member invitation"
 		case "removeMember":
