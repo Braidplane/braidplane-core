@@ -1207,19 +1207,21 @@ func (q *Queries) BindAlertPolicyDestination(ctx context.Context, arg BindAlertP
 const bindDelegatedPipelineConnector = `-- name: BindDelegatedPipelineConnector :execrows
 INSERT INTO execution_pipeline_connector_targets
     (request_id, job_id, run_id, source_id, config_digest, connection_revision, credential_id, credential_revision, read_only,
-        github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, bigquery_account_id)
+        github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, bigquery_account_id,
+        completion_attempt, completion_attempted_at)
 SELECT req.id, origin.job_id, run.id, source.id, $1::text,
     source.connection_test_revision, credential.id, credential.updated_at, source.read_only,
     $2::bigint, $3::bigint, $4::timestamptz,
-    $5::text, $6::text
+    $5::text, $6::text,
+    $7::integer, $8::timestamptz
 FROM execution_requests req
 JOIN data_sources source ON (source.id, source.organization_id) = (req.data_source_id, req.organization_id)
 JOIN credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, req.organization_id)
 LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
-CROSS JOIN pipeline_connector_origins_for_run($7::bigint, NULL::bigint) origin
+CROSS JOIN pipeline_connector_origins_for_run($9::bigint, NULL::bigint) origin
 JOIN pipeline_runs run ON run.id = origin.run_id
 JOIN projects project ON (project.id, project.organization_id) = (run.project_id, req.organization_id)
-WHERE req.id = $8::uuid AND req.state = 'pending'
+WHERE req.id = $10::uuid AND req.state = 'pending'
     AND ((req.kind IN ('delegated_pipeline_connector', 'delegated_pipeline_s3_preparation') AND source.type NOT IN ('github', 'gitlab', 'bigquery'))
         OR (req.kind = 'delegated_pipeline_github_read' AND source.type = 'github'
             AND credential.kind = 'static_secret' AND credential.credential_type = 'git'
@@ -1250,32 +1252,40 @@ WHERE req.id = $8::uuid AND req.state = 'pending'
                     AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
                     AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
     AND origin.organization_id = req.organization_id::text AND origin.project_id = run.project_id::text
-    AND COALESCE(origin.related_kind IN ('standing_create', 'standing_update', 'standing_completion'), false) = $9::boolean
+    AND COALESCE(origin.related_kind IN ('standing_create', 'standing_update', 'standing_completion'), false) = $11::boolean
+    AND CASE WHEN origin.related_kind = 'standing_completion' THEN EXISTS (
+        SELECT 1 FROM river_job job WHERE job.id = origin.job_id
+            AND job.state = 'running' AND NOT (job.metadata ? 'cancel_attempted_at')
+            AND (job.attempt, job.attempted_at) = ($7::integer, $8::timestamptz)
+        FOR SHARE OF job
+    ) ELSE $7::integer IS NULL AND $8::timestamptz IS NULL END
     AND run.status = 'running'
-    AND source.slug = $10 AND source.type = $11
-    AND source.is_active AND source.deleted_at IS NULL AND source.read_only = $12
-    AND source.connection_test_revision = $13::bigint
+    AND source.slug = $12 AND source.type = $13
+    AND source.is_active AND source.deleted_at IS NULL AND source.read_only = $14
+    AND source.connection_test_revision = $15::bigint
     AND encode(sha256(convert_to(source.config::text, 'UTF8')), 'hex') = $1::text
-    AND credential.slug = $14 AND credential.updated_at = $15::timestamptz
+    AND credential.slug = $16 AND credential.updated_at = $17::timestamptz
     AND credential.status = 'active' AND credential.revoked_at IS NULL
 `
 
 type BindDelegatedPipelineConnectorParams struct {
-	ConfigDigest         string
-	GithubInstallationID pgtype.Int8
-	GithubAccountID      pgtype.Int8
-	GithubTokenExpiresAt pgtype.Timestamptz
-	GitlabAccountID      pgtype.Text
-	BigqueryAccountID    pgtype.Text
-	JobID                int64
-	RequestID            pgtype.UUID
-	StandingSchedule     bool
-	SourceSlug           slug.Slug
-	SourceType           string
-	ReadOnly             bool
-	ConnectionRevision   int64
-	CredentialSlug       slug.Slug
-	CredentialRevision   pgtype.Timestamptz
+	ConfigDigest          string
+	GithubInstallationID  pgtype.Int8
+	GithubAccountID       pgtype.Int8
+	GithubTokenExpiresAt  pgtype.Timestamptz
+	GitlabAccountID       pgtype.Text
+	BigqueryAccountID     pgtype.Text
+	CompletionAttempt     pgtype.Int4
+	CompletionAttemptedAt pgtype.Timestamptz
+	JobID                 int64
+	RequestID             pgtype.UUID
+	StandingSchedule      bool
+	SourceSlug            slug.Slug
+	SourceType            string
+	ReadOnly              bool
+	ConnectionRevision    int64
+	CredentialSlug        slug.Slug
+	CredentialRevision    pgtype.Timestamptz
 }
 
 func (q *Queries) BindDelegatedPipelineConnector(ctx context.Context, arg BindDelegatedPipelineConnectorParams) (int64, error) {
@@ -1286,6 +1296,8 @@ func (q *Queries) BindDelegatedPipelineConnector(ctx context.Context, arg BindDe
 		arg.GithubTokenExpiresAt,
 		arg.GitlabAccountID,
 		arg.BigqueryAccountID,
+		arg.CompletionAttempt,
+		arg.CompletionAttemptedAt,
 		arg.JobID,
 		arg.RequestID,
 		arg.StandingSchedule,
@@ -19141,6 +19153,7 @@ SELECT EXISTS (
     JOIN river_job job ON job.id = owned.job_id
     WHERE owned.job_id = $1::bigint AND owned.snapshot_id = $2::bigint
         AND owned.execution_args = $3::jsonb
+        AND (job.attempt, job.attempted_at) = ($4::integer, $5::timestamptz)
     FOR SHARE OF job
 )
 `
@@ -19149,10 +19162,18 @@ type HasOwnedStandingCompletionRunParams struct {
 	JobID         int64
 	SnapshotID    int64
 	ExecutionArgs []byte
+	Attempt       int32
+	AttemptedAt   pgtype.Timestamptz
 }
 
 func (q *Queries) HasOwnedStandingCompletionRun(ctx context.Context, arg HasOwnedStandingCompletionRunParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasOwnedStandingCompletionRun, arg.JobID, arg.SnapshotID, arg.ExecutionArgs)
+	row := q.db.QueryRow(ctx, hasOwnedStandingCompletionRun,
+		arg.JobID,
+		arg.SnapshotID,
+		arg.ExecutionArgs,
+		arg.Attempt,
+		arg.AttemptedAt,
+	)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

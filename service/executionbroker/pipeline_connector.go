@@ -91,6 +91,12 @@ func pipelineConnectorTarget(payload queriessvc.ConnectorExecutionRequest) (requ
 		ConnectionRevision: payload.QueuedSource.ConnectionRevision, Credential: credential, CredentialRevision: at, ReadOnly: payload.Limits.ReadOnly,
 		BigQueryAccountID: payload.QueuedSource.BigQueryAccountID,
 	}
+	if claim := payload.QueuedSource.CompletionClaim; claim != nil {
+		if !target.StandingSchedule || claim.Attempt <= 0 || claim.AttemptedAt.IsZero() {
+			return requestrepo.PipelineConnectorTarget{}, authorization.ErrQueuedAuthorityLost
+		}
+		target.CompletionAttempt, target.CompletionAttemptedAt = claim.Attempt, claim.AttemptedAt
+	}
 	if github != nil {
 		target.GitHub = github.Binding
 		target.GitHubTokenExpiresAt = github.Token.ExpiresAt

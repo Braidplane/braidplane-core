@@ -17,14 +17,15 @@ import (
 )
 
 type QueuedConnectorSource struct {
-	JobID              int64                                `json:"job_id"`
-	WebhookReplay      bool                                 `json:"webhook_replay,omitempty"`
-	StandingSchedule   bool                                 `json:"standing_schedule,omitempty"`
-	SavedConfigDigest  string                               `json:"saved_config_digest"`
-	ConnectionRevision int64                                `json:"connection_revision"`
-	GitHub             *datasourcessvc.GitHubFileReadAccess `json:"github,omitempty"`
-	GitLab             *datasourcessvc.GitLabFileRead       `json:"gitlab,omitempty"`
-	BigQueryAccountID  string                               `json:"bigquery_account_id,omitempty"`
+	JobID              int64                                  `json:"job_id"`
+	WebhookReplay      bool                                   `json:"webhook_replay,omitempty"`
+	StandingSchedule   bool                                   `json:"standing_schedule,omitempty"`
+	CompletionClaim    *authorization.StandingCompletionClaim `json:"completion_claim,omitempty"`
+	SavedConfigDigest  string                                 `json:"saved_config_digest"`
+	ConnectionRevision int64                                  `json:"connection_revision"`
+	GitHub             *datasourcessvc.GitHubFileReadAccess   `json:"github,omitempty"`
+	GitLab             *datasourcessvc.GitLabFileRead         `json:"gitlab,omitempty"`
+	BigQueryAccountID  string                                 `json:"bigquery_account_id,omitempty"`
 }
 
 func queuedConnectorSource(ctx context.Context, source *datasourcessvc.DataSource) *QueuedConnectorSource {
@@ -32,10 +33,14 @@ func queuedConnectorSource(ctx context.Context, source *datasourcessvc.DataSourc
 	if id <= 0 {
 		return nil
 	}
-	return &QueuedConnectorSource{
+	queued := &QueuedConnectorSource{
 		JobID: id, WebhookReplay: replay, StandingSchedule: standing,
 		SavedConfigDigest: jsonPayloadVersion(source.Config), ConnectionRevision: source.ConnectionRevision,
 	}
+	if claim, ok := authorization.StandingCompletionClaimFromContext(ctx); ok {
+		queued.CompletionClaim = &claim
+	}
+	return queued
 }
 
 func (s *service) resolveQueuedExecutionPayload(ctx context.Context, org, source slug.Slug, saved *datasourcessvc.DataSource, pin *QueuedConnectorSource,

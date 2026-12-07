@@ -1,3 +1,11 @@
+ALTER TABLE public.execution_pipeline_connector_targets
+    ADD COLUMN completion_attempt integer,
+    ADD COLUMN completion_attempted_at timestamptz,
+    ADD CONSTRAINT standing_completion_claim_tuple CHECK (
+        num_nonnulls(completion_attempt, completion_attempted_at) IN (0, 2)
+        AND (completion_attempt IS NULL OR completion_attempt > 0)
+    );
+
 -- Completion connector calls require the exact worker and live origin in the isolated executor.
 CREATE OR REPLACE FUNCTION public.pipeline_connector_origins_for_run(requested_job_id bigint, requested_run_id bigint)
 RETURNS SETOF public.live_pipeline_connector_origins
@@ -113,6 +121,10 @@ WITH targets AS (
     JOIN public.credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, org.id)
     LEFT JOIN public.credential_oauth_grants oauth ON oauth.credential_id = credential.id
     WHERE req.id = $1 AND req.claim_token = $2 AND t.job_id = $3
+        AND CASE WHEN origin.related_kind = 'standing_completion' THEN EXISTS (
+            SELECT 1 FROM public.river_job job WHERE job.id = t.job_id
+                AND (job.attempt, job.attempted_at) = (t.completion_attempt, t.completion_attempted_at)
+        ) ELSE t.completion_attempt IS NULL END
         AND ((req.kind IN ('delegated_pipeline_connector','delegated_pipeline_s3_preparation') AND source.type NOT IN ('github', 'gitlab', 'bigquery'))
             OR (req.kind = 'delegated_pipeline_github_read' AND source.type = 'github'
                 AND credential.kind = 'static_secret' AND credential.credential_type = 'git'

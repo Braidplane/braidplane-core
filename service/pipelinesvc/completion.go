@@ -100,7 +100,8 @@ func (s *service) ExecuteCompletionPipelineRun(ctx context.Context, args jobs.Pi
 
 func (s *service) executeStandingCompletionPipelineRun(ctx context.Context, args jobs.PipelineRunExecutionArgs, checker CompletionAuthorityChecker) error {
 	jobID := authorization.QueuedJobID(ctx)
-	if jobID <= 0 || authorization.QueuedJobQueue(ctx) != jobs.StandingCompletionRunQueue || args.Delegated {
+	claim, claimed := authorization.StandingCompletionClaimFromContext(ctx)
+	if jobID <= 0 || !claimed || authorization.QueuedJobQueue(ctx) != jobs.StandingCompletionRunQueue || args.Delegated {
 		return authorization.ErrQueuedDelegationDenied
 	}
 	encoded, err := json.Marshal(args)
@@ -110,6 +111,7 @@ func (s *service) executeStandingCompletionPipelineRun(ctx context.Context, args
 	verifyOwner := func(ctx context.Context, db postgres.DBTX) error {
 		owned, err := dbgen.New(db).HasOwnedStandingCompletionRun(ctx, dbgen.HasOwnedStandingCompletionRunParams{
 			JobID: jobID, ExecutionArgs: encoded, SnapshotID: int64(args.CompletionSnapshotID),
+			Attempt: claim.Attempt, AttemptedAt: postgres.ToTimestamptz(claim.AttemptedAt),
 		})
 		if err != nil {
 			return xerror.Unexpected().With(err)

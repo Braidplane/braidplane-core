@@ -3,6 +3,7 @@ package consumer
 import (
 	"context"
 	"log/slog"
+	"math"
 
 	"github.com/riverqueue/river"
 
@@ -53,6 +54,14 @@ func (w *pipelineRunExecutionWorker) Work(
 		}
 		ctx = authorization.WithQueuedJobID(ctx, job.ID)
 		ctx = authorization.WithQueuedJobQueue(ctx, job.Queue)
+		if job.Args.StandingCompletion {
+			if job.AttemptedAt == nil || job.Attempt <= 0 || job.Attempt > math.MaxInt32 {
+				return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
+			}
+			ctx = authorization.WithStandingCompletionClaim(ctx, authorization.StandingCompletionClaim{
+				Attempt: int32(job.Attempt), AttemptedAt: *job.AttemptedAt,
+			})
+		}
 	}
 	if err := w.service.ExecuteQueuedPipelineRun(ctx, job.Args); err != nil {
 		if xerror.Is(err, authorization.ErrQueuedDelegationDenied) || xerror.Is(err, authorization.ErrQueuedAuthorityLost) {

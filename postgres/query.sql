@@ -13997,6 +13997,7 @@ SELECT EXISTS (
     JOIN river_job job ON job.id = owned.job_id
     WHERE owned.job_id = sqlc.arg('job_id')::bigint AND owned.snapshot_id = sqlc.arg('snapshot_id')::bigint
         AND owned.execution_args = sqlc.arg('execution_args')::jsonb
+        AND (job.attempt, job.attempted_at) = (sqlc.arg('attempt')::integer, sqlc.arg('attempted_at')::timestamptz)
     FOR SHARE OF job
 );
 
@@ -14744,11 +14745,13 @@ SELECT claimed_proposal_authorization(sqlc.arg('request_id')::uuid,sqlc.arg('cla
 -- name: BindDelegatedPipelineConnector :execrows
 INSERT INTO execution_pipeline_connector_targets
     (request_id, job_id, run_id, source_id, config_digest, connection_revision, credential_id, credential_revision, read_only,
-        github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, bigquery_account_id)
+        github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, bigquery_account_id,
+        completion_attempt, completion_attempted_at)
 SELECT req.id, origin.job_id, run.id, source.id, sqlc.arg('config_digest')::text,
     source.connection_test_revision, credential.id, credential.updated_at, source.read_only,
     sqlc.narg('github_installation_id')::bigint, sqlc.narg('github_account_id')::bigint, sqlc.narg('github_token_expires_at')::timestamptz,
-    sqlc.narg('gitlab_account_id')::text, sqlc.narg('bigquery_account_id')::text
+    sqlc.narg('gitlab_account_id')::text, sqlc.narg('bigquery_account_id')::text,
+    sqlc.narg('completion_attempt')::integer, sqlc.narg('completion_attempted_at')::timestamptz
 FROM execution_requests req
 JOIN data_sources source ON (source.id, source.organization_id) = (req.data_source_id, req.organization_id)
 JOIN credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, req.organization_id)
@@ -14788,6 +14791,12 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
                     AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
     AND origin.organization_id = req.organization_id::text AND origin.project_id = run.project_id::text
     AND COALESCE(origin.related_kind IN ('standing_create', 'standing_update', 'standing_completion'), false) = sqlc.arg('standing_schedule')::boolean
+    AND CASE WHEN origin.related_kind = 'standing_completion' THEN EXISTS (
+        SELECT 1 FROM river_job job WHERE job.id = origin.job_id
+            AND job.state = 'running' AND NOT (job.metadata ? 'cancel_attempted_at')
+            AND (job.attempt, job.attempted_at) = (sqlc.narg('completion_attempt')::integer, sqlc.narg('completion_attempted_at')::timestamptz)
+        FOR SHARE OF job
+    ) ELSE sqlc.narg('completion_attempt')::integer IS NULL AND sqlc.narg('completion_attempted_at')::timestamptz IS NULL END
     AND run.status = 'running'
     AND source.slug = sqlc.arg('source_slug') AND source.type = sqlc.arg('source_type')
     AND source.is_active AND source.deleted_at IS NULL AND source.read_only = sqlc.arg('read_only')

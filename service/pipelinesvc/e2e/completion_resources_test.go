@@ -89,6 +89,11 @@ JOIN organizations org ON org.id=source.organization_id WHERE org.slug=$1 AND so
 	target.StandingSchedule = true
 	bound, err = requests.BindDelegatedPipelineConnector(ctx, tx, requestID, target)
 	require.NoError(t, err)
+	require.False(t, bound, "standing completion requires the exact claimed attempt")
+	require.NoError(t, tx.QueryRow(ctx, "SELECT attempt, attempted_at FROM river_job WHERE id=$1", jobID).
+		Scan(&target.CompletionAttempt, &target.CompletionAttemptedAt))
+	bound, err = requests.BindDelegatedPipelineConnector(ctx, tx, requestID, target)
+	require.NoError(t, err)
 	require.True(t, bound)
 	_, err = tx.Exec(ctx, `UPDATE execution_requests SET state='running', lease_expires_at=now()+interval '1 minute' WHERE id=$1`, requestID.String())
 	require.NoError(t, err)
@@ -113,8 +118,15 @@ JOIN organizations org ON org.id=source.organization_id WHERE org.slug=$1 AND so
 		require.True(t, allowed)
 	}
 	require.False(t, readClaim(internaluuid.New()).Pipeline.Valid)
-	var owner dbgen.HasOwnedStandingCompletionRunParams
-	owner.JobID = jobID
+	_, err = tx.Exec(ctx, "UPDATE river_job SET attempted_at=attempted_at+interval '1 second' WHERE id=$1", jobID)
+	require.NoError(t, err)
+	require.False(t, readClaim(claimID).Pipeline.Valid, "a re-claim with the same attempt number cannot use the old connector request")
+	_, err = tx.Exec(ctx, "UPDATE river_job SET attempted_at=$2 WHERE id=$1", jobID, target.CompletionAttemptedAt)
+	require.NoError(t, err)
+	owner := dbgen.HasOwnedStandingCompletionRunParams{
+		JobID: jobID, Attempt: target.CompletionAttempt,
+		AttemptedAt: postgres.ToTimestamptz(target.CompletionAttemptedAt),
+	}
 	require.NoError(t, tx.QueryRow(ctx, `SELECT snapshot_id, execution_args FROM standing_completion_job_bindings WHERE job_id=$1`, jobID).
 		Scan(&owner.SnapshotID, &owner.ExecutionArgs))
 	_, err = tx.Exec(ctx, `UPDATE pipeline_runs SET deployment_revision=deployment_revision+1 WHERE worker_job_id=$1`, jobID)
@@ -482,7 +494,11 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 				require.NoError(t, pool.QueryRow(ctx, boundJob, env, args.RunSlug).Scan(&retainedJob))
 				require.Equal(t, jobID, retainedJob, "repair cannot replace an available worker")
 				queries := dbgen.New(pool)
-				owned := dbgen.HasOwnedStandingCompletionRunParams{JobID: jobID, ExecutionArgs: raw, SnapshotID: int64(id)}
+				claimedAt := time.Now().UTC().Truncate(time.Microsecond)
+				owned := dbgen.HasOwnedStandingCompletionRunParams{
+					JobID: jobID, ExecutionArgs: raw, SnapshotID: int64(id),
+					Attempt: 1, AttemptedAt: postgres.ToTimestamptz(claimedAt),
+				}
 				expectOwner := func(params dbgen.HasOwnedStandingCompletionRunParams, want bool) {
 					t.Helper()
 					bound, err := queries.HasOwnedStandingCompletionRun(ctx, params)
@@ -490,8 +506,18 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 					require.Equal(t, want, bound)
 				}
 				expectOwner(owned, false)
-				exec(t, `UPDATE river_job SET state='running' WHERE id=$1`, jobID)
+				exec(t, `UPDATE river_job SET state='running', attempt=1, attempted_at=$2 WHERE id=$1`, jobID, claimedAt)
 				workerCtx := authorization.WithQueuedJobQueue(authorization.WithQueuedJobID(ctx, jobID), jobs.StandingCompletionRunQueue)
+				workerCtx = authorization.WithStandingCompletionClaim(workerCtx, authorization.StandingCompletionClaim{Attempt: 1, AttemptedAt: claimedAt})
+				expectOwner(owned, true)
+				nextClaim := claimedAt.Add(time.Second)
+				exec(t, `UPDATE river_job SET attempt=2, attempted_at=$2 WHERE id=$1`, jobID, nextClaim)
+				expectOwner(owned, false)
+				require.ErrorIs(t, dispatcher.ExecuteQueuedPipelineRun(workerCtx, args), authorization.ErrQueuedDelegationDenied)
+				newOwner := owned
+				newOwner.Attempt, newOwner.AttemptedAt = 2, postgres.ToTimestamptz(nextClaim)
+				expectOwner(newOwner, true)
+				exec(t, `UPDATE river_job SET attempt=1, attempted_at=$2 WHERE id=$1`, jobID, claimedAt)
 				expectOwner(owned, true)
 				wrongSnapshot := owned
 				wrongSnapshot.SnapshotID++
@@ -562,7 +588,9 @@ WHERE snapshot.id=$1 AND run.status='queued'`, canceledID).Scan(&canceledRun, &c
 				fixture.revoke(t)
 				_, err = svc.CheckCompletionSnapshot(ctx, org, project, environment, id)
 				require.ErrorContains(t, err, "authority_revoked", "already queued work must recheck its origin")
-				job := &river.Job[jobs.PipelineRunExecutionArgs]{JobRow: &rivertype.JobRow{ID: jobID, Queue: queue}, Args: args}
+				job := &river.Job[jobs.PipelineRunExecutionArgs]{JobRow: &rivertype.JobRow{
+					ID: jobID, Queue: queue, Attempt: 1, AttemptedAt: &claimedAt,
+				}, Args: args}
 				var canceled *river.JobCancelError
 				require.ErrorAs(t, worker.Work(ctx, job), &canceled)
 				require.ErrorIs(t, canceled, authorization.ErrQueuedAuthorityLost)

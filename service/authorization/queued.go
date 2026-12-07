@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
@@ -28,11 +29,12 @@ var ErrQueuedAuthorityLost = xerror.New(
 )
 
 type (
-	delegatedCredentialKey   struct{}
-	queuedJobIDKey           struct{}
-	queuedJobQueueKey        struct{}
-	queuedPublicationKey     struct{}
-	gitLabProposalVersionKey struct{}
+	delegatedCredentialKey     struct{}
+	queuedJobIDKey             struct{}
+	queuedJobQueueKey          struct{}
+	standingCompletionClaimKey struct{}
+	queuedPublicationKey       struct{}
+	gitLabProposalVersionKey   struct{}
 )
 
 func WithGitLabProposalVersion(ctx context.Context, version string) context.Context {
@@ -87,6 +89,22 @@ func WithQueuedJobQueue(ctx context.Context, queue string) context.Context {
 func QueuedJobQueue(ctx context.Context) string {
 	queue, _ := ctx.Value(queuedJobQueueKey{}).(string)
 	return queue
+}
+
+// StandingCompletionClaim identifies one delivery of a River job. A snoozed
+// job can reuse the attempt number, so the timestamp is part of the identity.
+type StandingCompletionClaim struct {
+	Attempt     int32     `json:"attempt"`
+	AttemptedAt time.Time `json:"attempted_at"`
+}
+
+func WithStandingCompletionClaim(ctx context.Context, claim StandingCompletionClaim) context.Context {
+	return context.WithValue(ctx, standingCompletionClaimKey{}, claim)
+}
+
+func StandingCompletionClaimFromContext(ctx context.Context) (StandingCompletionClaim, bool) {
+	claim, ok := ctx.Value(standingCompletionClaimKey{}).(StandingCompletionClaim)
+	return claim, ok && claim.Attempt > 0 && !claim.AttemptedAt.IsZero()
 }
 
 // WithQueuedPublication carries the bound request to its runtime result stores.

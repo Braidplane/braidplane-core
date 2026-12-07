@@ -16,18 +16,20 @@ import (
 )
 
 type PipelineConnectorTarget struct {
-	JobID                int64
-	StandingSchedule     bool
-	ConfigDigest         string
-	ConnectionRevision   int64
-	Source, Credential   slug.Slug
-	Type                 model.DataSourceType
-	CredentialRevision   time.Time
-	ReadOnly             bool
-	GitHub               model.GitHubFileReadBinding
-	GitHubTokenExpiresAt time.Time
-	GitLabAccountID      string
-	BigQueryAccountID    string
+	JobID                 int64
+	StandingSchedule      bool
+	CompletionAttempt     int32
+	CompletionAttemptedAt time.Time
+	ConfigDigest          string
+	ConnectionRevision    int64
+	Source, Credential    slug.Slug
+	Type                  model.DataSourceType
+	CredentialRevision    time.Time
+	ReadOnly              bool
+	GitHub                model.GitHubFileReadBinding
+	GitHubTokenExpiresAt  time.Time
+	GitLabAccountID       string
+	BigQueryAccountID     string
 }
 
 type PipelineConnectorAuthorization struct {
@@ -44,8 +46,10 @@ type PipelineConnectorAuthorization struct {
 func (Repository) BindDelegatedPipelineConnector(ctx context.Context, tx postgres.DBTX, id uuid.UUID, t PipelineConnectorTarget) (bool, error) {
 	rows, err := dbgen.New(tx).BindDelegatedPipelineConnector(ctx, dbgen.BindDelegatedPipelineConnectorParams{
 		RequestID: pgtype.UUID{Bytes: id.UUID, Valid: true}, JobID: t.JobID,
-		StandingSchedule: t.StandingSchedule,
-		SourceSlug:       t.Source, SourceType: t.Type.String(), ConfigDigest: t.ConfigDigest, ConnectionRevision: t.ConnectionRevision,
+		StandingSchedule:      t.StandingSchedule,
+		CompletionAttempt:     pgtype.Int4{Int32: t.CompletionAttempt, Valid: t.CompletionAttempt > 0},
+		CompletionAttemptedAt: pgtype.Timestamptz{Time: t.CompletionAttemptedAt, Valid: !t.CompletionAttemptedAt.IsZero()},
+		SourceSlug:            t.Source, SourceType: t.Type.String(), ConfigDigest: t.ConfigDigest, ConnectionRevision: t.ConnectionRevision,
 		CredentialSlug: t.Credential, CredentialRevision: pgtype.Timestamptz{Time: t.CredentialRevision, Valid: true}, ReadOnly: t.ReadOnly,
 		GithubInstallationID: pgtype.Int8{Int64: t.GitHub.InstallationID, Valid: t.GitHub.InstallationID > 0},
 		GithubAccountID:      pgtype.Int8{Int64: t.GitHub.AccountID, Valid: t.GitHub.AccountID > 0},

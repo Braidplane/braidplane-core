@@ -298,15 +298,17 @@ func testSuccessfulCompletionRuntime(ctx context.Context, t *testing.T, pool *pg
 	}
 	trigger, err := checker.CreatePipelineTrigger(ctx, org, project, environment, input, model.UserEventActor(actorSlug))
 	require.NoError(t, err)
-	closeUpstream := func(root string) {
-		exec(`INSERT INTO pipeline_runs(project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_slug,timeline,source_type,source_root_run_slug,ended_at)
+	closeUpstream := func(ctx context.Context, test *testing.T, root string) {
+		test.Helper()
+		_, err := pool.Exec(ctx, `INSERT INTO pipeline_runs(project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_slug,timeline,source_type,source_root_run_slug,ended_at)
         SELECT p.id,pe.id,v.id,v.spec_hash,'v1','upstream',$4::text,$3::text,'succeeded',0,'fetch','{}','manual',$4::text,NOW()
         FROM organizations o JOIN projects p ON p.organization_id=o.id JOIN project_environments pe ON pe.project_id=p.id
         JOIN environments e ON e.id=pe.environment_id JOIN pipeline_specs ps ON ps.project_id=p.id AND ps.slug='upstream'
         JOIN pipeline_versions v ON v.id=ps.current_version_id WHERE o.slug=$1 AND p.slug=$2 AND e.slug=$3::text`, org, project, environment, root)
+		require.NoError(test, err)
 	}
-	closeUpstream("completion-upstream")
-	closeUpstream("claimed-upstream")
+	closeUpstream(ctx, t, "completion-upstream")
+	closeUpstream(ctx, t, "claimed-upstream")
 	dispatcher, err := pipelinetriggersvc.NewCompletionDispatcher(true, txm, repo, checker, executor, runProducer)
 	require.NoError(t, err)
 	require.NoError(t, dispatcher.Dispatch(ctx))
@@ -381,7 +383,7 @@ func testSuccessfulCompletionRuntime(ctx context.Context, t *testing.T, pool *pg
 	}
 	trigger, err = checker.CreatePipelineTrigger(ctx, org, project, environment, input, model.UserEventActor(actorSlug))
 	require.NoError(t, err)
-	closeUpstream("retry-upstream")
+	closeUpstream(ctx, t, "retry-upstream")
 	require.NoError(t, dispatcher.Dispatch(ctx))
 	require.NoError(t, pool.QueryRow(ctx, `SELECT snapshot.execution_args FROM pipeline_completion_snapshots snapshot JOIN organizations o ON o.id=snapshot.organization_id WHERE o.slug=$1 AND snapshot.root_run_slug='retry-upstream'`, org).Scan(&raw))
 	var initial jobs.PipelineRunExecutionArgs
@@ -533,7 +535,7 @@ func testSuccessfulCompletionRuntime(ctx context.Context, t *testing.T, pool *pg
 
 	trigger, err = checker.CreatePipelineTrigger(ctx, org, project, environment, input, model.UserEventActor(actorSlug))
 	require.NoError(t, err)
-	closeUpstream("exhausted-upstream")
+	closeUpstream(ctx, t, "exhausted-upstream")
 	require.NoError(t, dispatcher.Dispatch(ctx))
 	require.NoError(t, pool.QueryRow(ctx, `SELECT snapshot.execution_args FROM pipeline_completion_snapshots snapshot JOIN organizations o ON o.id=snapshot.organization_id WHERE o.slug=$1 AND snapshot.root_run_slug='exhausted-upstream'`, org).Scan(&raw))
 	var exhausted jobs.PipelineRunExecutionArgs
@@ -543,7 +545,7 @@ func testSuccessfulCompletionRuntime(ctx context.Context, t *testing.T, pool *pg
 		CompletionConfig: input.CompletionConfig, RetryPolicy: model.PipelineTriggerRetryPolicy{MaxAttempts: 1, BackoffStrategy: model.PipelineTriggerBackoffStrategyNone},
 	}, model.UserEventActor(actorSlug))
 	require.NoError(t, err)
-	closeUpstream("disabled-upstream")
+	closeUpstream(ctx, t, "disabled-upstream")
 	var disabledState, disabledReason, disabledChild string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT snapshot.state,snapshot.decision_reason,COALESCE(snapshot.child_run_slug,'') FROM pipeline_completion_snapshots snapshot JOIN organizations o ON o.id=snapshot.organization_id WHERE o.slug=$1 AND snapshot.root_run_slug='disabled-upstream'`, org).Scan(&disabledState, &disabledReason, &disabledChild))
 	require.Equal(t, "refused", disabledState)
@@ -581,7 +583,7 @@ func testSuccessfulCompletionRuntime(ctx context.Context, t *testing.T, pool *pg
 		CompletionConfig: input.CompletionConfig, RetryPolicy: input.RetryPolicy,
 	}, model.UserEventActor(actorSlug))
 	require.NoError(t, err)
-	closeUpstream("elapsed-upstream")
+	closeUpstream(ctx, t, "elapsed-upstream")
 	require.NoError(t, dispatcher.Dispatch(ctx))
 	require.NoError(t, pool.QueryRow(ctx, `SELECT snapshot.execution_args FROM pipeline_completion_snapshots snapshot JOIN organizations o ON o.id=snapshot.organization_id WHERE o.slug=$1 AND snapshot.root_run_slug='elapsed-upstream'`, org).Scan(&raw))
 	var elapsed jobs.PipelineRunExecutionArgs
@@ -622,7 +624,7 @@ func testStandingCompletionRuntime(
 	checker pipelinetriggersvc.Service,
 	org, project, environment, actorSlug slug.Slug,
 	input model.NewPipelineTrigger,
-	closeUpstream func(string),
+	closeUpstream func(context.Context, *testing.T, string),
 	calls func() int,
 	failNext func(error),
 ) {
@@ -670,7 +672,7 @@ RETURNING user_grant_id`, issuer, audience, scope, org, actorSlug, operation, pr
 	}
 	before := calls()
 	failNext(xerror.ConnectionFailed(xerror.DataSource))
-	closeUpstream("standing-retry-upstream")
+	closeUpstream(ctx, t, "standing-retry-upstream")
 	require.NoError(t, dispatcher.Dispatch(ctx))
 	require.NoError(t, await())
 	require.Equal(t, before+1, calls(), "the first standing attempt reached the saved operation")
@@ -694,7 +696,7 @@ JOIN organizations org ON org.id=snapshot.organization_id WHERE org.slug=$1 AND 
 	require.NoError(t, dispatcher.Dispatch(ctx))
 
 	failNext(xerror.Join(authorization.ErrQueuedAuthorityLost, writegate.ErrAcknowledgementUncertain))
-	closeUpstream("standing-uncertain-upstream")
+	closeUpstream(ctx, t, "standing-uncertain-upstream")
 	require.NoError(t, dispatcher.Dispatch(ctx))
 	require.ErrorIs(t, await(), authorization.ErrQueuedAuthorityLost)
 	require.NoError(t, pool.QueryRow(ctx, `SELECT snapshot.child_run_slug FROM pipeline_completion_snapshots snapshot
@@ -708,7 +710,7 @@ JOIN organizations org ON org.id=snapshot.organization_id WHERE org.slug=$1 AND 
 	require.True(t, uncertain.Timeline.Failure.AutomaticRetryProhibited)
 	require.NoError(t, dispatcher.Dispatch(ctx))
 
-	closeUpstream("standing-revocation-upstream")
+	closeUpstream(ctx, t, "standing-revocation-upstream")
 	_, err = pool.Exec(ctx, `UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1`, grantID)
 	require.NoError(t, err)
 	require.NoError(t, dispatcher.Dispatch(ctx))
