@@ -557,6 +557,24 @@ func TestMCPConnectorCatalogFollowsInstallation(t *testing.T) {
 	require.Contains(t, s.callMCPTool(ctx, entries[i], req).Content[0].(*mcp.TextContent).Text, "MCP_CAPABILITY_UNAVAILABLE")
 }
 
+func TestMCPSnowflakeOnboardingFollowsInstallation(t *testing.T) {
+	registry, err := connector.NewRegistry([]string{"snowflake"}, nil)
+	require.NoError(t, err)
+	s := &server{datasourcesService: &fakeDataSourcesService{}, connectorRegistry: registry}
+	tools, err := s.coreMCPTools()
+	require.NoError(t, err)
+	entries, err := compileMCPCatalog(tools)
+	require.NoError(t, err)
+	index := slices.IndexFunc(entries, func(entry mcpCatalogEntry) bool { return entry.Name == "get_snowflake_onboarding" })
+	require.GreaterOrEqual(t, index, 0)
+	require.False(t, entries[index].available())
+	s.WithSnowflakeWorkloadIdentity(true)
+	require.True(t, entries[index].available())
+	s.connectorRegistry, err = connector.NewRegistry([]string{"postgres"}, nil)
+	require.NoError(t, err)
+	require.False(t, entries[index].available())
+}
+
 func TestMCPRecencyWriteAvailabilityRequiresAdmission(t *testing.T) {
 	s := &server{pipelinesService: &fakePipelinesService{}, runRecencyService: fakeRunRecencyService{}}
 	tools, err := s.coreMCPTools()

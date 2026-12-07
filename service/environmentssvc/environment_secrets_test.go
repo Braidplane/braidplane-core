@@ -126,12 +126,14 @@ func TestService_UpsertEnvironmentSecretStoresPlaintextThroughCredentialsOnly(t 
 	now := time.Date(2026, 7, 7, 10, 0, 0, 0, time.UTC)
 	events := &fakeEnvironmentEventRecorder{}
 	credentialCalls := 0
+	locked := false
 	svc := New(
 		testutil.FakeTransactionManager{},
 		&fakeEnvironmentsRepo{
-			findBySlugFn: func(_ context.Context, _ postgres.DBTX, gotOrgSlug, gotEnvironmentSlug slug.Slug) (*environments.Environment, error) {
+			lockForSecretMutationFn: func(_ context.Context, _ postgres.DBTX, gotOrgSlug, gotEnvironmentSlug slug.Slug) (*environments.Environment, error) {
 				require.Equal(t, orgSlug, gotOrgSlug)
 				require.Equal(t, environmentSlug, gotEnvironmentSlug)
+				locked = true
 				return &environments.Environment{Slug: environmentSlug, Name: "Production"}, nil
 			},
 			upsertEnvironmentSecretFn: func(
@@ -158,6 +160,7 @@ func TestService_UpsertEnvironmentSecretStoresPlaintextThroughCredentialsOnly(t 
 		eventtest.NewProducer(events),
 		WithCredentialService(&fakeEnvironmentCredentialService{
 			createStaticSecretFn: func(_ context.Context, params credentialssvc.CreateStaticSecretParams) (credentialssvc.CredentialMetadata, error) {
+				require.True(t, locked)
 				credentialCalls++
 				require.Equal(t, credentialssvc.CredentialOwnerKindEnvironmentSecret, params.Owner.Kind)
 				require.Equal(t, orgSlug, params.Owner.OrgSlug)

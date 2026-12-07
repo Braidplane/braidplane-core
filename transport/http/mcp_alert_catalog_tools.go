@@ -56,6 +56,81 @@ func (s *server) prepareMCPListAlertDestinations(raw json.RawMessage) (MCPInvoca
 	})
 }
 
+func (s *server) prepareMCPCreateAlertDestination(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Body api.NewAlertDestination `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	params, err := toCreateAlertDestinationParams("", args.Body)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	checks, err := mcpAlertDestinationConnectionChecks(params.Type, params.NonSecretConfig)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Create, Resource: model.ResourceAlertDestinations, AdditionalChecks: checks,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			principal, err := mcpAlertManagementPrincipal(ctx)
+			if err != nil {
+				return nil, err
+			}
+			params.OrgSlug = org
+			return s.createAlertDestination(ctx, principal, params)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPUpdateAlertDestination(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path struct {
+			Destination string `json:"alert_destination_slug"`
+		} `json:"path"`
+		Body api.UpdateAlertDestination `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	destination, err := slug.New(args.Path.Destination)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	params, err := toUpdateAlertDestinationParams("", destination, args.Body)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	checks, err := mcpAlertDestinationConnectionChecks(params.Type, params.NonSecretConfig)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceAlertDestinations, AdditionalChecks: checks,
+		Target: model.AuthorizationTarget{Kind: "alert_destinations", Slug: destination},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			principal, err := mcpAlertManagementPrincipal(ctx)
+			if err != nil {
+				return nil, err
+			}
+			params.OrgSlug = org
+			return s.updateAlertDestination(ctx, principal, params)
+		},
+	}, nil
+}
+
+func mcpAlertDestinationConnectionChecks(destinationType model.AlertDestinationType, config map[string]any) ([]MCPAdditionalCheck, error) {
+	if destinationType != model.AlertDestinationTypeSlack {
+		return nil, nil
+	}
+	target, err := alertDestinationConnectionTarget(config)
+	if err != nil {
+		return nil, err
+	}
+	return []MCPAdditionalCheck{{Action: model.Read, Target: target, SkipWriteAdmission: true}}, nil
+}
+
 func (s *server) prepareMCPGetAlertDestination(raw json.RawMessage) (MCPInvocation, error) {
 	return prepareMCPAlertOperation(raw, model.Read, model.ResourceAlertDestinations, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, destination slug.Slug, _ struct{}) (api.AlertDestination, error) {
 		return s.getAlertDestination(ctx, principal, org, destination)

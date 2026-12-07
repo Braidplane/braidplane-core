@@ -6,6 +6,7 @@ import (
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
@@ -118,6 +119,31 @@ func (s *server) prepareMCPUpdateEnvironment(raw json.RawMessage) (MCPInvocation
 		Target: model.AuthorizationTarget{Kind: "environments", Slug: env, EnvironmentSlug: env},
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
 			return s.updateEnvironment(ctx, org, env, input)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPDeleteEnvironment(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path  mcpEnvironmentPath          `json:"path"`
+		Query api.DeleteEnvironmentParams `json:"query"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	env, err := slug.New(args.Path.Environment)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	input, err := deleteEnvironmentFromHTTP(args.Query)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Delete, Resource: model.ResourceEnvironments,
+		Target: model.AuthorizationTarget{Kind: "environments", Slug: env, EnvironmentSlug: env},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return struct{}{}, s.environmentsService.DeleteEnvironment(ctx, org, env, input, reqctx.AuditActor(ctx))
 		},
 	}, nil
 }

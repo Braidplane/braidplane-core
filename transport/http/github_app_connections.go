@@ -185,7 +185,7 @@ func githubAppOrg(c fiber.Ctx, s *server, value api.SlugParam, action model.Acti
 	if err != nil {
 		return "", apierror.ValidationFailed(fmt.Sprintf("Invalid organization slug: %v", err))
 	}
-	if action == model.Read && authorization.DelegatedSource(c.Context()) != "" {
+	if (action == model.Read || routeOperation(c) == "disconnectOrganizationGitHubAppConnection") && authorization.DelegatedSource(c.Context()) != "" {
 		_, err := s.canOrgUserPrincipal(c, org, action, model.ResourceOrganizations)
 		return org, err
 	}

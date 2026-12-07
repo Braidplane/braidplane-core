@@ -62,6 +62,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		OperationGetEffectivePermissions,
 		"listAPIKeys", "getAPIKey",
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
+		"getSnowflakeOnboarding",
 		"getCachedDataSourceSchemaPage",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
 		"getOrganizationGitHubAppConnection", "getOrganizationGitLabConnection",
@@ -130,6 +131,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Rename the organization"
 		case "getOrganizationGitHubAppConnection":
 			operation = "View the organization's saved GitHub App connection"
+		case "disconnectOrganizationGitHubAppConnection":
+			operation = "Disconnect the organization's saved GitHub App connection"
 		case "getOrganizationGitLabConnection":
 			operation = "View the organization's saved GitLab connection"
 		case "revokeMemberInvitation":
@@ -148,8 +151,12 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List organization API key metadata"
 		case "getAPIKey":
 			operation = "View metadata for an organization API key"
+		case "deleteAPIKey":
+			operation = "Revoke organization API keys"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "getSnowflakeOnboarding":
+			operation = "View a saved Snowflake identity and its setup instructions"
 		case "updateDataSource":
 			operation = "Rename data sources or make eligible sources read-only"
 		case "deleteDataSource":
@@ -198,6 +205,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create environments"
 		case "updateEnvironment":
 			operation = "Edit environment metadata while preserving protection"
+		case "deleteEnvironment":
+			operation = "Delete environments and revoke their stored secret credentials"
 		case "listProjectEnvironments":
 			operation = "List environments enabled for a project"
 		case "enableProjectEnvironment":
@@ -222,6 +231,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List environment secret names and descriptions"
 		case "getEnvironmentSecret":
 			operation = "View the name and description of an environment secret"
+		case "deleteEnvironmentSecret":
+			operation = "Delete environment secrets and revoke their stored credentials"
 		case "listMembers":
 			operation = "List organization members, including their email addresses"
 		case "listMemberInvitations":
@@ -246,6 +257,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List organization role grants"
 		case "listRoles":
 			operation = "List organization roles, including archived roles when authorized"
+		case "deleteRole":
+			operation = "Archive custom roles"
+		case "revokeRoleGrant":
+			operation = "Revoke existing role grants"
 		case "getRole":
 			operation = "View an organization role and its permissions"
 		case "getPipelineOperationalCapabilities":
@@ -304,6 +319,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Set the successful-run recency expectation for a deployed pipeline"
 		case "getDataSourceProofConfiguration":
 			operation = "View Proof settings and assessment targets for a repository source"
+		case "setDataSourceProofConfiguration":
+			operation = "Disable Proof assessments and check publication for a repository source"
 		case "listProofConfigurations":
 			operation = "List repository Proof settings across the organization"
 		case "getProofObservationPolicy":
@@ -388,6 +405,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List delivery status for one notification"
 		case "listAlertDestinations":
 			operation = "List alert destinations and their routing settings"
+		case "createAlertDestination":
+			operation = "Create an email or Slack alert destination"
+		case "updateAlertDestination":
+			operation = "Change the selected alert destination and its routing settings"
 		case "getAlertDestination":
 			operation = "View routing settings for the selected alert destination"
 		case "deleteAlertDestination":

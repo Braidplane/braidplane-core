@@ -154,7 +154,7 @@ test("tests and creates a MySQL source without re-entering its password", async 
         await page.goto(`/orgs/${e2eOrgSlug}/data-sources`);
         await page.getByRole("button", { name: "Add Data Source", exact: true }).click();
         const create = page.locator("#create-data-source");
-        await create.locator('select[name="type"]').selectOption("mysql");
+        await create.getByRole("button", { name: "MySQL", exact: true }).click();
         await create.locator('input[name="name"]').fill("Synthetic MySQL draft");
         await create.getByText("Customize identifier", { exact: true }).click();
         await create.locator('input[name="slug"]').fill(source);
@@ -197,7 +197,7 @@ test("tests a HubSpot token, creates its source, and reads mock CRM contacts", a
         await page.goto(`/orgs/${e2eOrgSlug}/data-sources`);
         await page.getByRole("button", { name: "Add Data Source", exact: true }).click();
         const create = page.locator("#create-data-source");
-        await create.locator('select[name="type"]').selectOption("hubspot");
+        await create.getByRole("button", { name: "HubSpot", exact: true }).click();
         await create.locator('select[name="hubspot_auth_type"]').selectOption("private_app");
         await create.locator('input[name="name"]').fill("Synthetic CRM source");
         await create.getByText("Customize identifier", { exact: true }).click();
@@ -303,7 +303,7 @@ test("sets up three secret HTTP headers and reads every numbered page", async ({
         await page.goto(`/orgs/${e2eOrgSlug}/data-sources?type=http`);
         const create = page.locator("#create-data-source");
         await expect(create).toBeVisible();
-        await expect(create.locator('select[name="type"]')).toHaveValue("http");
+        await expect(create.getByRole("heading", { name: "Set up HTTP", exact: true })).toBeVisible();
         await expect(create.locator("[data-connector-support]")).toHaveCount(0);
         await expect(create.locator('input[name="secret_header_value_0"]')).toHaveAttribute("type", "password");
         for (const viewport of [

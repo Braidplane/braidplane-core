@@ -30,23 +30,43 @@ func (s *server) prepareMCPListAPIKeys(raw json.RawMessage) (MCPInvocation, erro
 }
 
 func (s *server) prepareMCPGetAPIKey(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpAPIKeyTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceAPIKeys, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.getAPIKeyMetadata(ctx, org, target.Slug, nil)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPRevokeAPIKey(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpAPIKeyTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Delete, Resource: model.ResourceAPIKeys, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return struct{}{}, s.revokeAPIKey(ctx, org, target.Slug, nil)
+		},
+	}, nil
+}
+
+func mcpAPIKeyTarget(raw json.RawMessage) (model.AuthorizationTarget, error) {
 	var args struct {
 		Path struct {
 			APIKey string `json:"api_key_slug"`
 		} `json:"path"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return MCPInvocation{}, err
+		return model.AuthorizationTarget{}, err
 	}
 	key, err := slug.New(args.Path.APIKey)
 	if err != nil {
-		return MCPInvocation{}, err
+		return model.AuthorizationTarget{}, err
 	}
-	return MCPInvocation{
-		Action: model.Read, Resource: model.ResourceAPIKeys,
-		Target: model.AuthorizationTarget{Kind: "api_keys", Slug: key},
-		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return s.getAPIKeyMetadata(ctx, org, key, nil)
-		},
-	}, nil
+	return model.AuthorizationTarget{Kind: "api_keys", Slug: key}, nil
 }

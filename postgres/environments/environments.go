@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -171,6 +172,29 @@ func (r *repository) FindBySlug(
 	if err != nil {
 		if xerror.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound.With(err)
+		}
+		return nil, xerror.Unexpected().With(err)
+	}
+
+	return toEnvironment(row), nil
+}
+
+func (r *repository) LockForSecretMutation(
+	ctx context.Context,
+	tx postgres.DBTX,
+	orgSlug, environmentSlug slug.Slug,
+) (*Environment, error) {
+	row, err := dbgen.New(tx).LockEnvironmentForSecretMutation(ctx, dbgen.LockEnvironmentForSecretMutationParams{
+		OrgSlug:         orgSlug,
+		EnvironmentSlug: environmentSlug,
+	})
+	if err != nil {
+		if xerror.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound.With(err)
+		}
+		var pgErr *pgconn.PgError
+		if xerror.As(err, &pgErr) && pgErr.Code == "40001" {
+			return nil, xerror.New(xerror.KindAlreadyExists, "ENVIRONMENT_SECRET_CONFLICT", "The environment or its secrets changed concurrently. Retry the request.").With(err)
 		}
 		return nil, xerror.Unexpected().With(err)
 	}

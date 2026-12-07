@@ -30801,7 +30801,7 @@ type ClientInterface interface {
 
 	// CreateAlertDestinationWithBody Create an alert destination
 	//
-	// Creates an alert destination from non-secret destination configuration.
+	// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -30810,7 +30810,7 @@ type ClientInterface interface {
 
 	// CreateAlertDestination Create an alert destination
 	//
-	// Creates an alert destination from non-secret destination configuration.
+	// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -30833,7 +30833,7 @@ type ClientInterface interface {
 
 	// UpdateAlertDestinationWithBody Update an alert destination
 	//
-	// Replaces mutable alert destination fields. Secret material remains outside this resource.
+	// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -30842,7 +30842,7 @@ type ClientInterface interface {
 
 	// UpdateAlertDestination Update an alert destination
 	//
-	// Replaces mutable alert destination fields. Secret material remains outside this resource.
+	// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -30947,7 +30947,7 @@ type ClientInterface interface {
 
 	// DeleteAPIKey Revoke an API key
 	//
-	// Revokes the API key so its bearer token can no longer authenticate. A management-enabled API key may revoke only keys with its own role.
+	// Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.
 	//
 	// Corresponds with DELETE /organizations/{slug}/api-keys/{api_key_slug} (the `DeleteAPIKey` operationId).
 	DeleteAPIKey(ctx context.Context, slug SlugParam, apiKeySlug APIKeySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31018,7 +31018,7 @@ type ClientInterface interface {
 
 	// RevokeRoleGrant Revoke an additional role grant
 	//
-	// Requires a session or personal access token with organization-wide role update authority.
+	// Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.
 	//
 	// Corresponds with DELETE /organizations/{slug}/authorization/grants/{grant_slug} (the `RevokeRoleGrant` operationId).
 	RevokeRoleGrant(ctx context.Context, slug SlugParam, grantSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31218,6 +31218,7 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
+	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31230,6 +31231,7 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
+	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -31415,7 +31417,7 @@ type ClientInterface interface {
 
 	// GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 	//
-	// Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.
+	// Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding (the `GetSnowflakeOnboarding` operationId).
 	GetSnowflakeOnboarding(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31461,7 +31463,7 @@ type ClientInterface interface {
 
 	// DeleteEnvironment Delete an environment
 	//
-	// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects.
+	// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
 	//
 	// Corresponds with DELETE /organizations/{slug}/environments/{environment_slug} (the `DeleteEnvironment` operationId).
 	DeleteEnvironment(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, params *DeleteEnvironmentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31539,7 +31541,7 @@ type ClientInterface interface {
 
 	// DeleteEnvironmentSecret Delete an environment secret
 	//
-	// Removes one environment secret metadata row and revokes its encrypted credential payload.
+	// Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.
 	//
 	// Corresponds with DELETE /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key} (the `DeleteEnvironmentSecret` operationId).
 	DeleteEnvironmentSecret(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam, params *DeleteEnvironmentSecretParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31577,6 +31579,8 @@ type ClientInterface interface {
 	ListEvents(ctx context.Context, slug SlugParam, params *ListEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DisconnectOrganizationGitHubAppConnection Disconnect the managed GitHub App installation
+	//
+	// Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
 	//
 	// Corresponds with DELETE /organizations/{slug}/github-app-connection (the `DisconnectOrganizationGitHubAppConnection` operationId).
 	DisconnectOrganizationGitHubAppConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33042,7 +33046,7 @@ type ClientInterface interface {
 
 	// DeleteRole Archive a role
 	//
-	// Archives a custom role from the organization. Normal role list, get, update, assignment, and authorization paths treat archived roles as unavailable until restored.
+	// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
 	//
 	// Corresponds with DELETE /organizations/{slug}/roles/{role_slug} (the `DeleteRole` operationId).
 	DeleteRole(ctx context.Context, slug SlugParam, roleSlug RoleSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34000,7 +34004,7 @@ func (c *Client) ListAlertDestinations(ctx context.Context, slug SlugParam, para
 
 // CreateAlertDestinationWithBody Create an alert destination
 //
-// Creates an alert destination from non-secret destination configuration.
+// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34019,7 +34023,7 @@ func (c *Client) CreateAlertDestinationWithBody(ctx context.Context, slug SlugPa
 
 // CreateAlertDestination Create an alert destination
 //
-// Creates an alert destination from non-secret destination configuration.
+// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -34072,7 +34076,7 @@ func (c *Client) GetAlertDestination(ctx context.Context, slug SlugParam, alertD
 
 // UpdateAlertDestinationWithBody Update an alert destination
 //
-// Replaces mutable alert destination fields. Secret material remains outside this resource.
+// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34091,7 +34095,7 @@ func (c *Client) UpdateAlertDestinationWithBody(ctx context.Context, slug SlugPa
 
 // UpdateAlertDestination Update an alert destination
 //
-// Replaces mutable alert destination fields. Secret material remains outside this resource.
+// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -34326,7 +34330,7 @@ func (c *Client) CreateAPIKey(ctx context.Context, slug SlugParam, body CreateAP
 
 // DeleteAPIKey Revoke an API key
 //
-// Revokes the API key so its bearer token can no longer authenticate. A management-enabled API key may revoke only keys with its own role.
+// Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.
 //
 // Corresponds with DELETE /organizations/{slug}/api-keys/{api_key_slug} (the `DeleteAPIKey` operationId).
 func (c *Client) DeleteAPIKey(ctx context.Context, slug SlugParam, apiKeySlug APIKeySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -34487,7 +34491,7 @@ func (c *Client) CreateRoleGrant(ctx context.Context, slug SlugParam, body Creat
 
 // RevokeRoleGrant Revoke an additional role grant
 //
-// Requires a session or personal access token with organization-wide role update authority.
+// Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.
 //
 // Corresponds with DELETE /organizations/{slug}/authorization/grants/{grant_slug} (the `RevokeRoleGrant` operationId).
 func (c *Client) RevokeRoleGrant(ctx context.Context, slug SlugParam, grantSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -34947,6 +34951,7 @@ func (c *Client) GetDataSourceProofConfiguration(ctx context.Context, slug SlugP
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
+// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34969,6 +34974,7 @@ func (c *Client) SetDataSourceProofConfigurationWithBody(ctx context.Context, sl
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
+// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -35394,7 +35400,7 @@ func (c *Client) GetCachedDataSourceSchemaPage(ctx context.Context, slug SlugPar
 
 // GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 //
-// Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.
+// Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding (the `GetSnowflakeOnboarding` operationId).
 func (c *Client) GetSnowflakeOnboarding(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35500,7 +35506,7 @@ func (c *Client) CreateEnvironment(ctx context.Context, slug SlugParam, body Cre
 
 // DeleteEnvironment Delete an environment
 //
-// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects.
+// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
 //
 // Corresponds with DELETE /organizations/{slug}/environments/{environment_slug} (the `DeleteEnvironment` operationId).
 func (c *Client) DeleteEnvironment(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, params *DeleteEnvironmentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35678,7 +35684,7 @@ func (c *Client) ListEnvironmentSecrets(ctx context.Context, slug SlugParam, env
 
 // DeleteEnvironmentSecret Delete an environment secret
 //
-// Removes one environment secret metadata row and revokes its encrypted credential payload.
+// Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.
 //
 // Corresponds with DELETE /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key} (the `DeleteEnvironmentSecret` operationId).
 func (c *Client) DeleteEnvironmentSecret(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam, params *DeleteEnvironmentSecretParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35766,6 +35772,8 @@ func (c *Client) ListEvents(ctx context.Context, slug SlugParam, params *ListEve
 }
 
 // DisconnectOrganizationGitHubAppConnection Disconnect the managed GitHub App installation
+//
+// Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
 //
 // Corresponds with DELETE /organizations/{slug}/github-app-connection (the `DisconnectOrganizationGitHubAppConnection` operationId).
 func (c *Client) DisconnectOrganizationGitHubAppConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -39041,7 +39049,7 @@ func (c *Client) CreateRole(ctx context.Context, slug SlugParam, body CreateRole
 
 // DeleteRole Archive a role
 //
-// Archives a custom role from the organization. Normal role list, get, update, assignment, and authorization paths treat archived roles as unavailable until restored.
+// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
 //
 // Corresponds with DELETE /organizations/{slug}/roles/{role_slug} (the `DeleteRole` operationId).
 func (c *Client) DeleteRole(ctx context.Context, slug SlugParam, roleSlug RoleSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56389,7 +56397,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateAlertDestinationWithBodyWithResponse Create an alert destination
 	//
-	// Creates an alert destination from non-secret destination configuration.
+	// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56398,7 +56406,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateAlertDestinationWithResponse Create an alert destination
 	//
-	// Creates an alert destination from non-secret destination configuration.
+	// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56425,7 +56433,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateAlertDestinationWithBodyWithResponse Update an alert destination
 	//
-	// Replaces mutable alert destination fields. Secret material remains outside this resource.
+	// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56434,7 +56442,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateAlertDestinationWithResponse Update an alert destination
 	//
-	// Replaces mutable alert destination fields. Secret material remains outside this resource.
+	// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56551,7 +56559,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteAPIKeyWithResponse Revoke an API key
 	//
-	// Revokes the API key so its bearer token can no longer authenticate. A management-enabled API key may revoke only keys with its own role.
+	// Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56632,7 +56640,7 @@ type ClientWithResponsesInterface interface {
 
 	// RevokeRoleGrantWithResponse Revoke an additional role grant
 	//
-	// Requires a session or personal access token with organization-wide role update authority.
+	// Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56864,6 +56872,7 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
+	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56876,6 +56885,7 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
+	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57091,7 +57101,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetSnowflakeOnboardingWithResponse Get Snowflake workload identity onboarding
 	//
-	// Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.
+	// Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57145,7 +57155,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteEnvironmentWithResponse Delete an environment
 	//
-	// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects.
+	// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57235,7 +57245,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteEnvironmentSecretWithResponse Delete an environment secret
 	//
-	// Removes one environment secret metadata row and revokes its encrypted credential payload.
+	// Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57279,6 +57289,8 @@ type ClientWithResponsesInterface interface {
 	ListEventsWithResponse(ctx context.Context, slug SlugParam, params *ListEventsParams, reqEditors ...RequestEditorFn) (*ListEventsResponse, error)
 
 	// DisconnectOrganizationGitHubAppConnectionWithResponse Disconnect the managed GitHub App installation
+	//
+	// Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -58914,7 +58926,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteRoleWithResponse Archive a role
 	//
-	// Archives a custom role from the organization. Normal role list, get, update, assignment, and authorization paths treat archived roles as unavailable until restored.
+	// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -60432,6 +60444,10 @@ type CreateAlertDestinationResponse struct {
 	JSON201 *AlertDestination
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
 }
@@ -60444,6 +60460,16 @@ func (r CreateAlertDestinationResponse) GetJSON201() *AlertDestination {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r CreateAlertDestinationResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateAlertDestinationResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateAlertDestinationResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
@@ -60590,6 +60616,10 @@ type UpdateAlertDestinationResponse struct {
 	JSON200 *AlertDestination
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -60602,6 +60632,16 @@ func (r UpdateAlertDestinationResponse) GetJSON200() *AlertDestination {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r UpdateAlertDestinationResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UpdateAlertDestinationResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateAlertDestinationResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -64173,8 +64213,14 @@ type GetSnowflakeOnboardingResponse struct {
 	JSON200 *SnowflakeOnboarding
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -64187,9 +64233,24 @@ func (r GetSnowflakeOnboardingResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
 }
 
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetSnowflakeOnboardingResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetSnowflakeOnboardingResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r GetSnowflakeOnboardingResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetSnowflakeOnboardingResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -64460,11 +64521,39 @@ type DeleteEnvironmentResponse struct {
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r DeleteEnvironmentResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteEnvironmentResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteEnvironmentResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteEnvironmentResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeleteEnvironmentResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -64858,8 +64947,14 @@ type DeleteEnvironmentSecretResponse struct {
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
@@ -64867,9 +64962,24 @@ func (r DeleteEnvironmentSecretResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
 }
 
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteEnvironmentSecretResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteEnvironmentSecretResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r DeleteEnvironmentSecretResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeleteEnvironmentSecretResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -64958,6 +65068,8 @@ type UpsertEnvironmentSecretResponse struct {
 	JSON400 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -64973,6 +65085,11 @@ func (r UpsertEnvironmentSecretResponse) GetJSON400() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r UpsertEnvironmentSecretResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r UpsertEnvironmentSecretResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -73847,8 +73964,29 @@ func (r CreateRoleResponse) ContentType() string {
 type DeleteRoleResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r DeleteRoleResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteRoleResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteRoleResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -75687,7 +75825,7 @@ func (c *ClientWithResponses) ListAlertDestinationsWithResponse(ctx context.Cont
 
 // CreateAlertDestinationWithBodyWithResponse Create an alert destination
 //
-// Creates an alert destination from non-secret destination configuration.
+// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75702,7 +75840,7 @@ func (c *ClientWithResponses) CreateAlertDestinationWithBodyWithResponse(ctx con
 
 // CreateAlertDestinationWithResponse Create an alert destination
 //
-// Creates an alert destination from non-secret destination configuration.
+// Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75747,7 +75885,7 @@ func (c *ClientWithResponses) GetAlertDestinationWithResponse(ctx context.Contex
 
 // UpdateAlertDestinationWithBodyWithResponse Update an alert destination
 //
-// Replaces mutable alert destination fields. Secret material remains outside this resource.
+// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75762,7 +75900,7 @@ func (c *ClientWithResponses) UpdateAlertDestinationWithBodyWithResponse(ctx con
 
 // UpdateAlertDestinationWithResponse Update an alert destination
 //
-// Replaces mutable alert destination fields. Secret material remains outside this resource.
+// Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75957,7 +76095,7 @@ func (c *ClientWithResponses) CreateAPIKeyWithResponse(ctx context.Context, slug
 
 // DeleteAPIKeyWithResponse Revoke an API key
 //
-// Revokes the API key so its bearer token can no longer authenticate. A management-enabled API key may revoke only keys with its own role.
+// Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76092,7 +76230,7 @@ func (c *ClientWithResponses) CreateRoleGrantWithResponse(ctx context.Context, s
 
 // RevokeRoleGrantWithResponse Revoke an additional role grant
 //
-// Requires a session or personal access token with organization-wide role update authority.
+// Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76480,6 +76618,7 @@ func (c *ClientWithResponses) GetDataSourceProofConfigurationWithResponse(ctx co
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
+// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76498,6 +76637,7 @@ func (c *ClientWithResponses) SetDataSourceProofConfigurationWithBodyWithRespons
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
+// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76857,7 +76997,7 @@ func (c *ClientWithResponses) GetCachedDataSourceSchemaPageWithResponse(ctx cont
 
 // GetSnowflakeOnboardingWithResponse Get Snowflake workload identity onboarding
 //
-// Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.
+// Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76947,7 +77087,7 @@ func (c *ClientWithResponses) CreateEnvironmentWithResponse(ctx context.Context,
 
 // DeleteEnvironmentWithResponse Delete an environment
 //
-// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects.
+// Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77097,7 +77237,7 @@ func (c *ClientWithResponses) ListEnvironmentSecretsWithResponse(ctx context.Con
 
 // DeleteEnvironmentSecretWithResponse Delete an environment secret
 //
-// Removes one environment secret metadata row and revokes its encrypted credential payload.
+// Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77171,6 +77311,8 @@ func (c *ClientWithResponses) ListEventsWithResponse(ctx context.Context, slug S
 }
 
 // DisconnectOrganizationGitHubAppConnectionWithResponse Disconnect the managed GitHub App installation
+//
+// Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -79892,7 +80034,7 @@ func (c *ClientWithResponses) CreateRoleWithResponse(ctx context.Context, slug S
 
 // DeleteRoleWithResponse Archive a role
 //
-// Archives a custom role from the organization. Normal role list, get, update, assignment, and authorization paths treat archived roles as unavailable until restored.
+// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -81248,6 +81390,20 @@ func ParseCreateAlertDestinationResponse(rsp *http.Response) (*CreateAlertDestin
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -81363,6 +81519,20 @@ func ParseUpdateAlertDestinationResponse(rsp *http.Response) (*UpdateAlertDestin
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -84127,12 +84297,33 @@ func ParseGetSnowflakeOnboardingResponse(rsp *http.Response) (*GetSnowflakeOnboa
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 
@@ -84340,8 +84531,33 @@ func ParseDeleteEnvironmentResponse(rsp *http.Response) (*DeleteEnvironmentRespo
 		}
 		response.JSON400 = &dest
 
-	case rsp.StatusCode == 404:
-		break // No content-type
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 
@@ -84627,12 +84843,33 @@ func ParseDeleteEnvironmentSecretResponse(rsp *http.Response) (*DeleteEnvironmen
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 
@@ -84706,6 +84943,13 @@ func ParseUpsertEnvironmentSecretResponse(rsp *http.Response) (*UpsertEnvironmen
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 
@@ -91687,6 +91931,27 @@ func ParseDeleteRoleResponse(rsp *http.Response) (*DeleteRoleResponse, error) {
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse

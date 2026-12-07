@@ -263,16 +263,17 @@ WHERE credential_hash = ANY($1)`, []string{
 	providerFixtures := credentialssvc.ProviderRegistry{}
 	sourceStack := datasourcee2e.NewStack(t, db, providerFixtures)
 	githubReadProvider := &githubFileReadProvider{}
-	githubApps, err := githubappsvc.New(txm, githubapps.New(), githubReadProvider, eventtest.NewProducer(nil), "")
+	eventsService := eventssvc.New(txm, events.New(), nil)
+	githubApps, err := githubappsvc.New(txm, githubapps.New(), githubReadProvider, eventtest.NewProducer(eventsService), "")
 	require.NoError(t, err)
 	var schemaIntrospection func(context.Context) (*sqlconnector.Schema, error)
 	var testDataSourceConnection func(context.Context) error
-	eventsService := eventssvc.New(txm, events.New(), nil)
 	sourceUpdateAudit := &dataSourceUpdateAudit{EventProducer: eventtest.NewProducer(eventsService)}
 	dataSources := sourceStack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{
 		EventProducer:        sourceUpdateAudit,
 		SchemaImportProducer: schemaJobs,
 		GitHubApps:           githubApps,
+		SnowflakeWIFIssuer:   "https://snowflake-issuer.example.test",
 		ConnectorFactory: func(ctx context.Context, dsType model.DataSourceType, config, credential []byte) (connector.Connector, error) {
 			if dsType == model.DataSourceTypePostgres && strings.Contains(string(config), "queued-schema.example.test") {
 				synthetic := testutil.NewFakeSQLConnector()
@@ -310,7 +311,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	contracts := odcscontractsvc.New(txm, contractRepo, projectRepo, compiledplans.NewRepository())
 	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
 	environmentService := environmentssvc.New(txm, environmentRepo, audit, environmentssvc.WithCredentialService(sourceStack.Credentials))
-	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), nil)
+	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), eventtest.NewProducer(eventsService))
 	apiKeyRepository := &observedAPIKeyMetadata{Repository: apikeys.NewRepository()}
 	apiKeyService := apikeyssvc.New(txm, apiKeyRepository, roleService, eventtest.NewProducer(eventsService))
 	invitationAudit := &projectAudit{}
@@ -366,7 +367,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, apiKeyService, nil, sourceStack.Credentials, dataSources,
 		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofReceiptService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
-		"https://api.example.test", "", false, false, nil)
+		"https://api.example.test", "", false, false, nil).WithSnowflakeWorkloadIdentity(true)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
@@ -396,7 +397,7 @@ WHERE credential_hash = ANY($1)`, []string{
 		require.Equal(t, wantStatus, resp.StatusCode, "%s %s: %s", method, path, data)
 		if wantStatus == http.StatusUnauthorized {
 			challenge := `Bearer resource_metadata="https://api.example.test/.well-known/oauth-protected-resource/mcp"`
-			if strings.Contains(string(data), jobs.ErrPipelineProposalAuthorityDenied.Code()) {
+			if token == nativeKey || strings.Contains(string(data), jobs.ErrPipelineProposalAuthorityDenied.Code()) {
 				challenge = ""
 			}
 			require.Equal(t, challenge, resp.Header.Get("WWW-Authenticate"))
@@ -429,7 +430,11 @@ WHERE credential_hash = ANY($1)`, []string{
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		auditStart := len(audit.actors)
 		t.Cleanup(func() { audit.actors = audit.actors[:auditStart] })
-		checkMCPEnvironmentCatalog(t, db, server, tokens, userToken, machineToken, readOnly, nativeKey, request)
+		checkMCPEnvironmentCatalog(t, db, server, tokens, userToken, machineToken, readOnly, nativeKey, request, audit)
+	})
+	t.Run("environment secret deletion uses exact scoped authority", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkMCPEnvironmentSecretDeletion(t, db, server, tokens, userToken, machineToken, readOnly, request, audit)
 	})
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
@@ -748,6 +753,11 @@ VALUES (10,19,NULL,6202,'organization','organizations',10),(10,NULL,15,6202,'org
 			return modern(token, name, args, status)
 		})
 	})
+	t.Run("Snowflake onboarding reads the selected saved identity without provider contact", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkSnowflakeOnboarding(t, db, server, dataSources, readOnly, machineToken, nativeKey, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+	})
 	t.Run("organization event history requires organization authority and returns bounded fields", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		checkAuditCatalog(t, db, readOnly, machineToken, nativeKey, request, newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
@@ -830,6 +840,11 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 			{model.APIKeyEventActor("worker"), model.EventActionUpdate},
 		}, notificationEvents)
 	})
+	t.Run("alert destination writes check the selected notification connection", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkAlertDestinationWrites(t, db, server, tokens, writer, machineToken, readOnly, request)
+	})
 	t.Run("notification disconnect revokes only the scoped local grant", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkNotificationDisconnect(t, db, readOnly.AccessToken, userToken, machineToken, request,
@@ -838,6 +853,12 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	t.Run("provider connection status uses retained organization metadata", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		checkOrganizationConnectionReads(t, db, readOnly, machineToken, nativeKey, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+	})
+	t.Run("GitHub App disconnect uses approved organization authority", func(t *testing.T) {
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkGitHubAppDisconnect(t, db, reader, writer, machineToken, nativeKey, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {
@@ -852,10 +873,20 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		})
 		require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker")}, setupAudit.actors)
 	})
+	t.Run("role reductions preserve exact authority and audit", func(t *testing.T) {
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkRoleReductions(t, db, reader, userToken, machineToken, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+	})
 	t.Run("API key metadata follows management opt-in and exact role", func(t *testing.T) {
 		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		checkAPIKeyMetadata(t, db, reader, userToken, machineToken, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"), &afterResolve, apiKeyRepository)
+	})
+	t.Run("API key revocation preserves the exact grant and audit actor", func(t *testing.T) {
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkAPIKeyRevocation(t, db, tokens, resource, reader, userToken, machineToken, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"), &afterResolve)
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
@@ -2048,6 +2079,7 @@ VALUES (10,19,NULL,94,'resource','environment_runtime_variables',94),(10,NULL,15
 			const removeProtection = `{"name":"Config QA","color":"blue","protected":false,"protected_environment_confirmation":"config-qa"}`
 			for _, token := range []string{writeUser, machineToken} {
 				request(t, http.MethodPut, first+catalog, token, keep, http.StatusForbidden)
+				request(t, http.MethodDelete, first+catalog+"?protected_environment_confirmation=config-qa", token, "", http.StatusForbidden)
 			}
 			exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -2057,7 +2089,6 @@ VALUES (10,19,NULL,94,'resource','environments',94),(10,NULL,15,94,'resource','e
 			for _, token := range []string{writeUser, machineToken} {
 				request(t, http.MethodPut, second+catalog, token, keep, http.StatusUnauthorized)
 				request(t, http.MethodPut, first+"/environments/sandbox", token, keep, http.StatusForbidden)
-				request(t, http.MethodDelete, first+catalog+"?protected_environment_confirmation=config-qa", token, "", http.StatusForbidden)
 				require.Contains(t, request(t, http.MethodPut, first+catalog, token, removeProtection, http.StatusForbidden), "ENVIRONMENT_PROTECTION_CHANGE_FORBIDDEN")
 				require.Contains(t, request(t, http.MethodPut, first+catalog, token, noConfirmation, http.StatusBadRequest), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
 			}
@@ -2525,6 +2556,11 @@ DELETE FROM roles WHERE id BETWEEN 8201 AND 8204;
 		machine, err := tokens.IssueMachineTokens(t.Context(), registration.MachineClientCredentials, resource)
 		require.NoError(t, err)
 		checkCheckpointBootstrap(t, db, dataSources, server, tokens, writer, machine.AccessToken, readOnly, request, &afterResolve)
+	})
+	t.Run("Proof disablement requires source and organization pipeline updates", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkProofDisablement(t, db, server, tokens, audit, writer, machineToken, readOnly, request)
 	})
 	t.Run("queued manual pipeline run", func(t *testing.T) {
 		checkQueuedManualRun(t, db, pipelineService, dataSources, request, issueUserToken, &executePipelineQuery, server, tokens, machineToken)

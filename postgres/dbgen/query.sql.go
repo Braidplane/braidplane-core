@@ -29895,6 +29895,44 @@ func (q *Queries) LockDeploymentPreviewRuntimeVariables(ctx context.Context, org
 	return slug, err
 }
 
+const lockEnvironmentForSecretMutation = `-- name: LockEnvironmentForSecretMutation :one
+UPDATE environments e
+SET updated_at = e.updated_at
+FROM organizations o
+WHERE
+    e.organization_id = o.id
+    AND o.slug = $1
+    AND e.slug = $2
+    AND e.deleted_at IS NULL
+RETURNING e.id, e.organization_id, e.slug, e.name, e.description, e.protected, e.deleted_at, e.delete_reason, e.created_at, e.updated_at, e.color
+`
+
+type LockEnvironmentForSecretMutationParams struct {
+	OrgSlug         slug.Slug
+	EnvironmentSlug slug.Slug
+}
+
+// Advance the environment row version so an older authorization snapshot
+// detects concurrent secret writes even when it cannot read the new rows.
+func (q *Queries) LockEnvironmentForSecretMutation(ctx context.Context, arg LockEnvironmentForSecretMutationParams) (Environment, error) {
+	row := q.db.QueryRow(ctx, lockEnvironmentForSecretMutation, arg.OrgSlug, arg.EnvironmentSlug)
+	var i Environment
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.Slug,
+		&i.Name,
+		&i.Description,
+		&i.Protected,
+		&i.DeletedAt,
+		&i.DeleteReason,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Color,
+	)
+	return i, err
+}
+
 const lockExecutionInitiatingAccount = `-- name: LockExecutionInitiatingAccount :one
 SELECT EXISTS (
     SELECT 1 FROM users WHERE slug = $1 AND deleted_at IS NULL FOR SHARE

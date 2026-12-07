@@ -988,9 +988,10 @@
     },
     {
       "id": "createAlertDestination",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "creates an email or Slack alert destination without sending a delivery",
+      "acceptance": "organization scope and selected Slack connection authority",
+      "tool": "create_alert_destination",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/alert-destinations",
@@ -998,14 +999,19 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
-          "alert_destinations:create"
+          "alert_destinations:create",
+          "alert_destinations:read"
         ],
         "selectors": [
-          "alert_destinations:create=organization"
-        ]
+          "alert_destinations:create=organization",
+          "alert_destinations:read=notification_connections"
+        ],
+        "conditions": "Delegated changes check the selected Slack connection before saving"
       }
     },
     {
@@ -1536,23 +1542,27 @@
     },
     {
       "id": "deleteAPIKey",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "revokes one API key and ends its authentication",
+      "acceptance": "exact tenant and key scope, opted-in same-role machines, and audit attribution",
+      "tool": "revoke_api_key",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/api-keys/{api_key_slug}",
         "scope": "tenant",
         "principals": [
           "session",
-          "key-management-enabled API key"
+          "key-management-enabled API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "api_keys:delete"
         ],
         "selectors": [
           "api_keys:delete=api_keys"
-        ]
+        ],
+        "conditions": "Delegated machines need key management enabled and the same role as the selected key"
       }
     },
     {
@@ -1682,9 +1692,10 @@
     },
     {
       "id": "deleteEnvironment",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "soft-deletes one environment and revokes its stored secret credentials",
+      "acceptance": "exact environment delete scope, protected confirmation, and audit attribution",
+      "tool": "delete_environment",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/environments/{environment_slug}",
@@ -1692,7 +1703,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "environments:delete"
@@ -1730,10 +1743,10 @@
     },
     {
       "id": "deleteEnvironmentSecret",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "deletes one environment secret and revokes its stored credential",
+      "acceptance": "exact secret scope, protected confirmation and audit attribution",
+      "tool": "delete_environment_secret",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}",
@@ -1741,7 +1754,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "environments:delete"
@@ -1937,9 +1952,11 @@
     },
     {
       "id": "deleteRole",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "archives a custom role so its permissions no longer apply",
+      "sensitiveChannel": "audited archival of one custom role",
+      "acceptance": "exact role scope with default role protection and a durable audit",
+      "tool": "archive_role",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/roles/{role_slug}",
@@ -1947,14 +1964,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "roles:delete"
         ],
         "selectors": [
           "roles:delete=roles"
-        ]
+        ],
+        "conditions": "Archive the selected custom role with a durable audit"
       }
     },
     {
@@ -2062,22 +2082,25 @@
     },
     {
       "id": "disconnectOrganizationGitHubAppConnection",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "disconnects the saved GitHub App installation in Braidplane",
+      "acceptance": "organization user update with required audit and no provider call",
+      "tool": "disconnect_organization_github_app_connection",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/github-app-connection",
         "scope": "tenant",
         "principals": [
-          "session"
+          "session",
+          "delegated user"
         ],
         "permissions": [
           "organizations:update"
         ],
         "selectors": [
           "organizations:update=organization"
-        ]
+        ],
+        "conditions": "Disconnects the saved installation in Core without contacting GitHub"
       }
     },
     {
@@ -3621,10 +3644,10 @@
     },
     {
       "id": "getSnowflakeOnboarding",
-      "status": "pending_policy",
-      "effects": "read",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "reads saved Snowflake identity status and SQL for customer administrator review",
+      "acceptance": "exact data source scope and configured workload identity without provider contact",
+      "tool": "get_snowflake_onboarding",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding",
@@ -3632,14 +3655,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:read"
         ],
         "selectors": [
           "datasources:read=datasources"
-        ]
+        ],
+        "conditions": "Delegated onboarding reads only the stored Snowflake identity and reports bounded diagnostics"
       }
     },
     {
@@ -5897,23 +5923,27 @@
     },
     {
       "id": "revokeRoleGrant",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "revokes one existing role grant",
+      "sensitiveChannel": "audited revocation of one existing role grant",
+      "acceptance": "delegated user with organization role authority and a durable audit",
+      "tool": "revoke_role_grant",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/authorization/grants/{grant_slug}",
         "scope": "tenant",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated user"
         ],
         "permissions": [
           "roles:update"
         ],
         "selectors": [
           "roles:update=organization"
-        ]
+        ],
+        "conditions": "Revoke the selected grant in this organization with a durable audit"
       }
     },
     {
@@ -6058,9 +6088,11 @@
     },
     {
       "id": "setDataSourceProofConfiguration",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "disables Proof and provider check publication without contacting the provider",
+      "acceptance": "exact source scope, organization pipeline update permission and required audit",
+      "pendingVariant": "Enablement and changes to enabled settings require delegated provider repository and webhook authorization",
+      "tool": "disable_data_source_proof",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/proof",
@@ -6068,16 +6100,23 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:update",
-          "pipelines:update"
+          "pipelines:update",
+          "datasources:read",
+          "pipelines:read"
         ],
         "selectors": [
           "datasources:update=datasources",
-          "pipelines:update=organization"
-        ]
+          "pipelines:update=organization",
+          "datasources:read=datasources",
+          "pipelines:read=organization"
+        ],
+        "conditions": "Delegated callers can only disable Proof and its check publication. The full REST response also requires source and pipeline read access."
       }
     },
     {
@@ -6353,9 +6392,10 @@
     },
     {
       "id": "updateAlertDestination",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "replaces the selected alert destination's non-secret settings",
+      "acceptance": "destination update and selected Slack connection authority",
+      "tool": "update_alert_destination",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}",
@@ -6363,14 +6403,19 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
-          "alert_destinations:update"
+          "alert_destinations:update",
+          "alert_destinations:read"
         ],
         "selectors": [
-          "alert_destinations:update=alert_destinations"
-        ]
+          "alert_destinations:update=alert_destinations",
+          "alert_destinations:read=notification_connections"
+        ],
+        "conditions": "Delegated changes check the selected Slack connection before saving"
       }
     },
     {
@@ -7289,6 +7334,667 @@
           {
             "status": "400",
             "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "create_alert_destination",
+      "operation": "createAlertDestination",
+      "successStatus": "201",
+      "effect": "creates an email or Slack alert destination without sending a delivery",
+      "acceptance": "organization scope and selected Slack connection authority",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/alert-destinations",
+        "description": "Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.",
+        "inputSchema": {
+          "$defs": {
+            "AlertDestinationConfig": {
+              "description": "Non-secret alert destination adapter configuration. The destination type selects the matching config shape.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/EmailAlertDestinationConfig"
+                },
+                {
+                  "$ref": "#/$defs/SlackAlertDestinationConfig"
+                }
+              ]
+            },
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "EmailAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "Non-secret email destination configuration safe for API and UI display.",
+              "properties": {
+                "recipients": {
+                  "description": "Email recipients that receive alert-triggered notification deliveries.",
+                  "examples": [
+                    [
+                      "ops@example.com"
+                    ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/Email"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "recipients"
+              ],
+              "type": "object"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NewAlertDestination": {
+              "additionalProperties": false,
+              "description": "Request to create an alert destination.",
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "non_secret_config": {
+                  "$ref": "#/$defs/AlertDestinationConfig"
+                },
+                "slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Optional slug; auto-generated from name when omitted."
+                },
+                "type": {
+                  "$ref": "#/$defs/AlertDestinationType"
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "non_secret_config"
+              ],
+              "type": "object"
+            },
+            "SlackAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "A managed Slack notification connection owned by this organization. No webhook or token input is accepted.",
+              "properties": {
+                "connection_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "connection_slug"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/NewAlertDestination"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "AlertDestinationConfig": {
+              "description": "Non-secret alert destination adapter configuration. The destination type selects the matching config shape.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/EmailAlertDestinationConfig"
+                },
+                {
+                  "$ref": "#/$defs/SlackAlertDestinationConfig"
+                }
+              ]
+            },
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "EmailAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "Non-secret email destination configuration safe for API and UI display.",
+              "properties": {
+                "recipients": {
+                  "description": "Email recipients that receive alert-triggered notification deliveries.",
+                  "examples": [
+                    [
+                      "ops@example.com"
+                    ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/Email"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "recipients"
+              ],
+              "type": "object"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "SlackAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "A managed Slack notification connection owned by this organization. No webhook or token input is accepted.",
+              "properties": {
+                "connection_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "connection_slug"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Alert delivery destination safe for operator display.",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "enabled": {
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "non_secret_config": {
+              "$ref": "#/$defs/AlertDestinationConfig"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "type": {
+              "$ref": "#/$defs/AlertDestinationType"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "type",
+            "non_secret_config",
+            "enabled",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "name": "Operations Email",
+          "non_secret_config": {
+            "recipients": [
+              "ops@example.com"
+            ]
+          },
+          "slug": "ops-email",
+          "type": "email"
+        },
+        "responses": [
+          {
+            "status": "201",
+            "description": "Alert destination created",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid alert destination request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the operation or selected connection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Alert destination slug already exists in organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "update_alert_destination",
+      "operation": "updateAlertDestination",
+      "successStatus": "200",
+      "effect": "replaces the selected alert destination's non-secret settings",
+      "acceptance": "destination update and selected Slack connection authority",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}",
+        "description": "Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.",
+        "inputSchema": {
+          "$defs": {
+            "AlertDestinationConfig": {
+              "description": "Non-secret alert destination adapter configuration. The destination type selects the matching config shape.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/EmailAlertDestinationConfig"
+                },
+                {
+                  "$ref": "#/$defs/SlackAlertDestinationConfig"
+                }
+              ]
+            },
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "EmailAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "Non-secret email destination configuration safe for API and UI display.",
+              "properties": {
+                "recipients": {
+                  "description": "Email recipients that receive alert-triggered notification deliveries.",
+                  "examples": [
+                    [
+                      "ops@example.com"
+                    ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/Email"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "recipients"
+              ],
+              "type": "object"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "SlackAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "A managed Slack notification connection owned by this organization. No webhook or token input is accepted.",
+              "properties": {
+                "connection_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "connection_slug"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "UpdateAlertDestination": {
+              "additionalProperties": false,
+              "description": "Full replacement of mutable alert destination fields.",
+              "properties": {
+                "enabled": {
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "non_secret_config": {
+                  "$ref": "#/$defs/AlertDestinationConfig"
+                },
+                "type": {
+                  "$ref": "#/$defs/AlertDestinationType"
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "non_secret_config",
+                "enabled"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpdateAlertDestination"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "alert_destination_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the alert destination"
+                }
+              },
+              "required": [
+                "alert_destination_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "AlertDestinationConfig": {
+              "description": "Non-secret alert destination adapter configuration. The destination type selects the matching config shape.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/EmailAlertDestinationConfig"
+                },
+                {
+                  "$ref": "#/$defs/SlackAlertDestinationConfig"
+                }
+              ]
+            },
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "EmailAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "Non-secret email destination configuration safe for API and UI display.",
+              "properties": {
+                "recipients": {
+                  "description": "Email recipients that receive alert-triggered notification deliveries.",
+                  "examples": [
+                    [
+                      "ops@example.com"
+                    ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/Email"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "recipients"
+              ],
+              "type": "object"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "SlackAlertDestinationConfig": {
+              "additionalProperties": false,
+              "description": "A managed Slack notification connection owned by this organization. No webhook or token input is accepted.",
+              "properties": {
+                "connection_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "connection_slug"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Alert delivery destination safe for operator display.",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "enabled": {
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "non_secret_config": {
+              "$ref": "#/$defs/AlertDestinationConfig"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "type": {
+              "$ref": "#/$defs/AlertDestinationType"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "type",
+            "non_secret_config",
+            "enabled",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Alert destination updated",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid alert destination update",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the operation or selected connection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or alert destination not found",
             "mediaTypes": [
               "application/json"
             ]
@@ -11346,6 +12052,153 @@
           {
             "status": "503",
             "description": "Credential storage or notification provider is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "disable_data_source_proof",
+      "operation": "setDataSourceProofConfiguration",
+      "successStatus": "200",
+      "effect": "disables Proof and provider check publication without contacting the provider",
+      "acceptance": "exact source scope, organization pipeline update permission and required audit",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/proof",
+        "description": "Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use get_data_source_proof_configuration to inspect the retained configuration with read permission.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies the source whose Proof controls were disabled.",
+          "properties": {
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "enabled": {
+              "enum": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "publish_checks": {
+              "enum": [
+                false
+              ],
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "data_source_slug",
+            "enabled",
+            "publish_checks"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Saved settings",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "data_source_slug": "orders-repo",
+              "enabled": false,
+              "publish_checks": false
+            }
+          },
+          {
+            "status": "400",
+            "description": "Invalid request or stale repository/target configuration",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Required organization or data-source permissions missing",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, source, or connection not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Configuration changed concurrently; reload and retry",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "default",
+            "description": "Request failed",
             "mediaTypes": [
               "application/json"
             ]
@@ -23196,6 +24049,90 @@
       }
     },
     {
+      "name": "revoke_api_key",
+      "operation": "deleteAPIKey",
+      "successStatus": "204",
+      "effect": "revokes one API key and ends its authentication",
+      "acceptance": "exact tenant and key scope, opted-in same-role machines, and audit attribution",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/api-keys/{api_key_slug}",
+        "description": "Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "api_key_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the API key"
+                }
+              },
+              "required": [
+                "api_key_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "API key revoked"
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The authenticated principal cannot revoke this API key",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "API key not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "get_api_key",
       "operation": "getAPIKey",
       "successStatus": "200",
@@ -23600,6 +24537,163 @@
             "mediaTypes": [
               "application/json"
             ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "archive_role",
+      "operation": "deleteRole",
+      "successStatus": "204",
+      "effect": "archives a custom role so its permissions no longer apply",
+      "acceptance": "exact role scope with default role protection and a durable audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/roles/{role_slug}",
+        "description": "Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "role_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the role"
+                }
+              },
+              "required": [
+                "role_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Role archived"
+          },
+          {
+            "status": "400",
+            "description": "The default role is protected and cannot be archived.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication is required.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Delete permission is required on the selected role.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Role not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "revoke_role_grant",
+      "operation": "revokeRoleGrant",
+      "successStatus": "204",
+      "effect": "revokes one existing role grant",
+      "acceptance": "delegated user with organization role authority and a durable audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/authorization/grants/{grant_slug}",
+        "description": "Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "grant_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "grant_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Grant revoked"
+          },
+          {
+            "status": "403",
+            "description": "Organization role update permission required"
+          },
+          {
+            "status": "404",
+            "description": "Grant unavailable"
           }
         ]
       }
@@ -49713,6 +50807,253 @@
       }
     },
     {
+      "name": "delete_environment",
+      "operation": "deleteEnvironment",
+      "successStatus": "204",
+      "effect": "soft-deletes one environment and revokes its stored secret credentials",
+      "acceptance": "exact environment delete scope, protected confirmation, and audit attribution",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/environments/{environment_slug}",
+        "description": "Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                }
+              },
+              "required": [
+                "environment_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "delete_reason": {
+                  "allOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Optional operator-supplied reason for deleting the environment."
+                },
+                "protected_environment_confirmation": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Exact environment slug required when mutating a protected runtime environment."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Environment deleted"
+          },
+          {
+            "status": "400",
+            "description": "Invalid delete request or protected environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Missing or invalid authentication",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Environment deletion is forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "The environment or its secrets changed concurrently. Retry the request.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_environment_secret",
+      "operation": "deleteEnvironmentSecret",
+      "successStatus": "204",
+      "effect": "deletes one environment secret and revokes its stored credential",
+      "acceptance": "exact secret scope, protected confirmation and audit attribution",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}",
+        "description": "Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_secret_key": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "API_TOKEN"
+                      ],
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Environment secret key. Keys are referenced in pipeline specs as `{{runtime.secrets.KEY}}`."
+                },
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                }
+              },
+              "required": [
+                "environment_secret_key",
+                "environment_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "protected_environment_confirmation": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Exact environment slug required when mutating a protected runtime environment."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Environment secret deleted"
+          },
+          {
+            "status": "400",
+            "description": "Invalid delete request or protected environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Missing or invalid authentication",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The caller cannot delete the selected environment secret",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, environment, or environment secret not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "The environment or its secrets changed concurrently. Retry the request.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "delete_environment_runtime_variable",
       "operation": "deleteEnvironmentRuntimeVariable",
       "successStatus": "204",
@@ -55044,6 +56385,148 @@
       }
     },
     {
+      "name": "get_snowflake_onboarding",
+      "operation": "getSnowflakeOnboarding",
+      "successStatus": "200",
+      "effect": "reads saved Snowflake identity status and SQL for customer administrator review",
+      "acceptance": "exact data source scope and configured workload identity without provider contact",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding",
+        "description": "Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "active": {
+              "description": "True only after identity readiness and stored connection verification.",
+              "type": "boolean"
+            },
+            "audience": {
+              "type": "string"
+            },
+            "diagnostic": {
+              "description": "Safe readiness or verification instructions.",
+              "type": "string"
+            },
+            "identity_state": {
+              "enum": [
+                "pending",
+                "ready",
+                "failed",
+                "revoking",
+                "disabled"
+              ],
+              "type": "string"
+            },
+            "issuer": {
+              "type": "string"
+            },
+            "sql": {
+              "description": "Customer-admin script. Review and execute only in the exact configured account.",
+              "type": "string"
+            },
+            "subject": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "identity_state",
+            "active",
+            "issuer",
+            "subject",
+            "audience",
+            "sql",
+            "diagnostic"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Snowflake onboarding instructions",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Connection lacks valid onboarding settings or selected objects",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "The credentials do not authorize access to this organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Read permission is required on the selected data source",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found or customer workload identity is not enabled for this connection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "The saved data source changed during inspection. Retry with the updated configuration.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "get_environment",
       "operation": "getEnvironment",
       "successStatus": "200",
@@ -55576,6 +57059,57 @@
           {
             "status": "404",
             "description": "Organization, environment, or environment secret not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "disconnect_organization_github_app_connection",
+      "operation": "disconnectOrganizationGitHubAppConnection",
+      "successStatus": "204",
+      "effect": "disconnects the saved GitHub App installation in Braidplane",
+      "acceptance": "organization user update with required audit and no provider call",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/github-app-connection",
+        "description": "Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Connection revoked in Braidplane"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or active GitHub App connection not found",
             "mediaTypes": [
               "application/json"
             ]

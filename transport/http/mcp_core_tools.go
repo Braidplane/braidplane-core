@@ -107,6 +107,26 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 		contract.Description += " The MCP tool returns the complete CSV in `csv` when it fits the 96 KiB encoded result limit. Narrow the date range or use the authorized REST CSV export for larger results."
 		return contract, nil
 	}
+	if tool.Operation == "setDataSourceProofConfiguration" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus)
+		if err != nil {
+			return contract, err
+		}
+		source, err := apischema.MCPOperationSchema("getDataSourceProofConfiguration", "200")
+		if err != nil {
+			return contract, err
+		}
+		contract.InputSchema, contract.BodyExample = source.InputSchema, nil
+		contract.OutputSchema, err = apischema.MCPObjectSchema("ProofDisableMCPReceipt")
+		contract.Description = "Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use get_data_source_proof_configuration to inspect the retained configuration with read permission."
+		for i := range contract.Responses {
+			if contract.Responses[i].Status == tool.SuccessStatus {
+				contract.Responses[i].Example = mcpProofDisableReceipt{DataSourceSlug: "orders-repo"}
+				contract.Responses[i].Examples = nil
+			}
+		}
+		return contract, err
+	}
 	if tool.Operation == "listProofConfigurations" {
 		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, mcpProofConfigurationsField)
 	}
@@ -191,6 +211,8 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 
 var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_alert_destinations", "listAlertDestinations", "200", "lists authorized alert destinations", "organization scope and legacy configuration redaction", nil},
+	{"create_alert_destination", "createAlertDestination", "201", "creates an email or Slack alert destination without sending a delivery", "organization scope and selected Slack connection authority", nil},
+	{"update_alert_destination", "updateAlertDestination", "200", "replaces the selected alert destination's non-secret settings", "destination update and selected Slack connection authority", nil},
 	{"get_alert_destination", "getAlertDestination", "200", "reads one alert destination", "exact destination scope and legacy configuration redaction", nil},
 	{"delete_alert_destination", "deleteAlertDestination", "204", "deletes an alert destination and removes its policy bindings", "exact target, change consent and required security audit", nil},
 	{"test_alert_destination", "testAlertDestination", "202", "queues an ephemeral test notification to the selected saved destination", "exact destination update, shared organization rate limit and worker authorization", nil},
@@ -202,6 +224,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_alert_policy_source_metadata", "listAlertPolicySourceMetadata", "200", "lists source selector metadata for alert policies", "independent event read scope for observed source references", nil},
 	{"list_notification_connections", "listNotificationConnections", "200", "lists safe metadata for managed notification connections", "organization scope and credentials omitted", nil},
 	{"disconnect_notification_connection", "disconnectNotificationConnection", "200", "revokes the selected local Slack notification connection", "exact connection scope and required audit without provider contact", []apischema.MCPFieldOmission{{Component: "CredentialOAuthMetadata", Property: "failure_code"}, {Component: "CredentialOAuthMetadata", Property: "failure_message"}}},
+	{"disable_data_source_proof", "setDataSourceProofConfiguration", "200", "disables Proof and provider check publication without contacting the provider", "exact source scope, organization pipeline update permission and required audit", nil},
 	{"get_data_source_proof_configuration", "getDataSourceProofConfiguration", "200", "reads saved Proof settings and available targets", "source scope and separate organization pipeline authority", nil},
 	{"list_proof_configurations", "listProofConfigurations", "200", "lists saved Proof configurations in the organization", "organization scope for source and pipeline authority", nil},
 	{"get_project_readiness", "getProjectReadiness", "200", "evaluates readiness of saved pipelines across a project’s environments", "project scope and independent access to related saved operations", nil},
@@ -230,8 +253,11 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_roles", "listRoles", "200", "lists one page of roles and their permissions", "organization scope and separate authorization for archived roles", nil},
 	{"list_role_grants", "listRoleGrants", "200", "lists one page of additional role grants, optionally filtered by subject", "organization scope, subject filtering and paging parity", nil},
 	{"list_api_keys", "listAPIKeys", "200", "lists redacted API key metadata", "organization scope and the opted-in machine’s current role", nil},
+	{"revoke_api_key", "deleteAPIKey", "204", "revokes one API key and ends its authentication", "exact tenant and key scope, opted-in same-role machines, and audit attribution", nil},
 	{"get_api_key", "getAPIKey", "200", "reads metadata for one API key", "exact tenant and key scope with opted-in machine role parity", nil},
 	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
+	{"archive_role", "deleteRole", "204", "archives a custom role so its permissions no longer apply", "exact role scope with default role protection and a durable audit", nil},
+	{"revoke_role_grant", "revokeRoleGrant", "204", "revokes one existing role grant", "delegated user with organization role authority and a durable audit", nil},
 	{"list_role_permission_catalog", "listRolePermissionCatalog", "200", "lists permissions assignable to organization roles", "organization role scope", nil},
 	{
 		"get_project_repository_setup", "getProjectRepositorySetup", "200", "reads the current stored repository setup status or returns an empty object when inactive", "project scope and empty result when no setup is active",
@@ -292,6 +318,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"compare_deployment_candidate", "comparePipelineDeployment", "200", "compares candidate and deployed specs without deploying or executing", "deployed and authored pipeline checks and comparison digests", nil},
 	{"compare_runtime_variables", "compareRuntimeVariables", "200", "compares non-secret definitions and overrides across an organization", "organization scope and used-key parity", nil},
 	{"create_environment", "createEnvironment", "201", "creates an organization environment catalog entry", "organization scope and audited creation", nil},
+	{"delete_environment", "deleteEnvironment", "204", "soft-deletes one environment and revokes its stored secret credentials", "exact environment delete scope, protected confirmation, and audit attribution", nil},
+	{"delete_environment_secret", "deleteEnvironmentSecret", "204", "deletes one environment secret and revokes its stored credential", "exact secret scope, protected confirmation and audit attribution", nil},
 	{"delete_environment_runtime_variable", "deleteEnvironmentRuntimeVariable", "204", "deletes a non-secret environment variable override", "variable scope and protected confirmation", nil},
 	{"delete_runtime_variable_definition", "deleteRuntimeVariableDefinition", "204", "deletes an organization default and preserves environment overrides", "definition scope and confirmation of protected environments", nil},
 	{"disable_project_environment", "disableProjectEnvironment", "204", "removes a project's opt-in to a runtime environment", "association scope and protected confirmation", nil},
@@ -310,9 +338,11 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"archive_data_source", "deleteDataSource", "204", "archives a data source after its project pipeline backend references are removed", "exact data source scope, write consent, admission, and audit actor parity", nil},
 	{"restore_data_source", "restoreDataSource", "204", "restores a soft-deleted data source", "exact archived source scope, admission, and audit actor parity", nil},
 	{"get_data_source", "getDataSource", "200", "reads data source metadata and cache-only schema with delegated redaction. If schema_included is false, use get_cached_data_source_schema_page", "exact source scope, public field parity, and metadata returned for large cached schemas", nil},
+	{"get_snowflake_onboarding", "getSnowflakeOnboarding", "200", "reads saved Snowflake identity status and SQL for customer administrator review", "exact data source scope and configured workload identity without provider contact", nil},
 	{"get_environment", "getEnvironment", "200", "reads metadata for one organization environment", "resource scope and tenant isolation", nil},
 	{"get_environment_runtime_variable", "getEnvironmentRuntimeVariable", "200", "reads one non-secret runtime variable override", "resource scope and value parity", nil},
 	{"get_environment_secret_metadata", "getEnvironmentSecret", "200", "reads metadata for one secret without retrieving its value", "exact secret metadata scope and value isolation", nil},
+	{"disconnect_organization_github_app_connection", "disconnectOrganizationGitHubAppConnection", "204", "disconnects the saved GitHub App installation in Braidplane", "organization user update with required audit and no provider call", nil},
 	{"get_organization_github_app_connection", "getOrganizationGitHubAppConnection", "200", "reads the saved GitHub App installation and repository bindings", "organization user read without a provider call", []apischema.MCPFieldOmission{{Component: "GitHubAppConnection", Property: "repository_setup"}}},
 	{"get_organization_gitlab_connection", "getOrganizationGitLabConnection", "200", "reads the saved GitLab authorization status", "organization user read without a provider call and with diagnostics omitted", []apischema.MCPFieldOmission{{Component: "CredentialOAuthMetadata", Property: "failure_code"}, {Component: "CredentialOAuthMetadata", Property: "failure_message"}}},
 	{"get_organization_retention_policy", "getOrganizationRetentionPolicy", "200", "reads the organization's published data retention policy", "organization scope and policy parity", nil},
@@ -425,9 +455,12 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"setDataSourceProofConfiguration":     {s.prepareMCPDisableProofConfiguration, func() bool { return proofConfigurationAvailable() && s.admissionService != nil }},
 		"getDataSourceProofConfiguration":     {s.prepareMCPGetProofConfiguration, proofConfigurationAvailable},
 		"listProofConfigurations":             {s.prepareMCPListProofConfigurations, proofConfigurationAvailable},
 		"listAlertDestinations":               {s.prepareMCPListAlertDestinations, notificationsAvailable},
+		"createAlertDestination":              {s.prepareMCPCreateAlertDestination, notificationsWritable},
+		"updateAlertDestination":              {s.prepareMCPUpdateAlertDestination, notificationsWritable},
 		"getAlertDestination":                 {s.prepareMCPGetAlertDestination, notificationsAvailable},
 		"deleteAlertDestination":              {s.prepareMCPDeleteAlertDestination, notificationsWritable},
 		"testAlertDestination":                {s.prepareMCPTestAlertDestination, notificationsWritable},
@@ -461,6 +494,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"deleteDataSource":                    {s.prepareMCPArchiveDataSource, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"restoreDataSource":                   {s.prepareMCPRestoreDataSource, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"getDataSource":                       {s.prepareMCPGetDataSource, dataSourcesAvailable},
+		"getSnowflakeOnboarding":              {s.prepareMCPGetSnowflakeOnboarding, s.snowflakeOnboardingAvailable},
 		"updateDataSource":                    {s.prepareMCPUpdateDataSource, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"refreshDataSourceSchema":             {s.prepareMCPRefreshDataSourceSchema, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"introspectDataSourceSchema":          {s.prepareMCPCachedDataSourceSchema, dataSourcesAvailable},
@@ -535,27 +569,33 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listRoles":                          {s.prepareMCPListRoles, func() bool { return s.rolesService != nil }},
 		"listRoleGrants":                     {s.prepareMCPListRoleGrants, func() bool { return s.rolesService != nil }},
 		"listAPIKeys":                        {s.prepareMCPListAPIKeys, func() bool { return s.apiKeysService != nil }},
+		"deleteAPIKey":                       {s.prepareMCPRevokeAPIKey, func() bool { return s.apiKeysService != nil && s.admissionService != nil }},
 		"getAPIKey":                          {s.prepareMCPGetAPIKey, func() bool { return s.apiKeysService != nil }},
 		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},
+		"deleteRole":                         {s.prepareMCPArchiveRole, func() bool { return s.rolesService != nil && s.admissionService != nil }},
+		"revokeRoleGrant":                    {s.prepareMCPRevokeRoleGrant, func() bool { return s.rolesService != nil && s.admissionService != nil }},
 		"listRolePermissionCatalog":          {s.prepareMCPListRolePermissionCatalog, func() bool { return s.rolesService != nil }},
-		"getOrganizationGitHubAppConnection": {s.prepareMCPGetOrganizationGitHubAppConnection, func() bool { return s.githubAppService != nil }},
-		"getOrganizationGitLabConnection":    {s.prepareMCPGetOrganizationGitLabConnection, func() bool { return s.credentialsService != nil }},
-		"getOrganizationRetentionPolicy":     {s.prepareMCPGetOrganizationRetentionPolicy, orgsAvailable},
-		"listOrganizationRetentionRuns":      {s.prepareMCPListOrganizationRetentionRuns, func() bool { return orgsAvailable() && s.retentionService != nil }},
-		"updateOrganizationRetentionPolicy":  {s.prepareMCPUpdateOrganizationRetentionPolicy, func() bool { return orgsAvailable() && s.admissionService != nil }},
-		"getOrganization":                    {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},
-		"comparePipelineDeployment":          {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},
-		"listPipelineRuns":                   {s.prepareMCPListPipelineRuns, func() bool { return s.pipelinesService != nil }},
-		"listProjects":                       {s.prepareMCPListProjects, func() bool { return s.projectsService != nil }},
-		"previewPipelineDeployment":          {s.prepareMCPPreviewDeployment, func() bool { return s.pipelinesService != nil }},
-		"getPipelineRunProgress":             {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
-		"bootstrapPipelineCheckpoints":       {s.prepareMCPBootstrapPipelineCheckpoints, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
-		"executePipeline":                    {s.prepareMCPExecutePipeline, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
-		"getProofObservationPolicy":          {s.prepareMCPGetProofObservationPolicy, proofObservationsAvailable},
-		"setProofObservationPolicy":          {s.prepareMCPSetProofObservationPolicy, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
-		"getProofObservation":                {s.prepareMCPGetProofObservation, proofObservationsAvailable},
-		"cancelProofObservation":             {s.prepareMCPCancelProofObservation, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
-		"compileObservedProofReceipt":        {s.prepareMCPCompileObservedProofReceipt, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
+
+		"disconnectOrganizationGitHubAppConnection": {s.prepareMCPDisconnectOrganizationGitHubAppConnection, func() bool { return s.githubAppService != nil && s.admissionService != nil }},
+		"getOrganizationGitHubAppConnection":        {s.prepareMCPGetOrganizationGitHubAppConnection, func() bool { return s.githubAppService != nil }},
+		"getOrganizationGitLabConnection":           {s.prepareMCPGetOrganizationGitLabConnection, func() bool { return s.credentialsService != nil }},
+
+		"getOrganizationRetentionPolicy":    {s.prepareMCPGetOrganizationRetentionPolicy, orgsAvailable},
+		"listOrganizationRetentionRuns":     {s.prepareMCPListOrganizationRetentionRuns, func() bool { return orgsAvailable() && s.retentionService != nil }},
+		"updateOrganizationRetentionPolicy": {s.prepareMCPUpdateOrganizationRetentionPolicy, func() bool { return orgsAvailable() && s.admissionService != nil }},
+		"getOrganization":                   {s.prepareMCPGetOrganization, func() bool { return s.orgService != nil }},
+		"comparePipelineDeployment":         {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},
+		"listPipelineRuns":                  {s.prepareMCPListPipelineRuns, func() bool { return s.pipelinesService != nil }},
+		"listProjects":                      {s.prepareMCPListProjects, func() bool { return s.projectsService != nil }},
+		"previewPipelineDeployment":         {s.prepareMCPPreviewDeployment, func() bool { return s.pipelinesService != nil }},
+		"getPipelineRunProgress":            {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
+		"bootstrapPipelineCheckpoints":      {s.prepareMCPBootstrapPipelineCheckpoints, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
+		"executePipeline":                   {s.prepareMCPExecutePipeline, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
+		"getProofObservationPolicy":         {s.prepareMCPGetProofObservationPolicy, proofObservationsAvailable},
+		"setProofObservationPolicy":         {s.prepareMCPSetProofObservationPolicy, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
+		"getProofObservation":               {s.prepareMCPGetProofObservation, proofObservationsAvailable},
+		"cancelProofObservation":            {s.prepareMCPCancelProofObservation, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
+		"compileObservedProofReceipt":       {s.prepareMCPCompileObservedProofReceipt, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
 		"compileOperationalProofReceipt": {s.prepareMCPCompileOperationalProofReceipt, func() bool {
 			operational, available := s.proofReceiptService.(proofreceiptsvc.DelegatedOperationalService)
 			return available && operational.SupportsDelegatedOperational() && eventsAvailable() && s.admissionService != nil
@@ -584,8 +624,10 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listEnvironments":                 {s.prepareMCPListEnvironments, environmentsAvailable},
 		"listProjectEnvironments":          {s.prepareMCPListProjectEnvironments, environmentsAvailable},
 		"updateEnvironment":                {s.prepareMCPUpdateEnvironment, environmentsWritable},
+		"deleteEnvironment":                {s.prepareMCPDeleteEnvironment, environmentsWritable},
 		"deleteEnvironmentRuntimeVariable": {s.prepareMCPDeleteEnvironmentRuntimeVariable, environmentsWritable},
 		"getEnvironmentRuntimeVariable":    {s.prepareMCPGetEnvironmentRuntimeVariable, environmentsAvailable},
+		"deleteEnvironmentSecret":          {s.prepareMCPDeleteEnvironmentSecret, environmentsWritable},
 		"getEnvironmentSecret":             {s.prepareMCPGetEnvironmentSecret, environmentsAvailable},
 		"listEnvironmentRuntimeVariables":  {s.prepareMCPListEnvironmentRuntimeVariables, environmentsAvailable},
 		"listEnvironmentSecrets":           {s.prepareMCPListEnvironmentSecrets, environmentsAvailable},

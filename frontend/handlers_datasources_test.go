@@ -800,6 +800,68 @@ func TestDatabaseDataSourcePrivateHostPayloads(t *testing.T) {
 	}
 }
 
+func TestFTPDataSourceFormPayloads(t *testing.T) {
+	t.Parallel()
+
+	form := url.Values{
+		"type": {"ftp"}, "name": {"Example FTP"}, "host": {"ftp.example.test"},
+		"ftp_base_path": {"/exports"}, "connect_timeout": {"30"}, "database_allow_private_hosts": {"on"},
+		"username": {"ftp-user"}, "password": {" fixture password "},
+	}
+	withDatasourceFormContext(t, form, func(c fiber.Ctx) {
+		payload, message := buildCreateDataSourcePayloadWithPrivateHosts(c, true)
+		require.Empty(t, message)
+		created, err := payload.AsCreateFTPDataSourceRequest()
+		require.NoError(t, err)
+		require.Equal(t, "ftp.example.test", created.Config.Host)
+		require.Equal(t, 21, created.Config.Port)
+		require.Equal(t, "/exports", *created.Config.BasePath)
+		require.Equal(t, 30, *created.Config.ConnectTimeout)
+		require.True(t, *created.Config.AllowPrivateHosts)
+		require.Equal(t, api.FTPCredentials{Username: "ftp-user", Password: " fixture password "}, created.Credentials)
+
+		testPayload, err := toTestDataSourceConnectionPayload(payload)
+		require.NoError(t, err)
+		draft, err := testPayload.AsTestFTPDataSourceConnectionRequest()
+		require.NoError(t, err)
+		require.Equal(t, created.Config, draft.Config)
+		require.Equal(t, created.Credentials, draft.Credentials)
+
+		update, message := buildUpdateDataSourcePayloadWithPrivateHosts(c, false)
+		require.Empty(t, message)
+		config, err := update.Config.AsFTPConfig()
+		require.NoError(t, err)
+		require.Nil(t, config.AllowPrivateHosts)
+		created.Config.AllowPrivateHosts = nil
+		require.Equal(t, created.Config, config)
+
+		rotation, message := buildUpdateDataSourceCredentialsPayloadForType(c, api.DataSourceTypeFtp, "")
+		require.Empty(t, message)
+		credentials, err := rotation.Credentials.AsFTPCredentials()
+		require.NoError(t, err)
+		require.Equal(t, created.Credentials, credentials)
+
+		retry := dataSourceCreateFormDataFromRequest(c)
+		require.Empty(t, retry.Username)
+		require.Equal(t, "/exports", retry.FTPBasePath)
+	})
+	for _, invalid := range []struct{ field, value, message string }{
+		{"port", "65536", "FTP port"},
+		{"connect_timeout", "301", "FTP connect timeout"},
+		{"password", "", "username and password are required"},
+	} {
+		t.Run(invalid.field, func(t *testing.T) {
+			original := form.Get(invalid.field)
+			form.Set(invalid.field, invalid.value)
+			defer form.Set(invalid.field, original)
+			withDatasourceFormContext(t, form, func(c fiber.Ctx) {
+				_, message := buildCreateDataSourcePayloadWithPrivateHosts(c, false)
+				require.Contains(t, message, invalid.message)
+			})
+		})
+	}
+}
+
 func TestPrivateHostControlsRespectDeploymentPolicy(t *testing.T) {
 	t.Parallel()
 

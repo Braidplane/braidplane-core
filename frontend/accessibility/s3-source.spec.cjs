@@ -118,11 +118,11 @@ test("S3 source and object preview recover with the keyboard", async ({
     await visit(page, `/orgs/${org}/data-sources`);
     await activate(page.getByRole("button", { name: "Add Data Source", exact: true }));
     const create = page.locator("#create-data-source");
-    const type = create.getByRole("combobox", { name: "Type", exact: true });
-    await tabTo(page, type);
-    await page.keyboard.press("s");
-    await page.keyboard.press("3");
-    await expect(type).toHaveValue("s3");
+    const search = create.getByRole("searchbox", { name: "Search connectors" });
+    await tabTo(page, search);
+    await page.keyboard.insertText("s3");
+    await activate(create.getByRole("button", { name: "S3-compatible storage", exact: true }));
+    await expect(create.getByRole("heading", { name: "Set up S3-compatible storage", exact: true })).toBeFocused();
 
     const name = create.getByRole("textbox", { name: "Name", exact: true });
     const endpoint = create.getByRole("textbox", { name: "Endpoint (optional)", exact: true });

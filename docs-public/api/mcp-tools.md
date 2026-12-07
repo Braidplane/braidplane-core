@@ -61,6 +61,51 @@ REST responses
 - `200` Paginated list of alert destinations
 - `400` Bad request
 
+## `create_alert_destination`
+
+Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
+
+OpenAPI operation `createAlertDestination` uses `POST /organizations/{slug}/alert-destinations`.
+
+REST responses
+
+- `201` Alert destination created
+- `400` Invalid alert destination request
+- `401` Authentication is required
+- `403` Insufficient permission for the operation or selected connection
+- `409` Alert destination slug already exists in organization
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "name": "Operations Email",
+    "non_secret_config": {
+      "recipients": [
+        "ops@example.com"
+      ]
+    },
+    "slug": "ops-email",
+    "type": "email"
+  }
+}
+```
+
+## `update_alert_destination`
+
+Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
+
+OpenAPI operation `updateAlertDestination` uses `PUT /organizations/{slug}/alert-destinations/{alert_destination_slug}`.
+
+REST responses
+
+- `200` Alert destination updated
+- `400` Invalid alert destination update
+- `401` Authentication is required
+- `403` Insufficient permission for the operation or selected connection
+- `404` Organization or alert destination not found
+
 ## `get_alert_destination`
 
 Returns one tenant-scoped alert destination without secret material.
@@ -241,6 +286,34 @@ REST responses
 - `409` Connection identity or credential lifecycle conflict
 - `429` Organization credential mutation rate limit exceeded
 - `503` Credential storage or notification provider is unavailable
+
+## `disable_data_source_proof`
+
+Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use get_data_source_proof_configuration to inspect the retained configuration with read permission.
+
+OpenAPI operation `setDataSourceProofConfiguration` uses `PUT /organizations/{slug}/data-sources/{ds_slug}/proof`.
+
+**Not covered:** Enablement and changes to enabled settings require delegated provider repository and webhook authorization
+
+REST responses
+
+- `200` Saved settings
+- `400` Invalid request or stale repository/target configuration
+- `401` Authentication required
+- `403` Required organization or data-source permissions missing
+- `404` Organization, source, or connection not found
+- `409` Configuration changed concurrently; reload and retry
+- `default` Request failed
+
+**MCP structured result**
+
+```json
+{
+  "data_source_slug": "orders-repo",
+  "enabled": false,
+  "publish_checks": false
+}
+```
 
 ## `get_data_source_proof_configuration`
 
@@ -684,6 +757,25 @@ REST responses
 - `401` Unauthorized
 - `403` The authenticated principal cannot list API keys
 
+## `revoke_api_key`
+
+Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.
+
+OpenAPI operation `deleteAPIKey` uses `DELETE /organizations/{slug}/api-keys/{api_key_slug}`.
+
+REST responses
+
+- `204` API key revoked
+- `401` Unauthorized
+- `403` The authenticated principal cannot revoke this API key
+- `404` API key not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `get_api_key`
 
 Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.
@@ -725,6 +817,44 @@ REST responses
   "slug": "editor",
   "updated_at": "2025-10-04T10:30:00Z"
 }
+```
+
+## `archive_role`
+
+Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
+
+OpenAPI operation `deleteRole` uses `DELETE /organizations/{slug}/roles/{role_slug}`.
+
+REST responses
+
+- `204` Role archived
+- `400` The default role is protected and cannot be archived.
+- `401` Authentication is required.
+- `403` Delete permission is required on the selected role.
+- `404` Role not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `revoke_role_grant`
+
+Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.
+
+OpenAPI operation `revokeRoleGrant` uses `DELETE /organizations/{slug}/authorization/grants/{grant_slug}`.
+
+REST responses
+
+- `204` Grant revoked
+- `403` Organization role update permission required
+- `404` Grant unavailable
+
+**MCP structured result**
+
+```json
+{}
 ```
 
 ## `list_role_permission_catalog`
@@ -1324,6 +1454,48 @@ REST responses
 }
 ```
 
+## `delete_environment`
+
+Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
+
+OpenAPI operation `deleteEnvironment` uses `DELETE /organizations/{slug}/environments/{environment_slug}`.
+
+REST responses
+
+- `204` Environment deleted
+- `400` Invalid delete request or protected environment confirmation
+- `401` Missing or invalid authentication
+- `403` Environment deletion is forbidden
+- `404` Organization or environment not found
+- `409` The environment or its secrets changed concurrently. Retry the request.
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `delete_environment_secret`
+
+Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.
+
+OpenAPI operation `deleteEnvironmentSecret` uses `DELETE /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}`.
+
+REST responses
+
+- `204` Environment secret deleted
+- `400` Invalid delete request or protected environment confirmation
+- `401` Missing or invalid authentication
+- `403` The caller cannot delete the selected environment secret
+- `404` Organization, environment, or environment secret not found
+- `409` The environment or its secrets changed concurrently. Retry the request.
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `delete_environment_runtime_variable`
 
 Removes one runtime variable from an organization runtime environment.
@@ -1667,6 +1839,21 @@ REST responses
 }
 ```
 
+## `get_snowflake_onboarding`
+
+Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
+
+OpenAPI operation `getSnowflakeOnboarding` uses `GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding`.
+
+REST responses
+
+- `200` Snowflake onboarding instructions
+- `400` Connection lacks valid onboarding settings or selected objects
+- `401` The credentials do not authorize access to this organization
+- `403` Read permission is required on the selected data source
+- `404` Data source not found or customer workload identity is not enabled for this connection
+- `409` The saved data source changed during inspection. Retry with the updated configuration.
+
 ## `get_environment`
 
 Returns an organization-scoped runtime environment catalog entry.
@@ -1699,6 +1886,25 @@ REST responses
 
 - `200` Environment secret metadata
 - `404` Organization, environment, or environment secret not found
+
+## `disconnect_organization_github_app_connection`
+
+Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
+
+OpenAPI operation `disconnectOrganizationGitHubAppConnection` uses `DELETE /organizations/{slug}/github-app-connection`.
+
+REST responses
+
+- `204` Connection revoked in Braidplane
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization or active GitHub App connection not found
+
+**MCP structured result**
+
+```json
+{}
+```
 
 ## `get_organization_github_app_connection`
 

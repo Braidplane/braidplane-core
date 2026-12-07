@@ -1394,6 +1394,7 @@ paths:
         Enabling requires explicit project, environment, ref and pipeline paths.
         Disabling preserves targets and immutable history without disabling Git operations.
         Check publication is separate from assessment and environment observation policy.
+        The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
       operationId: setDataSourceProofConfiguration
       tags: [proof]
       requestBody:
@@ -1483,6 +1484,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Disconnect the managed GitHub App installation
+      description: Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
       tags: [organizations]
       operationId: disconnectOrganizationGitHubAppConnection
       security:
@@ -1505,7 +1507,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
-          description: Organization not found
+          description: Organization or active GitHub App connection not found
           content:
             application/json:
               schema:
@@ -1738,7 +1740,7 @@ paths:
   /organizations/{slug}/authorization/grants/{grant_slug}:
     delete:
       summary: Revoke an additional role grant
-      description: Requires a session or personal access token with organization-wide role update authority.
+      description: Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.
       operationId: revokeRoleGrant
       tags: [roles]
       parameters:
@@ -2083,7 +2085,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete an environment
-      description: Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects.
+      description: >-
+        Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects.
+        Revokes stored secret credentials for the environment. Protected environments require the
+        environment slug as confirmation.
       tags:
         - environments
       operationId: deleteEnvironment
@@ -2107,8 +2112,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Environment deletion is forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or environment not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The environment or its secrets changed concurrently. Retry the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /organizations/{slug}/projects:
     post:
       summary: Create a project
@@ -3014,9 +3041,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The environment or its secrets changed concurrently. Retry the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete an environment secret
-      description: Removes one environment secret metadata row and revokes its encrypted credential payload.
+      description: >-
+        Removes one environment secret metadata row and revokes its encrypted credential payload.
+        A protected environment requires confirmation using the exact environment slug.
       tags:
         - environments
       operationId: deleteEnvironmentSecret
@@ -3034,8 +3069,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller cannot delete the selected environment secret
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, environment, or environment secret not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The environment or its secrets changed concurrently. Retry the request.
           content:
             application/json:
               schema:
@@ -4035,7 +4088,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Archive a role
-      description: Archives a custom role from the organization. Normal role list, get, update, assignment, and authorization paths treat archived roles as unavailable until restored.
+      description: >-
+        Archives a custom role with a required audit record. Delegated users and machines need write consent
+        and delete permission on the selected role. The default role is protected. Archived roles are unavailable
+        for normal role reads, updates, assignments, and authorization until restored.
       tags:
         - roles
       operationId: deleteRole
@@ -4045,6 +4101,24 @@ paths:
       responses:
         '204':
           description: Role archived
+        '400':
+          description: The default role is protected and cannot be archived.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Delete permission is required on the selected role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Role not found
           content:
@@ -4227,7 +4301,9 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Revoke an API key
-      description: Revokes the API key so its bearer token can no longer authenticate. A management-enabled API key may revoke only keys with its own role.
+      description: >-
+        Revokes the selected API key and ends authentication using that key.
+        Native and delegated machines need key management enabled and may revoke only a key with their current role.
       tags:
         - api-keys
       operationId: deleteAPIKey
@@ -4566,7 +4642,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding:
     get:
       summary: Get Snowflake workload identity onboarding
-      description: Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.
+      description: Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
       tags: [data-sources]
       operationId: getSnowflakeOnboarding
       parameters:
@@ -4585,8 +4661,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: The credentials do not authorize access to this organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Read permission is required on the selected data source
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Data source not found or customer workload identity is not enabled for this connection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The saved data source changed during inspection. Retry with the updated configuration.
           content:
             application/json:
               schema:
@@ -9917,7 +10011,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       summary: Create an alert destination
-      description: Creates an alert destination from non-secret destination configuration.
+      description: Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
       tags:
         - notifications
       operationId: createAlertDestination
@@ -9945,6 +10039,18 @@ paths:
                 $ref: '#/components/schemas/AlertDestination'
         '400':
           description: Invalid alert destination request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the operation or selected connection
           content:
             application/json:
               schema:
@@ -9981,7 +10087,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Update an alert destination
-      description: Replaces mutable alert destination fields. Secret material remains outside this resource.
+      description: Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
       tags:
         - notifications
       operationId: updateAlertDestination
@@ -10003,6 +10109,18 @@ paths:
                 $ref: '#/components/schemas/AlertDestination'
         '400':
           description: Invalid alert destination update
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the operation or selected connection
           content:
             application/json:
               schema:
@@ -19589,6 +19707,20 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/ProofAssessmentTarget'
+    ProofDisableMCPReceipt:
+      type: object
+      description: Identifies the source whose Proof controls were disabled.
+      additionalProperties: false
+      required: [data_source_slug, enabled, publish_checks]
+      properties:
+        data_source_slug:
+          $ref: '#/components/schemas/Slug'
+        enabled:
+          type: boolean
+          enum: [false]
+        publish_checks:
+          type: boolean
+          enum: [false]
     DataSourceProofConfiguration:
       type: object
       required: [data_source_slug, name, provider, repository_id, enabled, publish_checks, webhook_setup_required, status, targets, available_targets]
