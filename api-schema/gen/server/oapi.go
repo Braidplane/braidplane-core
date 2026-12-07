@@ -10045,6 +10045,12 @@ type DataSourceConfig struct {
 	union json.RawMessage
 }
 
+// DataSourceConnectionTestReview defines model for DataSourceConnectionTestReview.
+type DataSourceConnectionTestReview struct {
+	// ReviewUrl First-party browser URL that requires its own signed-in session.
+	ReviewUrl string `json:"review_url"`
+}
+
 // DataSourceCredentials defines model for DataSourceCredentials.
 type DataSourceCredentials struct {
 	union json.RawMessage
@@ -30679,6 +30685,9 @@ type ServerInterface interface {
 	// GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding)
 	GetSnowflakeOnboarding(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	// PrepareStoredDataSourceConnectionTest Prepare a stored data source connection test
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/test-connection)
+	PrepareStoredDataSourceConnectionTest(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
 	// TestStoredDataSourceConnection Test stored data source connection
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/test-connection)
 	TestStoredDataSourceConnection(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
@@ -34969,6 +34978,43 @@ func (siw *ServerInterfaceWrapper) GetSnowflakeOnboarding(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.GetSnowflakeOnboarding(c, slug, dsSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// PrepareStoredDataSourceConnectionTest operation middleware
+func (siw *ServerInterfaceWrapper) PrepareStoredDataSourceConnectionTest(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "ds_slug" -------------
+	var dsSlug DataSourceSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ds_slug", c.Params("ds_slug"), &dsSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PrepareStoredDataSourceConnectionTest(c, slug, dsSlug)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -43801,6 +43847,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/snowflake-onboarding", wrapper.GetSnowflakeOnboarding)
 
+	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/test-connection", wrapper.PrepareStoredDataSourceConnectionTest)
+
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/test-connection", wrapper.TestStoredDataSourceConnection)
 
 	router.Get(options.BaseURL+"/organizations/:slug/environments", wrapper.ListEnvironments)
@@ -47674,6 +47722,69 @@ type GetSnowflakeOnboarding404JSONResponse ErrorResponse
 func (response GetSnowflakeOnboarding404JSONResponse) VisitGetSnowflakeOnboardingResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareStoredDataSourceConnectionTestRequestObject struct {
+	Slug   SlugParam           `json:"slug"`
+	DsSlug DataSourceSlugParam `json:"ds_slug"`
+}
+
+type PrepareStoredDataSourceConnectionTestResponseObject interface {
+	VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error
+}
+
+type PrepareStoredDataSourceConnectionTest200JSONResponse DataSourceConnectionTestReview
+
+func (response PrepareStoredDataSourceConnectionTest200JSONResponse) VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareStoredDataSourceConnectionTest400JSONResponse ErrorResponse
+
+func (response PrepareStoredDataSourceConnectionTest400JSONResponse) VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareStoredDataSourceConnectionTest401JSONResponse ErrorResponse
+
+func (response PrepareStoredDataSourceConnectionTest401JSONResponse) VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareStoredDataSourceConnectionTest403JSONResponse ErrorResponse
+
+func (response PrepareStoredDataSourceConnectionTest403JSONResponse) VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareStoredDataSourceConnectionTest404JSONResponse ErrorResponse
+
+func (response PrepareStoredDataSourceConnectionTest404JSONResponse) VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareStoredDataSourceConnectionTest503JSONResponse ErrorResponse
+
+func (response PrepareStoredDataSourceConnectionTest503JSONResponse) VisitPrepareStoredDataSourceConnectionTestResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }
@@ -56309,6 +56420,9 @@ type StrictServerInterface interface {
 	// GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding)
 	GetSnowflakeOnboarding(ctx context.Context, request GetSnowflakeOnboardingRequestObject) (GetSnowflakeOnboardingResponseObject, error)
+	// PrepareStoredDataSourceConnectionTest Prepare a stored data source connection test
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/test-connection)
+	PrepareStoredDataSourceConnectionTest(ctx context.Context, request PrepareStoredDataSourceConnectionTestRequestObject) (PrepareStoredDataSourceConnectionTestResponseObject, error)
 	// TestStoredDataSourceConnection Test stored data source connection
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/test-connection)
 	TestStoredDataSourceConnection(ctx context.Context, request TestStoredDataSourceConnectionRequestObject) (TestStoredDataSourceConnectionResponseObject, error)
@@ -59676,6 +59790,34 @@ func (sh *strictHandler) GetSnowflakeOnboarding(ctx fiber.Ctx, slug SlugParam, d
 		return err
 	} else if validResponse, ok := response.(GetSnowflakeOnboardingResponseObject); ok {
 		if err := validResponse.VisitGetSnowflakeOnboardingResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PrepareStoredDataSourceConnectionTest operation middleware
+func (sh *strictHandler) PrepareStoredDataSourceConnectionTest(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
+	var request PrepareStoredDataSourceConnectionTestRequestObject
+
+	request.Slug = slug
+	request.DsSlug = dsSlug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PrepareStoredDataSourceConnectionTest(ctx.Context(), request.(PrepareStoredDataSourceConnectionTestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrepareStoredDataSourceConnectionTest")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PrepareStoredDataSourceConnectionTestResponseObject); ok {
+		if err := validResponse.VisitPrepareStoredDataSourceConnectionTestResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

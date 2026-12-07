@@ -1376,6 +1376,21 @@ REST responses
 - `403` Data source access or delegated consent denied
 - `404` Data source not found
 
+## `prepare_stored_data_source_connection_test`
+
+Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+
+OpenAPI operation `prepareStoredDataSourceConnectionTest` uses `GET /organizations/{slug}/data-sources/{ds_slug}/test-connection`.
+
+REST responses
+
+- `200` Safe review link for the selected data source
+- `400` Invalid data source or unavailable connector method
+- `401` Authentication required
+- `403` Forbidden
+- `404` Data source not found
+- `503` The installation cannot provide first-party connection test review
+
 ## `get_data_source`
 
 Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. If the current grant lacks getCachedDataSourceSchemaPage, authorize a new user grant or register a new machine client with that operation. Token refresh preserves the approved operations. Responses for sessions, PATs, and API keys may include stored diagnostics.

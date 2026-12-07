@@ -140,6 +140,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create projects and enable their default environment"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "prepareStoredDataSourceConnectionTest":
+			operation = "Open browser review for testing an authorized saved connection"
 		case "introspectDataSourceSchema":
 			operation = "View a data source's cached schema"
 		case "getCachedDataSourceSchemaPage":

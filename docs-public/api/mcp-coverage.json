@@ -205,6 +205,24 @@
       }
     },
     {
+      "id": "UI GET /orgs/:slug/data-sources/:dsSlug/test-connection/review",
+      "status": "workflow_stage",
+      "workflow": "Stored data source connection test",
+      "effects": "confirms the selected saved connection",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify exact update permission without provider contact",
+      "policy": {
+        "method": "GET",
+        "path": "/orgs/:slug/data-sources/:dsSlug/test-connection/review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: review the exact saved connection"
+      }
+    },
+    {
       "id": "UI GET /verify-email",
       "status": "workflow_stage",
       "workflow": "Core sign-in",
@@ -404,6 +422,24 @@
           "session"
         ],
         "conditions": "local: select a returned membership in the current session"
+      }
+    },
+    {
+      "id": "UI POST /orgs/:slug/data-sources/:dsSlug/test-connection/review",
+      "status": "workflow_stage",
+      "workflow": "Stored data source connection test",
+      "effects": "tests the authorized connection and shows a safe result",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify session and CSRF without exposing provider diagnostics",
+      "policy": {
+        "method": "POST",
+        "path": "/orgs/:slug/data-sources/:dsSlug/test-connection/review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: show a safe result for the confirmed test"
       }
     },
     {
@@ -5177,6 +5213,32 @@
       }
     },
     {
+      "id": "prepareStoredDataSourceConnectionTest",
+      "status": "tool",
+      "effects": "opens browser review to test the selected saved connection",
+      "acceptance": "exact source update, no provider contact before independent browser confirmation",
+      "tool": "prepare_stored_data_source_connection_test",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/test-connection",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "datasources:update"
+        ],
+        "selectors": [
+          "datasources:update=datasources"
+        ],
+        "conditions": "Returns a first-party review link without resolving credentials or contacting the provider"
+      }
+    },
+    {
       "id": "previewODCSRevisionImpact",
       "status": "tool",
       "effects": "compares retained revisions and their persisted pipeline consumers",
@@ -6173,9 +6235,11 @@
     },
     {
       "id": "testStoredDataSourceConnection",
-      "status": "pending_policy",
-      "effects": "provider contact",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Stored data source connection test",
+      "effects": "tests the saved connection and records its outcome",
+      "sensitiveChannel": "prepare_stored_data_source_connection_test opens Core review",
+      "acceptance": "Verify exact native authority and deny delegated provider contact",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/test-connection",
@@ -6190,7 +6254,8 @@
         ],
         "selectors": [
           "datasources:update=datasources"
-        ]
+        ],
+        "conditions": "The independently authorized native caller tests the selected stored connection"
       }
     },
     {
@@ -47369,6 +47434,116 @@
           {
             "status": "404",
             "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_stored_data_source_connection_test",
+      "operation": "prepareStoredDataSourceConnectionTest",
+      "successStatus": "200",
+      "effect": "opens browser review to test the selected saved connection",
+      "acceptance": "exact source update, no provider contact before independent browser confirmation",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/test-connection",
+        "description": "Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "review_url": {
+              "description": "First-party browser URL that requires its own signed-in session.",
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "review_url"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Safe review link for the selected data source",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid data source or unavailable connector method",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "The installation cannot provide first-party connection test review",
             "mediaTypes": [
               "application/json"
             ]
