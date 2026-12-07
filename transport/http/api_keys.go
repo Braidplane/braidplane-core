@@ -103,7 +103,7 @@ func (s *server) ListAPIKeys(
 }
 
 func (s *server) listAPIKeyMetadata(ctx context.Context, org slug.Slug, nativeRole *slug.Slug, params api.ListAPIKeysParams) (api.APIKeyListResponse, error) {
-	role, err := apiKeyMetadataRole(ctx, nativeRole)
+	role, err := apiKeyRoleForOperation(ctx, nativeRole)
 	if err != nil {
 		return api.APIKeyListResponse{}, err
 	}
@@ -188,7 +188,7 @@ func (s *server) GetAPIKey(
 }
 
 func (s *server) getAPIKeyMetadata(ctx context.Context, org, keySlug slug.Slug, nativeRole *slug.Slug) (api.APIKey, error) {
-	role, err := apiKeyMetadataRole(ctx, nativeRole)
+	role, err := apiKeyRoleForOperation(ctx, nativeRole)
 	if err != nil {
 		return api.APIKey{}, err
 	}
@@ -202,7 +202,7 @@ func (s *server) getAPIKeyMetadata(ctx context.Context, org, keySlug slug.Slug, 
 	return apiKeyToHTTP(*key), nil
 }
 
-func apiKeyMetadataRole(ctx context.Context, nativeRole *slug.Slug) (*slug.Slug, error) {
+func apiKeyRoleForOperation(ctx context.Context, nativeRole *slug.Slug) (*slug.Slug, error) {
 	if authorization.DelegatedSource(ctx) != authorization.SourceDelegatedMachine {
 		return nativeRole, nil
 	}
@@ -271,21 +271,25 @@ func (s *server) DeleteAPIKey(
 	if err := s.canOrgAPIKeyManager(c, orgSlug, model.Delete); err != nil {
 		return err
 	}
-	if err := s.canManageAPIKeyTarget(c, orgSlug, apiKeySlug, model.Delete); err != nil {
-		return err
+	if authorization.DelegatedSource(c.Context()) == "" {
+		if err := s.canManageAPIKeyTarget(c, orgSlug, apiKeySlug, model.Delete); err != nil {
+			return err
+		}
 	}
 
-	if err := s.apiKeysService.RevokeAPIKey(
-		c.Context(),
-		orgSlug,
-		apiKeySlug,
-		s.eventActor(c),
-		apiKeyMutationRole(c),
-	); err != nil {
+	if err := s.revokeAPIKey(c.Context(), orgSlug, apiKeySlug, apiKeyMutationRole(c)); err != nil {
 		return mapAPIKeyMutationError(err, model.Delete)
 	}
 
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (s *server) revokeAPIKey(ctx context.Context, org, key slug.Slug, nativeRole *slug.Slug) error {
+	role, err := apiKeyRoleForOperation(ctx, nativeRole)
+	if err != nil {
+		return err
+	}
+	return s.apiKeysService.RevokeAPIKey(ctx, org, key, reqctx.AuditActor(ctx), role)
 }
 
 // DeleteRevokedAPIKey permanently deletes revoked API key metadata for an organization.

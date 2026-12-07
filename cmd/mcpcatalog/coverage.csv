@@ -69,7 +69,7 @@ createSession,workflow_stage,Core account setup,product state change,first-party
 createUser,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 declineMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 declineMyMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-deleteAPIKey,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+deleteAPIKey,tool,,revokes the selected API key without deleting metadata,,
 deleteAlertDestination,tool,,,,
 deleteAlertPolicy,tool,,,,
 deleteDataSource,tool,,,,exact data source scope write consent and audit actor parity

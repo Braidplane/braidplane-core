@@ -684,6 +684,25 @@ REST responses
 - `401` Unauthorized
 - `403` The authenticated principal cannot list API keys
 
+## `revoke_api_key`
+
+Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.
+
+OpenAPI operation `deleteAPIKey` uses `DELETE /organizations/{slug}/api-keys/{api_key_slug}`.
+
+REST responses
+
+- `204` API key revoked
+- `401` Unauthorized
+- `403` The authenticated principal cannot revoke this API key
+- `404` API key not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `get_api_key`
 
 Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.

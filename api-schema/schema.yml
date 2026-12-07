@@ -4248,7 +4248,9 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Revoke an API key
-      description: Revokes the API key so its bearer token can no longer authenticate. A management-enabled API key may revoke only keys with its own role.
+      description: >-
+        Revokes the selected API key and ends authentication using that key.
+        Native and delegated machines need key management enabled and may revoke only a key with their current role.
       tags:
         - api-keys
       operationId: deleteAPIKey

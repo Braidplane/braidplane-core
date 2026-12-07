@@ -329,7 +329,7 @@ func (s *server) canOrgAPIKeyManager(
 	orgSlug slug.Slug,
 	action model.Action,
 ) error {
-	if action == model.Read && authorization.DelegatedSource(c.Context()) != "" {
+	if (action == model.Read || action == model.Delete) && authorization.DelegatedSource(c.Context()) != "" {
 		return s.canOrg(c, orgSlug, action, model.ResourceAPIKeys)
 	}
 	if principal, ok := reqctx.GetAPIKeyPrincipal(c); ok {
@@ -491,9 +491,7 @@ func (s *server) authorizeRequest(ctx context.Context, input authorization.Input
 	if input.UserSlug == "" && input.APIKeySlug == "" {
 		return nil, apierror.Unauthorized()
 	}
-	if input.Source == authorization.SourceDelegatedMachine && input.Resource == model.ResourceAPIKeys && input.Action == model.Read {
-		ctx = authorization.WithDelegatedAPIKeyRoleDecision(ctx)
-	}
+	ctx = authorization.WithDelegatedAPIKeyRoleDecision(ctx, input)
 	ctx, can, err := s.checkOperation(ctx, input)
 	if err != nil {
 		slog.LogAttrs(
