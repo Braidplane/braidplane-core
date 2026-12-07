@@ -439,7 +439,7 @@ func mcpToolArguments(schema *jsonschema.Schema, raw json.RawMessage, operation 
 		return nil, xerror.ValidationFailed().Detail("arguments do not match the tool schema")
 	}
 	switch operation {
-	case "createQuery", "updateQuery", "compilePipelineVersion", "savePipelineDraft", "compileOperationalProofReceipt", "setProofObservationPolicy":
+	case "createQuery", "updateQuery", "compilePipelineVersion", "savePipelineDraft", "compileOperationalProofReceipt", "setProofObservationPolicy", "verifyGoogleWorkspaceFiles":
 		var err error
 		value, err = normalizeMCPIntegers(schema, value, operation == "savePipelineDraft")
 		if err != nil {

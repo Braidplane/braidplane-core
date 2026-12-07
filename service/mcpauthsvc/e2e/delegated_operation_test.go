@@ -2300,6 +2300,9 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		})
 	})
+	t.Run("Workspace file tools reuse REST authority at every provider request", func(t *testing.T) {
+		checkWorkspaceDiscovery(t, db, sourceStack, providerFixtures, schemaJobs, server, tokens, resource, nativeKey, issueBrowserToken, request)
+	})
 	t.Run("isolated Workspace schema authority", func(t *testing.T) {
 		checkDelegatedWorkspaceSchema(t, db, sourceStack, providerFixtures, schemaJobs, request, func(t *testing.T, machineActor bool) string {
 			if machineActor {

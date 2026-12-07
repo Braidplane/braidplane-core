@@ -182,6 +182,14 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View a data source's cached schema"
 		case "getCachedDataSourceSchemaPage":
 			operation = "View a large cached data source schema in pages"
+		case "listGoogleWorkspaceFiles":
+			operation = "List selected Google Workspace file metadata"
+		case "getGoogleWorkspaceFile":
+			operation = "View metadata for a selected Google Workspace file"
+		case "getGoogleWorkspaceWorksheets":
+			operation = "List worksheet metadata for a selected Google spreadsheet"
+		case "verifyGoogleWorkspaceFiles":
+			operation = "Verify selected Google Workspace files using the saved source"
 		case "refreshDataSourceSchema":
 			operation = "Refresh a data source's cached schema from the provider"
 		case "executeQuery":

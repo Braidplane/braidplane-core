@@ -1609,6 +1609,65 @@ REST responses
 }
 ```
 
+## `list_google_workspace_files`
+
+One bounded page of authorized file metadata, including My Drive and shared drives. No file contents or credentials are returned. Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
+
+OpenAPI operation `listGoogleWorkspaceFiles` uses `GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files`.
+
+REST responses
+
+- `200` One page of files
+- `400` Invalid input or data source type
+- `401` Authentication required
+- `403` Missing data source permission
+- `404` Data source not found
+- `503` Google Workspace provider or discovery is unavailable
+
+## `get_google_workspace_file`
+
+Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
+
+OpenAPI operation `getGoogleWorkspaceFile` uses `GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/{file_id}`.
+
+REST responses
+
+- `200` Target metadata
+- `401` Authentication required
+- `403` Permission denied
+- `404` Target not accessible
+- `503` Provider unavailable
+
+## `get_google_workspace_worksheets`
+
+Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
+
+OpenAPI operation `getGoogleWorkspaceWorksheets` uses `GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/spreadsheets/{file_id}/worksheets`.
+
+REST responses
+
+- `200` Target metadata
+- `401` Authentication required
+- `403` Permission denied
+- `404` Target not accessible
+- `503` Provider unavailable
+
+## `verify_google_workspace_files`
+
+Verify file access with the connected account grant and expected source revision without changing the source target. Delegated callers need datasources:update on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
+
+OpenAPI operation `verifyGoogleWorkspaceFiles` uses `POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/verify`.
+
+REST responses
+
+- `200` Verified file metadata
+- `400` Invalid selection
+- `401` Authentication required
+- `403` Permission or Google account mismatch
+- `404` Data source not found
+- `409` Source revision changed; reload before selecting
+- `503` Workspace or provider verification unavailable
+
 ## `refresh_data_source_schema`
 
 Queues a live connector schema refresh for the selected data source. Requires update permission on that source. Delegated users also need change consent. A registered machine needs an active grant for this operation. The worker rechecks the originating grant and access credential before contacting the provider and publishing the cache. An import already in progress is returned without adding another job. Reads remain cache-only and require read permission. Use get_data_source to check import status and get_cached_data_source_schema or get_cached_data_source_schema_page to read the cached data.

@@ -31167,14 +31167,14 @@ type ClientInterface interface {
 
 	// ListGoogleWorkspaceFiles Discover grant-accessible Google files
 	//
-	// One bounded page of authorized file metadata, including My Drive and shared drives. No file contents or credentials are returned.
+	// One bounded page of authorized file metadata, including My Drive and shared drives. No file contents or credentials are returned. Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files (the `ListGoogleWorkspaceFiles` operationId).
 	ListGoogleWorkspaceFiles(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *ListGoogleWorkspaceFilesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// VerifyGoogleWorkspaceFilesWithBody Verify Google file access
 	//
-	// Verify file access with the connected account grant and expected source revision without changing the source target.
+	// Verify file access with the connected account grant and expected source revision without changing the source target. Delegated callers need datasources:update on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31183,7 +31183,7 @@ type ClientInterface interface {
 
 	// VerifyGoogleWorkspaceFiles Verify Google file access
 	//
-	// Verify file access with the connected account grant and expected source revision without changing the source target.
+	// Verify file access with the connected account grant and expected source revision without changing the source target. Delegated callers need datasources:update on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -31191,6 +31191,8 @@ type ClientInterface interface {
 	VerifyGoogleWorkspaceFiles(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body VerifyGoogleWorkspaceFilesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetGoogleWorkspaceFile Read target metadata without contents
+	//
+	// Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/{file_id} (the `GetGoogleWorkspaceFile` operationId).
 	GetGoogleWorkspaceFile(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, fileId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31203,6 +31205,8 @@ type ClientInterface interface {
 	GetGoogleWorkspacePicker(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetGoogleWorkspaceWorksheets Read target metadata without contents
+	//
+	// Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/spreadsheets/{file_id}/worksheets (the `GetGoogleWorkspaceWorksheets` operationId).
 	GetGoogleWorkspaceWorksheets(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, fileId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34827,7 +34831,7 @@ func (c *Client) AttachDataSourceOrganizationGitLabConnection(ctx context.Contex
 
 // ListGoogleWorkspaceFiles Discover grant-accessible Google files
 //
-// One bounded page of authorized file metadata, including My Drive and shared drives. No file contents or credentials are returned.
+// One bounded page of authorized file metadata, including My Drive and shared drives. No file contents or credentials are returned. Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files (the `ListGoogleWorkspaceFiles` operationId).
 func (c *Client) ListGoogleWorkspaceFiles(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *ListGoogleWorkspaceFilesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -34844,7 +34848,7 @@ func (c *Client) ListGoogleWorkspaceFiles(ctx context.Context, slug SlugParam, d
 
 // VerifyGoogleWorkspaceFilesWithBody Verify Google file access
 //
-// Verify file access with the connected account grant and expected source revision without changing the source target.
+// Verify file access with the connected account grant and expected source revision without changing the source target. Delegated callers need datasources:update on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34863,7 +34867,7 @@ func (c *Client) VerifyGoogleWorkspaceFilesWithBody(ctx context.Context, slug Sl
 
 // VerifyGoogleWorkspaceFiles Verify Google file access
 //
-// Verify file access with the connected account grant and expected source revision without changing the source target.
+// Verify file access with the connected account grant and expected source revision without changing the source target. Delegated callers need datasources:update on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -34881,6 +34885,8 @@ func (c *Client) VerifyGoogleWorkspaceFiles(ctx context.Context, slug SlugParam,
 }
 
 // GetGoogleWorkspaceFile Read target metadata without contents
+//
+// Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/{file_id} (the `GetGoogleWorkspaceFile` operationId).
 func (c *Client) GetGoogleWorkspaceFile(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, fileId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -34913,6 +34919,8 @@ func (c *Client) GetGoogleWorkspacePicker(ctx context.Context, slug SlugParam, d
 }
 
 // GetGoogleWorkspaceWorksheets Read target metadata without contents
+//
+// Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/spreadsheets/{file_id}/worksheets (the `GetGoogleWorkspaceWorksheets` operationId).
 func (c *Client) GetGoogleWorkspaceWorksheets(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, fileId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56881,7 +56889,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListGoogleWorkspaceFilesWithResponse Discover grant-accessible Google files
 	//
-	// One bounded page of authorized file metadata, including My Drive and shared drives. No file contents or credentials are returned.
+	// One bounded page of authorized file metadata, including My Drive and shared drives. No file contents or credentials are returned. Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56890,7 +56898,7 @@ type ClientWithResponsesInterface interface {
 
 	// VerifyGoogleWorkspaceFilesWithBodyWithResponse Verify Google file access
 	//
-	// Verify file access with the connected account grant and expected source revision without changing the source target.
+	// Verify file access with the connected account grant and expected source revision without changing the source target. Delegated callers need datasources:update on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56899,7 +56907,7 @@ type ClientWithResponsesInterface interface {
 
 	// VerifyGoogleWorkspaceFilesWithResponse Verify Google file access
 	//
-	// Verify file access with the connected account grant and expected source revision without changing the source target.
+	// Verify file access with the connected account grant and expected source revision without changing the source target. Delegated callers need datasources:update on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56907,6 +56915,8 @@ type ClientWithResponsesInterface interface {
 	VerifyGoogleWorkspaceFilesWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body VerifyGoogleWorkspaceFilesJSONRequestBody, reqEditors ...RequestEditorFn) (*VerifyGoogleWorkspaceFilesResponse, error)
 
 	// GetGoogleWorkspaceFileWithResponse Read target metadata without contents
+	//
+	// Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56923,6 +56933,8 @@ type ClientWithResponsesInterface interface {
 	GetGoogleWorkspacePickerWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*GetGoogleWorkspacePickerResponse, error)
 
 	// GetGoogleWorkspaceWorksheetsWithResponse Read target metadata without contents
+	//
+	// Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -62468,6 +62480,8 @@ type ListGoogleWorkspaceFilesResponse struct {
 	JSON200 *GoogleWorkspaceFileDiscovery
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -62484,6 +62498,11 @@ func (r ListGoogleWorkspaceFilesResponse) GetJSON200() *GoogleWorkspaceFileDisco
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListGoogleWorkspaceFilesResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListGoogleWorkspaceFilesResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -62618,6 +62637,8 @@ type GetGoogleWorkspaceFileResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *GoogleWorkspaceFile
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -62629,6 +62650,11 @@ type GetGoogleWorkspaceFileResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetGoogleWorkspaceFileResponse) GetJSON200() *GoogleWorkspaceFile {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetGoogleWorkspaceFileResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -62756,6 +62782,8 @@ type GetGoogleWorkspaceWorksheetsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *GoogleWorkspaceSchemaResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -62767,6 +62795,11 @@ type GetGoogleWorkspaceWorksheetsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetGoogleWorkspaceWorksheetsResponse) GetJSON200() *GoogleWorkspaceSchemaResponse {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetGoogleWorkspaceWorksheetsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -76664,7 +76697,7 @@ func (c *ClientWithResponses) AttachDataSourceOrganizationGitLabConnectionWithRe
 
 // ListGoogleWorkspaceFilesWithResponse Discover grant-accessible Google files
 //
-// One bounded page of authorized file metadata, including My Drive and shared drives. No file contents or credentials are returned.
+// One bounded page of authorized file metadata, including My Drive and shared drives. No file contents or credentials are returned. Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76679,7 +76712,7 @@ func (c *ClientWithResponses) ListGoogleWorkspaceFilesWithResponse(ctx context.C
 
 // VerifyGoogleWorkspaceFilesWithBodyWithResponse Verify Google file access
 //
-// Verify file access with the connected account grant and expected source revision without changing the source target.
+// Verify file access with the connected account grant and expected source revision without changing the source target. Delegated callers need datasources:update on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76694,7 +76727,7 @@ func (c *ClientWithResponses) VerifyGoogleWorkspaceFilesWithBodyWithResponse(ctx
 
 // VerifyGoogleWorkspaceFilesWithResponse Verify Google file access
 //
-// Verify file access with the connected account grant and expected source revision without changing the source target.
+// Verify file access with the connected account grant and expected source revision without changing the source target. Delegated callers need datasources:update on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76708,6 +76741,8 @@ func (c *ClientWithResponses) VerifyGoogleWorkspaceFilesWithResponse(ctx context
 }
 
 // GetGoogleWorkspaceFileWithResponse Read target metadata without contents
+//
+// Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76736,6 +76771,8 @@ func (c *ClientWithResponses) GetGoogleWorkspacePickerWithResponse(ctx context.C
 }
 
 // GetGoogleWorkspaceWorksheetsWithResponse Read target metadata without contents
+//
+// Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -83036,6 +83073,13 @@ func ParseListGoogleWorkspaceFilesResponse(rsp *http.Response) (*ListGoogleWorks
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -83151,6 +83195,13 @@ func ParseGetGoogleWorkspaceFileResponse(rsp *http.Response) (*GetGoogleWorkspac
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -83258,6 +83309,13 @@ func ParseGetGoogleWorkspaceWorksheetsResponse(rsp *http.Response) (*GetGoogleWo
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse

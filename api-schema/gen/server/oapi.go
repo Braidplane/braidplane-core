@@ -46476,6 +46476,15 @@ func (response ListGoogleWorkspaceFiles400JSONResponse) VisitListGoogleWorkspace
 	return ctx.JSON(&response)
 }
 
+type ListGoogleWorkspaceFiles401JSONResponse ErrorResponse
+
+func (response ListGoogleWorkspaceFiles401JSONResponse) VisitListGoogleWorkspaceFilesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type ListGoogleWorkspaceFiles403JSONResponse ErrorResponse
 
 func (response ListGoogleWorkspaceFiles403JSONResponse) VisitListGoogleWorkspaceFilesResponse(ctx fiber.Ctx) error {
@@ -46595,6 +46604,15 @@ func (response GetGoogleWorkspaceFile200JSONResponse) VisitGetGoogleWorkspaceFil
 	return ctx.JSON(&response)
 }
 
+type GetGoogleWorkspaceFile401JSONResponse ErrorResponse
+
+func (response GetGoogleWorkspaceFile401JSONResponse) VisitGetGoogleWorkspaceFileResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type GetGoogleWorkspaceFile403JSONResponse ErrorResponse
 
 func (response GetGoogleWorkspaceFile403JSONResponse) VisitGetGoogleWorkspaceFileResponse(ctx fiber.Ctx) error {
@@ -46700,6 +46718,15 @@ type GetGoogleWorkspaceWorksheets200JSONResponse GoogleWorkspaceSchemaResponse
 func (response GetGoogleWorkspaceWorksheets200JSONResponse) VisitGetGoogleWorkspaceWorksheetsResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetGoogleWorkspaceWorksheets401JSONResponse ErrorResponse
+
+func (response GetGoogleWorkspaceWorksheets401JSONResponse) VisitGetGoogleWorkspaceWorksheetsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
 
 	return ctx.JSON(&response)
 }

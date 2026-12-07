@@ -44233,6 +44233,8 @@ type ListGoogleWorkspaceFilesResponse struct {
 	JSON200 *GoogleWorkspaceFileDiscovery
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -44249,6 +44251,11 @@ func (r ListGoogleWorkspaceFilesResponse) GetJSON200() *GoogleWorkspaceFileDisco
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ListGoogleWorkspaceFilesResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListGoogleWorkspaceFilesResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -44383,6 +44390,8 @@ type GetGoogleWorkspaceFileResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *GoogleWorkspaceFile
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -44394,6 +44403,11 @@ type GetGoogleWorkspaceFileResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetGoogleWorkspaceFileResponse) GetJSON200() *GoogleWorkspaceFile {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetGoogleWorkspaceFileResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -44445,6 +44459,8 @@ type GetGoogleWorkspaceWorksheetsResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *GoogleWorkspaceSchemaResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -44456,6 +44472,11 @@ type GetGoogleWorkspaceWorksheetsResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetGoogleWorkspaceWorksheetsResponse) GetJSON200() *GoogleWorkspaceSchemaResponse {
 	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetGoogleWorkspaceWorksheetsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -59282,6 +59303,13 @@ func ParseListGoogleWorkspaceFilesResponse(rsp *http.Response) (*ListGoogleWorks
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -59397,6 +59425,13 @@ func ParseGetGoogleWorkspaceFileResponse(rsp *http.Response) (*GetGoogleWorkspac
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -59443,6 +59478,13 @@ func ParseGetGoogleWorkspaceWorksheetsResponse(rsp *http.Response) (*GetGoogleWo
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
