@@ -241,6 +241,24 @@
       }
     },
     {
+      "id": "UI GET /orgs/:slug/projects/:projectSlug/environments/:environmentSlug/pipeline-triggers/:triggerSlug/webhook-secret/rotate",
+      "status": "workflow_stage",
+      "workflow": "Webhook secret rotation",
+      "effects": "review the authorized trigger and deployed pipeline without issuing a secret",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify session and exact authorization without rotation",
+      "policy": {
+        "method": "GET",
+        "path": "/orgs/:slug/projects/:projectSlug/environments/:environmentSlug/pipeline-triggers/:triggerSlug/webhook-secret/rotate",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: render the exact rotation review"
+      }
+    },
+    {
       "id": "UI GET /verify-email",
       "status": "workflow_stage",
       "workflow": "Core sign-in",
@@ -494,6 +512,24 @@
           "workspace"
         ],
         "conditions": "local: submit the exact secret write"
+      }
+    },
+    {
+      "id": "UI POST /orgs/:slug/projects/:projectSlug/environments/:environmentSlug/pipeline-triggers/:triggerSlug/webhook-secret/rotate",
+      "status": "workflow_stage",
+      "workflow": "Webhook secret rotation",
+      "effects": "confirm the reviewed trigger and issue the replacement key once",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify CSRF and reject stale reviews without issuing a key",
+      "policy": {
+        "method": "POST",
+        "path": "/orgs/:slug/projects/:projectSlug/environments/:environmentSlug/pipeline-triggers/:triggerSlug/webhook-secret/rotate",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: reveal the replacement key only in the protected response"
       }
     },
     {
@@ -5397,6 +5433,35 @@
       }
     },
     {
+      "id": "preparePipelineWebhookSecretRotation",
+      "status": "tool",
+      "effects": "returns a first-party review link for the selected webhook trigger",
+      "sensitiveChannel": "returns an authority-free first-party rotation review link",
+      "acceptance": "exact trigger update and deployed pipeline execute scope with independent browser confirmation",
+      "tool": "prepare_pipeline_webhook_secret_rotation",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "pipeline_triggers:update",
+          "pipelines:execute"
+        ],
+        "selectors": [
+          "pipeline_triggers:update=pipeline_triggers",
+          "pipelines:execute=deployed_pipelines"
+        ],
+        "conditions": "Returns a first-party review link without rotating a key or granting browser authority"
+      }
+    },
+    {
       "id": "prepareProofObservation",
       "status": "pending_policy",
       "effects": "product state change",
@@ -6153,10 +6218,11 @@
     },
     {
       "id": "rotatePipelineWebhookSecret",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Webhook secret rotation",
+      "effects": "rotates the authorized trigger key and reveals the replacement once",
+      "sensitiveChannel": "prepare_pipeline_webhook_secret_rotation opens first-party browser review",
+      "acceptance": "Verify delegated credentials cannot retrieve the replacement key",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate",
@@ -6173,7 +6239,8 @@
         "selectors": [
           "pipeline_triggers:update=pipeline_triggers",
           "pipelines:execute=deployed_pipelines"
-        ]
+        ],
+        "conditions": "Issues the replacement key only to the independently authorized native caller"
       }
     },
     {
@@ -37421,6 +37488,150 @@
           {
             "status": "404",
             "description": "Organization, project, environment, trigger, or delivery not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_pipeline_webhook_secret_rotation",
+      "operation": "preparePipelineWebhookSecretRotation",
+      "successStatus": "200",
+      "effect": "returns a first-party review link for the selected webhook trigger",
+      "acceptance": "exact trigger update and deployed pipeline execute scope with independent browser confirmation",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate",
+        "description": "Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_trigger_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline trigger"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "pipeline_trigger_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "review_url": {
+              "description": "First-party browser URL that requires its own signed-in session.",
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "review_url",
+            "pipeline_slug"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Safe rotation review metadata",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Trigger is not a webhook trigger",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, environment, or trigger not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "The installation has no trusted HTTPS browser origin for rotation review",
             "mediaTypes": [
               "application/json"
             ]

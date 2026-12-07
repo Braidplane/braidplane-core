@@ -1244,6 +1244,21 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, trigger, or delivery not found
 
+## `prepare_pipeline_webhook_secret_rotation`
+
+Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.
+
+OpenAPI operation `preparePipelineWebhookSecretRotation` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate`.
+
+REST responses
+
+- `200` Safe rotation review metadata
+- `400` Trigger is not a webhook trigger
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+- `503` The installation has no trusted HTTPS browser origin for rotation review
+
 ## `replay_pipeline_webhook_delivery`
 
 Enqueues another attempt when encrypted execution input is still retained and no linked run requires pipeline run replay. Requires pipeline_triggers:update on the selected delivery and pipelines:execute on its recorded deployed pipeline. Delegated users also need change consent, and registered machines need an active grant. Each delegated retry and finalization rechecks the initiating grant, original access credential, and both permissions. Use get_pipeline_webhook_delivery with the returned delivery and trigger identifiers to follow the attempt.

@@ -536,6 +536,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List webhook delivery status for a pipeline trigger"
 		case "getPipelineWebhookDelivery":
 			operation = "View a pipeline webhook delivery and its status"
+		case "preparePipelineWebhookSecretRotation":
+			operation = "Open browser review for webhook secret rotation on an authorized pipeline"
 		case "replayPipelineWebhookDelivery":
 			operation = "Replay a retained pipeline webhook delivery"
 		}

@@ -255,7 +255,7 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 		retarget := `UPDATE pipeline_triggers t SET pipeline_id=s.id,pipeline_slug=s.slug,revision=t.revision+1
         FROM pipeline_specs s WHERE t.project_environment_id=$1 AND t.slug='hook' AND s.project_id=t.project_id AND s.slug=$2`
 		exec(retarget, env, "upstream")
-		secret, err := svc.RotatePipelineWebhookSecret(decision, org, project, environment, "hook", actor)
+		secret, err := svc.RotatePipelineWebhookSecret(decision, org, project, environment, "hook", actor, nil)
 		require.ErrorContains(t, err, "The authorized principal or target changed")
 		require.Empty(t, secret)
 
@@ -271,7 +271,7 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 			_, err := pool.Exec(competing, retarget, env, "upstream")
 			return err
 		})
-		secret, err = rotation.RotatePipelineWebhookSecret(decision, org, project, environment, "hook", actor)
+		secret, err = rotation.RotatePipelineWebhookSecret(decision, org, project, environment, "hook", actor, nil)
 		var serialization *pgconn.PgError
 		require.ErrorAs(t, err, &serialization)
 		require.Equal(t, "40001", serialization.Code)
@@ -279,6 +279,22 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 		var versions int
 		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM pipeline_webhook_secret_versions v JOIN pipeline_triggers t ON t.id=v.pipeline_trigger_id WHERE t.project_environment_id=$1 AND t.slug='hook'`, env).Scan(&versions))
 		require.Zero(t, versions)
+	})
+	t.Run("webhook rotation confirmation can only apply once", func(t *testing.T) {
+		credentialService, err := credentialssvc.New(txm, credentials.New(), testutil.NewFakeEncryptor(), nil, clock.New(), false)
+		require.NoError(t, err)
+		rotation := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), completionPersistenceValidator{}, eventtest.NewProducer(nil), credentialService)
+		hook, err := rotation.GetPipelineTrigger(t.Context(), org, project, environment, "hook")
+		require.NoError(t, err)
+		tag := pipelinetriggersvc.WebhookSecretRotationETag(hook)
+		require.NotEmpty(t, tag)
+		secret, err := rotation.RotatePipelineWebhookSecret(t.Context(), org, project, environment, "hook", actor, &tag)
+		require.NoError(t, err)
+		require.Equal(t, 1, secret.KeyVersion)
+		require.NotEmpty(t, secret.Value)
+		replayed, err := rotation.RotatePipelineWebhookSecret(t.Context(), org, project, environment, "hook", actor, &tag)
+		require.ErrorIs(t, err, pipelinetriggersvc.ErrWebhookSecretRotationChanged)
+		require.Empty(t, replayed)
 	})
 	const insertClosedRun = `INSERT INTO pipeline_runs(project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_slug,timeline,source_type,source_root_run_slug,ended_at)
             SELECT project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,pipeline_slug,$2,source_environment_slug,'succeeded',0,'fetch','{}','manual',$2,NOW() FROM pipeline_runs WHERE project_environment_id=$1 AND run_slug='template'`

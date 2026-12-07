@@ -192,12 +192,15 @@ func TestRotatePipelineWebhookSecret(t *testing.T) {
 			_ context.Context,
 			org, project, environment, trigger slug.Slug,
 			actor model.EventActor,
+			tag *string,
 		) (model.PipelineWebhookSecret, error) {
 			require.Equal(t, must.Slug("acme"), org)
 			require.Equal(t, must.Slug("operations"), project)
 			require.Equal(t, must.Slug("prod"), environment)
 			require.Equal(t, must.Slug("incoming"), trigger)
 			assertUserEventActor(t, actor, must.Slug("alice"))
+			require.NotNil(t, tag)
+			require.NotEmpty(t, *tag)
 			return model.PipelineWebhookSecret{KeyVersion: 4, Value: "rotated-secret"}, nil
 		}},
 		authService: allowAuthorizationService(),
@@ -219,7 +222,7 @@ func TestRotatePipelineWebhookSecretReturnsForbiddenWhenUnauthorized(t *testing.
 	t.Parallel()
 	app, store := newTestApp(t, testServerConfig{
 		pipelineTriggersService: &fakePipelineTriggersService{GetPipelineTriggerFn: storedWebhookTrigger, RotatePipelineWebhookSecretFn: func(
-			context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, model.EventActor,
+			context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, model.EventActor, *string,
 		) (model.PipelineWebhookSecret, error) {
 			t.Fatal("service must not be called when authorization fails")
 			return model.PipelineWebhookSecret{}, nil
@@ -242,7 +245,7 @@ func TestRotatePipelineWebhookSecretMapsServiceError(t *testing.T) {
 	t.Parallel()
 	app, store := newTestApp(t, testServerConfig{
 		pipelineTriggersService: &fakePipelineTriggersService{GetPipelineTriggerFn: storedWebhookTrigger, RotatePipelineWebhookSecretFn: func(
-			context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, model.EventActor,
+			context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, model.EventActor, *string,
 		) (model.PipelineWebhookSecret, error) {
 			return model.PipelineWebhookSecret{}, xerror.Unexpected().Detail("rotation failed")
 		}},
@@ -256,6 +259,28 @@ func TestRotatePipelineWebhookSecretMapsServiceError(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 	assertErrorResponse(t, resp, apierror.New(500, "INTERNAL_ERROR", "internal error"))
+}
+
+func TestRotatePipelineWebhookSecretRejectsStaleConfirmation(t *testing.T) {
+	t.Parallel()
+	const tag = `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"`
+	changed := pipelinetriggersvc.ErrWebhookSecretRotationChanged
+	app, store := newTestApp(t, testServerConfig{
+		pipelineTriggersService: &fakePipelineTriggersService{GetPipelineTriggerFn: storedWebhookTrigger, RotatePipelineWebhookSecretFn: func(
+			_ context.Context, _, _, _, _ slug.Slug, _ model.EventActor, received *string,
+		) (model.PipelineWebhookSecret, error) {
+			require.NotNil(t, received)
+			require.Equal(t, tag, *received)
+			return model.PipelineWebhookSecret{}, changed
+		}},
+		authService: allowAuthorizationService(),
+	})
+	req := jsonRequest(t, http.MethodPost, "/organizations/acme/projects/operations/environments/prod/pipeline-triggers/incoming/webhook-secret/rotate", nil)
+	req.Header.Set("If-Match", tag)
+	resp := authenticatedRequest(t, app, store, must.Slug("alice"), req)
+	defer func() { require.NoError(t, resp.Body.Close()) }()
+	require.Equal(t, http.StatusPreconditionFailed, resp.StatusCode)
+	assertErrorResponse(t, resp, apierror.New(http.StatusPreconditionFailed, changed.Code(), changed.Message()))
 }
 
 func TestPipelineTriggerReadUpdateAndDeleteHandlers(t *testing.T) {
@@ -700,5 +725,6 @@ func TestCompletionTriggerRevocationOnlyRequiresTriggerManagement(t *testing.T) 
 }
 
 func storedWebhookTrigger(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*model.PipelineTrigger, error) {
-	return &model.PipelineTrigger{PipelineSlug: "customer-sync"}, nil
+	return &model.PipelineTrigger{PipelineSlug: "customer-sync", Type: model.PipelineTriggerTypeWebhook,
+		WebhookConfig: &model.PipelineTriggerWebhookConfig{ReceiverID: "test-receiver"}}, nil
 }

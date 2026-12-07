@@ -446,6 +446,7 @@ func (c *cliAPIClient) rotatePipelineWebhookSecret(
 		projectSlug,
 		environmentSlug,
 		triggerSlug,
+		nil,
 	)
 	if err != nil {
 		return nil, xerror.Wrapf("rotate pipeline webhook secret: %w", err)

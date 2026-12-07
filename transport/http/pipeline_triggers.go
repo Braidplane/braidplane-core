@@ -9,11 +9,13 @@ import (
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	pipelineschedule "github.com/Braidplane/braidplane-core/pkg/pipeline/schedule"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
 )
 
 // CreatePipelineTrigger creates an environment-scoped pipeline trigger.
@@ -356,28 +358,92 @@ func (s *server) DeletePipelineTrigger(
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-func (s *server) RotatePipelineWebhookSecret(
+func (s *server) PreparePipelineWebhookSecretRotation(
 	c fiber.Ctx,
 	slugParam api.SlugParam,
 	projectSlugParam api.ProjectSlugParam,
 	environmentSlugParam api.EnvironmentSlugParam,
 	pipelineTriggerSlugParam api.PipelineTriggerSlugParam,
 ) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
 	orgSlug, projectSlug, environmentSlug, triggerSlug, err := parsePipelineTriggerSlugs(slugParam, projectSlugParam, environmentSlugParam, pipelineTriggerSlugParam)
 	if err != nil {
 		return err
 	}
-	if err := s.canOrg(c, orgSlug, model.Update, model.ResourcePipelineTriggers); err != nil {
-		return err
-	}
-	trigger, err := s.pipelineTriggersService.GetPipelineTrigger(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug)
+	trigger, err := s.authorizeWebhookSecretRotation(c, orgSlug, projectSlug, environmentSlug, triggerSlug)
 	if err != nil {
-		return mapServiceError(err)
-	}
-	if err := s.canPipeline(c, orgSlug, projectSlug, environmentSlug, trigger.PipelineSlug, model.Execute); err != nil {
 		return err
 	}
-	secret, err := s.pipelineTriggersService.RotatePipelineWebhookSecret(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug, s.eventActor(c))
+	authority, ok := s.webhookSecretRotationAuthority()
+	if !ok {
+		return apierror.New(fiber.StatusServiceUnavailable, "WEBHOOK_ROTATION_REVIEW_UNAVAILABLE", "The first-party rotation review is unavailable")
+	}
+	tag := pipelinetriggersvc.WebhookSecretRotationETag(trigger)
+	if tag == "" {
+		return mapServiceError(pipelinetriggersvc.ErrInvalidPipelineTriggerInput.Detail("webhook secret rotation requires a webhook trigger"))
+	}
+	c.Set(fiber.HeaderETag, tag)
+	return c.JSON(webhookSecretRotationReview(authority, orgSlug, projectSlug, environmentSlug, triggerSlug, trigger.PipelineSlug))
+}
+
+func (s *server) webhookSecretRotationAuthority() (string, bool) {
+	return httpsecurity.MCPOAuthAuthority(s.frontendURL)
+}
+
+func webhookSecretRotationReview(authority string, org, project, environment, trigger, pipeline slug.Slug) api.PipelineWebhookSecretRotationReview {
+	return api.PipelineWebhookSecretRotationReview{
+		ReviewUrl:    fmt.Sprintf("https://%s/orgs/%s/projects/%s/environments/%s/pipeline-triggers/%s/webhook-secret/rotate", authority, org, project, environment, trigger),
+		PipelineSlug: pipeline.String(),
+	}
+}
+
+func (s *server) authorizeWebhookSecretRotation(c fiber.Ctx, orgSlug, projectSlug, environmentSlug, triggerSlug slug.Slug) (*model.PipelineTrigger, error) {
+	if err := s.canOrg(c, orgSlug, model.Update, model.ResourcePipelineTriggers); err != nil {
+		return nil, err
+	}
+	return s.webhookSecretRotationTarget(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug, func(target model.AuthorizationTarget) error {
+		return s.canTarget(c, orgSlug, model.Execute, model.ResourcePipelines, target)
+	})
+}
+
+func (s *server) webhookSecretRotationTarget(ctx context.Context, org, project, environment, triggerSlug slug.Slug, authorize func(model.AuthorizationTarget) error) (*model.PipelineTrigger, error) {
+	trigger, err := s.pipelineTriggersService.GetPipelineTrigger(ctx, org, project, environment, triggerSlug)
+	if err != nil {
+		return nil, mapServiceErrorContext(ctx, err)
+	}
+	target := model.AuthorizationTarget{Kind: "deployed_pipelines", ProjectSlug: project, EnvironmentSlug: environment, Slug: trigger.PipelineSlug}
+	if err := authorize(target); err != nil {
+		return nil, err
+	}
+	return trigger, nil
+}
+
+func (s *server) RotatePipelineWebhookSecret(
+	c fiber.Ctx,
+	slugParam api.SlugParam,
+	projectSlugParam api.ProjectSlugParam,
+	environmentSlugParam api.EnvironmentSlugParam,
+	pipelineTriggerSlugParam api.PipelineTriggerSlugParam,
+	params api.RotatePipelineWebhookSecretParams,
+) error {
+	orgSlug, projectSlug, environmentSlug, triggerSlug, err := parsePipelineTriggerSlugs(slugParam, projectSlugParam, environmentSlugParam, pipelineTriggerSlugParam)
+	if err != nil {
+		return err
+	}
+	trigger, err := s.authorizeWebhookSecretRotation(c, orgSlug, projectSlug, environmentSlug, triggerSlug)
+	if err != nil {
+		return err
+	}
+	expectedTag := params.IfMatch
+	if expectedTag == nil {
+		tag := pipelinetriggersvc.WebhookSecretRotationETag(trigger)
+		expectedTag = &tag
+	}
+
+	secret, err := s.pipelineTriggersService.RotatePipelineWebhookSecret(c.Context(), orgSlug, projectSlug, environmentSlug, triggerSlug, s.eventActor(c), expectedTag)
+	if changed := pipelinetriggersvc.ErrWebhookSecretRotationChanged; xerror.Is(err, changed) {
+		return apierror.New(fiber.StatusPreconditionFailed, changed.Code(), changed.Message())
+	}
 	if err != nil {
 		return mapServiceError(err)
 	}
