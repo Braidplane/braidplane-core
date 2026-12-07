@@ -1,0 +1,137 @@
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/service/eventrecorder"
+	"github.com/Braidplane/braidplane-core/service/worker/producer"
+)
+
+type dataSourceUpdateAudit struct {
+	producer.EventProducer
+	unavailable bool
+}
+
+func (a *dataSourceUpdateAudit) EnqueueRequired(ctx context.Context, tx postgres.DBTX, org slug.Slug, actor model.EventActor, event eventrecorder.Event) (producer.EventRecordJob, error) {
+	if a.unavailable {
+		record, err := event.EventRecord()
+		if err != nil {
+			return producer.EventRecordJob{}, err
+		}
+		if record.EntitySlug == "update-connection" && record.Action == model.EventActionUpdate {
+			return producer.EventRecordJob{}, xerror.Unexpected().Detail("synthetic data source audit outage")
+		}
+	}
+	return a.EventProducer.EnqueueRequired(ctx, tx, org, actor, event)
+}
+
+func checkDataSourceUpdate(t *testing.T, db *pgxpool.Pool, audit *dataSourceUpdateAudit, reader, writer, machine string,
+	request func(*testing.T, string, string, string, string, int) string, call, legacy mcpFixtureCall,
+) {
+	t.Helper()
+	const path = "/organizations/first/data-sources/update-connection"
+	const tool = "update_data_source"
+	const rename = `{"name":"Renamed through MCP"}`
+	const readOnly = `{"read_only":true}`
+	args := func(source, body string) string {
+		return fmt.Sprintf(`{"path":{"ds_slug":%q},"body":%s}`, source, body)
+	}
+	exec := func(statement string) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), statement)
+		require.NoError(t, err)
+	}
+	exec(`
+INSERT INTO credentials (id,organization_id,slug,kind,status,credential_type,encrypted_payload) VALUES
+ (3961,10,'update-connection-key','static_secret','active','postgres','synthetic-unresolvable-connection-key'::bytea),
+ (3962,20,'update-connection-key','static_secret','active','postgres','synthetic-foreign-key'::bytea),
+ (3963,10,'update-git-key','static_secret','active','git','synthetic-unresolvable-git-key'::bytea);
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active,read_only,last_tested_at,test_error,connection_test_revision) VALUES
+ (3961,10,3961,'update-connection','Original local','postgres','{"host":"update.example.test","port":5432,"database":"fixture","ssl_mode":"verify-full","password":"synthetic-private-config"}',true,false,'2026-01-02T03:04:05Z','synthetic-private-diagnostic',9),
+ (3962,20,3962,'update-connection','Original foreign','postgres','{}',false,false,NULL,NULL,1),
+ (3963,10,3961,'update-sibling','Original sibling','postgres','{}',false,false,NULL,NULL,1),
+ (3964,10,3963,'update-git','Original Git','git','{"repo_url":"https://git.example.test/fixture"}',true,false,NULL,NULL,1);
+INSERT INTO roles (id,organization_id,name,slug) VALUES
+ (3961,10,'Update exact source','update-exact-source'),(3962,10,'Read exact source','read-exact-source');
+INSERT INTO permissions (resource,action) VALUES ('datasources','read'),('datasources','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 3961,id FROM permissions WHERE (resource,action)=('datasources','update')
+ UNION ALL SELECT 3962,id FROM permissions WHERE (resource,action)=('datasources','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
+ (10,19,NULL,3961,'resource','datasources',3961),(10,NULL,15,3961,'resource','datasources',3961),
+ (10,19,NULL,3961,'resource','datasources',3964);`)
+	t.Cleanup(func() {
+		audit.unavailable = false
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (3961,3962);
+DELETE FROM roles WHERE id IN (3961,3962);
+DELETE FROM data_sources WHERE id BETWEEN 3961 AND 3964;
+DELETE FROM credentials WHERE id BETWEEN 3961 AND 3963;`)
+		require.NoError(t, err)
+	})
+	request(t, http.MethodPatch, path, writer, rename, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args("update-connection", rename), http.StatusOK), "AUTH_FORBIDDEN")
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
+ (10,19,NULL,3962,'resource','datasources',3961),(10,NULL,15,3962,'resource','datasources',3961),
+ (10,19,NULL,3962,'resource','datasources',3964);`)
+	request(t, http.MethodPatch, path, reader, rename, http.StatusForbidden)
+	requireMCPErrorCode(t, call(reader, tool, args("update-connection", rename), http.StatusOK), "AUTH_FORBIDDEN")
+	requireMCPErrorCode(t, call(writer, tool, args("update-sibling", rename), http.StatusOK), "AUTH_FORBIDDEN")
+	request(t, http.MethodPatch, strings.Replace(path, "/first/", "/second/", 1), writer, rename, http.StatusUnauthorized)
+	gitPath := strings.Replace(path, "update-connection", "update-git", 1)
+	require.Contains(t, request(t, http.MethodGet, gitPath, writer, "", http.StatusOK), "Original Git")
+	request(t, http.MethodPatch, gitPath, writer, readOnly, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args("update-git", readOnly), http.StatusOK), "AUTH_FORBIDDEN")
+	for _, body := range []string{`{"config":{"host":"replacement.example.test","port":5432,"database":"fixture"}}`, `{"read_only":false}`, `{"is_active":false}`} {
+		request(t, http.MethodPatch, path, writer, body, http.StatusForbidden)
+		requireMCPErrorCode(t, call(writer, tool, args("update-connection", body), http.StatusOK), "VALIDATION_FAILED")
+	}
+
+	audit.unavailable = true
+	request(t, http.MethodPatch, path, writer, readOnly, http.StatusInternalServerError)
+	requireMCPErrorCode(t, call(writer, tool, args("update-connection", rename), http.StatusOK), "INTERNAL_SERVER_ERROR")
+	audit.unavailable = false
+	exec(`UPDATE data_sources SET config=jsonb_set(config,'{host}','"legacy@update.example.test"') WHERE id=3961`)
+	request(t, http.MethodPatch, path, writer, rename, http.StatusInternalServerError)
+	exec(`UPDATE data_sources SET config=jsonb_set(config,'{host}','"update.example.test"') WHERE id=3961`)
+	original := request(t, http.MethodGet, path, writer, "", http.StatusOK)
+	require.Contains(t, original, "Original local")
+	require.Contains(t, original, `"read_only":false`)
+
+	modern := mcpStructuredResult(t, call(writer, tool, args("update-connection", rename), http.StatusOK))
+	require.JSONEq(t, `{"data_source_slug":"update-connection","name":"Renamed through MCP","read_only":false}`, modern)
+	require.Contains(t, request(t, http.MethodGet, path, writer, "", http.StatusOK), "Renamed through MCP")
+	older := mcpStructuredResult(t, legacy(machine, tool, args("update-connection", readOnly), http.StatusOK))
+	require.JSONEq(t, `{"data_source_slug":"update-connection","name":"Renamed through MCP","read_only":true}`, older)
+	require.Contains(t, request(t, http.MethodGet, path, machine, "", http.StatusOK), `"read_only":true`)
+	rest := request(t, http.MethodPatch, path, writer, `{"name":"Updated through REST"}`, http.StatusOK)
+	require.Contains(t, rest, "Updated through REST")
+	require.Contains(t, rest, `"schema_included":false`)
+	for _, result := range []string{modern, older, rest} {
+		require.NotContains(t, result, "synthetic-private")
+		require.NotContains(t, result, "synthetic-unresolvable")
+	}
+
+	var preserved, userEvents, machineEvents int
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM data_sources WHERE
+ (id=3961 AND name='Updated through REST' AND connection_test_revision=12 AND is_active AND read_only
+  AND last_tested_at='2026-01-02T03:04:05Z' AND test_error='synthetic-private-diagnostic' AND credential_id=3961
+  AND config->>'password'='synthetic-private-config')
+ OR (id=3962 AND name='Original foreign') OR (id=3963 AND name='Original sibling') OR (id=3964 AND NOT read_only)`).Scan(&preserved))
+	require.Equal(t, 4, preserved)
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE actor_type='user' AND actor_slug='member'),
+ count(*) FILTER (WHERE actor_type='api_key' AND actor_slug='worker') FROM events
+ WHERE organization_id=10 AND entity_slug='update-connection' AND event_class='security_audit' AND action='update'`).Scan(&userEvents, &machineEvents))
+	require.Equal(t, 2, userEvents)
+	require.Equal(t, 1, machineEvents)
+}

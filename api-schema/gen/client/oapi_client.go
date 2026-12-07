@@ -9930,7 +9930,7 @@ type DataSource struct {
 	// SchemaDiagnostic Safe operator-facing schema diagnostic from a failed import or local cached-schema rendering failure. Credentials and secret material must not be included.
 	SchemaDiagnostic *DataSourceSchemaDiagnostic `json:"schema_diagnostic,omitempty"`
 
-	// SchemaIncluded False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.
+	// SchemaIncluded False when the response omits the cached schema. Retrieve the retained schema through its read operation.
 	SchemaIncluded *bool `json:"schema_included,omitempty"`
 
 	// SchemaStatus Cache/import state for schema metadata. Detail reads are cache-only; refresh/import operations move the data source toward ready or return failure diagnostics.
@@ -30922,7 +30922,7 @@ type ClientInterface interface {
 
 	// ListAPIKeys List API keys
 	//
-	// Lists API keys for an organization. An API key principal must have management enabled and api_keys:read permission, and receives only keys with its own role. Raw tokens and token hashes are never returned.
+	// Lists API key metadata for an organization with api_keys:read permission. Native API keys and delegated machine callers need key management enabled and receive only keys with their own role. Results omit raw tokens and token hashes.
 	//
 	// Corresponds with GET /organizations/{slug}/api-keys (the `ListAPIKeys` operationId).
 	ListAPIKeys(ctx context.Context, slug SlugParam, params *ListAPIKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -30954,7 +30954,7 @@ type ClientInterface interface {
 
 	// GetAPIKey Get an API key
 	//
-	// Returns safe API key metadata. A management-enabled API key may read only keys with its own role. Raw tokens and token hashes are never returned.
+	// Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.
 	//
 	// Corresponds with GET /organizations/{slug}/api-keys/{api_key_slug} (the `GetAPIKey` operationId).
 	GetAPIKey(ctx context.Context, slug SlugParam, apiKeySlug APIKeySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31108,7 +31108,7 @@ type ClientInterface interface {
 
 	// UpdateDataSourceWithBody Update a data source
 	//
-	// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31117,7 +31117,7 @@ type ClientInterface interface {
 
 	// UpdateDataSource Update a data source
 	//
-	// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32097,7 +32097,7 @@ type ClientInterface interface {
 
 	// CreatePipelineTriggerWithBody Create pipeline trigger
 	//
-	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
+	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Webhook creation uses the first-party path that delivers the one-time verification secret.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32106,7 +32106,7 @@ type ClientInterface interface {
 
 	// CreatePipelineTrigger Create pipeline trigger
 	//
-	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
+	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Webhook creation uses the first-party path that delivers the one-time verification secret.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32129,7 +32129,7 @@ type ClientInterface interface {
 
 	// UpdatePipelineTriggerWithBody Update pipeline trigger
 	//
-	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
+	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires a captured resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Delegated completion activation supports ordinary runs without artifact handoff.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32138,7 +32138,7 @@ type ClientInterface interface {
 
 	// UpdatePipelineTrigger Update pipeline trigger
 	//
-	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
+	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires a captured resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Delegated completion activation supports ordinary runs without artifact handoff.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32375,7 +32375,7 @@ type ClientInterface interface {
 
 	// SetProofObservationPolicyWithBody Replace the environment observation policy
 	//
-	// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+	// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32384,7 +32384,7 @@ type ClientInterface interface {
 
 	// SetProofObservationPolicy Replace the environment observation policy
 	//
-	// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+	// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -34271,7 +34271,7 @@ func (c *Client) ListAlertPolicySourceMetadata(ctx context.Context, slug SlugPar
 
 // ListAPIKeys List API keys
 //
-// Lists API keys for an organization. An API key principal must have management enabled and api_keys:read permission, and receives only keys with its own role. Raw tokens and token hashes are never returned.
+// Lists API key metadata for an organization with api_keys:read permission. Native API keys and delegated machine callers need key management enabled and receive only keys with their own role. Results omit raw tokens and token hashes.
 //
 // Corresponds with GET /organizations/{slug}/api-keys (the `ListAPIKeys` operationId).
 func (c *Client) ListAPIKeys(ctx context.Context, slug SlugParam, params *ListAPIKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -34343,7 +34343,7 @@ func (c *Client) DeleteAPIKey(ctx context.Context, slug SlugParam, apiKeySlug AP
 
 // GetAPIKey Get an API key
 //
-// Returns safe API key metadata. A management-enabled API key may read only keys with its own role. Raw tokens and token hashes are never returned.
+// Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.
 //
 // Corresponds with GET /organizations/{slug}/api-keys/{api_key_slug} (the `GetAPIKey` operationId).
 func (c *Client) GetAPIKey(ctx context.Context, slug SlugParam, apiKeySlug APIKeySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -34697,7 +34697,7 @@ func (c *Client) GetDataSource(ctx context.Context, slug SlugParam, dsSlug DataS
 
 // UpdateDataSourceWithBody Update a data source
 //
-// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34716,7 +34716,7 @@ func (c *Client) UpdateDataSourceWithBody(ctx context.Context, slug SlugParam, d
 
 // UpdateDataSource Update a data source
 //
-// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -36966,7 +36966,7 @@ func (c *Client) ListPipelineTriggers(ctx context.Context, slug SlugParam, proje
 
 // CreatePipelineTriggerWithBody Create pipeline trigger
 //
-// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
+// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Webhook creation uses the first-party path that delivers the one-time verification secret.
 //
 // Takes any type of body and a specified content type.
 //
@@ -36985,7 +36985,7 @@ func (c *Client) CreatePipelineTriggerWithBody(ctx context.Context, slug SlugPar
 
 // CreatePipelineTrigger Create pipeline trigger
 //
-// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
+// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Webhook creation uses the first-party path that delivers the one-time verification secret.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -37038,7 +37038,7 @@ func (c *Client) GetPipelineTrigger(ctx context.Context, slug SlugParam, project
 
 // UpdatePipelineTriggerWithBody Update pipeline trigger
 //
-// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
+// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires a captured resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Delegated completion activation supports ordinary runs without artifact handoff.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37057,7 +37057,7 @@ func (c *Client) UpdatePipelineTriggerWithBody(ctx context.Context, slug SlugPar
 
 // UpdatePipelineTrigger Update pipeline trigger
 //
-// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
+// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires a captured resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Delegated completion activation supports ordinary runs without artifact handoff.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -37584,7 +37584,7 @@ func (c *Client) GetProofObservationPolicy(ctx context.Context, slug SlugParam, 
 
 // SetProofObservationPolicyWithBody Replace the environment observation policy
 //
-// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37603,7 +37603,7 @@ func (c *Client) SetProofObservationPolicyWithBody(ctx context.Context, slug Slu
 
 // SetProofObservationPolicy Replace the environment observation policy
 //
-// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56524,7 +56524,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListAPIKeysWithResponse List API keys
 	//
-	// Lists API keys for an organization. An API key principal must have management enabled and api_keys:read permission, and receives only keys with its own role. Raw tokens and token hashes are never returned.
+	// Lists API key metadata for an organization with api_keys:read permission. Native API keys and delegated machine callers need key management enabled and receive only keys with their own role. Results omit raw tokens and token hashes.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56560,7 +56560,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetAPIKeyWithResponse Get an API key
 	//
-	// Returns safe API key metadata. A management-enabled API key may read only keys with its own role. Raw tokens and token hashes are never returned.
+	// Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56738,7 +56738,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateDataSourceWithBodyWithResponse Update a data source
 	//
-	// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56747,7 +56747,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateDataSourceWithResponse Update a data source
 	//
-	// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57875,7 +57875,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePipelineTriggerWithBodyWithResponse Create pipeline trigger
 	//
-	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
+	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Webhook creation uses the first-party path that delivers the one-time verification secret.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57884,7 +57884,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreatePipelineTriggerWithResponse Create pipeline trigger
 	//
-	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
+	// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Webhook creation uses the first-party path that delivers the one-time verification secret.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57911,7 +57911,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdatePipelineTriggerWithBodyWithResponse Update pipeline trigger
 	//
-	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
+	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires a captured resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Delegated completion activation supports ordinary runs without artifact handoff.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57920,7 +57920,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdatePipelineTriggerWithResponse Update pipeline trigger
 	//
-	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
+	// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires a captured resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Delegated completion activation supports ordinary runs without artifact handoff.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58181,7 +58181,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetProofObservationPolicyWithBodyWithResponse Replace the environment observation policy
 	//
-	// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+	// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58190,7 +58190,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetProofObservationPolicyWithResponse Replace the environment observation policy
 	//
-	// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+	// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -62062,8 +62062,14 @@ type UpdateDataSourceResponse struct {
 	JSON200 *DataSource
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -62076,9 +62082,24 @@ func (r UpdateDataSourceResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
 }
 
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UpdateDataSourceResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateDataSourceResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r UpdateDataSourceResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r UpdateDataSourceResponse) GetJSON500() *ErrorResponse {
+	return r.JSON500
 }
 
 // GetBody returns the raw response body bytes
@@ -75898,7 +75919,7 @@ func (c *ClientWithResponses) ListAlertPolicySourceMetadataWithResponse(ctx cont
 
 // ListAPIKeysWithResponse List API keys
 //
-// Lists API keys for an organization. An API key principal must have management enabled and api_keys:read permission, and receives only keys with its own role. Raw tokens and token hashes are never returned.
+// Lists API key metadata for an organization with api_keys:read permission. Native API keys and delegated machine callers need key management enabled and receive only keys with their own role. Results omit raw tokens and token hashes.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -75958,7 +75979,7 @@ func (c *ClientWithResponses) DeleteAPIKeyWithResponse(ctx context.Context, slug
 
 // GetAPIKeyWithResponse Get an API key
 //
-// Returns safe API key metadata. A management-enabled API key may read only keys with its own role. Raw tokens and token hashes are never returned.
+// Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -76256,7 +76277,7 @@ func (c *ClientWithResponses) GetDataSourceWithResponse(ctx context.Context, slu
 
 // UpdateDataSourceWithBodyWithResponse Update a data source
 //
-// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76271,7 +76292,7 @@ func (c *ClientWithResponses) UpdateDataSourceWithBodyWithResponse(ctx context.C
 
 // UpdateDataSourceWithResponse Update a data source
 //
-// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78161,7 +78182,7 @@ func (c *ClientWithResponses) ListPipelineTriggersWithResponse(ctx context.Conte
 
 // CreatePipelineTriggerWithBodyWithResponse Create pipeline trigger
 //
-// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
+// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Webhook creation uses the first-party path that delivers the one-time verification secret.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78176,7 +78197,7 @@ func (c *ClientWithResponses) CreatePipelineTriggerWithBodyWithResponse(ctx cont
 
 // CreatePipelineTriggerWithResponse Create pipeline trigger
 //
-// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
+// Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Webhook creation uses the first-party path that delivers the one-time verification secret.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78221,7 +78242,7 @@ func (c *ClientWithResponses) GetPipelineTriggerWithResponse(ctx context.Context
 
 // UpdatePipelineTriggerWithBodyWithResponse Update pipeline trigger
 //
-// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
+// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires a captured resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Delegated completion activation supports ordinary runs without artifact handoff.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78236,7 +78257,7 @@ func (c *ClientWithResponses) UpdatePipelineTriggerWithBodyWithResponse(ctx cont
 
 // UpdatePipelineTriggerWithResponse Update pipeline trigger
 //
-// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
+// Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires a captured resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Delegated completion activation supports ordinary runs without artifact handoff.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78671,7 +78692,7 @@ func (c *ClientWithResponses) GetProofObservationPolicyWithResponse(ctx context.
 
 // SetProofObservationPolicyWithBodyWithResponse Replace the environment observation policy
 //
-// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78686,7 +78707,7 @@ func (c *ClientWithResponses) SetProofObservationPolicyWithBodyWithResponse(ctx 
 
 // SetProofObservationPolicyWithResponse Replace the environment observation policy
 //
-// Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+// Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -82452,12 +82473,33 @@ func ParseUpdateDataSourceResponse(rsp *http.Response) (*UpdateDataSourceRespons
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	}
 

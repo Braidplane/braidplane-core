@@ -62,6 +62,45 @@ func (s *server) prepareMCPRestoreDataSource(raw json.RawMessage) (MCPInvocation
 	}, nil
 }
 
+func delegatedDataSourceUpdateToolSchema(raw json.RawMessage) (json.RawMessage, error) {
+	var schema map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return nil, err
+	}
+	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{"properties":{"read_only":{"const":true}}}}}]`)
+	return json.Marshal(schema)
+}
+
+type dataSourceUpdateReceipt struct {
+	DataSourceSlug slug.Slug `json:"data_source_slug"`
+	Name           string    `json:"name"`
+	ReadOnly       bool      `json:"read_only"`
+}
+
+func (s *server) prepareMCPUpdateDataSource(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	var args struct {
+		Body api.UpdateDataSourceRequest `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
+		AdditionalChecks: []MCPAdditionalCheck{{Action: model.Read, Target: target}},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			updated, err := s.updateDelegatedDataSource(ctx, org, target.Slug, args.Body, nil)
+			if err != nil {
+				return nil, err
+			}
+			return dataSourceUpdateReceipt{DataSourceSlug: updated.Slug, Name: updated.Name, ReadOnly: updated.ReadOnly}, nil
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPGetDataSource(raw json.RawMessage) (MCPInvocation, error) {
 	target, err := mcpDataSourceTarget(raw)
 	if err != nil {

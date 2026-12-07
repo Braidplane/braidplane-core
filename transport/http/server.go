@@ -329,6 +329,9 @@ func (s *server) canOrgAPIKeyManager(
 	orgSlug slug.Slug,
 	action model.Action,
 ) error {
+	if action == model.Read && authorization.DelegatedSource(c.Context()) != "" {
+		return s.canOrg(c, orgSlug, action, model.ResourceAPIKeys)
+	}
 	if principal, ok := reqctx.GetAPIKeyPrincipal(c); ok {
 		if principal.OrgSlug != orgSlug || !principal.CanManageAPIKeys {
 			return apierror.Forbidden(model.ResourceAPIKeys.String(), action.String())
@@ -487,6 +490,9 @@ func (s *server) authorize(c fiber.Ctx, input authorization.Input, checkWriteAdm
 func (s *server) authorizeRequest(ctx context.Context, input authorization.Input, checkWriteAdmission bool) (context.Context, error) {
 	if input.UserSlug == "" && input.APIKeySlug == "" {
 		return nil, apierror.Unauthorized()
+	}
+	if input.Source == authorization.SourceDelegatedMachine && input.Resource == model.ResourceAPIKeys && input.Action == model.Read {
+		ctx = authorization.WithDelegatedAPIKeyRoleDecision(ctx)
 	}
 	ctx, can, err := s.checkOperation(ctx, input)
 	if err != nil {

@@ -672,6 +672,31 @@ REST responses
 - `400` Invalid pagination parameters, cursor, or subject filter
 - `403` Organization role read permission required
 
+## `list_api_keys`
+
+Lists API key metadata for an organization with api_keys:read permission. Native API keys and delegated machine callers need key management enabled and receive only keys with their own role. Results omit raw tokens and token hashes.
+
+OpenAPI operation `listAPIKeys` uses `GET /organizations/{slug}/api-keys`.
+
+REST responses
+
+- `200` List of API keys
+- `401` Unauthorized
+- `403` The authenticated principal cannot list API keys
+
+## `get_api_key`
+
+Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.
+
+OpenAPI operation `getAPIKey` uses `GET /organizations/{slug}/api-keys/{api_key_slug}`.
+
+REST responses
+
+- `200` API key details
+- `401` Unauthorized
+- `403` The authenticated principal cannot read this API key
+- `404` API key not found
+
 ## `get_role`
 
 Returns the role identified by its slug.
@@ -825,11 +850,11 @@ REST responses
 
 ## `create_pipeline_trigger`
 
-Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
+Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Webhook creation uses the first-party path that delivers the one-time verification secret.
 
 OpenAPI operation `createPipelineTrigger` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
 
-**Not covered:** Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
+**Not covered:** Webhook creation needs first-party delivery of its one-time secret. Artifact handoff completion needs its own authorized execution path.
 
 REST responses
 
@@ -842,11 +867,11 @@ REST responses
 
 ## `update_pipeline_trigger`
 
-Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
+Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires a captured resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Delegated completion activation supports ordinary runs without artifact handoff.
 
 OpenAPI operation `updatePipelineTrigger` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
 
-**Not covered:** Completion activation needs future worker reauthorization.
+**Not covered:** Artifact handoff completion activation requires its own authorized execution path.
 
 REST responses
 
@@ -1527,6 +1552,43 @@ REST responses
 - `404` Data source not found
 - `503` The installation cannot provide first-party connection test review
 
+## `update_data_source`
+
+Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema.
+
+OpenAPI operation `updateDataSource` uses `PATCH /organizations/{slug}/data-sources/{ds_slug}`.
+
+**Not covered:** Git write-mode changes need serialization with project backend attachment. Configuration and activation changes and restoration of write access require live provider authorization.
+
+REST responses
+
+- `200` Data source updated
+- `400` Invalid input (validation error)
+- `401` Authentication required for this organization.
+- `403` The delegated grant does not allow this data-source change.
+- `404` Data source not found
+- `500` The update or its required audit could not be completed.
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "name": "Production Database (Updated)"
+  }
+}
+```
+
+**MCP structured result**
+
+```json
+{
+  "data_source_slug": "prod-db",
+  "name": "Production Database (Updated)",
+  "read_only": false
+}
+```
+
 ## `archive_data_source`
 
 Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
@@ -1994,6 +2056,21 @@ REST responses
 - `403` Observation not authorized
 - `404` Observation control or selected resource not found
 - `503` Required observation access audit could not be recorded
+
+## `set_proof_observation_policy`
+
+Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
+
+OpenAPI operation `setProofObservationPolicy` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy`.
+
+REST responses
+
+- `200` Observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized
+- `404` Observation control or selected resource not found
+- `503` Proof observation control or its audit is unavailable
 
 ## `get_proof_observation`
 

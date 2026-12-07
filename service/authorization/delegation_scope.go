@@ -60,6 +60,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 	var keys []string
 	for _, operationID := range []string{
 		OperationGetEffectivePermissions,
+		"listAPIKeys", "getAPIKey",
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
 		"getSnowflakeOnboarding",
 		"getCachedDataSourceSchemaPage",
@@ -144,10 +145,16 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Rename projects"
 		case "createProject":
 			operation = "Create projects and enable their default environment"
+		case "listAPIKeys":
+			operation = "List organization API key metadata"
+		case "getAPIKey":
+			operation = "View metadata for an organization API key"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
 		case "getSnowflakeOnboarding":
 			operation = "View a saved Snowflake identity and its setup instructions"
+		case "updateDataSource":
+			operation = "Rename data sources or make eligible sources read-only"
 		case "deleteDataSource":
 			operation = "Archive a data source"
 		case "restoreDataSource":
@@ -302,6 +309,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List repository Proof settings across the organization"
 		case "getProofObservationPolicy":
 			operation = "View Proof observation limits in a project environment"
+		case "setProofObservationPolicy":
+			operation = "Set Proof observation limits in a project environment"
 		case "getProofObservation":
 			operation = "View the status of a retained Proof observation"
 		case "cancelProofObservation":

@@ -4111,7 +4111,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     get:
       summary: List API keys
-      description: Lists API keys for an organization. An API key principal must have management enabled and api_keys:read permission, and receives only keys with its own role. Raw tokens and token hashes are never returned.
+      description: >-
+        Lists API key metadata for an organization with api_keys:read permission.
+        Native API keys and delegated machine callers need key management enabled and receive only
+        keys with their own role. Results omit raw tokens and token hashes.
       tags:
         - api-keys
       operationId: listAPIKeys
@@ -4145,7 +4148,10 @@ paths:
   /organizations/{slug}/api-keys/{api_key_slug}:
     get:
       summary: Get an API key
-      description: Returns safe API key metadata. A management-enabled API key may read only keys with its own role. Raw tokens and token hashes are never returned.
+      description: >-
+        Returns metadata for one API key with api_keys:read permission on that key.
+        Native API keys and delegated machine callers need key management enabled and the same role
+        as the selected key. Results omit raw tokens and token hashes.
       tags:
         - api-keys
       operationId: getAPIKey
@@ -4723,7 +4729,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     patch:
       summary: Update a data source
-      description: Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+      description: >-
+        Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source.
+        They may rename it or make a non-Git source read-only without retesting the connection.
+        Operator-provided demo connections keep their configuration and read-only mode fixed.
       tags:
         - data-sources
       operationId: updateDataSource
@@ -4738,11 +4747,6 @@ paths:
               $ref: '#/components/schemas/UpdateDataSourceRequest'
             example:
               name: "Production Database (Updated)"
-              config:
-                host: "db.example.com"
-                port: 5432
-                database: "app_production"
-                connect_timeout: 15
       responses:
         '200':
           description: Data source updated
@@ -4773,8 +4777,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required for this organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The delegated grant does not allow this data-source change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Data source not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: The update or its required audit could not be completed.
           content:
             application/json:
               schema:
@@ -6668,7 +6690,11 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Replace the environment observation policy
-      description: Requires an authenticated user with environment update permission. Unavailable unless live observations are enabled.
+      description: >-
+        Requires an authenticated user with update permission on the selected project environment.
+        Delegated users also need write consent for this operation. Replacing the policy cancels
+        observations that were authorized under the previous version. The policy change and those
+        cancellations require a durable audit record. Unavailable unless live observations are enabled.
       tags: [pipelines]
       operationId: setProofObservationPolicy
       parameters:
@@ -6719,7 +6745,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: Observation budget exhausted
+          description: Proof observation control or its audit is unavailable
           content:
             application/json:
               schema:
@@ -7976,9 +8002,12 @@ paths:
         Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source.
         Automatic retries use the failed run's captured deployment.
         Each enabled revision uses the originating user grant or machine registration. Future runs stop when that
-        authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the
-        project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the
-        downstream deployment. Keep the completion trigger and its execution grant disabled.
+        authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create
+        and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline,
+        and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires
+        read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin
+        the currently deployed authored version. Activation requires an unprotected environment and a captured
+        resolution. Delegated completion activation supports ordinary runs without artifact handoff.
         Webhook creation uses the first-party path that delivers the one-time verification secret.
       tags:
         - pipelines
@@ -8215,7 +8244,11 @@ paths:
         an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key,
         and a pinned webhook retains its captured deployment after redeployment.
         Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read
-        on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
+        on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs
+        pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant
+        and use latest_deployed or pin the currently deployed authored version. Activation requires a captured
+        resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored
+        version. Delegated completion activation supports ordinary runs without artifact handoff.
       tags:
         - pipelines
       operationId: updatePipelineTrigger
@@ -16016,7 +16049,7 @@ components:
           $ref: '#/components/schemas/DataSourceSchemaDiagnostic'
         schema_included:
           type: boolean
-          description: False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.
+          description: False when the response omits the cached schema. Retrieve the retained schema through its read operation.
         schema:
           $ref: '#/components/schemas/IntrospectSchemaResponse'
         last_tested_at:
@@ -16815,6 +16848,22 @@ components:
           type: boolean
           description: Whether the data source is read-only. Read-only data sources cannot be used as pipeline sinks.
           default: false
+
+    DataSourceUpdateReceipt:
+      type: object
+      description: Data-source metadata written by a delegated update.
+      additionalProperties: false
+      properties:
+        data_source_slug:
+          $ref: '#/components/schemas/Slug'
+        name:
+          $ref: '#/components/schemas/Name'
+        read_only:
+          type: boolean
+      required:
+        - data_source_slug
+        - name
+        - read_only
 
     UpdateDataSourceCredentialsRequest:
       type: object

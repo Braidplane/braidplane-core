@@ -276,8 +276,16 @@ func checkStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, targe
 	trigger.Operation, execute.Operation = binding.Operation, binding.Operation
 	checks := []Input{trigger, execute}
 	if completion != nil {
-		if int64(binding.TriggerID) != completion.TriggerID || binding.PipelineID != completion.DownstreamPipelineID ||
-			binding.Operation != "updatePipelineTrigger" {
+		if int64(binding.TriggerID) != completion.TriggerID || binding.PipelineID != completion.DownstreamPipelineID {
+			return DelegatedPrincipal{}, ErrQueuedAuthorityLost
+		}
+		switch binding.Operation {
+		case "createPipelineTrigger":
+			update := trigger
+			update.Action = model.Update
+			checks = append(checks, update)
+		case "updatePipelineTrigger":
+		default:
 			return DelegatedPrincipal{}, ErrQueuedAuthorityLost
 		}
 		upstream := Input{
