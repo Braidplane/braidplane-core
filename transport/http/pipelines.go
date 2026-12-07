@@ -1513,67 +1513,75 @@ func (s *server) ExecutePipeline(
 		return err
 	}
 
-	var req struct {
-		api.ExecutePipelineRequest
-		Input pipelineruntimevars.Input `json:"input"`
-	}
+	var req executePipelineBody
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
 
-	var runSlug *slug.Slug
-	if req.RunSlug != nil {
-		validatedRunSlug, err := slug.New(*req.RunSlug)
-		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid run slug: %v", err))
-		}
-		runSlug = &validatedRunSlug
-	}
-	var confirmation *slug.Slug
-	if err := protectedConfirmationFromNullableSlug(req.ProtectedEnvironmentConfirmation, &confirmation); err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
-	}
-
 	actor := s.eventActor(c)
-	runtimeInput := map[string]any(req.Input)
-	source := pipelineRunSourceSummary(c, actor, executePipelineSourceParameterKeys(c.Body(), runtimeInput))
-	if err := s.admissionService.CheckRunAccess(c.Context(), orgSlug); err != nil {
-		return mapServiceError(err)
+	source := pipelineRunSourceSummary(c, actor, executePipelineSourceParameterKeys(c.Body(), req.Input))
+	scope := pipelinesvc.ExecutionScope{Org: orgSlug, Project: projectSlug, Environment: environmentSlug, Pipeline: pipelineSlug}
+	ctx := c.Context()
+	admission, err := s.admitPipelineRun(ctx, orgSlug, req)
+	if err != nil {
+		return pipelineRunStartupError(ctx, err)
 	}
 	if err := chargeAuthorizedOrganizationAbuseControl(c, orgSlug.String(), "pipeline.run", false); err != nil {
 		return err
 	}
-	var run *pipelinesvc.PipelineRunDetail
-	var err error
+	run, err := s.startPipelineRun(ctx, scope, req, admission, actor, source)
+	if err != nil {
+		return pipelineRunStartupError(ctx, err)
+	}
+	return c.Status(fiber.StatusAccepted).JSON(toAPIPipelineRunRecord(run))
+}
+
+type executePipelineBody struct {
+	api.ExecutePipelineRequest
+	Input pipelineruntimevars.Input `json:"input"`
+}
+
+type pipelineRunAdmission struct {
+	runSlug, protectedEnvironmentConfirmation *slug.Slug
+}
+
+func (s *server) admitPipelineRun(ctx context.Context, org slug.Slug, req executePipelineBody) (pipelineRunAdmission, error) {
+	var admission pipelineRunAdmission
+	if req.RunSlug != nil {
+		runSlug, err := slug.New(*req.RunSlug)
+		if err != nil {
+			return admission, apierror.ValidationFailed(fmt.Sprintf("Invalid run slug: %v", err))
+		}
+		admission.runSlug = &runSlug
+	}
+	if err := protectedConfirmationFromNullableSlug(req.ProtectedEnvironmentConfirmation, &admission.protectedEnvironmentConfirmation); err != nil {
+		return admission, apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
+	}
+	return admission, s.admissionService.CheckRunAccess(ctx, org)
+}
+
+func pipelineRunStartupError(ctx context.Context, err error) error {
+	var apiErr *apierror.Error
+	if xerror.As(err, &apiErr) {
+		return apiErr
+	}
+	return mapServiceErrorContext(ctx, err)
+}
+
+func (s *server) startPipelineRun(ctx context.Context, scope pipelinesvc.ExecutionScope, req executePipelineBody, admission pipelineRunAdmission, actor model.EventActor, source pipelinerun.RunSourceSummary) (*pipelinesvc.PipelineRunDetail, error) {
+	runtimeInput := map[string]any(req.Input)
 	if req.Backfill != nil {
 		windows := make(map[slug.Slug]pipelinerun.IncrementalSourceWindow, len(req.Backfill.SourceWindows))
 		for name, window := range req.Backfill.SourceWindows {
 			stepSlug, parseErr := slug.New(name)
 			if parseErr != nil {
-				return apierror.ValidationFailed("Invalid backfill source step slug")
+				return nil, apierror.ValidationFailed("Invalid backfill source step slug")
 			}
 			windows[stepSlug] = pipelinerun.IncrementalSourceWindow{LowerBound: window.LowerBound, UpperBound: window.UpperBound}
 		}
-		run, err = s.pipelinesService.StartBackfill(c.Context(), orgSlug, projectSlug, environmentSlug, pipelineSlug, runSlug, confirmation, actor, source, runtimeInput, windows)
-	} else {
-		run, err = s.pipelinesService.StartRun(
-			c.Context(),
-			orgSlug,
-			projectSlug,
-			environmentSlug,
-			pipelineSlug,
-			runSlug,
-			confirmation,
-			actor,
-			source,
-			runtimeInput,
-		)
+		return s.pipelinesService.StartBackfill(ctx, scope.Org, scope.Project, scope.Environment, scope.Pipeline, admission.runSlug, admission.protectedEnvironmentConfirmation, actor, source, runtimeInput, windows)
 	}
-	if err != nil {
-		return mapServiceError(err)
-	}
-
-	return c.Status(fiber.StatusAccepted).JSON(toAPIPipelineRunRecord(run))
+	return s.pipelinesService.StartRun(ctx, scope.Org, scope.Project, scope.Environment, scope.Pipeline, admission.runSlug, admission.protectedEnvironmentConfirmation, actor, source, runtimeInput)
 }
 
 // RecoverPipelineRun recovers sink delivery using retained inputs in the same runtime scope.

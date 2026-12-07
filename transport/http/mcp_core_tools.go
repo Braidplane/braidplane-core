@@ -70,6 +70,15 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 }
 
 func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, error) {
+	if tool.Operation == "executePipeline" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineRunStartReceipt")
+		contract.Description += " Pass a stable run_slug to recover its identity if the response is interrupted. With pipeline read permission, use read_run_progress or get_pipeline_run to follow the returned run."
+		return contract, err
+	}
 	if tool.Operation == "exportSecurityAuditEvents" {
 		contract, err := apischema.MCPTextOperationSchema(tool.Operation, tool.SuccessStatus, "text/csv", "csv", tool.Omissions...)
 		if err != nil {
@@ -286,6 +295,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
 		[]apischema.MCPFieldOmission{{Component: "PipelineDeploymentPreviewRequest", Property: "resolution_digest", FromInput: true}},
 	},
+	{"execute_pipeline", "executePipeline", "202", "queues a manual run or backfill for the selected deployed pipeline", "exact deployed pipeline, protected environment and original worker authority", nil},
 	{
 		"read_run_progress", "getPipelineRunProgress", "200", "reads a retained page of attempt progress", "bounded polling for one authorized attempt",
 		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
@@ -433,6 +443,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listProjects":                       {s.prepareMCPListProjects, func() bool { return s.projectsService != nil }},
 		"previewPipelineDeployment":          {s.prepareMCPPreviewDeployment, func() bool { return s.pipelinesService != nil }},
 		"getPipelineRunProgress":             {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
+		"executePipeline":                    {s.prepareMCPExecutePipeline, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"getProofObservationPolicy":          {s.prepareMCPGetProofObservationPolicy, proofObservationsAvailable},
 		"getProofObservation":                {s.prepareMCPGetProofObservation, proofObservationsAvailable},
 		"compileObservedProofReceipt":        {s.prepareMCPCompileObservedProofReceipt, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},

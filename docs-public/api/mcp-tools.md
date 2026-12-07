@@ -2394,6 +2394,38 @@ REST responses
 - `403` Forbidden
 - `404` Pipeline, version, or environment not found
 
+## `execute_pipeline`
+
+Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+ Pass a stable run_slug to recover its identity if the response is interrupted. With pipeline read permission, use read_run_progress or get_pipeline_run to follow the returned run.
+
+OpenAPI operation `executePipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:execute`.
+
+REST responses
+
+- `202` Pipeline run accepted for background execution
+- `400` Bad request (validation failed)
+- `401` A valid authenticated principal is required
+- `403` Forbidden
+- `404` Pipeline not found
+- `409` Pipeline execution is paused or the run slug already exists in the project environment
+- `429` Pipeline run rate limit exceeded
+- `500` Internal server error
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "input": {
+      "customer_id": "cus_123",
+      "dry_run": true
+    },
+    "run_slug": "acme-users-sync-run-001"
+  }
+}
+```
+
 ## `read_run_progress`
 
 Read an append-only event page for one exact attempt. after_event is the number of events already consumed; start or resynchronize with zero. For a cursor beyond retained history REST returns HTTP 400 and MCP returns a validation tool error. Resynchronize from zero after that error. Reconnect with the last next_after_event; duplicate observations are safe to discard by offset. Revision orders boundary snapshots; worker observations can advance independently. For REST, poll no faster than once per second and normally every two seconds. For MCP, start at five-second intervals and honor Retry-After on HTTP 429. Stop after a terminal attempt and all pages are consumed. Recent worker telemetry is not evidence of completed provider effects. Stale or unavailable observations do not prove worker death. Retention is the same as run history. REST returns HTTP 404 for a missing run when the caller can query run history. A scoped delegated grant that cannot resolve the run receives HTTP 403. MCP reports lookup failures as tool errors in an HTTP 200 response.
