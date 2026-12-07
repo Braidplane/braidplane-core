@@ -241,6 +241,17 @@ func LockReplayAttempt(ctx context.Context, tx postgres.DBTX, receiverID, delive
 	return nil
 }
 
+func ExpireOwnedStandingDelivery(ctx context.Context, tx postgres.DBTX, org slug.Slug, deliveryID int64, attempt int, now time.Time) (bool, error) {
+	rows, err := dbgen.New(tx).ExpireOwnedStandingWebhookDelivery(ctx, dbgen.ExpireOwnedStandingWebhookDeliveryParams{
+		OrgSlug: org, DeliveryRecordID: deliveryID, Now: postgres.ToTimestamptz(now),
+		AttemptNumber: int32(attempt), //nolint:gosec // attempts are bounded to 1..10
+	})
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
+	return rows == 1, nil
+}
+
 func (r *repository) MarkRunning(ctx context.Context, tx postgres.DBTX, receiverID, deliveryID string, attempt int, startedAt time.Time) error {
 	rows, err := dbgen.New(tx).MarkPipelineWebhookDeliveryRunning(ctx, dbgen.MarkPipelineWebhookDeliveryRunningParams{
 		StartedAt: postgres.ToTimestamptz(startedAt), ReceiverID: receiverID, DeliveryID: deliveryID,
