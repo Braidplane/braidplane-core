@@ -17,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
@@ -410,6 +411,7 @@ func (s *server) RevokeDataSourceProviderGrant(
 	c fiber.Ctx,
 	slugParam api.SlugParam,
 	dsSlugParam api.DataSourceSlugParam,
+	params api.RevokeDataSourceProviderGrantParams,
 ) error {
 	if err := s.canManageDataSourceGrant(c, slugParam, dsSlugParam); err != nil {
 		return err
@@ -427,10 +429,14 @@ func (s *server) RevokeDataSourceProviderGrant(
 	metadata, err := s.credentialsService.Revoke(
 		c.Context(),
 		credentialssvc.RevokeParams{
-			Owner: dataSourceCredentialOwner(orgSlug, dsSlug),
-			Actor: s.eventActor(c),
+			Owner:        dataSourceCredentialOwner(orgSlug, dsSlug),
+			Actor:        s.eventActor(c),
+			ExpectedETag: params.IfMatch,
 		},
 	)
+	if changed := credentialssvc.ErrOAuthGrantConflict; params.IfMatch != nil && xerror.Is(err, changed) {
+		return apierror.New(fiber.StatusPreconditionFailed, changed.Code(), "The grant changed. Review it again before revoking access.")
+	}
 	if err != nil {
 		return mapServiceError(err)
 	}
@@ -444,6 +450,47 @@ func (s *server) RevokeDataSourceProviderGrant(
 		slog.WarnContext(c.Context(), "failed to record provider grant revoke event", logging.ErrorAttr(err))
 	}
 	return c.JSON(credentialMetadataToHTTP(metadata))
+}
+
+func (s *server) PrepareDataSourceProviderGrantRevocation(c fiber.Ctx, slugParam api.SlugParam, dsSlugParam api.DataSourceSlugParam) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	if err := s.canManageDataSourceGrant(c, slugParam, dsSlugParam); err != nil {
+		return err
+	}
+	org, ds, err := credentialOwnerSlugs(slugParam, dsSlugParam)
+	if err != nil {
+		return err
+	}
+	review, etag, err := s.providerGrantRevocationReview(c.Context(), org, ds)
+	if err != nil {
+		return err
+	}
+	c.Set(fiber.HeaderETag, etag)
+	return c.JSON(review)
+}
+
+func (s *server) providerGrantRevocationOrigin() (string, bool) {
+	authority, trusted := httpsecurity.MCPOAuthAuthority(s.frontendURL)
+	return authority, trusted && s.credentialsService != nil && s.datasourcesService != nil
+}
+
+func (s *server) providerGrantRevocationReview(ctx context.Context, org, ds slug.Slug) (api.DataSourceProviderGrantRevocationReview, string, error) {
+	authority, available := s.providerGrantRevocationOrigin()
+	if !available {
+		return api.DataSourceProviderGrantRevocationReview{}, "", apierror.New(fiber.StatusServiceUnavailable, "PROVIDER_GRANT_REVOCATION_REVIEW_UNAVAILABLE", "The first-party provider grant revocation review is unavailable")
+	}
+	source, err := s.datasourcesService.FindBySlug(ctx, org, ds)
+	if err != nil {
+		return api.DataSourceProviderGrantRevocationReview{}, "", mapServiceErrorContext(ctx, err)
+	}
+	grant := source.Credential
+	if source.OrganizationGitLabConnection || grant == nil || grant.Kind != credentialssvc.CredentialKindOAuth2Grant ||
+		grant.Status != credentialssvc.CredentialStatusActive {
+		return api.DataSourceProviderGrantRevocationReview{}, "", apierror.ValidationFailed("The selected source does not own an active provider grant")
+	}
+	return api.DataSourceProviderGrantRevocationReview{
+		ReviewUrl: fmt.Sprintf("https://%s/orgs/%s/data-sources/%s/provider-grant/revoke/review", authority, org, ds),
+	}, grant.GrantETag(dataSourceCredentialOwner(org, ds)), nil
 }
 
 // RotateDataSourceProviderGrant starts replacement grant authorization without exposing credentials.

@@ -1982,6 +1982,21 @@ REST responses
 - `403` Data source access or delegated consent denied
 - `404` Data source not found
 
+## `prepare_data_source_provider_grant_revocation`
+
+Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.
+
+OpenAPI operation `prepareDataSourceProviderGrantRevocation` uses `GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke`.
+
+REST responses
+
+- `200` Safe revocation review link for the selected data source
+- `400` The selected source has no active OAuth grant it owns
+- `401` Authentication required
+- `403` Forbidden
+- `404` Data source not found
+- `503` First-party revocation review unavailable on this installation
+
 ## `refresh_data_source_provider_grant`
 
 Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.

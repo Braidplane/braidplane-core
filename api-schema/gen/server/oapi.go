@@ -10108,6 +10108,12 @@ type DataSourceProofSettings struct {
 	Targets              []ProofAssessmentTarget `json:"targets"`
 }
 
+// DataSourceProviderGrantRevocationReview defines model for DataSourceProviderGrantRevocationReview.
+type DataSourceProviderGrantRevocationReview struct {
+	// ReviewUrl First-party browser URL that requires its own signed-in session.
+	ReviewUrl string `json:"review_url"`
+}
+
 // DataSourceRef Pipeline-scoped logical data source reference used by portable pipeline specs.
 type DataSourceRef struct {
 	// ConnectorId Example: example-co/token-feed
@@ -21177,6 +21183,12 @@ type ConnectDataSourceHTTPOAuthParams struct {
 	MoreTime *bool `form:"more_time,omitempty" json:"more_time,omitempty"`
 }
 
+// RevokeDataSourceProviderGrantParams defines parameters for RevokeDataSourceProviderGrant.
+type RevokeDataSourceProviderGrantParams struct {
+	// IfMatch The single strong ETag returned by the revocation review, if the caller reviewed first.
+	IfMatch *string `json:"If-Match,omitempty"`
+}
+
 // RotateDataSourceProviderGrantParams defines parameters for RotateDataSourceProviderGrant.
 type RotateDataSourceProviderGrantParams struct {
 	// AccessMode Workspace file access mode. Defaults to selected_files. Other providers reject this parameter.
@@ -30697,9 +30709,12 @@ type ServerInterface interface {
 	// RefreshDataSourceProviderGrant Refresh data source provider grant
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh)
 	RefreshDataSourceProviderGrant(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	// PrepareDataSourceProviderGrantRevocation Prepare provider grant revocation
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke)
+	PrepareDataSourceProviderGrantRevocation(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
 	// RevokeDataSourceProviderGrant Revoke data source provider grant
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke)
-	RevokeDataSourceProviderGrant(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	RevokeDataSourceProviderGrant(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam, params RevokeDataSourceProviderGrantParams) error
 	// RotateDataSourceProviderGrant Rotate data source provider grant
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/rotate)
 	RotateDataSourceProviderGrant(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam, params RotateDataSourceProviderGrantParams) error
@@ -34167,6 +34182,43 @@ func (siw *ServerInterfaceWrapper) RefreshDataSourceProviderGrant(c fiber.Ctx) e
 	return handler(c)
 }
 
+// PrepareDataSourceProviderGrantRevocation operation middleware
+func (siw *ServerInterfaceWrapper) PrepareDataSourceProviderGrantRevocation(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "ds_slug" -------------
+	var dsSlug DataSourceSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ds_slug", c.Params("ds_slug"), &dsSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PrepareDataSourceProviderGrantRevocation(c, slug, dsSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // RevokeDataSourceProviderGrant operation middleware
 func (siw *ServerInterfaceWrapper) RevokeDataSourceProviderGrant(c fiber.Ctx) error {
 
@@ -34189,8 +34241,30 @@ func (siw *ServerInterfaceWrapper) RevokeDataSourceProviderGrant(c fiber.Ctx) er
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevokeDataSourceProviderGrantParams
+
+	headers := c.GetReqHeaders()
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch string
+		n := len(valueList)
+		if n != 1 {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("Too many values for ParamName If-Match, 1 is required, but %d found", n))
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter If-Match: %w", err).Error())
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
 	handler := func(c fiber.Ctx) error {
-		return siw.Handler.RevokeDataSourceProviderGrant(c, slug, dsSlug)
+		return siw.Handler.RevokeDataSourceProviderGrant(c, slug, dsSlug, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -44060,6 +44134,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/provider-grant/refresh", wrapper.RefreshDataSourceProviderGrant)
 
+	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/provider-grant/revoke", wrapper.PrepareDataSourceProviderGrantRevocation)
+
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/provider-grant/revoke", wrapper.RevokeDataSourceProviderGrant)
 
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/provider-grant/rotate", wrapper.RotateDataSourceProviderGrant)
@@ -47280,9 +47356,83 @@ func (response RefreshDataSourceProviderGrant429JSONResponse) VisitRefreshDataSo
 	return ctx.JSON(&response)
 }
 
+type PrepareDataSourceProviderGrantRevocationRequestObject struct {
+	Slug   SlugParam           `json:"slug"`
+	DsSlug DataSourceSlugParam `json:"ds_slug"`
+}
+
+type PrepareDataSourceProviderGrantRevocationResponseObject interface {
+	VisitPrepareDataSourceProviderGrantRevocationResponse(ctx fiber.Ctx) error
+}
+
+type PrepareDataSourceProviderGrantRevocation200ResponseHeaders struct {
+	ETag *string
+}
+
+type PrepareDataSourceProviderGrantRevocation200JSONResponse struct {
+	Body    DataSourceProviderGrantRevocationReview
+	Headers PrepareDataSourceProviderGrantRevocation200ResponseHeaders
+}
+
+func (response PrepareDataSourceProviderGrantRevocation200JSONResponse) VisitPrepareDataSourceProviderGrantRevocationResponse(ctx fiber.Ctx) error {
+	if response.Headers.ETag != nil {
+		ctx.Response().Header.Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response.Body)
+}
+
+type PrepareDataSourceProviderGrantRevocation400JSONResponse ErrorResponse
+
+func (response PrepareDataSourceProviderGrantRevocation400JSONResponse) VisitPrepareDataSourceProviderGrantRevocationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceProviderGrantRevocation401JSONResponse ErrorResponse
+
+func (response PrepareDataSourceProviderGrantRevocation401JSONResponse) VisitPrepareDataSourceProviderGrantRevocationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceProviderGrantRevocation403JSONResponse ErrorResponse
+
+func (response PrepareDataSourceProviderGrantRevocation403JSONResponse) VisitPrepareDataSourceProviderGrantRevocationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceProviderGrantRevocation404JSONResponse ErrorResponse
+
+func (response PrepareDataSourceProviderGrantRevocation404JSONResponse) VisitPrepareDataSourceProviderGrantRevocationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceProviderGrantRevocation503JSONResponse ErrorResponse
+
+func (response PrepareDataSourceProviderGrantRevocation503JSONResponse) VisitPrepareDataSourceProviderGrantRevocationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
 type RevokeDataSourceProviderGrantRequestObject struct {
 	Slug   SlugParam           `json:"slug"`
 	DsSlug DataSourceSlugParam `json:"ds_slug"`
+	Params RevokeDataSourceProviderGrantParams
 }
 
 type RevokeDataSourceProviderGrantResponseObject interface {
@@ -47321,6 +47471,15 @@ type RevokeDataSourceProviderGrant404JSONResponse ErrorResponse
 func (response RevokeDataSourceProviderGrant404JSONResponse) VisitRevokeDataSourceProviderGrantResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type RevokeDataSourceProviderGrant412JSONResponse ErrorResponse
+
+func (response RevokeDataSourceProviderGrant412JSONResponse) VisitRevokeDataSourceProviderGrantResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(412)
 
 	return ctx.JSON(&response)
 }
@@ -57397,6 +57556,9 @@ type StrictServerInterface interface {
 	// RefreshDataSourceProviderGrant Refresh data source provider grant
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh)
 	RefreshDataSourceProviderGrant(ctx context.Context, request RefreshDataSourceProviderGrantRequestObject) (RefreshDataSourceProviderGrantResponseObject, error)
+	// PrepareDataSourceProviderGrantRevocation Prepare provider grant revocation
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke)
+	PrepareDataSourceProviderGrantRevocation(ctx context.Context, request PrepareDataSourceProviderGrantRevocationRequestObject) (PrepareDataSourceProviderGrantRevocationResponseObject, error)
 	// RevokeDataSourceProviderGrant Revoke data source provider grant
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke)
 	RevokeDataSourceProviderGrant(ctx context.Context, request RevokeDataSourceProviderGrantRequestObject) (RevokeDataSourceProviderGrantResponseObject, error)
@@ -60240,12 +60402,41 @@ func (sh *strictHandler) RefreshDataSourceProviderGrant(ctx fiber.Ctx, slug Slug
 	return nil
 }
 
+// PrepareDataSourceProviderGrantRevocation operation middleware
+func (sh *strictHandler) PrepareDataSourceProviderGrantRevocation(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
+	var request PrepareDataSourceProviderGrantRevocationRequestObject
+
+	request.Slug = slug
+	request.DsSlug = dsSlug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PrepareDataSourceProviderGrantRevocation(ctx.Context(), request.(PrepareDataSourceProviderGrantRevocationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrepareDataSourceProviderGrantRevocation")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PrepareDataSourceProviderGrantRevocationResponseObject); ok {
+		if err := validResponse.VisitPrepareDataSourceProviderGrantRevocationResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
 // RevokeDataSourceProviderGrant operation middleware
-func (sh *strictHandler) RevokeDataSourceProviderGrant(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
+func (sh *strictHandler) RevokeDataSourceProviderGrant(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam, params RevokeDataSourceProviderGrantParams) error {
 	var request RevokeDataSourceProviderGrantRequestObject
 
 	request.Slug = slug
 	request.DsSlug = dsSlug
+	request.Params = params
 
 	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
 		return sh.ssi.RevokeDataSourceProviderGrant(ctx.Context(), request.(RevokeDataSourceProviderGrantRequestObject))

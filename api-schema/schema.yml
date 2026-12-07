@@ -5767,6 +5767,56 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
 
   /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke:
+    get:
+      summary: Prepare provider grant revocation
+      description: Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.
+      tags: [data-sources]
+      operationId: prepareDataSourceProviderGrantRevocation
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+      responses:
+        '200':
+          description: Safe revocation review link for the selected data source
+          headers:
+            ETag:
+              description: Current grant revision to use in If-Match when confirming.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataSourceProviderGrantRevocationReview'
+        '400':
+          description: The selected source has no active OAuth grant it owns
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Data source not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: First-party revocation review unavailable on this installation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     post:
       summary: Revoke data source provider grant
       description: Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
@@ -5776,6 +5826,12 @@ paths:
       parameters:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/DataSourceSlugParam'
+        - name: If-Match
+          in: header
+          description: The single strong ETag returned by the revocation review, if the caller reviewed first.
+          schema:
+            type: string
+            pattern: '^"[a-f0-9]{64}"$'
       responses:
         '200':
           description: Local access revoked
@@ -5797,6 +5853,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Data source or credential not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '412':
+          description: The reviewed grant changed
           content:
             application/json:
               schema:
@@ -16416,6 +16478,16 @@ components:
         - name
         - type
         - config
+
+    DataSourceProviderGrantRevocationReview:
+      type: object
+      additionalProperties: false
+      properties:
+        review_url:
+          type: string
+          format: uri
+          description: First-party browser URL that requires its own signed-in session.
+      required: [review_url]
 
     ProviderConnectorInstall:
       type: object

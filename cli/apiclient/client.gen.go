@@ -14409,6 +14409,11 @@ type ConnectDataSourceHTTPOAuthParams struct {
 	MoreTime *bool `form:"more_time,omitempty" json:"more_time,omitempty"`
 }
 
+// RevokeDataSourceProviderGrantParams defines parameters for RevokeDataSourceProviderGrant.
+type RevokeDataSourceProviderGrantParams struct {
+	IfMatch *string `json:"If-Match,omitempty"`
+}
+
 // RotateDataSourceProviderGrantParams defines parameters for RotateDataSourceProviderGrant.
 type RotateDataSourceProviderGrantParams struct {
 	AccessMode *GoogleWorkspaceAccessMode `form:"access_mode,omitempty" json:"access_mode,omitempty"`
@@ -23207,7 +23212,7 @@ type ClientInterface interface {
 	RefreshDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RevokeDataSourceProviderGrant performs a POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId) request.
-	RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+	RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RotateDataSourceProviderGrant performs a POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/rotate (the `RotateDataSourceProviderGrant` operationId) request.
 	RotateDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *RotateDataSourceProviderGrantParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -24765,8 +24770,8 @@ func (c *Client) RefreshDataSourceProviderGrant(ctx context.Context, slug SlugPa
 }
 
 // RevokeDataSourceProviderGrant performs a POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId) request.
-func (c *Client) RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRevokeDataSourceProviderGrantRequest(c.Server, slug, dsSlug)
+func (c *Client) RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeDataSourceProviderGrantRequest(c.Server, slug, dsSlug, params)
 	if err != nil {
 		return nil, err
 	}
@@ -30269,7 +30274,7 @@ func NewRefreshDataSourceProviderGrantRequest(server string, slug SlugParam, dsS
 }
 
 // NewRevokeDataSourceProviderGrantRequest constructs an http.Request for the RevokeDataSourceProviderGrant method
-func NewRevokeDataSourceProviderGrantRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam) (*http.Request, error) {
+func NewRevokeDataSourceProviderGrantRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -30304,6 +30309,21 @@ func NewRevokeDataSourceProviderGrantRequest(server string, slug SlugParam, dsSl
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -41125,7 +41145,7 @@ type ClientWithResponsesInterface interface {
 	// RevokeDataSourceProviderGrantWithResponse performs a POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	RevokeDataSourceProviderGrantWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*RevokeDataSourceProviderGrantResponse, error)
+	RevokeDataSourceProviderGrantWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams, reqEditors ...RequestEditorFn) (*RevokeDataSourceProviderGrantResponse, error)
 
 	// RotateDataSourceProviderGrantWithResponse performs a POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/rotate (the `RotateDataSourceProviderGrant` operationId) request.
 	//
@@ -44907,6 +44927,8 @@ type RevokeDataSourceProviderGrantResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON412 the response for an HTTP 412 `application/json` response
+	JSON412 *ErrorResponse
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *ErrorResponse
 }
@@ -44929,6 +44951,11 @@ func (r RevokeDataSourceProviderGrantResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r RevokeDataSourceProviderGrantResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON412 returns the response for an HTTP 412 `application/json` response
+func (r RevokeDataSourceProviderGrantResponse) GetJSON412() *ErrorResponse {
+	return r.JSON412
 }
 
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
@@ -55569,8 +55596,8 @@ func (c *ClientWithResponses) RefreshDataSourceProviderGrantWithResponse(ctx con
 // RevokeDataSourceProviderGrantWithResponse performs a POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) RevokeDataSourceProviderGrantWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*RevokeDataSourceProviderGrantResponse, error) {
-	rsp, err := c.RevokeDataSourceProviderGrant(ctx, slug, dsSlug, reqEditors...)
+func (c *ClientWithResponses) RevokeDataSourceProviderGrantWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams, reqEditors ...RequestEditorFn) (*RevokeDataSourceProviderGrantResponse, error) {
+	rsp, err := c.RevokeDataSourceProviderGrant(ctx, slug, dsSlug, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -59978,6 +60005,13 @@ func ParseRevokeDataSourceProviderGrantResponse(rsp *http.Response) (*RevokeData
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest ErrorResponse
