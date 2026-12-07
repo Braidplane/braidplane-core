@@ -77,10 +77,11 @@ test("PostgreSQL source connection and query preview recover with the keyboard",
     await visit(page, `/orgs/${org}/data-sources`);
     await activate(page.getByRole("button", { name: "Add Data Source", exact: true }));
     const create = page.locator("#create-data-source");
-    const type = create.getByRole("combobox", { name: "Type", exact: true });
-    await tabTo(page, type);
-    await page.keyboard.press("p");
-    await expect(type).toHaveValue("postgres");
+    const search = create.getByRole("searchbox", { name: "Search connectors" });
+    await tabTo(page, search);
+    await page.keyboard.insertText("PostgreSQL");
+    await activate(create.getByRole("button", { name: "Postgres", exact: true }));
+    await expect(create.getByRole("heading", { name: "Set up Postgres", exact: true })).toBeFocused();
 
     const sourceName = "PostgreSQL Fixture";
     const name = create.getByRole("textbox", { name: "Name", exact: true });

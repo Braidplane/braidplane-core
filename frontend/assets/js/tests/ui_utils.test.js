@@ -1019,15 +1019,19 @@ describe("data source Git auth forms", () => {
                 <select name="type" data-ds-type-select>
                     <option value="postgres" selected>Postgres</option>
                 </select>
+                <section data-ds-picker hidden>
+                    <input type="search" data-ds-search />
+                    <p data-ds-search-status></p>
+                    <details data-ds-unavailable></details>
+                </section>
+                <div data-ds-setup-header><button type="button" data-ds-change>Change connector</button></div>
+                <div data-ds-feedback></div>
                 <input id="data-source-uri" value="postgres://user:secret@db.example.com:5432/app" />
                 <button id="data-source-uri-parse-btn" type="button">Parse URI</button>
                 <p id="data-source-uri-parse-message"></p>
-                <label data-ds-requires-type>
-                    <input name="name" />
-                </label>
-                <label data-ds-fields="postgres">
-                    <input name="host" />
-                </label>
+                <fieldset data-ds-setup>
+                    <label data-ds-fields="postgres"><input name="host" /></label>
+                </fieldset>
             </form>
         `;
 
@@ -1040,6 +1044,9 @@ describe("data source Git auth forms", () => {
                     fields: { host: "db.example.com" },
                 }),
         });
+        fetchMock.mockResolvedValueOnce({
+            json: () => Promise.resolve({ success: false, message: "Invalid URI with user:secret" }),
+        });
         globalThis.fetch = fetchMock;
 
         try {
@@ -1048,10 +1055,28 @@ describe("data source Git auth forms", () => {
 
             await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
             const [url, options] = fetchMock.mock.calls[0];
-            expect(url).toBe("data-sources/parse-uri");
+            expect(url).toBe("/orgs/acme-hq/data-sources/parse-uri");
             expect(options.headers["X-CSRF-Token"]).toBe("csrf-token");
             expect(options.headers["X-Requested-With"]).toBe("XMLHttpRequest");
             expect(options.body).toContain("type=postgres");
+            const feedback = document.getElementById("data-source-uri-parse-message");
+            await vi.waitFor(() => expect(feedback.textContent).toContain("Could not parse the URI"));
+            expect(feedback.textContent).not.toContain("user:secret");
+            document.getElementById("data-source-uri-parse-btn").click();
+            await vi.waitFor(() => expect(document.querySelector('[name="host"]').value).toBe("db.example.com"));
+            expect(document.getElementById("data-source-uri").value).toBe("");
+
+            const pending = Promise.withResolvers();
+            fetchMock.mockReturnValueOnce(pending.promise);
+            document.getElementById("data-source-uri").value = "postgres://other.example.com/app";
+            document.getElementById("data-source-uri-parse-btn").click();
+            document.querySelector("[data-ds-change]").click();
+            pending.resolve({ json: () => ({ success: true, fields: { host: "other.example.com" } }) });
+            await pending.promise;
+            await Promise.resolve();
+            expect(document.querySelector("[data-ds-picker]").hidden).toBe(false);
+            expect(document.activeElement).toBe(document.querySelector("[data-ds-search]"));
+            expect(document.querySelector('[name="host"]').value).toBe("db.example.com");
         } finally {
             globalThis.fetch = originalFetch;
         }

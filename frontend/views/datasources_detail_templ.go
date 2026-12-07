@@ -1931,6 +1931,11 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
+				} else if updateFormData.Type == "ftp" {
+					templ_7745c5c3_Err = ftpConnectionFields(updateFormData.Host, updateFormData.Port, updateFormData.FTPBasePath, updateFormData.ConnectTimeout, updateFormData.AllowPrivateDataSourceHosts, updateFormData.DatabaseAllowPrivateHosts).Render(ctx, templ_7745c5c3_Buffer)
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
 				} else if updateFormData.Type == "s3" {
 					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 160, "<label class=\"form-control w-full xl:col-span-2\"><div class=\"label py-1\"><span class=\"label-text text-xs\">Endpoint URL</span></div><input class=\"input input-bordered input-sm w-full font-mono\" type=\"url\" name=\"endpoint\" value=\"")
 					if templ_7745c5c3_Err != nil {
@@ -1939,7 +1944,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var99 string
 					templ_7745c5c3_Var99, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.S3Endpoint)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 381, Col: 131}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 383, Col: 131}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var99)
 					if templ_7745c5c3_Err != nil {
@@ -1952,7 +1957,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var100 string
 					templ_7745c5c3_Var100, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.S3Region)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 385, Col: 128}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 387, Col: 128}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var100)
 					if templ_7745c5c3_Err != nil {
@@ -1965,7 +1970,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var101 string
 					templ_7745c5c3_Var101, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.S3Bucket)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 389, Col: 128}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 391, Col: 128}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var101)
 					if templ_7745c5c3_Err != nil {
@@ -1978,7 +1983,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var102 string
 					templ_7745c5c3_Var102, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.S3Prefix)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 393, Col: 128}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 395, Col: 128}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var102)
 					if templ_7745c5c3_Err != nil {
@@ -1991,7 +1996,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var103 string
 					templ_7745c5c3_Var103, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.TimeoutSeconds)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 397, Col: 153}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 399, Col: 153}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var103)
 					if templ_7745c5c3_Err != nil {
@@ -2035,7 +2040,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var104 string
 					templ_7745c5c3_Var104, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.ProjectID)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 412, Col: 133}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 414, Col: 133}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var104)
 					if templ_7745c5c3_Err != nil {
@@ -2048,7 +2053,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var105 string
 					templ_7745c5c3_Var105, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.Location)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 416, Col: 120}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 418, Col: 120}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var105)
 					if templ_7745c5c3_Err != nil {
@@ -2061,7 +2066,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var106 string
 					templ_7745c5c3_Var106, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.DefaultDataset)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 420, Col: 143}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 422, Col: 143}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var106)
 					if templ_7745c5c3_Err != nil {
@@ -2074,7 +2079,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var107 string
 					templ_7745c5c3_Var107, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.TimeoutSeconds)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 424, Col: 153}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 426, Col: 153}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var107)
 					if templ_7745c5c3_Err != nil {
@@ -2087,7 +2092,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var108 string
 					templ_7745c5c3_Var108, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.MaximumBytesBilled)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 428, Col: 152}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 430, Col: 152}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var108)
 					if templ_7745c5c3_Err != nil {
@@ -2105,7 +2110,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var109 string
 					templ_7745c5c3_Var109, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.Account)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 433, Col: 128}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 435, Col: 128}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var109)
 					if templ_7745c5c3_Err != nil {
@@ -2118,7 +2123,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var110 string
 					templ_7745c5c3_Var110, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.Warehouse)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 437, Col: 132}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 439, Col: 132}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var110)
 					if templ_7745c5c3_Err != nil {
@@ -2131,7 +2136,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var111 string
 					templ_7745c5c3_Var111, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.Database)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 441, Col: 130}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 443, Col: 130}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var111)
 					if templ_7745c5c3_Err != nil {
@@ -2144,7 +2149,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var112 string
 					templ_7745c5c3_Var112, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.Schema)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 445, Col: 126}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 447, Col: 126}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var112)
 					if templ_7745c5c3_Err != nil {
@@ -2157,7 +2162,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var113 string
 					templ_7745c5c3_Var113, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.Role)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 449, Col: 122}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 451, Col: 122}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var113)
 					if templ_7745c5c3_Err != nil {
@@ -2170,7 +2175,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var114 string
 					templ_7745c5c3_Var114, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.ConnectTimeout)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 453, Col: 153}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 455, Col: 153}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var114)
 					if templ_7745c5c3_Err != nil {
@@ -2202,7 +2207,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 						var templ_7745c5c3_Var115 templ.SafeURL
 						templ_7745c5c3_Var115, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(href))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 464, Col: 102}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 466, Col: 102}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var115))
 						if templ_7745c5c3_Err != nil {
@@ -2215,7 +2220,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 						var templ_7745c5c3_Var116 string
 						templ_7745c5c3_Var116, templ_7745c5c3_Err = templ.JoinStringErrs(updateFormData.ProviderRepositoryName)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 464, Col: 186}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 466, Col: 186}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var116))
 						if templ_7745c5c3_Err != nil {
@@ -2233,7 +2238,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 						var templ_7745c5c3_Var117 string
 						templ_7745c5c3_Var117, templ_7745c5c3_Err = templ.JoinStringErrs(updateFormData.ProviderRepositoryName)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 466, Col: 101}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 468, Col: 101}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var117))
 						if templ_7745c5c3_Err != nil {
@@ -2251,7 +2256,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var118 string
 					templ_7745c5c3_Var118, templ_7745c5c3_Err = templ.JoinStringErrs(updateFormData.ProviderRepositoryID)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 468, Col: 104}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 470, Col: 104}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var118))
 					if templ_7745c5c3_Err != nil {
@@ -2269,7 +2274,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 						var templ_7745c5c3_Var119 string
 						templ_7745c5c3_Var119, templ_7745c5c3_Err = templ.JoinStringErrs(updateFormData.GitBasePath)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 470, Col: 94}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 472, Col: 94}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var119))
 						if templ_7745c5c3_Err != nil {
@@ -2292,7 +2297,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var120 string
 					templ_7745c5c3_Var120, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.GitRepoURL)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 476, Col: 126}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 478, Col: 126}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var120)
 					if templ_7745c5c3_Err != nil {
@@ -2305,7 +2310,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var121 string
 					templ_7745c5c3_Var121, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.GitBranch)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 480, Col: 131}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 482, Col: 131}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var121)
 					if templ_7745c5c3_Err != nil {
@@ -2318,7 +2323,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var122 string
 					templ_7745c5c3_Var122, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.GitBasePath)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 484, Col: 128}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 486, Col: 128}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var122)
 					if templ_7745c5c3_Err != nil {
@@ -2352,7 +2357,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var123 string
 					templ_7745c5c3_Var123, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.Host)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 495, Col: 112}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 497, Col: 112}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var123)
 					if templ_7745c5c3_Err != nil {
@@ -2365,7 +2370,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var124 string
 					templ_7745c5c3_Var124, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.Port)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 499, Col: 114}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 501, Col: 114}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var124)
 					if templ_7745c5c3_Err != nil {
@@ -2378,7 +2383,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var125 string
 					templ_7745c5c3_Var125, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.Database)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 503, Col: 120}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 505, Col: 120}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var125)
 					if templ_7745c5c3_Err != nil {
@@ -2401,7 +2406,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var126 string
 					templ_7745c5c3_Var126, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.ConnectTimeout)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 510, Col: 143}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 512, Col: 143}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var126)
 					if templ_7745c5c3_Err != nil {
@@ -2439,7 +2444,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 						var templ_7745c5c3_Var127 string
 						templ_7745c5c3_Var127, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.AuthDatabase)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 521, Col: 130}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 523, Col: 130}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var127)
 						if templ_7745c5c3_Err != nil {
@@ -2474,7 +2479,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 							var templ_7745c5c3_Var128 templ.SafeURL
 							templ_7745c5c3_Var128, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(entitySectionHref(ctx, "/orgs/"+orgSlug+"/data-sources/"+string(dataSource.Slug)+"/gitlab-connection", section)))
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 538, Col: 172}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 540, Col: 172}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var128))
 							if templ_7745c5c3_Err != nil {
@@ -2487,7 +2492,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 							var templ_7745c5c3_Var129 string
 							templ_7745c5c3_Var129, templ_7745c5c3_Err = templ.ResolveAttributeValue(activeEnvironmentSlug)
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 539, Col: 83}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 541, Col: 83}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var129)
 							if templ_7745c5c3_Err != nil {
@@ -2511,7 +2516,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var130 templ.SafeURL
 					templ_7745c5c3_Var130, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(entitySectionHref(ctx, DataSourceUpdateCredentialHref(orgSlug, activeEnvironmentSlug, string(dataSource.Slug)), section)))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 552, Col: 147}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 554, Col: 147}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var130))
 					if templ_7745c5c3_Err != nil {
@@ -2524,7 +2529,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var131 string
 					templ_7745c5c3_Var131, templ_7745c5c3_Err = templ.ResolveAttributeValue(entitySectionHref(ctx, DataSourceUpdateCredentialHref(orgSlug, activeEnvironmentSlug, string(dataSource.Slug)), section))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 553, Col: 137}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 555, Col: 137}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var131)
 					if templ_7745c5c3_Err != nil {
@@ -2537,7 +2542,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var132 string
 					templ_7745c5c3_Var132, templ_7745c5c3_Err = templ.ResolveAttributeValue(DataSourcePanelHTMXTarget(false))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 554, Col: 51}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 556, Col: 51}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var132)
 					if templ_7745c5c3_Err != nil {
@@ -2550,7 +2555,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var133 string
 					templ_7745c5c3_Var133, templ_7745c5c3_Err = templ.ResolveAttributeValue(DataSourcePanelHTMXSelect(false))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 555, Col: 51}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 557, Col: 51}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var133)
 					if templ_7745c5c3_Err != nil {
@@ -2563,7 +2568,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var134 string
 					templ_7745c5c3_Var134, templ_7745c5c3_Err = templ.ResolveAttributeValue(DataSourcePanelHTMXSwap())
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 556, Col: 42}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 558, Col: 42}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var134)
 					if templ_7745c5c3_Err != nil {
@@ -2576,7 +2581,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var135 string
 					templ_7745c5c3_Var135, templ_7745c5c3_Err = templ.ResolveAttributeValue(DestructiveConfirmation("Rotate credentials for", "data source", DestructiveResourceLabel(string(dataSource.Name), string(dataSource.Slug)), "The current credentials will be replaced."))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 561, Col: 205}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 563, Col: 205}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var135)
 					if templ_7745c5c3_Err != nil {
@@ -2589,7 +2594,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var136 string
 					templ_7745c5c3_Var136, templ_7745c5c3_Err = templ.ResolveAttributeValue(DestructiveConfirmation("Rotate credentials for", "data source", DestructiveResourceLabel(string(dataSource.Name), string(dataSource.Slug)), "The current credentials will be replaced."))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 562, Col: 219}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 564, Col: 219}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var136)
 					if templ_7745c5c3_Err != nil {
@@ -2610,7 +2615,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var137 string
 					templ_7745c5c3_Var137, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.Type)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 565, Col: 67}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 567, Col: 67}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var137)
 					if templ_7745c5c3_Err != nil {
@@ -2623,7 +2628,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var138 string
 					templ_7745c5c3_Var138, templ_7745c5c3_Err = templ.ResolveAttributeValue(activeEnvironmentSlug)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 566, Col: 81}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 568, Col: 81}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var138)
 					if templ_7745c5c3_Err != nil {
@@ -2706,7 +2711,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 						var templ_7745c5c3_Var139 string
 						templ_7745c5c3_Var139, templ_7745c5c3_Err = templ.ResolveAttributeValue(updateFormData.GitUsername)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 635, Col: 128}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 637, Col: 128}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var139)
 						if templ_7745c5c3_Err != nil {
@@ -2719,7 +2724,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 						var templ_7745c5c3_Var140 string
 						templ_7745c5c3_Var140, templ_7745c5c3_Err = templ.JoinStringErrs(updateFormData.GitKnownHosts)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 647, Col: 270}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 649, Col: 270}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var140))
 						if templ_7745c5c3_Err != nil {
@@ -2769,7 +2774,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 				var templ_7745c5c3_Var141 string
 				templ_7745c5c3_Var141, templ_7745c5c3_Err = templ.ResolveAttributeValue(entitySectionHref(ctx, SnowflakeOnboardingHref(orgSlug, activeEnvironmentSlug, string(dataSource.Slug)), section))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 676, Col: 151}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 678, Col: 151}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var141)
 				if templ_7745c5c3_Err != nil {
@@ -2810,7 +2815,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 				var templ_7745c5c3_Var144 string
 				templ_7745c5c3_Var144, templ_7745c5c3_Err = templ.JoinStringErrs(DataSourceSchemaStatusLabel(schemaPanel.Status))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 690, Col: 157}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 692, Col: 157}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var144))
 				if templ_7745c5c3_Err != nil {
@@ -2828,7 +2833,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var145 string
 					templ_7745c5c3_Var145, templ_7745c5c3_Err = templ.JoinStringErrs(schemaPanel.Title)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 693, Col: 72}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 695, Col: 72}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var145))
 					if templ_7745c5c3_Err != nil {
@@ -2851,7 +2856,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var146 templ.SafeURL
 					templ_7745c5c3_Var146, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(entitySectionHref(ctx, DataSourceRefreshHref(orgSlug, activeEnvironmentSlug, string(dataSource.Slug)), section)))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 699, Col: 139}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 701, Col: 139}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var146))
 					if templ_7745c5c3_Err != nil {
@@ -2864,7 +2869,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var147 string
 					templ_7745c5c3_Var147, templ_7745c5c3_Err = templ.ResolveAttributeValue(entitySectionHref(ctx, DataSourceRefreshHref(orgSlug, activeEnvironmentSlug, string(dataSource.Slug)), section))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 700, Col: 129}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 702, Col: 129}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var147)
 					if templ_7745c5c3_Err != nil {
@@ -2877,7 +2882,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var148 string
 					templ_7745c5c3_Var148, templ_7745c5c3_Err = templ.ResolveAttributeValue(DataSourcePanelHTMXTarget(false))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 701, Col: 52}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 703, Col: 52}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var148)
 					if templ_7745c5c3_Err != nil {
@@ -2890,7 +2895,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var149 string
 					templ_7745c5c3_Var149, templ_7745c5c3_Err = templ.ResolveAttributeValue(DataSourcePanelHTMXSelect(false))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 702, Col: 52}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 704, Col: 52}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var149)
 					if templ_7745c5c3_Err != nil {
@@ -2903,7 +2908,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var150 string
 					templ_7745c5c3_Var150, templ_7745c5c3_Err = templ.ResolveAttributeValue(DataSourcePanelHTMXSwap())
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 703, Col: 43}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 705, Col: 43}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var150)
 					if templ_7745c5c3_Err != nil {
@@ -2916,7 +2921,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var151 string
 					templ_7745c5c3_Var151, templ_7745c5c3_Err = templ.ResolveAttributeValue(activeEnvironmentSlug)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 706, Col: 82}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 708, Col: 82}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var151)
 					if templ_7745c5c3_Err != nil {
@@ -2939,7 +2944,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var152 string
 					templ_7745c5c3_Var152, templ_7745c5c3_Err = templ.JoinStringErrs(DataSourceSchemaRefreshLabel(schemaPanel.Status))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 707, Col: 183}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 709, Col: 183}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var152))
 					if templ_7745c5c3_Err != nil {
@@ -2968,7 +2973,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var153 string
 					templ_7745c5c3_Var153, templ_7745c5c3_Err = templ.JoinStringErrs(schemaPanel.Error)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 716, Col: 32}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 718, Col: 32}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var153))
 					if templ_7745c5c3_Err != nil {
@@ -2986,7 +2991,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var154 string
 					templ_7745c5c3_Var154, templ_7745c5c3_Err = templ.JoinStringErrs(DataSourceSchemaEmptyMessage(schemaPanel.Status))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 719, Col: 115}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 721, Col: 115}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var154))
 					if templ_7745c5c3_Err != nil {
@@ -2999,7 +3004,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var155 templ.SafeURL
 					templ_7745c5c3_Var155, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(DataSourceDetailHref(orgSlug, "", string(dataSource.Slug))))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 723, Col: 85}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 725, Col: 85}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var155))
 					if templ_7745c5c3_Err != nil {
@@ -3012,7 +3017,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var156 string
 					templ_7745c5c3_Var156, templ_7745c5c3_Err = templ.ResolveAttributeValue(DataSourceDetailHref(orgSlug, "", string(dataSource.Slug)))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 724, Col: 74}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 726, Col: 74}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var156)
 					if templ_7745c5c3_Err != nil {
@@ -3030,7 +3035,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 						var templ_7745c5c3_Var157 string
 						templ_7745c5c3_Var157, templ_7745c5c3_Err = templ.ResolveAttributeValue(activeEnvironmentSlug)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 732, Col: 82}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 734, Col: 82}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var157)
 						if templ_7745c5c3_Err != nil {
@@ -3049,7 +3054,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 						var templ_7745c5c3_Var158 string
 						templ_7745c5c3_Var158, templ_7745c5c3_Err = templ.ResolveAttributeValue(listReturn)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 735, Col: 66}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 737, Col: 66}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var158)
 						if templ_7745c5c3_Err != nil {
@@ -3077,7 +3082,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 						var templ_7745c5c3_Var159 string
 						templ_7745c5c3_Var159, templ_7745c5c3_Err = templ.JoinStringErrs(string(operation.Method) + " " + operation.Path)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 744, Col: 97}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 746, Col: 97}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var159))
 						if templ_7745c5c3_Err != nil {
@@ -3090,7 +3095,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 						var templ_7745c5c3_Var160 string
 						templ_7745c5c3_Var160, templ_7745c5c3_Err = templ.JoinStringErrs(operation.Id)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 745, Col: 73}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 747, Col: 73}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var160))
 						if templ_7745c5c3_Err != nil {
@@ -3108,7 +3113,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 							var templ_7745c5c3_Var161 string
 							templ_7745c5c3_Var161, templ_7745c5c3_Err = templ.JoinStringErrs(*operation.Description)
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 747, Col: 74}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 749, Col: 74}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var161))
 							if templ_7745c5c3_Err != nil {
@@ -3128,7 +3133,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 								var templ_7745c5c3_Var162 string
 								templ_7745c5c3_Var162, templ_7745c5c3_Err = templ.JoinStringErrs(diagnostic)
 								if templ_7745c5c3_Err != nil {
-									return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 751, Col: 55}
+									return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 753, Col: 55}
 								}
 								_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var162))
 								if templ_7745c5c3_Err != nil {
@@ -3152,7 +3157,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 							var templ_7745c5c3_Var163 templ.SafeURL
 							templ_7745c5c3_Var163, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(OpenAPIOperationDraftHref(orgSlug, string(dataSource.Slug), operation.Id)))
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 756, Col: 135}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 758, Col: 135}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var163))
 							if templ_7745c5c3_Err != nil {
@@ -3171,7 +3176,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 							var templ_7745c5c3_Var164 string
 							templ_7745c5c3_Var164, templ_7745c5c3_Err = templ.JoinStringErrs(OpenAPIOperationMetadata(operation))
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 759, Col: 227}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 761, Col: 227}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var164))
 							if templ_7745c5c3_Err != nil {
@@ -3199,7 +3204,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 					var templ_7745c5c3_Var165 string
 					templ_7745c5c3_Var165, templ_7745c5c3_Err = templ.JoinStringErrs(DataSourceSchemaEmptyMessage(schemaPanel.Status))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 765, Col: 101}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 767, Col: 101}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var165))
 					if templ_7745c5c3_Err != nil {
@@ -3222,7 +3227,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 						var templ_7745c5c3_Var166 string
 						templ_7745c5c3_Var166, templ_7745c5c3_Err = templ.JoinStringErrs(line)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 769, Col: 36}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 771, Col: 36}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var166))
 						if templ_7745c5c3_Err != nil {
@@ -3291,7 +3296,7 @@ func DataSourceReadinessProblems(detailHref string, dataSource *api.DataSource, 
 			var templ_7745c5c3_Var168 templ.SafeURL
 			templ_7745c5c3_Var168, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(entitySectionHref(ctx, detailHref, "settings")))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 785, Col: 104}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 787, Col: 104}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var168))
 			if templ_7745c5c3_Err != nil {
@@ -3313,7 +3318,7 @@ func DataSourceReadinessProblems(detailHref string, dataSource *api.DataSource, 
 			var templ_7745c5c3_Var169 templ.SafeURL
 			templ_7745c5c3_Var169, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(entitySectionHref(ctx, detailHref, "settings")))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 788, Col: 104}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 790, Col: 104}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var169))
 			if templ_7745c5c3_Err != nil {
@@ -3335,7 +3340,7 @@ func DataSourceReadinessProblems(detailHref string, dataSource *api.DataSource, 
 			var templ_7745c5c3_Var170 templ.SafeURL
 			templ_7745c5c3_Var170, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(entitySectionHref(ctx, detailHref, "settings")))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 791, Col: 104}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 793, Col: 104}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var170))
 			if templ_7745c5c3_Err != nil {
@@ -3357,7 +3362,7 @@ func DataSourceReadinessProblems(detailHref string, dataSource *api.DataSource, 
 			var templ_7745c5c3_Var171 templ.SafeURL
 			templ_7745c5c3_Var171, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(entitySectionHref(ctx, detailHref, "settings")))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 794, Col: 104}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 796, Col: 104}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var171))
 			if templ_7745c5c3_Err != nil {
@@ -3376,7 +3381,7 @@ func DataSourceReadinessProblems(detailHref string, dataSource *api.DataSource, 
 			var templ_7745c5c3_Var172 string
 			templ_7745c5c3_Var172, templ_7745c5c3_Err = templ.JoinStringErrs(*dataSource.TestError)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 797, Col: 84}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 799, Col: 84}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var172))
 			if templ_7745c5c3_Err != nil {
@@ -3399,7 +3404,7 @@ func DataSourceReadinessProblems(detailHref string, dataSource *api.DataSource, 
 			var templ_7745c5c3_Var173 templ.SafeURL
 			templ_7745c5c3_Var173, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(entitySectionHref(ctx, detailHref, "schema")))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 801, Col: 102}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/datasources_detail.templ`, Line: 803, Col: 102}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var173))
 			if templ_7745c5c3_Err != nil {
