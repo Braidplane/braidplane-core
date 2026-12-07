@@ -135,13 +135,11 @@ func (s *Service) Accept(ctx context.Context, request AcceptRequest) (Acceptance
 	if err != nil {
 		return Acceptance{}, err
 	}
+	var standingRevision int64
 	if receiver.StandingDelegated {
-		return Acceptance{}, ErrVerificationFailed
+		standingRevision = receiver.TriggerRevision
 	}
-	secret, err := s.secrets.ResolvePipelineWebhookSecret(ctx, credentialssvc.ResolvePipelineWebhookSecretParams{
-		OrgSlug: receiver.OrgSlug, ProjectSlug: receiver.ProjectSlug, EnvironmentSlug: receiver.EnvironmentSlug,
-		TriggerSlug: receiver.TriggerSlug, KeyVersion: keyVersion,
-	})
+	secret, err := s.webhookVerificationKey(ctx, request.ReceiverID, receiver, keyVersion)
 	if err != nil {
 		if xerror.Is(err, credentialssvc.ErrCredentialNotFound) {
 			return Acceptance{}, ErrVerificationFailed
@@ -154,14 +152,17 @@ func (s *Service) Accept(ctx context.Context, request AcceptRequest) (Acceptance
 	receivedAt := s.clock.Now().UTC()
 	digest := sha256.Sum256(request.Body)
 	digestText := hex.EncodeToString(digest[:])
-	duplicate, err := postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (pipelinewebhooks.DuplicateResult, error) {
-		return s.repo.RecordDuplicate(ctx, tx, request.ReceiverID, request.DeliveryID, digestText, receivedAt)
+	duplicate, err := inWebhookIntakeTx(ctx, s.txm, receiver.StandingDelegated, func(ctx context.Context, tx postgres.DBTX) (pipelinewebhooks.DuplicateResult, error) {
+		if _, err := s.checkStandingWebhookIntake(ctx, tx, request.ReceiverID, receiver, keyVersion); err != nil {
+			return pipelinewebhooks.DuplicateResult{}, err
+		}
+		return s.repo.RecordDuplicate(ctx, tx, request.ReceiverID, request.DeliveryID, digestText, receivedAt, standingRevision)
 	})
 	if err != nil {
 		return Acceptance{}, err
 	}
 	if duplicate.Found {
-		if duplicate.StandingDelegated {
+		if duplicate.StandingDelegated != receiver.StandingDelegated {
 			return Acceptance{}, ErrVerificationFailed
 		}
 		if !duplicate.Duplicate || duplicate.PayloadDigest != digestText || duplicate.Status == "rejected" {
@@ -187,35 +188,42 @@ func (s *Service) Accept(ctx context.Context, request AcceptRequest) (Acceptance
 		return Acceptance{}, xerror.Unexpected().With(err)
 	}
 	runSlug := deliveryRunSlug(request.ReceiverID, request.DeliveryID)
-	var accepted pipelinewebhooks.AcceptResult
-	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		accepted, err = s.repo.Accept(ctx, tx, pipelinewebhooks.AcceptParams{
+	accepted, err := inWebhookIntakeTx(ctx, s.txm, receiver.StandingDelegated, func(ctx context.Context, tx postgres.DBTX) (pipelinewebhooks.AcceptResult, error) {
+		principal, err := s.checkStandingWebhookIntake(ctx, tx, request.ReceiverID, receiver, keyVersion)
+		if err != nil {
+			return pipelinewebhooks.AcceptResult{}, err
+		}
+		accepted, err := s.repo.Accept(ctx, tx, pipelinewebhooks.AcceptParams{
 			ReceiverID: request.ReceiverID, DeliveryID: request.DeliveryID, PayloadDigest: digestText,
 			PayloadSizeBytes: int64(len(request.Body)), KeyVersion: keyVersion, Receiver: receiver, RunSlug: runSlug,
 			EncryptedEnvelope: encryptedEnvelope, EnvelopeExpiresAt: receivedAt.Add(envelopeLifetime), ReceivedAt: receivedAt,
 		})
 		if err != nil {
-			return err
+			return accepted, err
 		}
-		if accepted.StandingDelegated {
-			return ErrVerificationFailed
+		if !matchesWebhookReceipt(receiver, accepted) {
+			return accepted, ErrVerificationFailed
 		}
 		if accepted.PayloadDigest != digestText || accepted.Status == "rejected" {
-			return ErrDeliveryConflict
+			return accepted, ErrDeliveryConflict
 		}
 		if !accepted.Inserted {
-			return nil
+			return accepted, nil
 		}
 		if err := s.recordWebhookKeyUse(ctx, receiver, runSlug, keyVersion); err != nil {
-			return err
+			return accepted, err
 		}
 		queued, err := s.producer.EnqueuePipelineWebhookDelivery(ctx, tx, jobs.PipelineWebhookDeliveryArgs{
-			ReceiverID: request.ReceiverID, DeliveryID: request.DeliveryID, RunAttempt: 1,
+			Standing: receiver.StandingDelegated, ReceiverID: request.ReceiverID, DeliveryID: request.DeliveryID, RunAttempt: 1,
 		})
 		if err != nil {
-			return err
+			return accepted, err
 		}
-		return s.acceptQueuedDelivery(ctx, tx, request.ReceiverID, request.DeliveryID, 1, receivedAt, queued.ID, model.ExternalEventActor())
+		actor := model.ExternalEventActor()
+		if receiver.StandingDelegated {
+			actor = principal.EventActor()
+		}
+		return accepted, s.acceptQueuedDelivery(ctx, tx, request.ReceiverID, request.DeliveryID, 1, receivedAt, queued.ID, actor)
 	})
 	if err != nil {
 		return Acceptance{}, err
@@ -224,7 +232,10 @@ func (s *Service) Accept(ctx context.Context, request AcceptRequest) (Acceptance
 }
 
 func (s *Service) rejectVerified(ctx context.Context, request AcceptRequest, receiver pipelinewebhooks.Receiver, keyVersion int, digest string, receivedAt time.Time, reason string, rejection error) error {
-	result, err := postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (pipelinewebhooks.AcceptResult, error) {
+	result, err := inWebhookIntakeTx(ctx, s.txm, receiver.StandingDelegated, func(ctx context.Context, tx postgres.DBTX) (pipelinewebhooks.AcceptResult, error) {
+		if _, err := s.checkStandingWebhookIntake(ctx, tx, request.ReceiverID, receiver, keyVersion); err != nil {
+			return pipelinewebhooks.AcceptResult{}, err
+		}
 		operation := deliveryRunSlug(request.ReceiverID, request.DeliveryID)
 		rejected, err := s.repo.Reject(ctx, tx, pipelinewebhooks.RejectParams{
 			ReceiverID: request.ReceiverID, DeliveryID: request.DeliveryID, PayloadDigest: digest,
@@ -234,7 +245,7 @@ func (s *Service) rejectVerified(ctx context.Context, request AcceptRequest, rec
 		if err != nil {
 			return rejected, err
 		}
-		if rejected.StandingDelegated {
+		if !matchesWebhookReceipt(receiver, rejected) {
 			return rejected, ErrVerificationFailed
 		}
 		if !rejected.Inserted {
@@ -249,6 +260,11 @@ func (s *Service) rejectVerified(ctx context.Context, request AcceptRequest, rec
 		return ErrDeliveryConflict
 	}
 	return rejection
+}
+
+func matchesWebhookReceipt(receiver pipelinewebhooks.Receiver, receipt pipelinewebhooks.AcceptResult) bool {
+	return receiver.StandingDelegated == receipt.StandingDelegated &&
+		(!receiver.StandingDelegated || receiver.TriggerRevision == receipt.TriggerRevision)
 }
 
 func (s *Service) ListDeliveries(ctx context.Context, orgSlug, projectSlug, environmentSlug, triggerSlug slug.Slug, includeHistory bool, req model.ListRequest) (model.ListResponse[DeliveryDiagnostic], error) {
@@ -392,7 +408,8 @@ func safeDecisionReason(value *string) *string {
 	case "invalid_json", "input_mapping_failed", "envelope_decryption_failed", "execution_envelope_invalid",
 		"invalid_version_policy", "execution_rejected", "execution_returned_no_run", "non_retryable_failure_kind",
 		"retryable_failure_kind", "retry_policy_disabled", "max_attempts_exhausted", "max_elapsed_exhausted",
-		"execution_envelope_expired", "operator_replay", "provider_outcome_uncertain":
+		"execution_envelope_expired", "operator_replay", "provider_outcome_uncertain",
+		"queued_authority_unavailable", "worker_ownership_lost":
 		return value
 	default:
 		fallback := "delivery_failed"
@@ -401,7 +418,7 @@ func safeDecisionReason(value *string) *string {
 }
 
 func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhookDeliveryArgs) (retErr error) {
-	if args.Standing && (args.Delegated || args.Cleanup || args.FinalizeOnly ||
+	if args.Standing && (args.Delegated || args.Cleanup ||
 		authorization.QueuedJobQueue(ctx) != jobs.StandingWebhookDeliveryQueue) {
 		return authorization.ErrQueuedDelegationDenied
 	}
@@ -437,7 +454,7 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 	if delivery.StandingDelegated != args.Standing {
 		return authorization.ErrQueuedDelegationDenied
 	}
-	if args.FinalizeOnly && !delivery.Resuming {
+	if args.FinalizeOnly && !delivery.Resuming && !args.Standing {
 		return nil
 	}
 	if args.Delegated != (delivery.DelegatedReplayJobID > 0) {
@@ -478,6 +495,7 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 	actor := model.ExternalEventActor()
 	if args.Standing {
 		target := standingWebhookTarget(delivery, runSlug)
+		target.FinalizeOnly = args.FinalizeOnly
 		refusalCtx := ctx
 		defer func() {
 			if xerror.Is(retErr, authorization.ErrQueuedAuthorityLost) {
@@ -494,6 +512,9 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 		}
 		actor = principal.EventActor()
 		ctx = authorization.WithStandingWebhookPublication(ctx, target, args.WorkerJobID, actor)
+		if args.FinalizeOnly {
+			delivery.Resuming = true
+		}
 	}
 	var source pipelinerun.RunSourceSummary
 	if !delivery.Resuming {
@@ -526,10 +547,21 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 	if delivery.Resuming {
 		run, err = s.executor.GetRun(ctx, delivery.Receiver.OrgSlug, delivery.Receiver.ProjectSlug, delivery.Receiver.EnvironmentSlug, runSlug.String())
 		if err != nil {
+			if args.Standing && xerror.Is(err, pipelinesvc.ErrPipelineRunNotFound) {
+				return authorization.ErrQueuedAuthorityLost
+			}
 			return xerror.Wrapf("load webhook attempt for finalization: %w", err)
 		}
 		if run == nil || (run.Metadata.Status != "succeeded" && run.Metadata.Status != "failed" && run.Metadata.Status != "canceled") {
 			return xerror.Unexpected().Detail("webhook finalization is awaiting a terminal attempt")
+		}
+		if args.Standing && args.FinalizeOnly {
+			if run.Timeline.Failure != nil && run.Timeline.Failure.OutcomeUncertain {
+				return s.complete(ctx, args, "rejected", "platform", "provider_outcome_uncertain", now, delivery.EnvelopeExpiresAt)
+			}
+			if run.Metadata.Status == "canceled" {
+				return s.complete(ctx, args, "rejected", "platform", "worker_ownership_lost", now, delivery.EnvelopeExpiresAt)
+			}
 		}
 		if failure := run.Timeline.Failure; failure != nil && failure.OutcomeUncertain &&
 			failure.ReasonCode != pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain {

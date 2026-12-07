@@ -46,7 +46,7 @@ func TestStandingTriggerDelegationKeepsItsOrigin(t *testing.T) {
 		t.Skip("requires disposable PostgreSQL")
 	}
 	ctx := t.Context()
-	pool := e2edb.OpenPostgresPool(t, "standing trigger OAuth origin")
+	pool := e2edb.OpenIsolatedPostgresPool(t, "standing trigger OAuth origin")
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = tx.Rollback(context.WithoutCancel(ctx)) })
@@ -150,6 +150,13 @@ VALUES (81200,81200,'standing-http-key','static_secret','http','active','synthet
 INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active)
 VALUES (81200,81200,81200,'standing-source','Standing source','http','{}',true);
 `)
+
+	require.NoError(t, tx.Commit(ctx))
+	t.Run("webhook intake fences the exact key and OAuth origin", func(t *testing.T) {
+		checkStandingWebhookIntakeLocks(t, pool, userGrantID)
+	})
+	tx, err = pool.Begin(ctx)
+	require.NoError(t, err)
 
 	t.Run("webhook connector authorization uses only the exact live origin", func(t *testing.T) {
 		for _, fixture := range []struct {
@@ -388,7 +395,9 @@ UPDATE pipeline_webhook_deliveries SET retry_max_attempts=2, retry_max_elapsed_s
 					require.ErrorIs(t, authorization.RunQueuedPublication(publication, txm, publish), authorization.ErrQueuedAuthorityLost)
 					exec("UPDATE mcp_oauth_machine_clients SET expires_at=now()+interval '1 hour' WHERE client_id='standing-machine'")
 				}
+				checkSignedStandingWebhookIntake(t, tx, deliveryTarget, actor)
 				checkStandingWebhookDispatch(t, tx, deliveryTarget, job, run, actor)
+				checkStandingWebhookWorkerLoss(t, pool, tx, deliveryTarget, job, run, actor)
 				exec("UPDATE pipeline_triggers SET revision=3 WHERE id=$1", fixture.id)
 				deny(job, run)
 			})
@@ -431,12 +440,12 @@ VALUES
 		require.False(t, current.StandingDelegated)
 		require.EqualValues(t, 3, current.TriggerRevision)
 		now := time.Now().UTC()
-		standingDuplicate, err := repo.RecordDuplicate(ctx, tx, receiverID, "standing-delivery", strings.Repeat("a", 64), now)
+		standingDuplicate, err := repo.RecordDuplicate(ctx, tx, receiverID, "standing-delivery", strings.Repeat("a", 64), now, 0)
 		require.NoError(t, err)
 		require.True(t, standingDuplicate.Found)
 		require.True(t, standingDuplicate.StandingDelegated)
 		require.False(t, standingDuplicate.Duplicate)
-		nativeDuplicate, err := repo.RecordDuplicate(ctx, tx, receiverID, "native-delivery", strings.Repeat("b", 64), now)
+		nativeDuplicate, err := repo.RecordDuplicate(ctx, tx, receiverID, "native-delivery", strings.Repeat("b", 64), now, 0)
 		require.NoError(t, err)
 		require.True(t, nativeDuplicate.Found)
 		require.False(t, nativeDuplicate.StandingDelegated)

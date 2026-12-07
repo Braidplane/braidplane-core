@@ -204,6 +204,8 @@ type IssuedPipelineWebhookSecret struct {
 
 type ResolvePipelineWebhookSecretParams struct {
 	OrgSlug, ProjectSlug, EnvironmentSlug, TriggerSlug slug.Slug `validate:"required"`
+	ReceiverID                                         string    `validate:"required"`
+	TriggerRevision                                    int64     `validate:"required,min=1"`
 	KeyVersion                                         int       `validate:"required,min=1"`
 }
 

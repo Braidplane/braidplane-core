@@ -393,7 +393,7 @@ func (s *service) ResolvePipelineWebhookSecret(
 		return s.repo.ResolvePipelineWebhookCredential(ctx, db, repocredentials.PipelineWebhookOwner{
 			OrgSlug: params.OrgSlug, ProjectSlug: params.ProjectSlug, EnvironmentSlug: params.EnvironmentSlug,
 			TriggerSlug: params.TriggerSlug,
-		}, params.KeyVersion)
+		}, params.ReceiverID, params.TriggerRevision, params.KeyVersion)
 	})
 	if err != nil {
 		return nil, err

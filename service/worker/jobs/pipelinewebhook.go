@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"slices"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -29,8 +30,13 @@ type PipelineWebhookDeliveryArgs struct {
 func (PipelineWebhookDeliveryArgs) Kind() string { return "pipeline_webhook_delivery" }
 
 func (a PipelineWebhookDeliveryArgs) InsertOpts() river.InsertOpts {
+	states := rivertype.UniqueOptsByStateDefault()
+	if a.Standing && a.FinalizeOnly {
+		// A completed finalizer may leave a terminal delivery decision to recover.
+		states = slices.DeleteFunc(states, func(state rivertype.JobState) bool { return state == rivertype.JobStateCompleted })
+	}
 	return river.InsertOpts{
 		Queue: PipelineScheduleQueue, ScheduledAt: a.ScheduledAt,
-		UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: rivertype.UniqueOptsByStateDefault()},
+		UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: states},
 	}
 }
