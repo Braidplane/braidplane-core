@@ -69549,7 +69549,7 @@
           },
           {
             "status": "409",
-            "description": "Query already exists",
+            "description": "Query already exists or the selected data source changed concurrently",
             "mediaTypes": [
               "application/json"
             ]

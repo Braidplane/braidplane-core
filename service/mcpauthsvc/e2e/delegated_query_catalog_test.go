@@ -24,14 +24,14 @@ import (
 	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
-func newQueryCatalog(t *testing.T, stack *datasourcee2e.Stack, sources datasourcessvc.Service, executor queriessvc.ConnectorExecutor) queriessvc.Service {
+func newQueryCatalog(t *testing.T, stack *datasourcee2e.Stack, repo queries.Repository, sources datasourcessvc.Service, executor queriessvc.ConnectorExecutor) queriessvc.Service {
 	t.Helper()
 	limits := queriessvc.ExecutionLimits{
 		QueryTimeout: 8 * time.Second, ConnectorTimeout: 8 * time.Second, MaxResultRows: 300, MaxFileBytes: 2 << 20,
 		MaxResponseBytes: 64 << 10, ConnectorConcurrencyPerDataSource: 1, HTTPTimeout: 3 * time.Second,
 		HTTPMaxRedirects: 1, HTTPMaxRequestBytes: 1 << 20, HTTPMaxResponseBytes: 64 << 10, HTTPRetryAttempts: 1,
 	}
-	svc, err := queriessvc.NewWithExecutionLimits(stack.Txm, queries.New(), sources, executor, stack.Credentials, clock.New(), limits, eventtest.NewProducer(nil))
+	svc, err := queriessvc.NewWithExecutionLimits(stack.Txm, repo, sources, executor, stack.Credentials, clock.New(), limits, eventtest.NewProducer(nil))
 	require.NoError(t, err)
 	return svc
 }
