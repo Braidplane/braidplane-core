@@ -18,6 +18,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -527,6 +529,27 @@ func (s *server) UpdateDataSource(
 		return apierror.InvalidRequestBody()
 	}
 
+	if authorization.DelegatedSource(c.Context()) != "" {
+		if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
+			return err
+		}
+		ctx := c.Context()
+		var response api.DataSource
+		_, err := s.updateDelegatedDataSource(ctx, orgSlug, dsSlug, req, func(result *datasourcessvc.DataSource) error {
+			mapped, err := dataSourceReadResponse(ctx, result, s.connectorRegistry)
+			if err != nil {
+				return err
+			}
+			mapped.SchemaIncluded = new(false)
+			response = mapped
+			return nil
+		})
+		if err != nil {
+			return mapServiceErrorContext(ctx, err)
+		}
+		return c.JSON(response)
+	}
+
 	if req.IsActive != nil {
 		ds, err := s.datasourcesService.FindBySlug(c.Context(), orgSlug, dsSlug)
 		if err != nil {
@@ -589,6 +612,16 @@ func (s *server) UpdateDataSource(
 	}
 
 	return c.JSON(dataSourceToHTTP(ds, s.connectorRegistry))
+}
+
+func (s *server) updateDelegatedDataSource(ctx context.Context, org, source slug.Slug, req api.UpdateDataSourceRequest, validateResult func(*datasourcessvc.DataSource) error) (*datasourcessvc.DataSource, error) {
+	if req.Config != nil {
+		return nil, datasourcessvc.ErrDelegatedDataSourceUpdateUnsupported
+	}
+	return s.datasourcesService.Update(ctx, org, source, reqctx.AuditActor(ctx), &datasourcessvc.UpdateParams{
+		Name: ptr.Value(req.Name), ReadOnly: ptr.Value(req.ReadOnly), ReadOnlySet: req.ReadOnly != nil, IsActive: req.IsActive,
+		ValidateDelegatedResult: validateResult,
+	})
 }
 
 // UpdateDataSourceCredentials updates credentials for an existing data source.

@@ -262,8 +262,9 @@ WHERE credential_hash = ANY($1)`, []string{
 	var schemaIntrospection func(context.Context) (*sqlconnector.Schema, error)
 	var testDataSourceConnection func(context.Context) error
 	eventsService := eventssvc.New(txm, events.New(), nil)
+	sourceUpdateAudit := &dataSourceUpdateAudit{EventProducer: eventtest.NewProducer(eventsService)}
 	dataSources := sourceStack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{
-		EventProducer:        eventtest.NewProducer(eventsService),
+		EventProducer:        sourceUpdateAudit,
 		SchemaImportProducer: schemaJobs,
 		GitHubApps:           githubApps,
 		ConnectorFactory: func(ctx context.Context, dsType model.DataSourceType, config, credential []byte) (connector.Connector, error) {
@@ -542,6 +543,11 @@ WHERE organization_id=10 AND event_class='security_audit' AND entity_type='data_
 		require.Equal(t, 2, archiveActors)
 	})
 
+	t.Run("data source update requires exact read and write authority with a durable audit", func(t *testing.T) {
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkDataSourceUpdate(t, db, sourceUpdateAudit, reader, userToken, machineToken, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+	})
 	t.Run("first-party data source setup", func(t *testing.T) {
 		const path = "/data-source-setup"
 		const tool = "prepare_data_source_setup"

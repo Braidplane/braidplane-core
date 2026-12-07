@@ -9930,7 +9930,7 @@ type DataSource struct {
 	// SchemaDiagnostic Safe operator-facing schema diagnostic from a failed import or local cached-schema rendering failure. Credentials and secret material must not be included.
 	SchemaDiagnostic *DataSourceSchemaDiagnostic `json:"schema_diagnostic,omitempty"`
 
-	// SchemaIncluded False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.
+	// SchemaIncluded False when the response omits the cached schema. Retrieve the retained schema through its read operation.
 	SchemaIncluded *bool `json:"schema_included,omitempty"`
 
 	// SchemaStatus Cache/import state for schema metadata. Detail reads are cache-only; refresh/import operations move the data source toward ready or return failure diagnostics.
@@ -31108,7 +31108,7 @@ type ClientInterface interface {
 
 	// UpdateDataSourceWithBody Update a data source
 	//
-	// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31117,7 +31117,7 @@ type ClientInterface interface {
 
 	// UpdateDataSource Update a data source
 	//
-	// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -34697,7 +34697,7 @@ func (c *Client) GetDataSource(ctx context.Context, slug SlugParam, dsSlug DataS
 
 // UpdateDataSourceWithBody Update a data source
 //
-// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34716,7 +34716,7 @@ func (c *Client) UpdateDataSourceWithBody(ctx context.Context, slug SlugParam, d
 
 // UpdateDataSource Update a data source
 //
-// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56738,7 +56738,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateDataSourceWithBodyWithResponse Update a data source
 	//
-	// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56747,7 +56747,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateDataSourceWithResponse Update a data source
 	//
-	// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -62062,8 +62062,14 @@ type UpdateDataSourceResponse struct {
 	JSON200 *DataSource
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -62076,9 +62082,24 @@ func (r UpdateDataSourceResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
 }
 
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UpdateDataSourceResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r UpdateDataSourceResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r UpdateDataSourceResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r UpdateDataSourceResponse) GetJSON500() *ErrorResponse {
+	return r.JSON500
 }
 
 // GetBody returns the raw response body bytes
@@ -76242,7 +76263,7 @@ func (c *ClientWithResponses) GetDataSourceWithResponse(ctx context.Context, slu
 
 // UpdateDataSourceWithBodyWithResponse Update a data source
 //
-// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76257,7 +76278,7 @@ func (c *ClientWithResponses) UpdateDataSourceWithBodyWithResponse(ctx context.C
 
 // UpdateDataSourceWithResponse Update a data source
 //
-// Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -82438,12 +82459,33 @@ func ParseUpdateDataSourceResponse(rsp *http.Response) (*UpdateDataSourceRespons
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	}
 

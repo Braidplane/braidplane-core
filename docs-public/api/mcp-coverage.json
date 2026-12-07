@@ -6385,9 +6385,12 @@
     },
     {
       "id": "updateDataSource",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "renames a data source or makes a non-Git source read-only without a connection test",
+      "sensitiveChannel": "updates the display name or makes a non-Git data source read-only with a durable audit and no provider call",
+      "acceptance": "exact source read and update permissions with durable audit",
+      "pendingVariant": "Git write-mode changes need serialization with project backend attachment. Configuration and activation changes and restoration of write access require live provider authorization.",
+      "tool": "update_data_source",
       "policy": {
         "method": "PATCH",
         "path": "/organizations/{slug}/data-sources/{ds_slug}",
@@ -6395,14 +6398,19 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
-          "datasources:update"
+          "datasources:update",
+          "datasources:read"
         ],
         "selectors": [
-          "datasources:update=datasources"
-        ]
+          "datasources:update=datasources",
+          "datasources:read=datasources"
+        ],
+        "conditions": "Delegated callers need read and update on this source and may rename it or make a non-Git source read-only"
       }
     },
     {
@@ -51627,6 +51635,194 @@
       }
     },
     {
+      "name": "update_data_source",
+      "operation": "updateDataSource",
+      "successStatus": "200",
+      "effect": "renames a data source or makes a non-Git source read-only without a connection test",
+      "acceptance": "exact source read and update permissions with durable audit",
+      "contract": {
+        "method": "PATCH",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}",
+        "description": "Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema.",
+        "inputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "UpdateDataSourceRequest": {
+              "additionalProperties": false,
+              "description": "Request to partially update mutable data source fields",
+              "minProperties": 1,
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "read_only": {
+                  "default": false,
+                  "description": "Whether the data source is read-only. Read-only data sources cannot be used as pipeline sinks.",
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "properties": {
+                "body": {
+                  "properties": {
+                    "read_only": {
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpdateDataSourceRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Data-source metadata written by a delegated update.",
+          "properties": {
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "read_only": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "data_source_slug",
+            "name",
+            "read_only"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "name": "Production Database (Updated)"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Data source updated",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "data_source_slug": "prod-db",
+              "name": "Production Database (Updated)",
+              "read_only": false
+            }
+          },
+          {
+            "status": "400",
+            "description": "Invalid input (validation error)",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required for this organization.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The delegated grant does not allow this data-source change.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "500",
+            "description": "The update or its required audit could not be completed.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "archive_data_source",
       "operation": "deleteDataSource",
       "successStatus": "204",
@@ -54234,7 +54430,7 @@
               "$ref": "#/$defs/DataSourceSchemaDiagnostic"
             },
             "schema_included": {
-              "description": "False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.",
+              "description": "False when the response omits the cached schema. Retrieve the retained schema through its read operation.",
               "type": "boolean"
             },
             "schema_status": {
@@ -74994,7 +75190,7 @@
                   "$ref": "#/$defs/DataSourceSchemaDiagnostic"
                 },
                 "schema_included": {
-                  "description": "False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.",
+                  "description": "False when the response omits the cached schema. Retrieve the retained schema through its read operation.",
                   "type": "boolean"
                 },
                 "schema_status": {
