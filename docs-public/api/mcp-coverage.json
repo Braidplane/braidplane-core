@@ -6682,9 +6682,10 @@
     },
     {
       "id": "updateSuccessfulRunRecency",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "sets or disables recency for the selected deployed pipeline",
+      "acceptance": "exact deployed scope, expected revision, and REST parity",
+      "tool": "update_successful_run_recency",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/successful-run-recency",
@@ -6692,7 +6693,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "pipelines:update"
@@ -42999,6 +43002,487 @@
           {
             "status": "404",
             "description": "Organization, project, environment, or pipeline not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "update_successful_run_recency",
+      "operation": "updateSuccessfulRunRecency",
+      "successStatus": "200",
+      "effect": "sets or disables recency for the selected deployed pipeline",
+      "acceptance": "exact deployed scope, expected revision, and REST parity",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/successful-run-recency",
+        "description": "Create, replace or disable an opt-in expectation for this exact deployed target. Use expected_revision zero to create; reload on conflict. No schedule is created.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "SuccessfulRunRecencyUpdate": {
+              "additionalProperties": false,
+              "description": "Whole-second window, optimistic concurrency revision and enabled state.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "expected_revision": {
+                  "format": "int64",
+                  "maximum": 9223372036854775806,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maximum_age_seconds": {
+                  "format": "int64",
+                  "maximum": 9223372036,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "expected_revision",
+                "maximum_age_seconds",
+                "enabled"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/SuccessfulRunRecencyUpdate"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "SuccessfulRunRecencyEpisode": {
+              "additionalProperties": false,
+              "description": "Immutable recorded episode. Resolution can retire an expectation without proving recovery; only qualifying_success identifies recovery.",
+              "properties": {
+                "breached_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "deadline_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "deployed_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "deployment_revision": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "enabled_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "expectation_revision": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "last_success_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_success_run_slug": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maximum_age_seconds": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "notification_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "recovery_run_slug": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "recovery_succeeded_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "resolution_digest": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "resolution_reason": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "resolved_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "version_spec_hash": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "notification_slug",
+                "expectation_revision",
+                "maximum_age_seconds",
+                "enabled_at",
+                "deployment_revision",
+                "version_spec_hash",
+                "resolution_digest",
+                "deployed_at",
+                "deadline_at",
+                "breached_at",
+                "last_success_run_slug",
+                "last_success_at",
+                "resolved_at",
+                "resolution_reason",
+                "recovery_run_slug",
+                "recovery_succeeded_at"
+              ],
+              "type": "object"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "State calculated at evaluated_at from retained exact-deployment success evidence; this read does not create notifications.",
+          "properties": {
+            "capability_enabled": {
+              "description": "Server support for successful-run recency, separate from the expectation's enabled state.",
+              "type": "boolean"
+            },
+            "configured": {
+              "type": "boolean"
+            },
+            "deadline_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deployed_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deployment_revision": {
+              "anyOf": [
+                {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "enabled_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "episodes": {
+              "items": {
+                "$ref": "#/$defs/SuccessfulRunRecencyEpisode"
+              },
+              "type": "array"
+            },
+            "evaluated_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "has_more_episodes": {
+              "type": "boolean"
+            },
+            "maximum_age_seconds": {
+              "anyOf": [
+                {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "outcome": {
+              "enum": [
+                "grace",
+                "healthy",
+                "breached",
+                "unavailable"
+              ],
+              "type": "string"
+            },
+            "resolution_digest": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "revision": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "succeeded_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "success_run_slug": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "unavailable_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "version_spec_hash": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "capability_enabled",
+            "configured",
+            "enabled",
+            "revision",
+            "maximum_age_seconds",
+            "enabled_at",
+            "deployment_revision",
+            "version_spec_hash",
+            "resolution_digest",
+            "deployed_at",
+            "success_run_slug",
+            "succeeded_at",
+            "deadline_at",
+            "evaluated_at",
+            "outcome",
+            "unavailable_reason",
+            "episodes",
+            "has_more_episodes"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Successful-run recency inspection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Target unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Expectation revision changed",
             "mediaTypes": [
               "application/json"
             ]

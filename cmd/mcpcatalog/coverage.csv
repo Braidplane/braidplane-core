@@ -280,7 +280,7 @@ updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and bin
 updateProject,tool,,,exact project metadata update,
 updateQuery,tool,,,,
 updateRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
-updateSuccessfulRunRecency,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+updateSuccessfulRunRecency,tool,,,,
 updateUserPassword,credential_boundary,Account security,changes the password and invalidates prior sessions,authenticated Core session and current password,Verify a delegated credential cannot change the password
 upsertDataSourceBinding,tool,,,,
 upsertEnvironmentRuntimeVariable,tool,,,,

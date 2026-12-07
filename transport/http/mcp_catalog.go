@@ -33,6 +33,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
+	"github.com/Braidplane/braidplane-core/service/runrecencysvc"
 )
 
 const (
@@ -490,7 +491,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 	for _, reviewed := range []*xerror.Error{
 		proofreceiptsvc.ErrObservationAuditUnavailable,
 		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
-		pipelinesvc.ErrPipelineDraftConflict,
+		pipelinesvc.ErrPipelineDraftConflict, runrecencysvc.ErrRevisionConflict,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,
 		pipelinetriggersvc.ErrDelegatedTriggerActivation, pipelinetriggersvc.ErrDelegatedWebhookIssuance,
 		pipelinetriggersvc.ErrWebhookTriggerRetainedRun, pipelinewebhooksvc.ErrReplayUnavailable,
