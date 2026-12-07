@@ -3363,6 +3363,16 @@ REST responses
 }
 ```
 
+## `list_instance_users`
+
+List instance user metadata. Filter by exact slug or full email address. Requires current super-admin authority and separate browser approval for read-only instance inventory.
+
+OpenAPI operation `listInventoryUsers` uses `GET /admin/inventory/users`.
+
+REST responses
+
+- `200` Instance user page
+
 ## `list_instance_organizations`
 
 List organizations across the installation. Requires current super-admin authority and separate browser approval for read-only instance inventory.
@@ -3372,6 +3382,46 @@ OpenAPI operation `listInventoryOrganizations` uses `GET /admin/inventory/organi
 REST responses
 
 - `200` Instance organization page
+
+## `list_instance_organization_projects`
+
+List projects in one selected organization. Requires current super-admin authority and separate browser approval for read-only instance inventory.
+
+OpenAPI operation `listInventoryProjects` uses `GET /admin/inventory/organizations/{organization_slug}/projects`.
+
+REST responses
+
+- `200` Organization projects page
+
+## `list_instance_organization_data_sources`
+
+List redacted data source metadata in one selected organization. Requires current super-admin authority and separate browser approval for read-only instance inventory.
+
+OpenAPI operation `listInventoryDataSources` uses `GET /admin/inventory/organizations/{organization_slug}/data-sources`.
+
+REST responses
+
+- `200` Organization data sources page
+
+## `list_instance_organization_pipelines`
+
+List pipelines in one selected organization. Requires current super-admin authority and separate browser approval for read-only instance inventory.
+
+OpenAPI operation `listInventoryPipelines` uses `GET /admin/inventory/organizations/{organization_slug}/pipelines`.
+
+REST responses
+
+- `200` Organization pipelines page
+
+## `list_instance_organization_deployments`
+
+List pipeline deployments in one selected organization. Requires current super-admin authority and separate browser approval for read-only instance inventory.
+
+OpenAPI operation `listInventoryDeployments` uses `GET /admin/inventory/organizations/{organization_slug}/deployments`.
+
+REST responses
+
+- `200` Organization pipeline deployments page
 
 ## `list_my_organizations`
 

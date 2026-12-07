@@ -184,12 +184,12 @@ listEnvironmentSecrets,tool,,,metadata only; existing Core secret entry,
 listEnvironments,tool,,,,
 listEvents,tool,,read,,
 listGoogleWorkspaceFiles,tool,,,,
-listInventoryDataSources,pending_policy,,read,,Define and verify separate instance authority
-listInventoryDeployments,pending_policy,,read,,Define and verify separate instance authority
+listInventoryDataSources,tool,,,,
+listInventoryDeployments,tool,,,,
 listInventoryOrganizations,tool,,,,
-listInventoryPipelines,pending_policy,,read,,Define and verify separate instance authority
-listInventoryProjects,pending_policy,,read,,Define and verify separate instance authority
-listInventoryUsers,pending_policy,,read,,Define and verify separate instance authority
+listInventoryPipelines,tool,,,,
+listInventoryProjects,tool,,,,
+listInventoryUsers,tool,,,,
 listMemberInvitations,tool,,,,
 listMembers,tool,,,,
 listMyMemberInvitations,tool,,,,

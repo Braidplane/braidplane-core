@@ -8,6 +8,15 @@ import (
 	"strings"
 )
 
+var instanceInventoryRoutes = map[string]string{
+	"listInventoryUsers":         "GET /admin/inventory/users",
+	"listInventoryOrganizations": "GET /admin/inventory/organizations",
+	"listInventoryProjects":      "GET /admin/inventory/organizations/:organization_slug/projects",
+	"listInventoryDataSources":   "GET /admin/inventory/organizations/:organization_slug/data-sources",
+	"listInventoryPipelines":     "GET /admin/inventory/organizations/:organization_slug/pipelines",
+	"listInventoryDeployments":   "GET /admin/inventory/organizations/:organization_slug/deployments",
+}
+
 var delegatedScopeKeys = func() map[Source]map[string]string {
 	scopes := make(map[Source]map[string]string)
 	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine, SourceDelegatedAccount, SourceDelegatedInstance} {
@@ -34,7 +43,8 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 					continue
 				}
 			} else if source == SourceDelegatedInstance {
-				if id != "listInventoryOrganizations" || op.class != "global" || op.route != "GET /admin/inventory/organizations" ||
+				route, reviewed := instanceInventoryRoutes[id]
+				if !reviewed || op.class != "global" || op.route != route ||
 					len(op.selectors) != 1 || !slices.Equal(op.selectors["instance_inventory:read"], []string{"none"}) {
 					continue
 				}
@@ -173,8 +183,18 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List pending invitations addressed to your verified email"
 		case "declineMyMemberInvitation":
 			operation = "Decline pending invitations addressed to your verified email"
+		case "listInventoryUsers":
+			operation = "List instance user metadata"
 		case "listInventoryOrganizations":
 			operation = "List organizations across the installation"
+		case "listInventoryProjects":
+			operation = "List projects in one selected organization"
+		case "listInventoryDataSources":
+			operation = "List redacted data source metadata in one selected organization"
+		case "listInventoryPipelines":
+			operation = "List pipelines in one selected organization"
+		case "listInventoryDeployments":
+			operation = "List pipeline deployments in one selected organization"
 		case "listOrganizations":
 			operation = "List the organizations you belong to"
 		case "createOrganization":
