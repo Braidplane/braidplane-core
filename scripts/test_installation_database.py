@@ -51,13 +51,15 @@ class InstallationDatabaseTest(unittest.TestCase):
         schema_grant = "    public.claimed_schema_authorization(uuid, uuid, text, text),\n"
         standing_schema_grant = "    public.claimed_standing_schema_authorization(uuid, uuid, text, text, text, text, text, text),\n"
         query_grant = "    public.claimed_saved_query_authorization(uuid, uuid, text, text),\n"
+        branch_grant = "    public.claimed_git_branch_authorization(uuid, uuid, text, text),\n"
         run_grant = "    public.claimed_pipeline_connector_authorization(uuid, uuid, bigint, text, text, text, text, timestamptz, boolean, text, text),\n"
         self.assertIn(proposal_grant, old_execution)
         self.assertIn(refresh_grant, old_execution)
         self.assertIn(schema_grant, old_execution)
         self.assertIn(query_grant, old_execution)
+        self.assertIn(branch_grant, old_execution)
         self.assertIn(standing_schema_grant, old_execution)
-        for capability in (proposal_grant, refresh_grant, schema_grant, standing_schema_grant, query_grant, run_grant):
+        for capability in (proposal_grant, refresh_grant, schema_grant, standing_schema_grant, query_grant, branch_grant, run_grant):
             old_execution = old_execution.replace(capability, "")
         self.psql(old_execution)
         self.psql("SET ROLE braidplane_migrator;\n" + migrations[-1].read_text())
@@ -73,6 +75,8 @@ class InstallationDatabaseTest(unittest.TestCase):
         self.assertEqual(before.stdout.strip(), "f")
         before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.claimed_pipeline_connector_authorization(uuid,uuid,bigint,text,text,text,text,timestamptz,boolean,text,text)', 'EXECUTE');")
         self.assertEqual(before.stdout.strip(), "f")
+        before = self.psql("SELECT has_function_privilege('braidplane_executor', 'public.claimed_git_branch_authorization(uuid,uuid,text,text)', 'EXECUTE');")
+        self.assertEqual(before.stdout.strip(), "f")
         self.psql(execution)
         self.psql(execution)
         print("PostgreSQL fixture:", self.psql("SHOW server_version;").stdout.strip())
@@ -86,6 +90,7 @@ class InstallationDatabaseTest(unittest.TestCase):
             "claimed_schema_authorization(uuid,uuid,text,text)",
             "claimed_standing_schema_authorization(uuid,uuid,text,text,text,text,text,text)",
             "claimed_saved_query_authorization(uuid,uuid,text,text)",
+            "claimed_git_branch_authorization(uuid,uuid,text,text)",
             "claimed_pipeline_connector_authorization(uuid,uuid,bigint,text,text,text,text,timestamptz,boolean,text,text)",
             "begin_retained_file(uuid,uuid,text,bigint,timestamptz)",
             "append_retained_file_chunk(uuid,uuid,text,integer,integer,bytea)",
@@ -102,7 +107,7 @@ class InstallationDatabaseTest(unittest.TestCase):
         self.assertEqual(submit.stdout.strip(), "f")
         intent = self.psql("SELECT has_table_privilege('braidplane_executor', 'public.pipeline_artifact_deliveries', 'SELECT');")
         self.assertEqual(intent.stdout.strip(), "f")
-        for kind, scopes in (("schema", "'',''"), ("saved_query", "'',''"), ("proposal_refresh", "''")):
+        for kind, scopes in (("schema", "'',''"), ("saved_query", "'',''"), ("git_branch", "'',''"), ("proposal_refresh", "''")):
             target = self.psql("SELECT has_table_privilege('braidplane_executor', 'public.execution_" + kind + "_targets', 'SELECT');")
             self.assertEqual(target.stdout.strip(), "f", kind)
             unclaimed = self.psql("SET ROLE braidplane_executor; SELECT public.claimed_" + kind + "_authorization(NULL,NULL," + scopes + ") IS NULL;")
@@ -119,6 +124,33 @@ class InstallationDatabaseTest(unittest.TestCase):
         for call in ("claim_next_execution_request()", "execution_request_metrics()", "connector_execution_admission_metrics()"):
             self.psql("SET ROLE braidplane_executor; SELECT * FROM " + call)
         self.psql("SET ROLE braidplane_executor; SELECT * FROM core_schema_migrations;")
+        request = "11111111-1111-4111-8111-111111111111"
+        old_claim = "22222222-2222-4222-8222-222222222222"
+        self.psql(f"""
+            INSERT INTO organizations (id, name, slug) VALUES (98, 'Inventory fixture', 'inventory-fixture');
+            INSERT INTO execution_requests (id, organization_id, kind, state, request_ciphertext,
+                deadline_at, lease_expires_at, expires_at, claim_token)
+            VALUES ('{request}', 98, 'delegated_git_branch_list', 'running', decode('aa','hex'),
+                now()+interval '1 minute', now()-interval '1 second', now()+interval '1 hour', '{old_claim}');
+        """)
+        reclaimed = self.psql(
+            "SET ROLE braidplane_executor; SELECT state, claim_token FROM public.claim_next_execution_request();"
+        ).stdout.strip().splitlines()[-1]
+        state, new_claim = reclaimed.split("|")
+        claim = str(uuid.UUID(new_claim))
+        self.assertEqual(state, "running")
+        self.assertNotEqual(claim, old_claim)
+        self.psql(f"UPDATE execution_requests SET cancel_requested_at=now() WHERE id='{request}';")
+        completed = self.psql(
+            "SET ROLE braidplane_executor; SELECT "
+            f"public.complete_execution_request('{request}','{claim}',decode('bb','hex'),true);"
+        ).stdout.strip().splitlines()[-1]
+        self.assertEqual(completed, "t")
+        final = self.psql(
+            f"SELECT state, result_ciphertext IS NULL FROM execution_requests WHERE id='{request}';"
+        ).stdout.strip()
+        self.assertEqual(final, "cancelled|t")
+
         unclaimed = self.psql("SET ROLE braidplane_executor; SELECT public.begin_retained_file(NULL,NULL,'fixture',1,now() + interval '1 minute');")
         self.assertEqual(unclaimed.stdout.strip().splitlines()[-1], "f")
         for sql in ("SELECT * FROM execution_proposal_targets", "SELECT * FROM authorization_scoped_grants",

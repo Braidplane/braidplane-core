@@ -107,7 +107,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"listAPIKeys", "getAPIKey",
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
 		"getSnowflakeOnboarding",
-		"getCachedDataSourceSchemaPage",
+		"getCachedDataSourceSchemaPage", "listDataSourceBranches",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
 		"getOrganizationGitHubAppConnection", "getOrganizationGitLabConnection", "listOrganizationGitLabRepositories",
 		"getDataSourceProofConfiguration", "listProofConfigurations",
@@ -213,6 +213,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View the organization's saved GitLab connection"
 		case "listDataSourceProviderRepositories":
 			operation = "List repositories available to a data source you can update"
+		case "listDataSourceBranches":
+			operation = "List saved Git repository branches for the selected data source"
 		case "listOrganizationGitLabRepositories":
 			operation = "List repositories visible to the shared GitLab connection"
 		case "disconnectOrganizationGitLabConnection":

@@ -16133,3 +16133,29 @@ FROM locked
 WHERE (o.organization_id, o.project_environment_id, o.root_run_slug) =
     (locked.organization_id, locked.project_environment_id, locked.root_run_slug)
     AND o.source_type = 'schedule' AND NOT o.excluded AND o.resolved_at IS NULL;
+
+-- name: BindDelegatedGitBranch :execrows
+INSERT INTO execution_git_branch_targets (
+    request_id, source_id, config_digest, connection_revision, credential_id, credential_updated_at,
+    grant_id, credential_hash, issuer, audience, principal_id, operation_scope_key,
+    github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id
+)
+SELECT req.id, ds.id, sha256(convert_to(ds.config::text, 'UTF8')), ds.connection_test_revision, c.id, c.updated_at,
+    sqlc.arg('grant_id')::bigint, sqlc.arg('credential_hash')::text, sqlc.arg('issuer')::text,
+    sqlc.arg('audience')::text, sqlc.arg('principal_id')::text, sqlc.arg('operation_scope_key')::text,
+    sqlc.narg('github_installation_id')::bigint, sqlc.narg('github_account_id')::bigint,
+    sqlc.narg('github_token_expires_at')::timestamptz, sqlc.narg('gitlab_account_id')::text
+FROM execution_requests req
+JOIN data_sources ds ON ds.organization_id = req.organization_id AND ds.slug = sqlc.arg('source_slug')::text
+JOIN credentials c ON c.organization_id = ds.organization_id AND c.id = ds.credential_id
+WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_git_branch_list'
+    AND req.organization_id::text = sqlc.arg('organization_id')::text
+    AND 'datasources:' || ds.id::text = sqlc.arg('target_id')::text
+    AND ds.is_active AND ds.deleted_at IS NULL AND ds.type = sqlc.arg('source_type')::text
+    AND ds.config = sqlc.arg('config')::jsonb AND ds.connection_test_revision = sqlc.arg('connection_revision')::bigint
+    AND c.slug = sqlc.arg('credential_slug')::text AND c.updated_at = sqlc.arg('credential_updated_at')::timestamptz
+    AND c.status = 'active' AND c.revoked_at IS NULL;
+
+-- name: ClaimedGitBranchAuthorization :one
+SELECT claimed_git_branch_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
+    sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text)::jsonb AS facts;

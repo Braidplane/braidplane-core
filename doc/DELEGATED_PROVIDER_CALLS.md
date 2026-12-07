@@ -54,6 +54,18 @@ An incomplete listing or sample preserves the prior cache.
 synthetic token endpoint to exercise credential revision comparison and denial
 immediately before renewal.
 
+## Saved Git branch discovery
+
+Branch discovery requires current data source read permission for the saved Git
+source. The isolated executor checks the initiating grant, access credential,
+source revision, and provider credential before contact and again before
+returning branches. The guarded transports support saved Git HTTPS and SSH
+credentials and verified GitHub and GitLab repository bindings. A legacy OAuth
+source needs a verified repository binding before delegation can use it.
+
+The synthetic branch fixture checks REST and both MCP versions, Git HTTPS and
+SSH, and denial before a second provider request when delegated access expires.
+
 ## Stripe schema refresh
 
 The delegated worker builds Stripe's fixed catalog from the saved test or live

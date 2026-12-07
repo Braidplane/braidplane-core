@@ -113,6 +113,8 @@ func (f ConnectionTestExecutorFunc) TestConnection(ctx context.Context, r dataso
 
 type GitBranchExecutorFunc func(context.Context, datasourcessvc.GitBranchRequest) ([]datasourcessvc.DataSourceBranch, error)
 
+func (f GitBranchExecutorFunc) SupportsDelegatedGitBranchListing() bool { return f != nil }
+
 func (f GitBranchExecutorFunc) ListGitBranches(ctx context.Context, r datasourcessvc.GitBranchRequest) ([]datasourcessvc.DataSourceBranch, error) {
 	return f(ctx, r)
 }

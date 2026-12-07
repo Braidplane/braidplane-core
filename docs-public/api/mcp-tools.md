@@ -2257,6 +2257,41 @@ REST responses
 - `404` Organization or connection not found
 - `default` Request failed
 
+## `list_data_source_branches`
+
+Lists remote branches for a git-compatible data source. Only git, GitHub, and GitLab data sources support this endpoint.
+
+OpenAPI operation `listDataSourceBranches` uses `GET /organizations/{slug}/data-sources/{ds_slug}/branches`.
+
+**Not covered:** Legacy OAuth sources need a verified provider repository binding.
+
+REST responses
+
+- `200` Git branches listed successfully
+- `400` Invalid input or unsupported data source type
+- `401` Authentication required or the delegated identity changed
+- `403` Branch discovery requires current read permission on the selected data source
+- `404` Data source not found
+- `422` Branch listing failed because the remote repository could not be reached
+- `429` Remote metadata rate limit exceeded
+
+**MCP structured result**
+
+```json
+{
+  "branches": [
+    {
+      "is_default": true,
+      "name": "main"
+    },
+    {
+      "is_default": false,
+      "name": "release"
+    }
+  ]
+}
+```
+
 ## `list_data_source_provider_repositories`
 
 Requires permission to update the selected data source. GitHub uses saved App bindings. Delegated GitLab discovery uses the attached grant and requires its verified issuer, verified account and current access token. Reconnect an unverified GitLab connection in Core. Renew an expired connection in Core before retrying discovery.
