@@ -346,10 +346,11 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		Resource: invocation.Resource, Target: invocation.Target, CheckPurpose: invocation.CheckPurpose,
 		ProjectDataSourceBindings: invocation.projectDataSourceBindings,
 	}
-	if policyInput.Source == authorization.SourceDelegatedAccount {
-		policyInput.OrgSlug, policyInput.ResourceOwnerSlug = nil, &principal.User
-	} else if policyInput.Source == authorization.SourceDelegatedInstance {
+	if principal.Organization == "" {
 		policyInput.OrgSlug = nil
+	}
+	if policyInput.Source == authorization.SourceDelegatedAccount {
+		policyInput.ResourceOwnerSlug = &principal.User
 	}
 	writeAdmission := !invocation.inspectOwnPermissions && (invocation.CheckWriteAdmission ||
 		invocation.Action != model.Read && !invocation.skipWriteAdmission)
