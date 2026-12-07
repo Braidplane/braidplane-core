@@ -8007,8 +8007,13 @@ WITH owners AS (
         CASE WHEN attempt_number = 1 THEN run_slug ELSE run_slug || '-retry-' || attempt_number::text END,
         trigger_revision, COALESCE(next_retry_at, received_at), '', receiver_id, delivery_id, attempt_number,
         delegated_replay_job_id IS NOT NULL, false
-    FROM pipeline_webhook_deliveries WHERE status = 'running'
+    FROM pipeline_webhook_deliveries delivery WHERE status = 'running'
         AND encrypted_envelope IS NOT NULL AND envelope_expires_at > NOW()
+        AND NOT EXISTS (
+            SELECT 1 FROM pipeline_trigger_delegations standing
+            WHERE (standing.pipeline_trigger_id, standing.trigger_revision) =
+                (delivery.pipeline_trigger_id, delivery.trigger_revision)
+        )
 )
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     pt.slug AS trigger_slug, owners.trigger_revision, owners.scheduled_at,
@@ -9693,6 +9698,10 @@ SELECT
     e.slug AS environment_slug,
     pt.slug AS trigger_slug,
     pt.revision AS trigger_revision,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pt.id, pt.revision)
+    ) AS standing_delegated,
     ps.slug AS pipeline_slug,
     pt.version_policy,
     pinned.spec_hash AS pinned_version_hash,
@@ -9819,14 +9828,22 @@ SET duplicate_count = pwd.duplicate_count + CASE
         WHEN pwd.payload_digest = EXCLUDED.payload_digest THEN EXCLUDED.received_at
         ELSE pwd.updated_at
     END
-RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted;
+RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+    ) AS standing_delegated;
 
 -- A signed duplicate is trusted only after receiver resolution and HMAC verification.
 -- The CTE locks an existing identity so concurrent callers cannot both report it as new.
 -- name: RecordPipelineWebhookDuplicate :one
 WITH existing AS (
-    SELECT id, payload_digest, run_slug, status
-    FROM pipeline_webhook_deliveries
+    SELECT pwd.id, pwd.payload_digest, pwd.run_slug, pwd.status,
+        EXISTS (
+            SELECT 1 FROM pipeline_trigger_delegations origin
+            WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+        ) AS standing_delegated
+    FROM pipeline_webhook_deliveries pwd
     WHERE receiver_id = sqlc.arg('receiver_id')
         AND delivery_id = sqlc.arg('delivery_id')
     FOR UPDATE
@@ -9838,12 +9855,14 @@ WITH existing AS (
     FROM existing
     WHERE pwd.id = existing.id
         AND existing.payload_digest = sqlc.arg('payload_digest')
+        AND NOT existing.standing_delegated
     RETURNING pwd.id
 )
 SELECT
     existing.payload_digest,
     existing.run_slug,
     existing.status,
+    existing.standing_delegated,
     updated.id IS NOT NULL AS duplicate
 FROM existing
 LEFT JOIN updated ON updated.id = existing.id;
@@ -9903,7 +9922,11 @@ SET duplicate_count = pwd.duplicate_count + CASE
         WHEN pwd.payload_digest = EXCLUDED.payload_digest THEN EXCLUDED.received_at
         ELSE pwd.updated_at
     END
-RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted;
+RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+    ) AS standing_delegated;
 
 -- name: ExpirePipelineWebhookDelivery :execrows
 UPDATE pipeline_webhook_deliveries
@@ -9927,6 +9950,10 @@ WHERE receiver_id = sqlc.arg('receiver_id')
 -- name: LoadPipelineWebhookDelivery :one
 SELECT
     pwd.*,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+    ) AS standing_delegated,
     o.slug AS org_slug,
     p.slug AS project_slug,
     e.slug AS environment_slug,
@@ -10034,6 +10061,10 @@ WHERE receiver_id = sqlc.arg('receiver_id')
 -- name: ListPipelineWebhookDeliveriesForTrigger :many
 SELECT
     pwd.*,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+    ) AS standing_delegated,
     pt.slug AS trigger_slug,
     COALESCE(latest_run.run_slug, '') AS linked_run_slug
 FROM pipeline_webhook_deliveries pwd
@@ -10077,6 +10108,10 @@ LIMIT sqlc.arg('limit_count');
 -- name: GetPipelineWebhookDeliveryForTrigger :one
 SELECT
     pwd.*,
+    EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+    ) AS standing_delegated,
     pt.slug AS trigger_slug,
     COALESCE(latest_run.run_slug, '') AS linked_run_slug
 FROM pipeline_webhook_deliveries pwd
@@ -10138,6 +10173,10 @@ WHERE pt.id = pwd.pipeline_trigger_id
     AND pwd.encrypted_envelope IS NOT NULL
     AND pwd.envelope_expires_at > sqlc.arg('replayed_at')
     AND pwd.attempt_number < 10
+    AND NOT EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
+    )
     AND NOT EXISTS (
         SELECT 1 FROM pipeline_runs pr WHERE pr.source_webhook_delivery_id = pwd.id
     )

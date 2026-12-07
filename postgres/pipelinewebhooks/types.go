@@ -10,6 +10,7 @@ import (
 )
 
 type Receiver struct {
+	StandingDelegated                                                bool
 	OrgSlug, ProjectSlug, EnvironmentSlug, TriggerSlug, PipelineSlug slug.Slug
 	TriggerRevision                                                  int64
 	VersionPolicy                                                    model.PipelineTriggerVersionPolicy
@@ -29,17 +30,19 @@ type AcceptParams struct {
 }
 
 type AcceptResult struct {
-	Inserted      bool
-	PayloadDigest string
-	RunSlug       slug.Slug
-	Status        string
+	StandingDelegated bool
+	Inserted          bool
+	PayloadDigest     string
+	RunSlug           slug.Slug
+	Status            string
 }
 
 type DuplicateResult struct {
-	Found, Duplicate bool
-	PayloadDigest    string
-	RunSlug          slug.Slug
-	Status           string
+	StandingDelegated bool
+	Found, Duplicate  bool
+	PayloadDigest     string
+	RunSlug           slug.Slug
+	Status            string
 }
 
 type RejectParams struct {
@@ -53,6 +56,7 @@ type RejectParams struct {
 
 // Diagnostic is the safe persistence projection used by operator read surfaces.
 type Diagnostic struct {
+	StandingDelegated                             bool
 	ReceiverID, DeliveryID, PayloadDigest, Status string
 	TriggerSlug, PipelineSlug                     slug.Slug
 	TriggerRevision                               int64
@@ -74,6 +78,7 @@ type ReplayRef struct {
 }
 
 type Delivery struct {
+	StandingDelegated                     bool
 	Resuming                              bool
 	DatabaseID                            int64
 	DelegatedReplayJobID                  int64
