@@ -145,6 +145,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List the organizations you belong to"
 		case "getOrganization":
 			operation = "View the organization"
+		case "deleteOrganization":
+			operation = "Permanently delete the authorized organization after confirming its slug"
 		case "updateOrganization":
 			operation = "Rename the organization"
 		case "getOrganizationGitHubAppConnection":

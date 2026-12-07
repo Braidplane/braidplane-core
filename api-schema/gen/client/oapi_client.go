@@ -30753,7 +30753,7 @@ type ClientInterface interface {
 
 	// DeleteOrganizationWithBody Delete an organization
 	//
-	// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. Minimal legal-acceptance evidence is retained independently.
+	// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -30762,7 +30762,7 @@ type ClientInterface interface {
 
 	// DeleteOrganization Delete an organization
 	//
-	// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. Minimal legal-acceptance evidence is retained independently.
+	// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -33899,7 +33899,7 @@ func (c *Client) CreateOrganization(ctx context.Context, body CreateOrganization
 
 // DeleteOrganizationWithBody Delete an organization
 //
-// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. Minimal legal-acceptance evidence is retained independently.
+// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 //
 // Takes any type of body and a specified content type.
 //
@@ -33918,7 +33918,7 @@ func (c *Client) DeleteOrganizationWithBody(ctx context.Context, slug SlugParam,
 
 // DeleteOrganization Delete an organization
 //
-// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. Minimal legal-acceptance evidence is retained independently.
+// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56427,7 +56427,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteOrganizationWithBodyWithResponse Delete an organization
 	//
-	// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. Minimal legal-acceptance evidence is retained independently.
+	// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56436,7 +56436,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteOrganizationWithResponse Delete an organization
 	//
-	// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. Minimal legal-acceptance evidence is retained independently.
+	// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -60315,6 +60315,13 @@ func (r CreateOrganizationResponse) ContentType() string {
 type DeleteOrganizationResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeleteOrganizationResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -75918,7 +75925,7 @@ func (c *ClientWithResponses) CreateOrganizationWithResponse(ctx context.Context
 
 // DeleteOrganizationWithBodyWithResponse Delete an organization
 //
-// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. Minimal legal-acceptance evidence is retained independently.
+// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75933,7 +75940,7 @@ func (c *ClientWithResponses) DeleteOrganizationWithBodyWithResponse(ctx context
 
 // DeleteOrganizationWithResponse Delete an organization
 //
-// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. Minimal legal-acceptance evidence is retained independently.
+// Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -81434,6 +81441,31 @@ func ParseDeleteOrganizationResponse(rsp *http.Response) (*DeleteOrganizationRes
 	response := &DeleteOrganizationResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case rsp.StatusCode == 400:
+		break // No content-type
+
+	case rsp.StatusCode == 401:
+		break // No content-type
+
+	case rsp.StatusCode == 403:
+		break // No content-type
+
+	case rsp.StatusCode == 404:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
 	}
 
 	return response, nil

@@ -9,6 +9,7 @@ import (
 var (
 	ErrOrganizationNotFound = organizations.ErrNotFound
 	ErrSlugAlreadyExists    = organizations.ErrSlugAlreadyExists
+	ErrDeletionConflict     = organizations.ErrDeletionConflict
 )
 
 // Service-only errors.
