@@ -65,7 +65,7 @@ INSERT INTO role_permissions (role_id,permission_id) SELECT 8201,id FROM permiss
 INSERT INTO role_permissions (role_id,permission_id) SELECT 8202,id FROM permissions WHERE resource IN ('environments','datasources') AND action='read';
 INSERT INTO role_permissions (role_id,permission_id) SELECT 8203,id FROM permissions WHERE resource='queries' AND action='read';
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
-  VALUES (10,19,NULL,8201,'resource','pipelines',8202),(10,NULL,15,8201,'resource','pipelines',8202);
+  VALUES (10,8204,NULL,8201,'resource','pipelines',8202),(10,NULL,8204,8201,'resource','pipelines',8202);
 `)
 	const (
 		tool  = "bootstrap_pipeline_checkpoints"
@@ -83,20 +83,20 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
-  VALUES (10,19,NULL,8202,'resource','project_environments',8201);
+  VALUES (10,8204,NULL,8202,'resource','project_environments',8201);
 `)
 	requireMCPErrorCode(t, modern(user, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
-  SELECT 10,19,8202,'resource','data_source_bindings',id FROM data_source_bindings WHERE data_source_ref_id=8203;
+  SELECT 10,8204,8202,'resource','data_source_bindings',id FROM data_source_bindings WHERE data_source_ref_id=8203;
 INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
-  VALUES (10,19,8203,'resource','queries',8203);
+  VALUES (10,8204,8203,'resource','queries',8203);
 `)
 	requireMCPErrorCode(t, modern(user, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 	exec(`
 DELETE FROM authorization_scoped_grants WHERE role_id=8203;
 INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
-  SELECT 10,19,8202,'resource','datasources',id FROM data_sources WHERE organization_id=10 AND slug='checkpoint-bootstrap-source';
+  SELECT 10,8204,8202,'resource','datasources',id FROM data_sources WHERE organization_id=10 AND slug='checkpoint-bootstrap-source';
 `)
 	requireMCPErrorCode(t, modern(user, tool, `{`+path+`,"body":{"request_slug":"missing-confirmation",`+seed+`}}`, http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
 	requireMCPErrorCode(t, modern(user, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
@@ -107,7 +107,7 @@ WHERE pipeline_slug='checkpoint-fixture' AND commit_status='committed'`).Scan(&c
 	require.Zero(t, committed)
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
-  VALUES (10,19,8203,'resource','queries',8203);
+  VALUES (10,8204,8203,'resource','queries',8203);
 `)
 	t.Cleanup(func() { *afterResolve = nil })
 	*afterResolve = func(ctx context.Context, target model.AuthorizationTarget) error {
