@@ -857,6 +857,11 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		checkAPIKeyMetadata(t, db, reader, userToken, machineToken, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"), &afterResolve, apiKeyRepository)
 	})
+	t.Run("API key revocation preserves the exact grant and audit actor", func(t *testing.T) {
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkAPIKeyRevocation(t, db, tokens, resource, reader, userToken, machineToken, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"), &afterResolve)
+	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens)

@@ -1523,23 +1523,27 @@
     },
     {
       "id": "deleteAPIKey",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "revokes one API key and ends its authentication",
+      "acceptance": "exact tenant and key scope, opted-in same-role machines, and audit attribution",
+      "tool": "revoke_api_key",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/api-keys/{api_key_slug}",
         "scope": "tenant",
         "principals": [
           "session",
-          "key-management-enabled API key"
+          "key-management-enabled API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "api_keys:delete"
         ],
         "selectors": [
           "api_keys:delete=api_keys"
-        ]
+        ],
+        "conditions": "Delegated machines need key management enabled and the same role as the selected key"
       }
     },
     {
@@ -23175,6 +23179,90 @@
           {
             "status": "403",
             "description": "The authenticated principal cannot list API keys",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "revoke_api_key",
+      "operation": "deleteAPIKey",
+      "successStatus": "204",
+      "effect": "revokes one API key and ends its authentication",
+      "acceptance": "exact tenant and key scope, opted-in same-role machines, and audit attribution",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/api-keys/{api_key_slug}",
+        "description": "Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "api_key_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the API key"
+                }
+              },
+              "required": [
+                "api_key_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "API key revoked"
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The authenticated principal cannot revoke this API key",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "API key not found",
             "mediaTypes": [
               "application/json"
             ]

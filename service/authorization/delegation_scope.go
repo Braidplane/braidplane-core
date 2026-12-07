@@ -148,6 +148,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List organization API key metadata"
 		case "getAPIKey":
 			operation = "View metadata for an organization API key"
+		case "deleteAPIKey":
+			operation = "Revoke organization API keys"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
 		case "updateDataSource":

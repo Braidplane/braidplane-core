@@ -18,9 +18,17 @@ func WithDecisionScope(ctx context.Context) context.Context {
 
 type delegatedAPIKeyRoleDecisionKey struct{}
 
-// WithDelegatedAPIKeyRoleDecision retains the verified role used for one metadata read.
-func WithDelegatedAPIKeyRoleDecision(ctx context.Context) context.Context {
+// WithDelegatedAPIKeyRoleDecision retains the verified role for same-role reads and revocation.
+func WithDelegatedAPIKeyRoleDecision(ctx context.Context, input Input) context.Context {
+	if !input.needsDelegatedAPIKeyRole() {
+		return ctx
+	}
 	return context.WithValue(ctx, delegatedAPIKeyRoleDecisionKey{}, new(slug.Slug))
+}
+
+func (input Input) needsDelegatedAPIKeyRole() bool {
+	return input.Source == SourceDelegatedMachine && input.Resource == model.ResourceAPIKeys &&
+		(input.Action == model.Read || input.Action == model.Delete)
 }
 
 func AuthorizedDelegatedAPIKeyRole(ctx context.Context) slug.Slug {
@@ -34,7 +42,7 @@ func AuthorizedDelegatedAPIKeyRole(ctx context.Context) slug.Slug {
 func bindDecision(ctx context.Context, input Input, original model.AuthorizationFacts) {
 	org := *input.OrgSlug
 	var keyRole slug.Slug
-	if input.Source == SourceDelegatedMachine && input.Resource == model.ResourceAPIKeys && input.Action == model.Read {
+	if input.needsDelegatedAPIKeyRole() {
 		keyRole = original.APIKeyRoleSlug
 		if captured, ok := ctx.Value(delegatedAPIKeyRoleDecisionKey{}).(*slug.Slug); ok {
 			*captured = keyRole

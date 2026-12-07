@@ -30947,7 +30947,7 @@ type ClientInterface interface {
 
 	// DeleteAPIKey Revoke an API key
 	//
-	// Revokes the API key so its bearer token can no longer authenticate. A management-enabled API key may revoke only keys with its own role.
+	// Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.
 	//
 	// Corresponds with DELETE /organizations/{slug}/api-keys/{api_key_slug} (the `DeleteAPIKey` operationId).
 	DeleteAPIKey(ctx context.Context, slug SlugParam, apiKeySlug APIKeySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34326,7 +34326,7 @@ func (c *Client) CreateAPIKey(ctx context.Context, slug SlugParam, body CreateAP
 
 // DeleteAPIKey Revoke an API key
 //
-// Revokes the API key so its bearer token can no longer authenticate. A management-enabled API key may revoke only keys with its own role.
+// Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.
 //
 // Corresponds with DELETE /organizations/{slug}/api-keys/{api_key_slug} (the `DeleteAPIKey` operationId).
 func (c *Client) DeleteAPIKey(ctx context.Context, slug SlugParam, apiKeySlug APIKeySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56551,7 +56551,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteAPIKeyWithResponse Revoke an API key
 	//
-	// Revokes the API key so its bearer token can no longer authenticate. A management-enabled API key may revoke only keys with its own role.
+	// Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -75950,7 +75950,7 @@ func (c *ClientWithResponses) CreateAPIKeyWithResponse(ctx context.Context, slug
 
 // DeleteAPIKeyWithResponse Revoke an API key
 //
-// Revokes the API key so its bearer token can no longer authenticate. A management-enabled API key may revoke only keys with its own role.
+// Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.
 //
 // Returns a wrapper object for the known response body format(s).
 //
