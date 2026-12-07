@@ -217,21 +217,25 @@ func (s *server) PatchUsersProfile(c fiber.Ctx) error {
 		}
 	}
 
-	// Normalize locale if provided
+	user, err := s.patchUserProfile(c.Context(), userSlug, req)
+	if err != nil {
+		return mapServiceError(err)
+	}
+	if req.MfaEmailEnabled != nil {
+		logAuthSecurityEvent(c, s.sessionStore, slog.Default(), slog.LevelInfo, "auth.mfa.changed", "success", fiber.StatusOK, "")
+	}
+	return c.JSON(user)
+}
+
+func (s *server) patchUserProfile(ctx context.Context, userSlug slug.Slug, req api.UpdateUserProfile) (*api.User, error) {
 	var normalizedLocale *string
 	if req.Locale != nil {
 		localeValue := locale.Normalize(*req.Locale)
 		normalizedLocale = &localeValue
 	}
 
-	var fullName *string
-	if req.FullName != nil {
-		fullNameValue := *req.FullName
-		fullName = &fullNameValue
-	}
-
-	user, err := s.usersService.UpdateProfile(c.Context(), userSlug, model.UpdateUserProfile{
-		FullName:        fullName,
+	user, err := s.usersService.UpdateProfile(ctx, userSlug, model.UpdateUserProfile{
+		FullName:        req.FullName,
 		Locale:          normalizedLocale,
 		AvatarURL:       req.AvatarUrl,
 		PhoneNumber:     req.PhoneNumber,
@@ -240,13 +244,9 @@ func (s *server) PatchUsersProfile(c fiber.Ctx) error {
 		MFAEmailEnabled: req.MfaEmailEnabled,
 	})
 	if err != nil {
-		return mapServiceError(err)
+		return nil, err
 	}
-
-	if req.MfaEmailEnabled != nil {
-		logAuthSecurityEvent(c, s.sessionStore, slog.Default(), slog.LevelInfo, "auth.mfa.changed", "success", fiber.StatusOK, "")
-	}
-	return c.JSON(userToHTTP(user))
+	return userToHTTP(user), nil
 }
 
 // UpdateUserPassword changes the authenticated session user's local password.

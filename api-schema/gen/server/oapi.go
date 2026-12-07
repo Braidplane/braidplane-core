@@ -9163,7 +9163,7 @@ type AuthenticatedUser struct {
 	// Example: 1
 	AuthenticationVersion int64 `json:"authentication_version"`
 
-	// AvatarUrl Optional profile picture URL
+	// AvatarUrl Stored profile picture reference, if present
 	//
 	// Example: https://example.com/avatar.jpg
 	AvatarUrl *string `json:"avatar_url,omitempty"`
@@ -20240,7 +20240,7 @@ type UpdateUserPassword struct {
 
 // UpdateUserProfile defines model for UpdateUserProfile.
 type UpdateUserProfile struct {
-	// AvatarUrl Optional profile picture URL. Send an empty string to clear it.
+	// AvatarUrl Optional absolute profile picture URL. Send an empty string to clear it.
 	//
 	// Example: https://example.com/avatar.jpg
 	AvatarUrl *string `json:"avatar_url,omitempty"`
@@ -20346,7 +20346,7 @@ type User struct {
 	// Example: 1
 	AuthenticationVersion *int64 `json:"authentication_version,omitempty"`
 
-	// AvatarUrl Optional profile picture URL
+	// AvatarUrl Stored profile picture reference, if present
 	//
 	// Example: https://example.com/avatar.jpg
 	AvatarUrl *string `json:"avatar_url,omitempty"`
@@ -56288,12 +56288,31 @@ func (response PatchUsersProfile200JSONResponse) VisitPatchUsersProfileResponse(
 	return ctx.JSON(&response)
 }
 
-type PatchUsersProfile401Response struct {
+type PatchUsersProfile400JSONResponse ErrorResponse
+
+func (response PatchUsersProfile400JSONResponse) VisitPatchUsersProfileResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
 }
 
-func (response PatchUsersProfile401Response) VisitPatchUsersProfileResponse(ctx fiber.Ctx) error {
+type PatchUsersProfile401JSONResponse ErrorResponse
+
+func (response PatchUsersProfile401JSONResponse) VisitPatchUsersProfileResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(401)
-	return nil
+
+	return ctx.JSON(&response)
+}
+
+type PatchUsersProfile403JSONResponse ErrorResponse
+
+func (response PatchUsersProfile403JSONResponse) VisitPatchUsersProfileResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
 }
 
 type RequestAccountDeletionRequestObject struct {

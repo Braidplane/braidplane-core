@@ -33,6 +33,28 @@ func (s *server) prepareMCPGetUserProfile(_ json.RawMessage) (MCPInvocation, err
 	}, nil
 }
 
+func (s *server) prepareMCPPatchUserProfile(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Body api.UpdateUserProfile `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	if args.Body.MfaEmailEnabled != nil {
+		return MCPInvocation{}, xerror.ValidationFailed().Detail("MFA requires a recent browser sign-in")
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceProfile,
+		Execute: func(ctx context.Context, _ slug.Slug) (any, error) {
+			user, err := mcpAccountOwner(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return s.patchUserProfile(ctx, user, args.Body)
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPListMyMemberInvitations(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
 		Query struct {

@@ -166,8 +166,9 @@ func TestMCPAccountCatalogFiltersByGrantAndInstallation(t *testing.T) {
 	writer := authorization.WithDelegatedPrincipal(t.Context(), principal, authorization.DelegationScopeKeys(principal.Source()), revalidate)
 	list, err = listMCPTools(writer, entries, "", mcpMaxResultBytes)
 	require.NoError(t, err)
-	require.Len(t, list.Tools, 4)
+	require.Len(t, list.Tools, 5)
 	require.Equal(t, "decline_my_member_invitation", list.Tools[0].Name)
+	require.Equal(t, "update_user_profile", list.Tools[4].Name)
 	i := slices.IndexFunc(entries, func(entry mcpCatalogEntry) bool { return entry.Name == list.Tools[0].Name })
 	require.GreaterOrEqual(t, i, 0)
 	request := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
@@ -179,8 +180,9 @@ func TestMCPAccountCatalogFiltersByGrantAndInstallation(t *testing.T) {
 	s.orgService, s.membersService = nil, nil
 	list, err = listMCPTools(writer, entries, "", mcpMaxResultBytes)
 	require.NoError(t, err)
-	require.Len(t, list.Tools, 1)
+	require.Len(t, list.Tools, 2)
 	require.Equal(t, "get_user_profile", list.Tools[0].Name)
+	require.Equal(t, "update_user_profile", list.Tools[1].Name)
 }
 
 func TestMCPStreamableHTTP(t *testing.T) {

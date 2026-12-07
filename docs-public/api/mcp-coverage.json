@@ -5310,16 +5310,20 @@
     },
     {
       "id": "patchUsersProfile",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "updates the consenting user's profile details",
+      "sensitiveChannel": "recent first-party browser sign-in for changes to MFA",
+      "acceptance": "exact account change consent, profile update and clearing parity, and recent browser sign-in for MFA",
+      "pendingVariant": "Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes",
+      "tool": "update_user_profile",
       "policy": {
         "method": "PATCH",
         "path": "/users/profile",
         "scope": "self",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated account"
         ],
         "permissions": [
           "profile:update"
@@ -5328,7 +5332,7 @@
           "profile:update=none",
           "profile:update@mfa=none"
         ],
-        "conditions": "MFA changes require a session authenticated in the past five minutes"
+        "conditions": "Delegated changes require account change consent; MFA changes still require a session authenticated in the past five minutes"
       }
     },
     {
@@ -20703,6 +20707,289 @@
       }
     },
     {
+      "name": "update_user_profile",
+      "operation": "patchUsersProfile",
+      "successStatus": "200",
+      "effect": "updates the consenting user's profile details",
+      "acceptance": "exact account change consent, profile update and clearing parity, and recent browser sign-in for MFA",
+      "contract": {
+        "method": "PATCH",
+        "path": "/users/profile",
+        "description": "Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.",
+        "inputSchema": {
+          "$defs": {
+            "AccountFullName": {
+              "description": "Full display name for an account",
+              "examples": [
+                "John Doe"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "UpdateUserProfile": {
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "avatar_url": {
+                  "anyOf": [
+                    {
+                      "format": "uri",
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    {
+                      "maxLength": 0,
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ],
+                  "description": "Optional absolute profile picture URL. Send an empty string to clear it.",
+                  "examples": [
+                    "https://example.com/avatar.jpg"
+                  ],
+                  "type": "string"
+                },
+                "full_name": {
+                  "$ref": "#/$defs/AccountFullName"
+                },
+                "job_title": {
+                  "description": "Optional job title. Send an empty string to clear it.",
+                  "examples": [
+                    "Operations Manager"
+                  ],
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                "locale": {
+                  "description": "User's preferred locale (BCP 47 language tag)",
+                  "examples": [
+                    "pl"
+                  ],
+                  "type": "string"
+                },
+                "phone_number": {
+                  "description": "Optional phone number. Send an empty string to clear it.",
+                  "examples": [
+                    "+48123123123"
+                  ],
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                "timezone": {
+                  "description": "Optional IANA timezone. Send an empty string to clear it.",
+                  "examples": [
+                    "Europe/Warsaw"
+                  ],
+                  "maxLength": 64,
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpdateUserProfile"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "Role": {
+              "description": "Global user role. This is distinct from an organization membership role.",
+              "enum": [
+                "user",
+                "super_admin"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "avatar_url": {
+              "description": "Stored profile picture reference, if present",
+              "examples": [
+                "https://example.com/avatar.jpg"
+              ],
+              "type": "string"
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "email": {
+              "$ref": "#/$defs/Email"
+            },
+            "full_name": {
+              "description": "The user's display name, or an empty string when no name is on file.",
+              "examples": [
+                "Jane Doe"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            },
+            "has_local_password": {
+              "description": "Whether this account has a local password that can be changed after current-password verification",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "job_title": {
+              "description": "Optional job title",
+              "examples": [
+                "Operations Manager"
+              ],
+              "maxLength": 120,
+              "type": "string"
+            },
+            "locale": {
+              "description": "User's preferred locale (e.g., en-US, pl)",
+              "examples": [
+                "en-US"
+              ],
+              "type": "string"
+            },
+            "mfa_email_enabled": {
+              "description": "Whether email MFA is enabled for email/password sign-in",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "phone_number": {
+              "description": "Optional phone number in a user-entered international format",
+              "examples": [
+                "+48123123123"
+              ],
+              "maxLength": 32,
+              "type": "string"
+            },
+            "role": {
+              "$ref": "#/$defs/Role"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "timezone": {
+              "description": "Optional IANA timezone",
+              "examples": [
+                "Europe/Warsaw"
+              ],
+              "maxLength": 64,
+              "type": "string"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "full_name",
+            "email",
+            "role",
+            "locale",
+            "mfa_email_enabled",
+            "has_local_password",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "full_name": "John Doe",
+          "locale": "pl"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Profile updated successfully",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "created_at": "2025-10-04T10:30:00Z",
+              "email": "john.doe@example.com",
+              "full_name": "John Doe",
+              "has_local_password": true,
+              "locale": "pl",
+              "mfa_email_enabled": false,
+              "role": "user",
+              "slug": "johndoe",
+              "updated_at": "2025-10-04T10:30:00Z"
+            }
+          },
+          {
+            "status": "400",
+            "description": "Invalid profile update",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied or recent browser sign-in required for changing MFA",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "get_user_profile",
       "operation": "getUsersProfile",
       "successStatus": "200",
@@ -20762,11 +21049,10 @@
           "additionalProperties": false,
           "properties": {
             "avatar_url": {
-              "description": "Optional profile picture URL",
+              "description": "Stored profile picture reference, if present",
               "examples": [
                 "https://example.com/avatar.jpg"
               ],
-              "format": "uri",
               "type": "string"
             },
             "created_at": {

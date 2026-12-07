@@ -23,7 +23,10 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 					op.route == "GET /organizations" && slices.Equal(op.selectors["organizations:read"], []string{"none"})
 				invitationDecline := id == "declineMyMemberInvitation" && op.class == "self" &&
 					op.route == "POST /member-invitations/:slug/:invitation_slug/decline" && slices.Equal(op.selectors["profile:update"], []string{"none"})
-				if len(op.selectors) != 1 || (!profileRead && !organizationList && !invitationDecline) {
+				profileUpdate := id == "patchUsersProfile" && op.class == "self" && op.route == "PATCH /users/profile" &&
+					len(op.selectors) == 2 && slices.Equal(op.selectors["profile:update"], []string{"none"}) &&
+					slices.Equal(op.selectors["profile:update@mfa"], []string{"none"})
+				if !profileUpdate && (len(op.selectors) != 1 || (!profileRead && !organizationList && !invitationDecline)) {
 					continue
 				}
 			} else if !op.hasDelegatedTarget() {
@@ -149,6 +152,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Inspect the current permissions available to this grant"
 		case "getUsersProfile":
 			operation = "View your profile, including your email address"
+		case "patchUsersProfile":
+			operation = "Edit your profile details"
 		case "listMyMemberInvitations":
 			operation = "List pending invitations addressed to your verified email"
 		case "declineMyMemberInvitation":

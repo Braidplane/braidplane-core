@@ -250,6 +250,10 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_proof_receipt", "getProofReceipt", "200", "reads and audits one retained Proof receipt", "exact receipt and recorded repository source identity", nil},
 	{"revoke_member_invitation", "revokeMemberInvitation", "200", "revokes one pending invitation or records that its deadline passed", "exact invitation scope and required audit without token material", nil},
 	{"list_members", "listMembers", "200", "lists active organization membership", "organization scope and member field parity", nil},
+	{"update_user_profile", "patchUsersProfile", "200", "updates the consenting user's profile details", "exact account change consent, profile update and clearing parity, and recent browser sign-in for MFA", []apischema.MCPFieldOmission{
+		{Component: "UpdateUserProfile", Property: "mfa_email_enabled", FromInput: true},
+		{Component: "User", Property: "authentication_version"},
+	}},
 	{"get_user_profile", "getUsersProfile", "200", "reads the consenting user's profile", "account-only consent and self-profile REST parity", []apischema.MCPFieldOmission{{Component: "User", Property: "authentication_version"}}},
 	{"decline_my_member_invitation", "declineMyMemberInvitation", "200", "declines an invitation addressed to the consenting account without creating membership", "account change consent, verified recipient, both invitation identifiers and no invitation token", nil},
 	{"list_my_pending_member_invitations", "listMyMemberInvitations", "200", "lists pending invitations addressed to the consenting user", "account-only consent, verified recipient and pagination without token material", nil},
@@ -601,6 +605,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"updateProject":                      {s.prepareMCPUpdateProject, projectWritesAvailable},
 		"getProject":                         {s.prepareMCPGetProject, func() bool { return s.projectsService != nil }},
 		"listMembers":                        {s.prepareMCPListMembers, func() bool { return s.membersService != nil }},
+		"patchUsersProfile":                  {s.prepareMCPPatchUserProfile, func() bool { return s.usersService != nil }},
 		"getUsersProfile":                    {s.prepareMCPGetUserProfile, func() bool { return s.usersService != nil }},
 		"declineMyMemberInvitation":          {s.prepareMCPDeclineMyMemberInvitation, func() bool { return s.membersService != nil && s.usersService != nil }},
 		"listMyMemberInvitations":            {s.prepareMCPListMyMemberInvitations, func() bool { return s.membersService != nil && s.usersService != nil }},

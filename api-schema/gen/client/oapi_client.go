@@ -9164,7 +9164,7 @@ type AuthenticatedUser struct {
 	// Example: 1
 	AuthenticationVersion int64 `json:"authentication_version"`
 
-	// AvatarUrl Optional profile picture URL
+	// AvatarUrl Stored profile picture reference, if present
 	//
 	// Example: https://example.com/avatar.jpg
 	AvatarUrl *string `json:"avatar_url,omitempty"`
@@ -20241,7 +20241,7 @@ type UpdateUserPassword struct {
 
 // UpdateUserProfile defines model for UpdateUserProfile.
 type UpdateUserProfile struct {
-	// AvatarUrl Optional profile picture URL. Send an empty string to clear it.
+	// AvatarUrl Optional absolute profile picture URL. Send an empty string to clear it.
 	//
 	// Example: https://example.com/avatar.jpg
 	AvatarUrl *string `json:"avatar_url,omitempty"`
@@ -20347,7 +20347,7 @@ type User struct {
 	// Example: 1
 	AuthenticationVersion *int64 `json:"authentication_version,omitempty"`
 
-	// AvatarUrl Optional profile picture URL
+	// AvatarUrl Stored profile picture reference, if present
 	//
 	// Example: https://example.com/avatar.jpg
 	AvatarUrl *string `json:"avatar_url,omitempty"`
@@ -33219,7 +33219,7 @@ type ClientInterface interface {
 
 	// PatchUsersProfileWithBody Update user profile
 	//
-	// Update the authenticated user's profile information.
+	// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -33228,7 +33228,7 @@ type ClientInterface interface {
 
 	// PatchUsersProfile Update user profile
 	//
-	// Update the authenticated user's profile information.
+	// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -39439,7 +39439,7 @@ func (c *Client) GetUsersProfile(ctx context.Context, reqEditors ...RequestEdito
 
 // PatchUsersProfileWithBody Update user profile
 //
-// Update the authenticated user's profile information.
+// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 //
 // Takes any type of body and a specified content type.
 //
@@ -39458,7 +39458,7 @@ func (c *Client) PatchUsersProfileWithBody(ctx context.Context, contentType stri
 
 // PatchUsersProfile Update user profile
 //
-// Update the authenticated user's profile information.
+// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -59211,7 +59211,7 @@ type ClientWithResponsesInterface interface {
 
 	// PatchUsersProfileWithBodyWithResponse Update user profile
 	//
-	// Update the authenticated user's profile information.
+	// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -59220,7 +59220,7 @@ type ClientWithResponsesInterface interface {
 
 	// PatchUsersProfileWithResponse Update user profile
 	//
-	// Update the authenticated user's profile information.
+	// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -74911,11 +74911,32 @@ type PatchUsersProfileResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *User
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r PatchUsersProfileResponse) GetJSON200() *User {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PatchUsersProfileResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r PatchUsersProfileResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PatchUsersProfileResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetBody returns the raw response body bytes
@@ -80604,7 +80625,7 @@ func (c *ClientWithResponses) GetUsersProfileWithResponse(ctx context.Context, r
 
 // PatchUsersProfileWithBodyWithResponse Update user profile
 //
-// Update the authenticated user's profile information.
+// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -80619,7 +80640,7 @@ func (c *ClientWithResponses) PatchUsersProfileWithBodyWithResponse(ctx context.
 
 // PatchUsersProfileWithResponse Update user profile
 //
-// Update the authenticated user's profile information.
+// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -92875,8 +92896,26 @@ func ParsePatchUsersProfileResponse(rsp *http.Response) (*PatchUsersProfileRespo
 		}
 		response.JSON200 = &dest
 
-	case rsp.StatusCode == 401:
-		break // No content-type
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	}
 

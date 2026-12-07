@@ -588,6 +588,48 @@ REST responses
 }
 ```
 
+## `update_user_profile`
+
+Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
+
+OpenAPI operation `patchUsersProfile` uses `PATCH /users/profile`.
+
+**Not covered:** Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes
+
+REST responses
+
+- `200` Profile updated successfully
+- `400` Invalid profile update
+- `401` Authentication required
+- `403` Permission denied or recent browser sign-in required for changing MFA
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "full_name": "John Doe",
+    "locale": "pl"
+  }
+}
+```
+
+**MCP structured result**
+
+```json
+{
+  "created_at": "2025-10-04T10:30:00Z",
+  "email": "john.doe@example.com",
+  "full_name": "John Doe",
+  "has_local_password": true,
+  "locale": "pl",
+  "mfa_email_enabled": false,
+  "role": "user",
+  "slug": "johndoe",
+  "updated_at": "2025-10-04T10:30:00Z"
+}
+```
+
 ## `get_user_profile`
 
 Returns the authenticated user's profile information. An account-only MCP grant can read the consenting user's profile.
