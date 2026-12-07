@@ -298,6 +298,11 @@ permission organization-wide. Delegated destination reads return the
 documented adapter fields. Connection reads return stored workspace and
 channel metadata without opening the provider connection.
 
+Creating an alert policy requires `alert_policies:create` on its organization,
+project, or project environment. Updating requires `alert_policies:update` on
+the selected policy and on the new parent when moving it. Both check
+`alert_destinations:read` on every destination requested for the policy.
+
 Deleting an alert policy or destination requires `alert_policies:delete` or
 `alert_destinations:delete` on the selected object. Delegated users also
 need change consent. Core removes the routing bindings, retains existing

@@ -47,7 +47,7 @@ connectDataSourceHTTPOAuth,workflow_stage,Provider authorization,product state c
 connectNotificationConnection,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 createAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-createAlertPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+createAlertPolicy,tool,,,,
 createDataSource,workflow_stage,Data source setup,creates a source from its configuration and credentials,prepare_data_source_setup opens the Core form,Verify organization create permission and deny direct delegated credential submission
 createDataSourceRef,tool,,,,
 createEnvironment,tool,,,,
@@ -265,7 +265,7 @@ testDataSourceConnection,workflow_stage,Data source setup,tests draft connection
 testStoredDataSourceConnection,workflow_stage,Stored data source connection test,tests the saved connection and records its outcome,prepare_stored_data_source_connection_test opens Core review,Verify exact native authority and deny delegated provider contact
 updateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-updateAlertPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+updateAlertPolicy,tool,,,,
 updateDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 updateDataSourceCredentials,workflow_stage,Data source credential replacement,stores replacement credentials for the selected source,Core credential form,Verify exact source update permission and deny direct delegated credential submission
 updateDataSourceRef,tool,,,,

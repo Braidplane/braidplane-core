@@ -129,6 +129,57 @@ REST responses
 - `200` Alert policy details
 - `404` Organization or alert policy not found
 
+## `update_alert_policy`
+
+Replaces mutable alert policy fields and destination bindings.
+
+OpenAPI operation `updateAlertPolicy` uses `PUT /organizations/{slug}/alert-policies/{alert_policy_slug}`.
+
+REST responses
+
+- `200` Alert policy updated
+- `400` Invalid alert policy update
+- `401` Authentication required or organization access unavailable
+- `403` Missing alert_policies:update on the selected policy and any new parent scope or alert_destinations:read on a destination
+- `404` Organization, project, environment, destination, or alert policy not found
+
+## `create_alert_policy`
+
+Creates a policy that selects notification records and binds delivery destinations.
+
+OpenAPI operation `createAlertPolicy` uses `POST /organizations/{slug}/alert-policies`.
+
+REST responses
+
+- `201` Alert policy created
+- `400` Invalid alert policy request
+- `401` Authentication required or organization access unavailable
+- `403` Missing alert_policies:create on the organization, project, or project environment or alert_destinations:read on a destination
+- `404` Organization, project, environment, or destination not found
+- `409` Alert policy slug already exists in organization
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "destination_slugs": [
+      "ops-email"
+    ],
+    "environment_slug": "production",
+    "lifecycle_state": "open",
+    "name": "Critical pipeline failures",
+    "notification_type": "pipeline.retry_exhausted",
+    "project_slug": "operations",
+    "scope": "project_environment",
+    "severity": "critical",
+    "slug": "pipeline-critical-email",
+    "source_kind": "pipeline_run",
+    "source_ref": "daily-ledger"
+  }
+}
+```
+
 ## `delete_alert_policy`
 
 Deletes an alert policy. Notification records selected by previous policy evaluations remain durable records.

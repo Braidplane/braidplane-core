@@ -111,6 +111,100 @@ func (s *server) prepareMCPGetAlertPolicy(raw json.RawMessage) (MCPInvocation, e
 	})
 }
 
+func (s *server) prepareMCPCreateAlertPolicy(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Body api.NewAlertPolicy `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	params, err := toCreateAlertPolicyParams("", args.Body)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Create, Resource: model.ResourceAlertPolicies,
+		Target:           alertPolicyScopeTarget(params.ProjectSlug, params.EnvironmentSlug),
+		AdditionalChecks: mcpAlertPolicyDestinationChecks(params.DestinationSlugs),
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			principal, err := mcpAlertManagementPrincipal(ctx)
+			if err != nil {
+				return nil, err
+			}
+			params.OrgSlug = org
+			policy, err := s.notificationsService.CreateAlertPolicy(ctx, principal, params)
+			if err != nil {
+				return nil, err
+			}
+			return toAPIAlertPolicy(policy), nil
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPUpdateAlertPolicy(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path struct {
+			Policy string `json:"alert_policy_slug"`
+		} `json:"path"`
+		Body api.UpdateAlertPolicy `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	policySlug, err := slug.New(args.Path.Policy)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	params, err := toUpdateAlertPolicyParams("", policySlug, args.Body)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceAlertPolicies,
+		Target:           model.AuthorizationTarget{Kind: "alert_policies", Slug: policySlug},
+		AdditionalChecks: mcpAlertPolicyDestinationChecks(params.DestinationSlugs),
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			principal, err := mcpAlertManagementPrincipal(ctx)
+			if err != nil {
+				return nil, err
+			}
+			existing, err := s.notificationsService.GetAlertPolicy(ctx, principal, org, policySlug)
+			if err != nil {
+				return nil, err
+			}
+			parent := alertPolicyScopeTarget(params.ProjectSlug, params.EnvironmentSlug)
+			if parent != alertPolicyScopeTarget(existing.ProjectSlug, existing.EnvironmentSlug) {
+				input, err := mcpAuthorizedInput(ctx)
+				if err != nil {
+					return nil, err
+				}
+				input.Target, input.CheckPurpose = parent, "new_parent"
+				ctx, err = s.authorizeRequest(ctx, input, true)
+				if err != nil {
+					return nil, err
+				}
+			}
+			params.OrgSlug = org
+			policy, err := s.notificationsService.UpdateAlertPolicy(ctx, principal, params)
+			if err != nil {
+				return nil, err
+			}
+			return toAPIAlertPolicy(policy), nil
+		},
+	}, nil
+}
+
+func mcpAlertPolicyDestinationChecks(destinations []slug.Slug) []MCPAdditionalCheck {
+	checks := make([]MCPAdditionalCheck, 0, len(destinations))
+	for _, destination := range destinations {
+		checks = append(checks, MCPAdditionalCheck{
+			Action: model.Read, Resource: model.ResourceAlertDestinations,
+			Target: model.AuthorizationTarget{Kind: "alert_destinations", Slug: destination},
+		})
+	}
+	return checks
+}
+
 func (s *server) prepareMCPDeleteAlertPolicy(raw json.RawMessage) (MCPInvocation, error) {
 	return prepareMCPAlertOperation(raw, model.Delete, model.ResourceAlertPolicies, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, selected slug.Slug, _ struct{}) (struct{}, error) {
 		return struct{}{}, s.notificationsService.DeleteAlertPolicy(ctx, principal, org, selected)

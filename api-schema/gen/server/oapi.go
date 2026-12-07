@@ -45202,6 +45202,24 @@ func (response CreateAlertPolicy400JSONResponse) VisitCreateAlertPolicyResponse(
 	return ctx.JSON(&response)
 }
 
+type CreateAlertPolicy401JSONResponse ErrorResponse
+
+func (response CreateAlertPolicy401JSONResponse) VisitCreateAlertPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type CreateAlertPolicy403JSONResponse ErrorResponse
+
+func (response CreateAlertPolicy403JSONResponse) VisitCreateAlertPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type CreateAlertPolicy404JSONResponse ErrorResponse
 
 func (response CreateAlertPolicy404JSONResponse) VisitCreateAlertPolicyResponse(ctx fiber.Ctx) error {
@@ -45315,6 +45333,24 @@ type UpdateAlertPolicy400JSONResponse ErrorResponse
 func (response UpdateAlertPolicy400JSONResponse) VisitUpdateAlertPolicyResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateAlertPolicy401JSONResponse ErrorResponse
+
+func (response UpdateAlertPolicy401JSONResponse) VisitUpdateAlertPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateAlertPolicy403JSONResponse ErrorResponse
+
+func (response UpdateAlertPolicy403JSONResponse) VisitUpdateAlertPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }

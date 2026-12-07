@@ -378,6 +378,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List organization alert policies"
 		case "getAlertPolicy":
 			operation = "View one alert policy and its routing rules"
+		case "createAlertPolicy":
+			operation = "Create an alert policy and bind its destinations"
+		case "updateAlertPolicy":
+			operation = "Change an alert policy and its destination bindings"
 		case "deleteAlertPolicy":
 			operation = "Delete an alert policy and remove its destination bindings"
 		case "listDataSourceRefs":

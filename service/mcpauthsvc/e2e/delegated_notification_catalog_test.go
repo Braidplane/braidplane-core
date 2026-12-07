@@ -81,7 +81,7 @@ func checkNotificationCatalog(t *testing.T, db *pgxpool.Pool, events eventssvc.S
 		require.NoError(t, err)
 	}
 	t.Cleanup(func() {
-		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (111,118,130,19001)`)
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (111,118,130,19001,19002)`)
 		require.NoError(t, err)
 	})
 	exec(t, `
@@ -346,5 +346,58 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		require.Zero(t, remainingDestinations)
 		require.Zero(t, remainingBindings)
 		require.Equal(t, 1, retainedAttempts)
+	})
+	t.Run("alert policy writes authorize the exact parent and each destination", func(t *testing.T) {
+		modern, legacy := newCall(t), newLegacyCall(t)
+		exec(t, `
+DELETE FROM authorization_scoped_grants WHERE role_id=111 AND scope='organization';
+INSERT INTO roles (id,organization_id,name,slug) VALUES (19002,10,'Scoped alert policy editor','scoped-alert-policy-editor');
+INSERT INTO permissions (resource,action) VALUES ('alert_policies','create'),('alert_policies','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 19002,id FROM permissions
+ WHERE resource='alert_policies' AND action IN ('create','update');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
+    (10,19,NULL,19002,'resource','projects',11),(10,NULL,15,19002,'resource','projects',11);
+`)
+		createBody := func(key, project, destination string) string {
+			return fmt.Sprintf(`{"slug":%q,"name":"Scoped alert","scope":"project","project_slug":%q,"severity":"critical","destination_slugs":[%q]}`, key, project, destination)
+		}
+		updateBody := func(project, destination string) string {
+			return fmt.Sprintf(`{"name":"Updated scoped alert","scope":"project","project_slug":%q,"severity":"critical","destination_slugs":[%q],"enabled":true}`, project, destination)
+		}
+		wrapCreate := func(body string) string { return `{"body":` + body + `}` }
+		wrapUpdate := func(key, body string) string {
+			return fmt.Sprintf(`{"path":{"alert_policy_slug":%q},"body":%s}`, key, body)
+		}
+		const createTool, updateTool = "create_alert_policy", "update_alert_policy"
+		const userSlug, machineSlug = "mcp-write-user", "mcp-write-machine"
+		userBody := createBody(userSlug, "visible", "synthetic-email")
+		require.Contains(t, modern(user, createTool, wrapCreate(userBody), http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, modern(writer, createTool, wrapCreate(createBody(userSlug, "hidden", "synthetic-email")), http.StatusOK), "AUTH_FORBIDDEN")
+		deniedDestination := createBody(userSlug, "visible", "synthetic-slack")
+		require.Contains(t, modern(writer, createTool, wrapCreate(deniedDestination), http.StatusOK), "AUTH_FORBIDDEN")
+		request(t, http.MethodPost, org+policies, writer, deniedDestination, http.StatusForbidden)
+		request(t, http.MethodPost, foreign+policies, writer, userBody, http.StatusUnauthorized)
+		require.Contains(t, mcpStructuredResult(t, modern(writer, createTool, wrapCreate(userBody), http.StatusOK)), `"slug":"mcp-write-user"`)
+		require.Contains(t, mcpStructuredResult(t, legacy(machine, createTool, wrapCreate(createBody(machineSlug, "visible", "synthetic-email")), http.StatusOK)), `"slug":"mcp-write-machine"`)
+
+		exec(t, `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, CASE WHEN slug='mcp-write-user' THEN 19 END, CASE WHEN slug='mcp-write-machine' THEN 15 END,
+ 19002,'resource','alert_policies',id FROM alert_policies WHERE organization_id=10 AND slug IN ('mcp-write-user','mcp-write-machine');`)
+		move := updateBody("hidden", "synthetic-email")
+		require.Contains(t, modern(writer, updateTool, wrapUpdate(userSlug, move), http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, legacy(machine, updateTool, wrapUpdate(machineSlug, move), http.StatusOK), "AUTH_FORBIDDEN")
+		request(t, http.MethodPut, org+policies+"/"+userSlug, writer, move, http.StatusForbidden)
+		require.Contains(t, modern(writer, updateTool, wrapUpdate(userSlug, updateBody("visible", "synthetic-slack")), http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, mcpStructuredResult(t, modern(writer, updateTool, wrapUpdate(userSlug, updateBody("visible", "synthetic-email")), http.StatusOK)), `"project_slug":"visible"`)
+		exec(t, `INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,15,19002,'resource','projects',12);`)
+		require.Contains(t, mcpStructuredResult(t, legacy(machine, updateTool, wrapUpdate(machineSlug, move), http.StatusOK)), `"project_slug":"hidden"`)
+		var written int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM alert_policies p
+JOIN alert_policy_destinations b ON b.alert_policy_id=p.id AND b.organization_id=p.organization_id
+WHERE p.organization_id=10 AND p.name='Updated scoped alert' AND b.destination_id=111
+AND ((p.slug='mcp-write-user' AND p.project_id=11) OR (p.slug='mcp-write-machine' AND p.project_id=12))`).Scan(&written))
+		require.Equal(t, 2, written)
 	})
 }
