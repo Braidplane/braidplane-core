@@ -424,6 +424,23 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 				require.NoError(t, json.Unmarshal(raw, &args))
 				require.True(t, args.StandingCompletion)
 				require.Equal(t, fixture.actor, args.Actor)
+				previousJob := jobID
+				const boundJob = `SELECT worker_job_id FROM pipeline_runs WHERE project_environment_id=$1 AND run_slug=$2`
+				exec(t, `UPDATE river_job SET state='completed', finalized_at=now(), queue=$2 WHERE id=$1`, previousJob, jobs.PipelineRunQueue)
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				require.NoError(t, pool.QueryRow(ctx, boundJob, env, args.RunSlug).Scan(&jobID))
+				require.Equal(t, previousJob, jobID, "a misrouted worker never authorizes replacement")
+				exec(t, `UPDATE river_job SET queue=$2 WHERE id=$1`, previousJob, jobs.StandingCompletionRunQueue)
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				require.NoError(t, pool.QueryRow(ctx, boundJob, env, args.RunSlug).Scan(&jobID))
+				require.NotEqual(t, previousJob, jobID, "River must enqueue a new worker after terminal completion")
+				var repairedArgs []byte
+				require.NoError(t, pool.QueryRow(ctx, `SELECT args FROM river_job WHERE id=$1 AND queue=$2 AND state='available'`, jobID, queue).Scan(&repairedArgs))
+				require.JSONEq(t, string(raw), string(repairedArgs))
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				var retainedJob int64
+				require.NoError(t, pool.QueryRow(ctx, boundJob, env, args.RunSlug).Scan(&retainedJob))
+				require.Equal(t, jobID, retainedJob, "repair cannot replace an available worker")
 				queries := dbgen.New(pool)
 				owned := dbgen.HasOwnedStandingCompletionRunParams{JobID: jobID, ExecutionArgs: raw, SnapshotID: int64(id)}
 				expectOwner := func(params dbgen.HasOwnedStandingCompletionRunParams, want bool) {

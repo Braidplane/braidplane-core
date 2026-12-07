@@ -191,7 +191,7 @@ END;
 $$;
 
 -- The worker and connector dispatcher use the same immutable ownership evidence.
-CREATE VIEW public.owned_standing_completion_attempts WITH (security_invoker = true) AS
+CREATE VIEW public.standing_completion_job_bindings WITH (security_invoker = true) AS
 SELECT job.id AS job_id, run.id AS run_id, snapshot.id AS snapshot_id, job.args AS execution_args
 FROM river_job job
 JOIN pipeline_runs run ON run.worker_job_id = job.id
@@ -202,8 +202,7 @@ JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organi
 JOIN pipeline_completion_snapshots snapshot ON (snapshot.organization_id, snapshot.project_environment_id, snapshot.child_run_slug) =
     (o.id, pe.id, run.source_root_run_slug)
 WHERE job.kind = 'pipeline_run_execution'
-    AND job.queue = 'pipeline_run_completion_standing_v1' AND job.state = 'running'
-    AND NOT (job.metadata ? 'cancel_attempted_at')
+    AND job.queue = 'pipeline_run_completion_standing_v1'
     AND job.args @> jsonb_build_object('standing_completion', true, 'completion_snapshot_id', snapshot.id)
     AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
     AND (o.slug, p.slug, e.slug, run.pipeline_slug, run.run_slug) =
@@ -224,4 +223,10 @@ WHERE job.kind = 'pipeline_run_execution'
                 AND retry.source_type = 'completion' AND retry.completion_execution_args = job.args
         ))
     );
+REVOKE ALL ON public.standing_completion_job_bindings FROM PUBLIC;
+
+CREATE VIEW public.owned_standing_completion_attempts WITH (security_invoker = true) AS
+SELECT binding.* FROM public.standing_completion_job_bindings binding
+JOIN public.river_job job ON job.id = binding.job_id
+WHERE job.state = 'running' AND NOT (job.metadata ? 'cancel_attempted_at');
 REVOKE ALL ON public.owned_standing_completion_attempts FROM PUBLIC;

@@ -14000,6 +14000,32 @@ SELECT EXISTS (
     FOR SHARE OF job
 );
 
+-- name: ReleaseStandingCompletionRepairWorker :execrows
+-- The dispatcher locks the accepted snapshot for this queued attempt before replacing its job.
+UPDATE pipeline_runs run SET worker_job_id = NULL
+FROM pipeline_completion_snapshots snapshot
+WHERE snapshot.id = sqlc.arg('snapshot_id')::bigint AND snapshot.state = 'accepted' AND snapshot.artifact_delivery_id IS NULL
+    AND snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb
+    AND (run.project_environment_id, run.source_root_run_slug) = (snapshot.project_environment_id, snapshot.child_run_slug)
+    AND run.run_slug = sqlc.arg('run_slug')::text AND run.source_type = 'completion' AND run.status = 'queued'
+    AND NOT (run.timeline ? 'revision')
+    AND ((run.source_attempt_number = 1 AND run.run_slug = snapshot.child_run_slug
+            AND snapshot.execution_args = sqlc.arg('execution_args')::jsonb)
+        OR (run.source_attempt_number > 1 AND EXISTS (
+            SELECT 1 FROM pipeline_trigger_retry_attempts retry
+            WHERE (retry.project_environment_id, retry.root_run_slug, retry.run_slug, retry.attempt_number, retry.retry_of_run_slug) =
+                (run.project_environment_id, run.source_root_run_slug, run.run_slug, run.source_attempt_number, run.source_retry_of_run_slug)
+                AND retry.source_type = 'completion' AND retry.completion_execution_args = sqlc.arg('execution_args')::jsonb
+        )))
+    AND (NOT EXISTS (SELECT 1 FROM river_job job WHERE job.id = run.worker_job_id)
+        OR EXISTS (
+            SELECT 1 FROM standing_completion_job_bindings binding
+            JOIN river_job job ON job.id = binding.job_id
+            WHERE binding.run_id = run.id AND binding.snapshot_id = snapshot.id
+                AND job.state IN ('completed', 'cancelled', 'discarded')
+                AND NOT (job.metadata ? 'cancel_attempted_at')
+        ));
+
 -- name: FenceCompletionRetryDecision :one
 -- A row write makes repeatable-read contenders retry with a fresh decision view.
 UPDATE pipeline_completion_snapshots snapshot SET state = state

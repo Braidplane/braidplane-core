@@ -1997,6 +1997,13 @@ type SnowflakeWifBinding struct {
 	ReconcileAfter pgtype.Timestamptz
 }
 
+type StandingCompletionJobBinding struct {
+	JobID         int64
+	RunID         int64
+	SnapshotID    int64
+	ExecutionArgs []byte
+}
+
 type StandingPreflightSchemaJob struct {
 	JobID             int64
 	PipelineTriggerID int64
