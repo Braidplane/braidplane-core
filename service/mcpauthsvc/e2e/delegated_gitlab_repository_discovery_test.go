@@ -42,6 +42,7 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	const wrongAccess = "synthetic-gitlab-other-account"
 	var pageCalls, accountCalls, accountID, refreshes atomic.Int32
 	var revokeBetweenPages, revokeDuringRefresh, wrongRenewal, oversizedInventory atomic.Bool
+	var omitRenewedScopes, widenRenewedScopes, changeRefreshSource atomic.Bool
 	accountID.Store(42)
 	origin := ""
 	mock := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -60,6 +61,7 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 				return
 			}
 			token := access
+			scope := "read_user read_api read_repository"
 			if r.PostForm.Get("grant_type") == "refresh_token" {
 				refreshes.Add(1)
 				if revokeDuringRefresh.Swap(false) {
@@ -73,11 +75,27 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 						return
 					}
 				}
+				if changeRefreshSource.Swap(false) {
+					_, err := db.Exec(r.Context(), `UPDATE data_sources SET config=jsonb_set(config,'{base_path}','"changed"'),
+						connection_test_revision=connection_test_revision+1 WHERE id=3830`)
+					if err != nil {
+						t.Errorf("edit synthetic refresh source: %v", err)
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+				}
 				if wrongRenewal.Load() {
 					token = wrongAccess
 				}
+				if widenRenewedScopes.Swap(false) {
+					scope += " api"
+				}
+				if omitRenewedScopes.Swap(false) {
+					_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600}`, token)
+					return
+				}
 			}
-			_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600,"scope":"read_user read_api read_repository"}`, token)
+			_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600,"scope":%q}`, token, scope)
 		case "/api/v4/user":
 			accountCalls.Add(1)
 			account := accountID.Load()
@@ -272,19 +290,25 @@ VALUES (10,19,NULL,3830,'resource','datasources',3830),(10,NULL,15,3830,'resourc
 `)
 		require.NoError(t, err)
 		owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindDataSource, OrgSlug: "first", DataSourceSlug: "gitlab-refresh-fixture"}
-		var fixtureGrant string
+		var fixtureGrants []string
 		t.Cleanup(func() {
 			_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM authorization_scoped_grants WHERE role_id=3830;
 DELETE FROM roles WHERE id=3830; DELETE FROM data_sources WHERE id=3830;`)
 			require.NoError(t, err)
-			_, err = db.Exec(context.WithoutCancel(ctx), `DELETE FROM credentials WHERE organization_id=10 AND (slug=$1 OR id=3830)`, fixtureGrant)
+			_, err = db.Exec(context.WithoutCancel(ctx), `DELETE FROM credentials WHERE organization_id=10 AND (slug=ANY($1::text[]) OR id=3830)`, fixtureGrants)
 			require.NoError(t, err)
 		})
-		install, err := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentRotate})
-		require.NoError(t, err)
-		completed, err := credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
-		require.NoError(t, err)
-		fixtureGrant = completed.Credential.Slug.String()
+		connect := func() string {
+			t.Helper()
+			install, err := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentRotate})
+			require.NoError(t, err)
+			completed, err := credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
+			require.NoError(t, err)
+			fixtureGrant := completed.Credential.Slug.String()
+			fixtureGrants = append(fixtureGrants, fixtureGrant)
+			return fixtureGrant
+		}
+		fixtureGrant := connect()
 		baseline := refreshes.Load()
 		requireMCPErrorCode(t, modern(reader, refreshTool, refreshArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		require.Equal(t, baseline, refreshes.Load())
@@ -301,22 +325,45 @@ DELETE FROM roles WHERE id=3830; DELETE FROM data_sources WHERE id=3830;`)
 			require.NotContains(t, raw, "synthetic-renewal")
 		}
 		require.Equal(t, baseline+3, refreshes.Load())
-		var before, after []byte
-		require.NoError(t, db.QueryRow(ctx, readStoredToken, fixtureGrant).Scan(&before))
+		omitRenewedScopes.Store(true)
+		kept := mcpStructuredResult(t, modern(writer, refreshTool, refreshArgs, http.StatusOK))
+		require.Contains(t, kept, `"read_repository"`)
+		assertBlocked := func(credential string) {
+			t.Helper()
+			var status, code string
+			var payload []byte
+			var active bool
+			require.NoError(t, db.QueryRow(ctx, `SELECT c.status,c.failure_code,g.encrypted_token_set,ds.is_active
+FROM credentials c JOIN credential_oauth_grants g ON g.credential_id=c.id JOIN data_sources ds ON ds.credential_id=c.id
+WHERE c.organization_id=10 AND c.slug=$1`, credential).Scan(&status, &code, &payload, &active))
+			require.Equal(t, "revoked", status)
+			require.Equal(t, "GITLAB_GRANT_RECONNECT_REQUIRED", code)
+			require.Empty(t, payload)
+			require.False(t, active)
+		}
 		wrongRenewal.Store(true)
-		denied := modern(writer, refreshTool, refreshArgs, http.StatusOK)
-		require.Contains(t, denied, `"isError":true`)
-		require.NoError(t, db.QueryRow(ctx, readStoredToken, fixtureGrant).Scan(&after))
-		require.Equal(t, before, after)
+		requireMCPErrorCode(t, modern(writer, refreshTool, refreshArgs, http.StatusOK), "GITLAB_GRANT_RECONNECT_REQUIRED")
 		wrongRenewal.Store(false)
+		assertBlocked(fixtureGrant)
 
+		fixtureGrant = connect()
+		widenRenewedScopes.Store(true)
+		requireMCPErrorCode(t, modern(writer, refreshTool, refreshArgs, http.StatusOK), "GITLAB_GRANT_RECONNECT_REQUIRED")
+		assertBlocked(fixtureGrant)
+
+		fixtureGrant = connect()
 		accounts := accountCalls.Load()
-		revokeDuringRefresh.Store(true)
-		denied = modern(writer, refreshTool, refreshArgs, http.StatusOK)
-		requireMCPErrorCode(t, denied, "AUTH_FORBIDDEN")
+		changeRefreshSource.Store(true)
+		requireMCPErrorCode(t, modern(writer, refreshTool, refreshArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		require.Equal(t, accounts, accountCalls.Load())
-		require.NoError(t, db.QueryRow(ctx, readStoredToken, fixtureGrant).Scan(&after))
-		require.Equal(t, before, after)
+		assertBlocked(fixtureGrant)
+
+		fixtureGrant = connect()
+		accounts = accountCalls.Load()
+		revokeDuringRefresh.Store(true)
+		requireMCPErrorCode(t, modern(writer, refreshTool, refreshArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		require.Equal(t, accounts, accountCalls.Load())
+		assertBlocked(fixtureGrant)
 	})
 
 	revokeBetweenPages.Store(true)

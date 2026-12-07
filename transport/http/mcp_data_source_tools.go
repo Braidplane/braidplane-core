@@ -55,6 +55,9 @@ func (s *server) prepareMCPRefreshDataSourceProviderGrant(raw json.RawMessage) (
 			if err != nil {
 				return nil, err
 			}
+			if err := s.requireDelegatedGitLabGrantRefresh(ctx, source); err != nil {
+				return nil, err
+			}
 			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "credential.mutation"); err != nil {
 				return nil, err
 			}

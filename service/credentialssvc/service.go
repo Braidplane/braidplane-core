@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -716,7 +717,7 @@ func (s *service) Refresh(ctx context.Context, params RefreshGrantParams) (Crede
 		return CredentialMetadata{}, ErrInvalidInput.Detail("Manage the shared GitLab connection in organization settings.")
 	}
 	if authorization.DelegatedSource(ctx) != "" {
-		return s.refreshDelegatedGitLabGrant(ctx, grant, params.Actor)
+		return s.refreshDelegatedGitLabGrant(ctx, grant, params)
 	}
 	refreshed, err := s.refreshGrant(postgres.WithoutTransaction(ctx), grant, s.now(), params.Actor)
 	if err != nil {
@@ -1347,11 +1348,22 @@ func (s *service) refreshGrantUnlocked(
 	if err := providercall.Check(ctx); err != nil {
 		return CredentialGrant{}, err
 	}
+	delegatedGitLab, _ := ctx.Value(delegatedGitLabRefreshKey{}).(bool)
 	refreshed, err := provider.Refresh(
 		postgres.WithoutTransaction(ctx),
 		RefreshParams{RefreshToken: tokenSet.RefreshToken, Scopes: append([]string(nil), grant.Scopes...)},
 	)
 	if err != nil {
+		if delegatedGitLab && xerror.Is(err, gitlaboauth.ErrRefreshVerificationIncomplete) {
+			if blockErr := s.blockUnverifiedGitLabGrant(ctx, grant, now, actor); blockErr != nil {
+				return CredentialGrant{}, blockErr
+			}
+			var denied providercall.DispatchDeniedError
+			if xerror.As(err, &denied) {
+				return CredentialGrant{}, denied
+			}
+			return CredentialGrant{}, ErrGitLabGrantReconnectRequired.With(err)
+		}
 		var denied providercall.DispatchDeniedError
 		if xerror.As(err, &denied) {
 			return CredentialGrant{}, denied
@@ -1403,6 +1415,20 @@ func (s *service) refreshGrantUnlocked(
 			refreshed.Account = tokenSet.Account
 		}
 	}
+	if delegatedGitLab {
+		if refreshed.Scopes == nil {
+			refreshed.Scopes = grant.Scopes
+		}
+		expected := slices.Compact(slices.Sorted(slices.Values(grant.Scopes)))
+		received := slices.Compact(slices.Sorted(slices.Values(refreshed.Scopes)))
+		if !refreshed.ExpiresAt.After(now) || !slices.Equal(expected, received) {
+			if err := s.blockUnverifiedGitLabGrant(ctx, grant, now, actor); err != nil {
+				return CredentialGrant{}, err
+			}
+			return CredentialGrant{}, ErrGitLabGrantReconnectRequired
+		}
+		refreshed.Scopes = grant.Scopes
+	}
 	if refreshed.RefreshToken == "" {
 		refreshed.RefreshToken = tokenSet.RefreshToken
 	}
@@ -1430,6 +1456,22 @@ func (s *service) refreshGrantUnlocked(
 		return CredentialGrant{}, err
 	}
 	return fromRepoCredentialGrant(repoUpdated), nil
+}
+
+func (s *service) blockUnverifiedGitLabGrant(ctx context.Context, grant CredentialGrant, now time.Time, actor model.EventActor) error {
+	grant.Status = CredentialStatusRevoked
+	grant.RevokedAt = &now
+	grant.FailureCode = ErrGitLabGrantReconnectRequired.Code()
+	grant.FailureMessage = ErrGitLabGrantReconnectRequired.Message()
+	finalizeCtx, cancel := credentialRefreshFinalizeContext(ctx)
+	defer cancel()
+	return s.txm.RunInTx(finalizeCtx, func(ctx context.Context, tx postgres.DBTX) error {
+		stored, err := s.repo.MarkOAuthGrantRevoked(ctx, tx, toRepoCredentialGrant(grant))
+		if err != nil {
+			return err
+		}
+		return s.recordCredentialLifecycle(ctx, grant.Owner, actor, model.EventActionRevoke, metadataFromGrant(fromRepoCredentialGrant(stored)), "refresh_verification_incomplete")
+	})
 }
 
 func credentialFinalizeContext(ctx context.Context) (context.Context, context.CancelFunc) {

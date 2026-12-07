@@ -366,6 +366,9 @@ func (s *server) RefreshDataSourceProviderGrant(
 	if err != nil {
 		return mapServiceError(err)
 	}
+	if err := s.requireDelegatedGitLabGrantRefresh(c.Context(), source); err != nil {
+		return mapServiceErrorContext(c.Context(), err)
+	}
 	if err := chargeAuthorizedOrganizationAbuseControl(c, orgSlug.String(), "credential.mutation", true); err != nil {
 		return err
 	}
@@ -376,14 +379,23 @@ func (s *server) RefreshDataSourceProviderGrant(
 	return c.JSON(metadata)
 }
 
-func (s *server) refreshDataSourceProviderGrant(ctx context.Context, org, ds slug.Slug, source *datasourcessvc.DataSource, actor model.EventActor) (api.CredentialMetadata, error) {
-	if authorization.DelegatedSource(ctx) != "" &&
-		(!s.mcpGitLabGrantRefreshAvailable() || source.Type != model.DataSourceTypeGitlab || source.OrganizationGitLabConnection) {
-		return api.CredentialMetadata{}, connector.ErrConnectorUnavailable.WithPublicDetail("Delegated refresh requires a configured GitLab connector and a data-source-owned grant.")
+func (s *server) requireDelegatedGitLabGrantRefresh(ctx context.Context, source *datasourcessvc.DataSource) error {
+	if authorization.DelegatedSource(ctx) == "" {
+		return nil
 	}
-	metadata, err := s.credentialsService.Refresh(ctx, credentialssvc.RefreshGrantParams{
-		Owner: dataSourceCredentialOwner(org, ds), Actor: actor,
-	})
+	if !s.mcpGitLabGrantRefreshAvailable() || source.Type != model.DataSourceTypeGitlab || source.OrganizationGitLabConnection ||
+		source.Credential == nil || source.Credential.Status != credentialssvc.CredentialStatusActive || source.Credential.OAuth.Provider != "gitlab" {
+		return connector.ErrConnectorUnavailable.WithPublicDetail("Delegated refresh requires a configured GitLab connector and an active grant owned by the data source.")
+	}
+	return nil
+}
+
+func (s *server) refreshDataSourceProviderGrant(ctx context.Context, org, ds slug.Slug, source *datasourcessvc.DataSource, actor model.EventActor) (api.CredentialMetadata, error) {
+	params := credentialssvc.RefreshGrantParams{Owner: dataSourceCredentialOwner(org, ds), Actor: actor}
+	if authorization.DelegatedSource(ctx) != "" {
+		params.ExpectedSourceRevision = &source.ConnectionRevision
+	}
+	metadata, err := s.credentialsService.Refresh(ctx, params)
 	if err != nil {
 		return api.CredentialMetadata{}, err
 	}

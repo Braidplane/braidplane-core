@@ -7,12 +7,15 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
 	"github.com/Braidplane/braidplane-core/postgres"
+	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
-func (s *service) refreshDelegatedGitLabGrant(ctx context.Context, grant CredentialGrant, actor model.EventActor) (CredentialMetadata, error) {
-	if grant.Owner.Kind != CredentialOwnerKindDataSource || grant.Provider != model.DataSourceTypeGitlab.String() {
+type delegatedGitLabRefreshKey struct{}
+
+func (s *service) refreshDelegatedGitLabGrant(ctx context.Context, grant CredentialGrant, params RefreshGrantParams) (CredentialMetadata, error) {
+	if grant.Owner.Kind != CredentialOwnerKindDataSource || grant.Provider != model.DataSourceTypeGitlab.String() || params.ExpectedSourceRevision == nil {
 		return CredentialMetadata{}, authorization.ErrQueuedDelegationDenied
 	}
 	if grant.Status == CredentialStatusRevoked {
@@ -38,11 +41,20 @@ func (s *service) refreshDelegatedGitLabGrant(ctx context.Context, grant Credent
 	}, authorization.DelegatedActor(ctx))
 	var admitted mcpauth.QueuedAuthorization
 	expected := grant
+	expectedRevision := *params.ExpectedSourceRevision
+	sources := repods.NewRepository()
 	check := func(ctx context.Context) error {
 		return s.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, db postgres.DBTX) error {
 			binding, err := authorization.DelegatedProviderBinding(ctx, db, input)
 			if err != nil {
 				return err
+			}
+			source, err := sources.FindBySlug(ctx, db, owner.OrgSlug, owner.DataSourceSlug)
+			if err != nil {
+				return err
+			}
+			if source.ConnectionTestRevision != expectedRevision {
+				return authorization.ErrQueuedAuthorityLost
 			}
 			record, err := s.repo.FindOAuthGrant(ctx, db, toRepoResolveParams(ResolveRuntimeCredentialParams{Owner: owner}))
 			if err != nil {
@@ -63,11 +75,13 @@ func (s *service) refreshDelegatedGitLabGrant(ctx context.Context, grant Credent
 	if err := check(ctx); err != nil {
 		return CredentialMetadata{}, err
 	}
-	refreshed, err := s.refreshGrant(ctx, grant, s.now(), actor)
+	ctx = context.WithValue(ctx, delegatedGitLabRefreshKey{}, true)
+	refreshed, err := s.refreshGrant(ctx, grant, s.now(), params.Actor)
 	if err != nil {
 		return CredentialMetadata{}, err
 	}
 	expected = refreshed
+	expectedRevision++
 	if err := check(ctx); err != nil {
 		return CredentialMetadata{}, err
 	}
