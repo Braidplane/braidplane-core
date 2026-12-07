@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -41,7 +42,21 @@ func verifyRepositorySelectionProbe(t *testing.T, ctx context.Context, db *pgxpo
 		}
 	}()
 	response := call()
-	require.NotContains(t, response, `"isError":true`, response)
+	if response != "" {
+		var reply struct {
+			JSONRPC string          `json:"jsonrpc"`
+			Error   json.RawMessage `json:"error"`
+			Result  *struct {
+				IsError bool `json:"isError"`
+			} `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(response), &reply))
+		if reply.JSONRPC != "" {
+			require.Empty(t, reply.Error, response)
+			require.NotNil(t, reply.Result, response)
+			require.False(t, reply.Result.IsError, response)
+		}
+	}
 	require.NoError(t, <-finished)
 	return response
 }

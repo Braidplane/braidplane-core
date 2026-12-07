@@ -2254,7 +2254,7 @@ REST responses
 - `403` Repository selection is outside the caller's current data-source authority
 - `404` Data source or repository not found
 - `409` The source or credential changed while verifying the selection
-- `422` An execution dependency could not complete the guarded repository test
+- `422` The repository is saved before the worker tests it. If the test could not complete, reread the source before retrying. The new selection can remain inactive.
 - `429` Connection test limit exceeded
 
 ## `list_data_source_branches`
