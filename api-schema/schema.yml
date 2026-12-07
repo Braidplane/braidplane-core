@@ -7054,7 +7054,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-operational-receipts:
     post:
       summary: Compile an operational structural receipt
-      description: Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+      description: Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need `pipelines:read` on the source receipt and run and `datasources:read` on the recorded repository and bound sources. Saved query operations require `queries:read`, contract pins require `projects:read`, and the retained environment or runtime-variable reads require `environments:read`. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
       tags: [pipelines]
       operationId: compileOperationalProofReceipt
       parameters:
@@ -7100,6 +7100,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Control or scoped resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Proof retention or another compilation is in progress. Retry the request.
           content:
             application/json:
               schema:

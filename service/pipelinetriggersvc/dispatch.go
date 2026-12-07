@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -163,11 +164,23 @@ func (s *CompletionDispatcher) repair(ctx context.Context, ref pipelinetriggers.
 		}
 		if args.CompletionSnapshotID != ref.ID || args.Source.RootRunSlug != snapshot.ChildRunSlug || args.RunSlug != expectedRun || args.PipelineVersionHash != snapshot.VersionHash ||
 			args.PipelineSlug != snapshot.PipelineSlug || args.DeploymentResolutionDigest == nil || *args.DeploymentResolutionDigest != snapshot.ResolutionDigest ||
-			args.OrganizationSlug != ref.OrgSlug || args.ProjectSlug != ref.ProjectSlug || args.EnvironmentSlug != ref.EnvironmentSlug {
+			args.OrganizationSlug != ref.OrgSlug || args.ProjectSlug != ref.ProjectSlug || args.EnvironmentSlug != ref.EnvironmentSlug ||
+			args.StandingCompletion != (snapshot.StandingOrigin != nil) {
 			return xerror.Unexpected().Detail("saved completion execution identity does not match its snapshot")
 		}
 		if refused {
 			return s.executor.ExecuteCompletionPipelineRun(ctx, args, s.checker)
+		}
+		if args.StandingCompletion {
+			released, err := dbgen.New(db).ReleaseStandingCompletionRepairWorker(ctx, dbgen.ReleaseStandingCompletionRepairWorkerParams{
+				SnapshotID: int64(ref.ID), RunSlug: args.RunSlug.String(), ExecutionArgs: ref.ExecutionArgs,
+			})
+			if err != nil {
+				return xerror.Unexpected().With(err)
+			}
+			if released == 0 {
+				return nil
+			}
 		}
 		_, err = s.producer.EnqueuePipelineRunExecution(ctx, db, args)
 		return err

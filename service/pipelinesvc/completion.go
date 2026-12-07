@@ -2,16 +2,20 @@ package pipelinesvc
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
@@ -51,12 +55,22 @@ func (s *service) AcceptCompletionRetryRun(ctx context.Context, org, project, en
 }
 
 func (s *service) acceptCompletionAttempt(ctx context.Context, org, project, environment slug.Slug, snapshot *model.PipelineCompletionSnapshot, runSlug slug.Slug, source pipelinerun.RunSourceSummary, acceptedAt, scheduledAt time.Time) (jobs.PipelineRunExecutionArgs, error) {
+	actor := model.SystemEventActor()
+	if snapshot.StandingOrigin != nil {
+		actor = snapshot.StandingOrigin.Actor
+		if actor.Slug == nil || *actor.Slug == "" ||
+			(actor.Type != model.EventActorTypeUser && actor.Type != model.EventActorTypeAPIKey) {
+			return jobs.PipelineRunExecutionArgs{}, authorization.ErrQueuedDelegationDenied
+		}
+		source.ActorType, source.ActorSlug = actor.Type, actor.Slug
+	}
 	args := jobs.PipelineRunExecutionArgs{
+		StandingCompletion:   snapshot.StandingOrigin != nil,
 		ScheduledAt:          scheduledAt,
 		CompletionSnapshotID: snapshot.ID, OrganizationSlug: org, ProjectSlug: project, EnvironmentSlug: environment,
 		PipelineSlug: snapshot.PipelineSlug, PipelineVersionHash: snapshot.VersionHash,
 		DeploymentResolutionDigest: &snapshot.ResolutionDigest, RunSlug: runSlug, AcceptedAt: acceptedAt,
-		Actor: model.SystemEventActor(), Source: source,
+		Actor: actor, Source: source,
 	}
 	deployment := &pipelinesrepo.PipelineDeployment{
 		ID: snapshot.DeploymentID, Revision: snapshot.DeploymentRevision,
@@ -78,7 +92,69 @@ func (s *service) ExecuteCompletionPipelineRun(ctx context.Context, args jobs.Pi
 	if checker == nil || args.CompletionSnapshotID <= 0 || args.Source.Type != model.PipelineRunSourceTypeCompletion {
 		return xerror.InvalidInput(xerror.PipelineRun).Detail("completion execution requires its authority checker and snapshot")
 	}
+	if args.StandingCompletion {
+		return s.executeStandingCompletionPipelineRun(ctx, args, checker)
+	}
 	return s.executeQueuedPipelineRun(ctx, args, checker)
+}
+
+func (s *service) executeStandingCompletionPipelineRun(ctx context.Context, args jobs.PipelineRunExecutionArgs, checker CompletionAuthorityChecker) error {
+	jobID := authorization.QueuedJobID(ctx)
+	claim, claimed := authorization.StandingCompletionClaimFromContext(ctx)
+	if jobID <= 0 || !claimed || authorization.QueuedJobQueue(ctx) != jobs.StandingCompletionRunQueue || args.Delegated {
+		return authorization.ErrQueuedDelegationDenied
+	}
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	verifyOwner := func(ctx context.Context, db postgres.DBTX) error {
+		owned, err := dbgen.New(db).HasOwnedStandingCompletionRun(ctx, dbgen.HasOwnedStandingCompletionRunParams{
+			JobID: jobID, ExecutionArgs: encoded, SnapshotID: int64(args.CompletionSnapshotID),
+			Attempt: claim.Attempt, AttemptedAt: postgres.ToTimestamptz(claim.AttemptedAt),
+		})
+		if err != nil {
+			return xerror.Unexpected().With(err)
+		}
+		if !owned {
+			return authorization.ErrQueuedDelegationDenied
+		}
+		return nil
+	}
+	work := authorization.WithStandingCompletionPublication(ctx, jobID, func(ctx context.Context, db postgres.DBTX) error {
+		if err := verifyOwner(ctx, db); err != nil {
+			return err
+		}
+		snapshot, err := checker.CheckCompletionSnapshot(ctx, args.OrganizationSlug, args.ProjectSlug, args.EnvironmentSlug, args.CompletionSnapshotID)
+		if err != nil {
+			var typed *xerror.Error
+			if xerror.As(err, &typed) && typed.Kind() == xerror.KindInvalidInput {
+				return authorization.ErrQueuedAuthorityLost
+			}
+			return err
+		}
+		if snapshot == nil || snapshot.StandingOrigin == nil || snapshot.ArtifactHandoff != nil {
+			return authorization.ErrQueuedDelegationDenied
+		}
+		actor := snapshot.StandingOrigin.Actor
+		if ptr.Value(actor.Slug) == "" || actor.Type != args.Actor.Type || ptr.Value(actor.Slug) != ptr.Value(args.Actor.Slug) {
+			return authorization.ErrQueuedDelegationDenied
+		}
+		return nil
+	})
+	err = s.executeQueuedPipelineRun(work, args, checker)
+	if !xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+		return err
+	}
+	if recordErr := s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, db postgres.DBTX) error {
+		if err := verifyOwner(ctx, db); err != nil {
+			return err
+		}
+		return s.completeQueuedRunFailure(ctx, args, s.executionClock.Now().UTC(), err)
+	}); recordErr != nil {
+		return recordErr
+	}
+	return err
 }
 
 // GetRunCompletion reads historical evidence without checking current execution eligibility.

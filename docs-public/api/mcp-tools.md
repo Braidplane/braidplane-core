@@ -225,6 +225,23 @@ REST responses
 - `404` Organization or connection is not accessible
 - `503` Credential storage is unavailable
 
+## `disconnect_notification_connection`
+
+Disconnect this local grant without revoking other provider installations
+
+OpenAPI operation `disconnectNotificationConnection` uses `POST /organizations/{slug}/notification-connections/{notification_connection_slug}/disconnect`.
+
+REST responses
+
+- `200` Safe connection result
+- `400` Invalid organization or connection slug
+- `401` Authentication is required
+- `403` Not authorized to manage notification connections in this organization
+- `404` Organization or connection is not accessible
+- `409` Connection identity or credential lifecycle conflict
+- `429` Organization credential mutation rate limit exceeded
+- `503` Credential storage or notification provider is unavailable
+
 ## `get_data_source_proof_configuration`
 
 Requires `datasources:read` on the selected data source and separate organization-wide `pipelines:read`.
@@ -2022,6 +2039,21 @@ REST responses
 - `401` Authenticated user required
 - `403` Observation not authorized or evidence no longer usable
 - `404` Control or scoped resource not found
+
+## `compile_operational_proof_receipt`
+
+Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need `pipelines:read` on the source receipt and run and `datasources:read` on the recorded repository and bound sources. Saved query operations require `queries:read`, contract pins require `projects:read`, and the retained environment or runtime-variable reads require `environments:read`. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+
+OpenAPI operation `compileOperationalProofReceipt` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-operational-receipts`.
+
+REST responses
+
+- `200` Protected operational Proof receipt
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Operational admission not authorized or retained evidence no longer usable
+- `404` Control or scoped resource not found
+- `503` Proof retention or another compilation is in progress. Retry the request.
 
 ## `create_query`
 

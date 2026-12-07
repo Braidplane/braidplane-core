@@ -2,13 +2,19 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
@@ -16,9 +22,12 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	internaluuid "github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/credentials"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/pipelines"
@@ -28,12 +37,143 @@ import (
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
+	"github.com/Braidplane/braidplane-core/service/worker/consumer"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
+
+const completionFixtureMaterialization = `{"targets":[{"data_source":"completion-connector"}]}`
 
 type completionPersistenceValidator struct{}
 
 func (completionPersistenceValidator) ValidateCompletionExecutionContext(context.Context, slug.Slug, slug.Slug, slug.Slug, *model.PipelineCompletionSnapshot) error {
 	return nil
+}
+
+func assertStandingCompletionConnectorClaim(ctx context.Context, t *testing.T, pool *pgxpool.Pool, org slug.Slug, environmentID, jobID int64, scope string, machine bool) {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, tx.Rollback(context.WithoutCancel(ctx))) }()
+
+	// Relax the fixture's immutability trigger inside this rolled-back transaction to exercise both ownership checks.
+	_, err = tx.Exec(ctx, `ALTER TABLE pipeline_runs DISABLE TRIGGER pipeline_runs_reject_deployment_rewrite`)
+	require.NoError(t, err)
+	requestID, claimID := internaluuid.New(), internaluuid.New()
+	_, err = tx.Exec(ctx, `WITH saved AS (
+    INSERT INTO credentials (organization_id,slug,kind,credential_type,status,encrypted_payload)
+    SELECT id,'completion-connector-key','static_secret','http','active','synthetic'::bytea FROM organizations WHERE slug=$1
+    RETURNING id,organization_id
+), source AS (
+    INSERT INTO data_sources (organization_id,credential_id,slug,name,type,config,is_active)
+    SELECT organization_id,id,'completion-connector','Synthetic completion source','http','{}',true FROM saved
+    RETURNING id,organization_id
+)
+INSERT INTO execution_requests (id,claim_token,organization_id,data_source_id,kind,request_ciphertext,deadline_at,expires_at)
+SELECT $2,$3,organization_id,id,'delegated_pipeline_connector','synthetic',now()+interval '10 minutes',now()+interval '1 hour' FROM source`, org, requestID.String(), claimID.String())
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `UPDATE pipeline_runs SET status='running' WHERE worker_job_id=$1 AND project_environment_id=$2`, jobID, environmentID)
+	require.NoError(t, err)
+	digest := sha256.Sum256([]byte("{}"))
+	target := executionrequests.PipelineConnectorTarget{
+		JobID: jobID, Source: "completion-connector", Credential: "completion-connector-key", Type: model.DataSourceTypeHTTP,
+		ConfigDigest: hex.EncodeToString(digest[:]),
+	}
+	require.NoError(t, tx.QueryRow(ctx, `SELECT source.connection_test_revision, source.read_only, credential.updated_at
+FROM data_sources source JOIN credentials credential ON credential.id=source.credential_id
+JOIN organizations org ON org.id=source.organization_id WHERE org.slug=$1 AND source.slug=$2`, org, target.Source).
+		Scan(&target.ConnectionRevision, &target.ReadOnly, &target.CredentialRevision))
+	requests := executionrequests.Repository{}
+	bound, err := requests.BindDelegatedPipelineConnector(ctx, tx, requestID, target)
+	require.NoError(t, err)
+	require.False(t, bound, "a token-bound request cannot borrow a standing completion origin")
+	target.StandingSchedule = true
+	bound, err = requests.BindDelegatedPipelineConnector(ctx, tx, requestID, target)
+	require.NoError(t, err)
+	require.False(t, bound, "standing completion requires the exact claimed attempt")
+	require.NoError(t, tx.QueryRow(ctx, "SELECT attempt, attempted_at FROM river_job WHERE id=$1", jobID).
+		Scan(&target.CompletionAttempt, &target.CompletionAttemptedAt))
+	bound, err = requests.BindDelegatedPipelineConnector(ctx, tx, requestID, target)
+	require.NoError(t, err)
+	require.True(t, bound)
+	_, err = tx.Exec(ctx, `UPDATE execution_requests SET state='running', lease_expires_at=now()+interval '1 minute' WHERE id=$1`, requestID.String())
+	require.NoError(t, err)
+	readClaim := func(claim internaluuid.UUID) executionrequests.PipelineConnectorAuthorization {
+		t.Helper()
+		facts, err := requests.ClaimedPipelineConnectorAuthorization(ctx, tx, requestID, claim, target, "standing", "standing")
+		require.NoError(t, err)
+		return facts
+	}
+	facts := readClaim(claimID)
+	require.Equal(t, scope, facts.StandingScope)
+	allowed, err := authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourcePipelines, facts.Pipeline)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	allowed, err = authorization.CanWithResolvedFacts(ctx, model.Update, model.ResourcePipelineTriggers, facts.StandingCompletion)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	for _, read := range []model.AuthorizationFacts{facts.StandingCompletionUpstream, facts.StandingCompletionDownstream} {
+		require.Equal(t, facts.Pipeline.PrincipalID, read.PrincipalID)
+		allowed, err := authorization.CanWithResolvedFacts(ctx, model.Read, model.ResourcePipelines, read)
+		require.NoError(t, err)
+		require.True(t, allowed)
+	}
+	require.False(t, readClaim(internaluuid.New()).Pipeline.Valid)
+	_, err = tx.Exec(ctx, "UPDATE river_job SET attempted_at=attempted_at+interval '1 second' WHERE id=$1", jobID)
+	require.NoError(t, err)
+	require.False(t, readClaim(claimID).Pipeline.Valid, "a re-claim with the same attempt number cannot use the old connector request")
+	_, err = tx.Exec(ctx, "UPDATE river_job SET attempted_at=$2 WHERE id=$1", jobID, target.CompletionAttemptedAt)
+	require.NoError(t, err)
+	owner := dbgen.HasOwnedStandingCompletionRunParams{
+		JobID: jobID, Attempt: target.CompletionAttempt,
+		AttemptedAt: postgres.ToTimestamptz(target.CompletionAttemptedAt),
+	}
+	require.NoError(t, tx.QueryRow(ctx, `SELECT snapshot_id, execution_args FROM standing_completion_job_bindings WHERE job_id=$1`, jobID).
+		Scan(&owner.SnapshotID, &owner.ExecutionArgs))
+	_, err = tx.Exec(ctx, `UPDATE pipeline_runs SET deployment_revision=deployment_revision+1 WHERE worker_job_id=$1`, jobID)
+	require.NoError(t, err)
+	owned, err := dbgen.New(tx).HasOwnedStandingCompletionRun(ctx, owner)
+	require.NoError(t, err)
+	require.False(t, owned, "the worker cannot change the captured deployment revision")
+	require.False(t, readClaim(claimID).Pipeline.Valid, "the provider claim cannot change the captured deployment revision")
+	_, err = tx.Exec(ctx, `UPDATE pipeline_runs SET deployment_revision=deployment_revision-1 WHERE worker_job_id=$1`, jobID)
+	require.NoError(t, err)
+	require.True(t, readClaim(claimID).Pipeline.Valid)
+	if machine {
+		_, err := tx.Exec(ctx, `DELETE FROM role_permissions rp USING roles r,organizations o,permissions p
+WHERE rp.role_id=r.id AND r.organization_id=o.id AND rp.permission_id=p.id
+AND o.slug=$1 AND r.slug='standing-completion-machine' AND (p.resource,p.action)=('pipelines','read')`, org)
+		require.NoError(t, err)
+		facts := readClaim(claimID)
+		for _, read := range []model.AuthorizationFacts{facts.StandingCompletionUpstream, facts.StandingCompletionDownstream} {
+			allowed, err := authorization.CanWithResolvedFacts(ctx, model.Read, model.ResourcePipelines, read)
+			require.NoError(t, err)
+			require.False(t, allowed)
+		}
+	}
+	var runSlug string
+	require.NoError(t, tx.QueryRow(ctx, `SELECT run_slug FROM pipeline_runs WHERE worker_job_id=$1`, jobID).Scan(&runSlug))
+	_, err = tx.Exec(ctx, `UPDATE river_job SET state='completed', finalized_at=now() WHERE id=$1`, jobID)
+	require.NoError(t, err)
+	interrupted := func(want bool) {
+		t.Helper()
+		rows, err := dbgen.New(tx).ListInterruptedPipelineRunsForSystem(ctx, postgres.ToTimestamptz(time.Now().Add(time.Hour)))
+		require.NoError(t, err)
+		for _, row := range rows {
+			if row.OrgSlug == org && row.RunSlug == runSlug {
+				require.True(t, want, "misrouted attempts must not reach reconciliation")
+				require.True(t, row.Delegated)
+				return
+			}
+		}
+		require.False(t, want, "exact interrupted standing attempt must reach reconciliation")
+	}
+	interrupted(true)
+	_, err = tx.Exec(ctx, `UPDATE river_job SET queue=$2 WHERE id=$1`, jobID, jobs.PipelineRunQueue)
+	require.NoError(t, err)
+	interrupted(false)
+	_, err = tx.Exec(ctx, `UPDATE river_job SET queue=$2, args=args-'standing_completion' WHERE id=$1`, jobID, jobs.StandingCompletionRunQueue)
+	require.NoError(t, err)
+	interrupted(false)
 }
 
 func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
@@ -65,7 +205,7 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 	// These bytes isolate SQL snapshot identity. Actual materialization validation
 	// is covered with the real pipeline service in deployment_resolution_test.
 	exec(`INSERT INTO pipeline_compiled_plans(project_id,pipeline_slug,digest,authored_spec_hash,format_version,materialization) SELECT project_id,'downstream','compiled-v2','hash-v2',1,'compiled'::bytea FROM project_environments WHERE id=$1`, env)
-	exec(`INSERT INTO pipeline_deployment_resolutions(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization) SELECT project_id,id,'downstream','compiled-v2','resolution-v2','materialized-v2'::bytea FROM project_environments WHERE id=$1`, env)
+	exec(`INSERT INTO pipeline_deployment_resolutions(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization) SELECT project_id,id,'downstream','compiled-v2','resolution-v2',$2::bytea FROM project_environments WHERE id=$1`, env, []byte(completionFixtureMaterialization))
 	exec(`INSERT INTO pipeline_deployments(project_id,project_environment_id,pipeline_slug,current_version_id,current_resolution_digest,deployed_by_actor_type) SELECT pe.project_id,pe.id,'downstream',v.id,'resolution-v2','user' FROM project_environments pe JOIN pipeline_versions v ON v.project_id=pe.project_id AND v.pipeline_slug='downstream' AND v.spec_hash='hash-v2' WHERE pe.id=$1`, env)
 	txm := postgres.NewTransactionManager(pool)
 	svc := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), completionPersistenceValidator{}, eventtest.NewProducer(nil), nil)
@@ -196,8 +336,13 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, "refused", newSnapshot.State)
 				require.Equal(t, "authority_revoked", newSnapshot.DecisionReason)
+				require.NotNil(t, newSnapshot.StandingOrigin)
+				require.Positive(t, newSnapshot.StandingOrigin.UpstreamPipelineID)
 				require.False(t, newSnapshot.ClosureAuthority.Valid)
 				require.False(t, newSnapshot.CurrentAuthority.Valid)
+				denied, err := svc.CheckCompletionSnapshot(ctx, org, project, environment, newID)
+				require.ErrorContains(t, err, "authority_revoked")
+				require.Equal(t, "refused", denied.State)
 
 				tx, err := pool.Begin(ctx)
 				require.NoError(t, err)
@@ -234,6 +379,227 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 				_, err = tx.Exec(ctx, `UPDATE pipeline_completion_snapshots
 					SET trigger_configuration=trigger_configuration - 'standing_delegated' WHERE id=$1`, newID)
 				require.ErrorContains(t, err, "completion execution identity is immutable")
+			})
+		}
+	})
+	t.Run("standing completion queues work with the originating authorization", func(t *testing.T) {
+		const issuer, audience, operation = "https://issuer.example.test", "https://resource.example.test", "updatePipelineTrigger"
+		exec := func(t *testing.T, statement string, args ...any) {
+			t.Helper()
+			_, err := pool.Exec(ctx, statement, args...)
+			require.NoError(t, err)
+		}
+		userScope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation)
+		machineScope := authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation)
+		require.NotEmpty(t, userScope)
+		require.NotEmpty(t, machineScope)
+		var userGrant int64
+		require.NoError(t, pool.QueryRow(ctx, `INSERT INTO mcp_oauth_grants
+			(issuer,audience,client_id,member_id,authentication_version,operation_scope_keys,expires_at)
+			SELECT $1,$2,'completion-fixture',m.id,u.authentication_version,ARRAY[$4::text],now()+interval '1 hour'
+			FROM organization_members m JOIN users u ON u.id=m.user_id WHERE u.slug=$3
+			RETURNING grant_id`, issuer, audience, actorSlug, userScope).Scan(&userGrant))
+		machine := "completion-machine-" + suffix
+		machineSlug := slug.Slug(machine)
+		exec(t, `INSERT INTO roles (organization_id,slug,name)
+			SELECT id,'standing-completion-machine','Standing completion machine' FROM organizations WHERE slug=$1`, org)
+		exec(t, `INSERT INTO permissions (resource,action)
+			VALUES ('pipeline_triggers','update'),('pipelines','execute'),('pipelines','read') ON CONFLICT DO NOTHING`)
+		exec(t, `INSERT INTO role_permissions (role_id,permission_id)
+			SELECT r.id,p.id FROM roles r JOIN organizations o ON o.id=r.organization_id CROSS JOIN permissions p
+			WHERE o.slug=$1 AND r.slug='standing-completion-machine'
+				AND (p.resource,p.action) IN (('pipeline_triggers','update'),('pipelines','execute'),('pipelines','read'))`, org)
+		exec(t, `WITH key AS (
+			INSERT INTO api_keys (organization_id,name,slug,token_hash,token_prefix,role_id)
+			SELECT o.id,'Completion machine',$4::text,$4::text,'fixture',r.id
+			FROM organizations o JOIN roles r ON r.organization_id=o.id
+			WHERE o.slug=$3 AND r.slug='standing-completion-machine'
+			RETURNING id,token_hash)
+			INSERT INTO mcp_oauth_machine_clients
+				(issuer,audience,client_id,client_secret_hash,api_key_id,api_key_token_hash,operation_scope_keys,expires_at)
+			SELECT $1,$2,$4::text,repeat('b',64),id,token_hash,ARRAY[$5::text],now()+interval '1 hour' FROM key`,
+			issuer, audience, org, machine, machineScope)
+		bindings := []struct {
+			name, scope string
+			actor       model.EventActor
+			grant       *int64
+			client      *string
+			revoke      func(*testing.T)
+		}{
+			{"user", userScope, actor, &userGrant, nil, func(t *testing.T) {
+				exec(t, `UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1`, userGrant)
+			}},
+			{"machine", machineScope, model.APIKeyEventActor(machineSlug), nil, &machine, func(t *testing.T) {
+				exec(t, `UPDATE mcp_oauth_machine_clients SET revoked_at=now() WHERE (issuer,audience,client_id)=($1,$2,$3)`, issuer, audience, machine)
+			}},
+		}
+		executor, producer := newCompletionTestExecutor(t, pool)
+		repo := pipelinetriggers.NewRepository()
+		dispatcher, err := pipelinetriggersvc.NewCompletionDispatcher(true, txm, repo, svc, executor, producer)
+		require.NoError(t, err)
+		worker := consumer.NewPipelineRunExecutionWorker(dispatcher, slog.New(slog.DiscardHandler))
+		for _, fixture := range bindings {
+			t.Run(fixture.name, func(t *testing.T) {
+				exec(t, `INSERT INTO pipeline_trigger_delegations(
+					pipeline_trigger_id,trigger_revision,operation,operation_scope_key,issuer,audience,user_grant_id,machine_client_id,principal_id)
+					SELECT t.id,t.revision,$3,$4,$5,$6,$7,$8,
+						CASE WHEN $7::bigint IS NOT NULL THEN 'member:'||g.member_id ELSE 'api_key:'||c.api_key_id END
+					FROM pipeline_triggers t
+					LEFT JOIN mcp_oauth_grants g ON g.grant_id=$7
+					LEFT JOIN mcp_oauth_machine_clients c ON (c.issuer,c.audience,c.client_id)=($5,$6,$8)
+					WHERE t.project_environment_id=$1 AND t.slug=$2`,
+					env, trigger.Slug, operation, fixture.scope, issuer, audience, fixture.grant, fixture.client)
+				t.Cleanup(func() {
+					_, err := pool.Exec(ctx, `DELETE FROM pipeline_trigger_delegations d USING pipeline_triggers tr
+						WHERE d.pipeline_trigger_id=tr.id AND tr.project_environment_id=$1 AND tr.slug=$2`, env, trigger.Slug)
+					require.NoError(t, err)
+				})
+				id := closeRoot("standing-accepted-" + fixture.name)
+				admitted, err := svc.CheckCompletionSnapshot(ctx, org, project, environment, id)
+				require.NoError(t, err)
+				require.Equal(t, fixture.actor, admitted.StandingOrigin.Actor)
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				var raw []byte
+				var state, queue, actorType string
+				var runActor slug.Slug
+				var jobID int64
+				require.NoError(t, pool.QueryRow(ctx, `SELECT snapshot.state, snapshot.execution_args, job.queue, run.source_actor_type, run.source_actor_slug, job.id
+					FROM pipeline_completion_snapshots snapshot
+					JOIN pipeline_runs run ON (run.project_environment_id,run.run_slug)=(snapshot.project_environment_id,snapshot.child_run_slug)
+					JOIN river_job job ON job.id=run.worker_job_id WHERE snapshot.id=$1`, id).
+					Scan(&state, &raw, &queue, &actorType, &runActor, &jobID))
+				require.Equal(t, "accepted", state)
+				require.Equal(t, jobs.StandingCompletionRunQueue, queue)
+				require.Equal(t, fixture.actor.Type.String(), actorType)
+				require.Equal(t, *fixture.actor.Slug, runActor)
+				var args jobs.PipelineRunExecutionArgs
+				require.NoError(t, json.Unmarshal(raw, &args))
+				require.True(t, args.StandingCompletion)
+				require.Equal(t, fixture.actor, args.Actor)
+				previousJob := jobID
+				const boundJob = `SELECT worker_job_id FROM pipeline_runs WHERE project_environment_id=$1 AND run_slug=$2`
+				exec(t, `UPDATE river_job SET state='completed', finalized_at=now(), queue=$2 WHERE id=$1`, previousJob, jobs.PipelineRunQueue)
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				require.NoError(t, pool.QueryRow(ctx, boundJob, env, args.RunSlug).Scan(&jobID))
+				require.Equal(t, previousJob, jobID, "a misrouted worker never authorizes replacement")
+				exec(t, `UPDATE river_job SET queue=$2 WHERE id=$1`, previousJob, jobs.StandingCompletionRunQueue)
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				require.NoError(t, pool.QueryRow(ctx, boundJob, env, args.RunSlug).Scan(&jobID))
+				require.NotEqual(t, previousJob, jobID, "River must enqueue a new worker after terminal completion")
+				var repairedArgs []byte
+				require.NoError(t, pool.QueryRow(ctx, `SELECT args FROM river_job WHERE id=$1 AND queue=$2 AND state='available'`, jobID, queue).Scan(&repairedArgs))
+				require.JSONEq(t, string(raw), string(repairedArgs))
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				var retainedJob int64
+				require.NoError(t, pool.QueryRow(ctx, boundJob, env, args.RunSlug).Scan(&retainedJob))
+				require.Equal(t, jobID, retainedJob, "repair cannot replace an available worker")
+				queries := dbgen.New(pool)
+				claimedAt := time.Now().UTC().Truncate(time.Microsecond)
+				owned := dbgen.HasOwnedStandingCompletionRunParams{
+					JobID: jobID, ExecutionArgs: raw, SnapshotID: int64(id),
+					Attempt: 1, AttemptedAt: postgres.ToTimestamptz(claimedAt),
+				}
+				expectOwner := func(params dbgen.HasOwnedStandingCompletionRunParams, want bool) {
+					t.Helper()
+					bound, err := queries.HasOwnedStandingCompletionRun(ctx, params)
+					require.NoError(t, err)
+					require.Equal(t, want, bound)
+				}
+				expectOwner(owned, false)
+				exec(t, `UPDATE river_job SET state='running', attempt=1, attempted_at=$2 WHERE id=$1`, jobID, claimedAt)
+				workerCtx := authorization.WithQueuedJobQueue(authorization.WithQueuedJobID(ctx, jobID), jobs.StandingCompletionRunQueue)
+				workerCtx = authorization.WithStandingCompletionClaim(workerCtx, authorization.StandingCompletionClaim{Attempt: 1, AttemptedAt: claimedAt})
+				expectOwner(owned, true)
+				nextClaim := claimedAt.Add(time.Second)
+				exec(t, `UPDATE river_job SET attempt=2, attempted_at=$2 WHERE id=$1`, jobID, nextClaim)
+				expectOwner(owned, false)
+				require.ErrorIs(t, dispatcher.ExecuteQueuedPipelineRun(workerCtx, args), authorization.ErrQueuedDelegationDenied)
+				newOwner := owned
+				newOwner.Attempt, newOwner.AttemptedAt = 2, postgres.ToTimestamptz(nextClaim)
+				expectOwner(newOwner, true)
+				exec(t, `UPDATE river_job SET attempt=1, attempted_at=$2 WHERE id=$1`, jobID, claimedAt)
+				expectOwner(owned, true)
+				wrongSnapshot := owned
+				wrongSnapshot.SnapshotID++
+				expectOwner(wrongSnapshot, false)
+				tampered := args
+				tampered.Source.Summary = "Other execution"
+				tamperedPayload, err := json.Marshal(tampered)
+				require.NoError(t, err)
+				exec(t, `UPDATE river_job SET args=$2 WHERE id=$1`, jobID, tamperedPayload)
+				tamperedJob := owned
+				tamperedJob.ExecutionArgs = tamperedPayload
+				expectOwner(tamperedJob, false)
+				require.ErrorIs(t, dispatcher.ExecuteQueuedPipelineRun(workerCtx, tampered), authorization.ErrQueuedDelegationDenied)
+				exec(t, `UPDATE river_job SET args=$2 WHERE id=$1`, jobID, raw)
+				require.ErrorIs(t, executor.ExecuteCompletionPipelineRun(ctx, args, svc), authorization.ErrQueuedDelegationDenied)
+				nativeArgs := args
+				nativeArgs.StandingCompletion = false
+				require.ErrorIs(t, executor.ExecuteCompletionPipelineRun(ctx, nativeArgs, svc), authorization.ErrQueuedDelegationDenied)
+				var runState string
+				require.NoError(t, pool.QueryRow(ctx, `SELECT status FROM pipeline_runs WHERE worker_job_id=$1`, jobID).Scan(&runState))
+				require.Equal(t, "queued", runState)
+				assertStandingCompletionConnectorClaim(ctx, t, pool, org, env, jobID, fixture.scope, fixture.client != nil)
+				if fixture.client != nil {
+					exec(t, `DELETE FROM role_permissions rp USING roles r,organizations o,permissions p
+						WHERE rp.role_id=r.id AND r.organization_id=o.id AND rp.permission_id=p.id
+						AND o.slug=$1 AND r.slug='standing-completion-machine' AND (p.resource,p.action)=('pipelines','read')`, org)
+					unreadable := closeRoot("standing-pipeline-read-lost")
+					denied, err := svc.CheckCompletionSnapshot(ctx, org, project, environment, unreadable)
+					require.ErrorContains(t, err, "authority_revoked")
+					require.Equal(t, "refused", denied.State)
+					unreadableAtClosure := closeRoot("standing-pipeline-unreadable-at-closure")
+					exec(t, `INSERT INTO role_permissions (role_id,permission_id)
+						SELECT r.id,p.id FROM roles r JOIN organizations o ON o.id=r.organization_id CROSS JOIN permissions p
+						WHERE o.slug=$1 AND r.slug='standing-completion-machine' AND (p.resource,p.action)=('pipelines','read')`, org)
+					denied, err = svc.CheckCompletionSnapshot(ctx, org, project, environment, unreadableAtClosure)
+					require.ErrorContains(t, err, "authority_revoked", "restoring read access must not create authority at closure")
+					require.Equal(t, "refused", denied.State)
+					_, err = svc.CheckCompletionSnapshot(ctx, org, project, environment, id)
+					require.NoError(t, err, "the still-active client passes admission with read restored")
+				}
+				canceledID := closeRoot("standing-canceled-before-admission-" + fixture.name)
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				var canceledRun slug.Slug
+				var canceledJob int64
+				require.NoError(t, pool.QueryRow(ctx, `
+SELECT run.run_slug, run.worker_job_id FROM pipeline_completion_snapshots snapshot
+JOIN pipeline_runs run ON (run.project_environment_id,run.run_slug)=(snapshot.project_environment_id,snapshot.child_run_slug)
+WHERE snapshot.id=$1 AND run.status='queued'`, canceledID).Scan(&canceledRun, &canceledJob))
+				exec(t, `UPDATE river_job SET state='cancelled', finalized_at=now(),
+    metadata=metadata || jsonb_build_object('cancel_attempted_at', now()) WHERE id=$1`, canceledJob)
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				require.NoError(t, pool.QueryRow(ctx, boundJob, env, canceledRun).Scan(&retainedJob))
+				require.Equal(t, canceledJob, retainedJob, "repair must honor the cancellation")
+				pruned, err := pool.Exec(ctx, "DELETE FROM river_job WHERE id=$1", canceledJob)
+				require.NoError(t, err)
+				require.Zero(t, pruned.RowsAffected(), "pruning must preserve unrecorded cancellation evidence")
+				exec(t, `UPDATE pipeline_runs SET started_at=now()-interval '1 hour' WHERE worker_job_id=$1`, canceledJob)
+				require.NoError(t, executor.ReconcileInterruptedRuns(ctx, time.Now()))
+				require.NoError(t, pool.QueryRow(ctx, `SELECT status FROM pipeline_runs WHERE worker_job_id=$1`, canceledJob).Scan(&runState))
+				require.Equal(t, "canceled", runState)
+				pruned, err = pool.Exec(ctx, "DELETE FROM river_job WHERE id=$1", canceledJob)
+				require.NoError(t, err)
+				require.EqualValues(t, 1, pruned.RowsAffected(), "pruning can resume after terminal closure")
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				require.NoError(t, pool.QueryRow(ctx, "SELECT state FROM pipeline_completion_snapshots WHERE id=$1", canceledID).Scan(&state))
+				require.Equal(t, "completed", state)
+
+				fixture.revoke(t)
+				_, err = svc.CheckCompletionSnapshot(ctx, org, project, environment, id)
+				require.ErrorContains(t, err, "authority_revoked", "already queued work must recheck its origin")
+				job := &river.Job[jobs.PipelineRunExecutionArgs]{JobRow: &rivertype.JobRow{
+					ID: jobID, Queue: queue, Attempt: 1, AttemptedAt: &claimedAt,
+				}, Args: args}
+				var canceled *river.JobCancelError
+				require.ErrorAs(t, worker.Work(ctx, job), &canceled)
+				require.ErrorIs(t, canceled, authorization.ErrQueuedAuthorityLost)
+				require.NoError(t, pool.QueryRow(ctx, `SELECT status FROM pipeline_runs WHERE worker_job_id=$1`, jobID).Scan(&runState))
+				require.Equal(t, "canceled", runState)
+				revoked := closeRoot("standing-revoked-" + fixture.name)
+				denied, err := svc.CheckCompletionSnapshot(ctx, org, project, environment, revoked)
+				require.ErrorContains(t, err, "authority_revoked")
+				require.Equal(t, "refused", denied.State)
 			})
 		}
 	})
@@ -532,7 +898,7 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "hash-v2", snapshot.VersionHash)
 	require.Equal(t, "resolution-v2", snapshot.ResolutionDigest)
-	require.Equal(t, []byte("materialized-v2"), snapshot.Materialization)
+	require.JSONEq(t, completionFixtureMaterialization, string(snapshot.Materialization))
 	require.EqualValues(t, 1, snapshot.DeploymentRevision)
 	inspected, err := pipelineruns.New().ListCompletionDecisions(ctx, pool, org, project, environment, "select-v2")
 	require.NoError(t, err)

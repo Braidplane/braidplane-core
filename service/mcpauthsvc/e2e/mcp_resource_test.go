@@ -100,7 +100,7 @@ func newMCPFixtureCallWithTimeout(t *testing.T, server *transport.Server, tokens
 	t.Helper()
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware(), TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
 	limiter := httpsecurity.NewMemoryAbuseLimiter()
-	app.Use(httpsecurity.MCPResourcePath, transport.NewMCPOrganizationAbuseMiddleware(nil, limiter, 100, time.Minute))
+	app.Use(httpsecurity.MCPResourcePath, transport.NewMCPOrganizationAbuseMiddleware(nil, limiter, 100, 100, time.Minute))
 	require.NoError(t, server.RegisterMCPEndpoint(app, "api.example.test", tokens, limiter, 100, time.Minute, nil))
 	return func(token, name, args string, status int) string {
 		t.Helper()

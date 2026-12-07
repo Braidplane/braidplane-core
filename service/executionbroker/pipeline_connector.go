@@ -91,6 +91,12 @@ func pipelineConnectorTarget(payload queriessvc.ConnectorExecutionRequest) (requ
 		ConnectionRevision: payload.QueuedSource.ConnectionRevision, Credential: credential, CredentialRevision: at, ReadOnly: payload.Limits.ReadOnly,
 		BigQueryAccountID: payload.QueuedSource.BigQueryAccountID,
 	}
+	if claim := payload.QueuedSource.CompletionClaim; claim != nil {
+		if !target.StandingSchedule || claim.Attempt <= 0 || claim.AttemptedAt.IsZero() {
+			return requestrepo.PipelineConnectorTarget{}, authorization.ErrQueuedAuthorityLost
+		}
+		target.CompletionAttempt, target.CompletionAttemptedAt = claim.Attempt, claim.AttemptedAt
+	}
 	if github != nil {
 		target.GitHub = github.Binding
 		target.GitHubTokenExpiresAt = github.Token.ExpiresAt
@@ -144,6 +150,9 @@ func (b *Broker) checkPipelineConnector(ctx context.Context, id, claim uuid.UUID
 		if facts.StandingCreate.Valid {
 			related, action, operation = facts.StandingCreate, model.Create, "createPipelineTrigger"
 		}
+		if facts.StandingCompletion.Valid {
+			related = facts.StandingCompletion
+		}
 		source := authorization.SourceDelegatedUser
 		if strings.HasPrefix(facts.Pipeline.PrincipalID, "api_key:") {
 			source = authorization.SourceDelegatedMachine
@@ -157,6 +166,17 @@ func (b *Broker) checkPipelineConnector(ctx context.Context, id, claim uuid.UUID
 		}
 		if !allowed {
 			return authorization.ErrQueuedAuthorityLost
+		}
+		if facts.StandingCompletion.Valid {
+			for _, read := range []model.AuthorizationFacts{facts.StandingCompletionUpstream, facts.StandingCompletionDownstream} {
+				allowed, err := authorization.CanWithResolvedFacts(ctx, model.Read, model.ResourcePipelines, read)
+				if err != nil {
+					return err
+				}
+				if !allowed {
+					return authorization.ErrQueuedAuthorityLost
+				}
+			}
 		}
 	}
 	if webhookReplay {

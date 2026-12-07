@@ -121,7 +121,29 @@ func (s *service) CheckCompletionSnapshot(ctx context.Context, org, project, env
 		if reason == "" && (snapshot.CausalDepth < 1 || snapshot.CausalDepth > 8) {
 			reason = "causal_depth_exceeded"
 		}
-		if reason == "" {
+		if reason == "" && snapshot.StandingOrigin != nil {
+			origin, err := authorization.CheckStandingCompletionDelegation(ctx, db, authorization.StandingTriggerTarget{
+				Org: org, Project: project, Environment: environment, Trigger: snapshot.TriggerSlug,
+				Pipeline: snapshot.PipelineSlug, Revision: snapshot.TriggerRevision,
+			}, *snapshot.StandingOrigin)
+			switch {
+			case xerror.Is(err, authorization.ErrQueuedAuthorityLost):
+				reason = "authority_revoked"
+			case err != nil:
+				return err
+			default:
+				authorizedAtClosure, err := authorization.CanCapturedStandingCompletionAuthority(ctx, snapshot.ClosureAuthority, origin.PrincipalID)
+				if err != nil {
+					return err
+				}
+				if !authorizedAtClosure {
+					reason = "authority_revoked"
+				} else {
+					snapshot.StandingOrigin.Actor = origin.EventActor()
+				}
+			}
+		}
+		if reason == "" && snapshot.StandingOrigin == nil {
 			closure, current := snapshot.ClosureAuthority, snapshot.CurrentAuthority
 			if closure.PrincipalID != current.PrincipalID ||
 				closure.Scoped.Upstream.TargetID != current.Scoped.Upstream.TargetID ||
@@ -129,7 +151,7 @@ func (s *service) CheckCompletionSnapshot(ctx context.Context, org, project, env
 				reason = "authority_revoked"
 			}
 		}
-		if reason == "" {
+		if reason == "" && snapshot.StandingOrigin == nil {
 			for _, authority := range []model.CompletionAuthoritySnapshot{snapshot.ClosureAuthority, snapshot.CurrentAuthority} {
 				allowed, err := authorization.CanCapturedCompletionAuthority(ctx, authority)
 				if err != nil {

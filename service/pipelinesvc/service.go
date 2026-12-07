@@ -2780,7 +2780,7 @@ func (s *service) createQueuedRun(
 
 // ExecuteQueuedPipelineRun runs one accepted job and writes terminal diagnostics to the run row.
 func (s *service) ExecuteQueuedPipelineRun(ctx context.Context, args jobs.PipelineRunExecutionArgs) error {
-	if args.CompletionSnapshotID != 0 || args.Source.Type == model.PipelineRunSourceTypeCompletion {
+	if args.StandingCompletion || args.CompletionSnapshotID != 0 || args.Source.Type == model.PipelineRunSourceTypeCompletion {
 		return xerror.InvalidInput(xerror.PipelineRun).Detail("completion execution requires authority revalidation")
 	}
 	jobID := authorization.QueuedJobID(ctx)
@@ -2848,6 +2848,9 @@ func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 				if snapshot.ArtifactHandoff != nil && snapshot.DecisionReason == errArtifactBinding.Message() {
 					refusal = errArtifactBinding
 				}
+			}
+			if (snapshot.StandingOrigin != nil) != args.StandingCompletion {
+				return authorization.ErrQueuedDelegationDenied
 			}
 			artifact = snapshot.ArtifactHandoff != nil
 			if artifact {
@@ -3582,7 +3585,7 @@ func (s *service) completeQueuedRunFailureForJob(
 	}
 	status := pipelineRunStatusFailed
 	// Authorization refusals and abandoned delegated attempts cannot become failure triggers.
-	if args.Delegated && (xerror.Is(runErr, authorization.ErrQueuedAuthorityLost) || xerror.Is(runErr, errWorkerOwnershipLost)) {
+	if (args.Delegated || args.StandingCompletion) && (xerror.Is(runErr, authorization.ErrQueuedAuthorityLost) || xerror.Is(runErr, errWorkerOwnershipLost)) {
 		status = pipelineRunStatusCanceled
 		timeline.Status = status
 		timeline.Events[len(timeline.Events)-1].Status = status

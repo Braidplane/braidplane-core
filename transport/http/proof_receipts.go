@@ -172,9 +172,11 @@ func toAPIProofReceipt(detail *proofreceiptsvc.ReceiptDetail) api.ProofReceipt {
 	var currentVerdict *api.ProofVerdict
 	if capture := receipt.Operational; capture != nil {
 		operational = &api.ProofOperationalCapture{SourceReceiptId: capture.SourceReceiptID.String(), PolicyVersion: capture.PolicyVersion, Selection: toAPIOperationalSelection(capture.Selection), RecordDigest: capture.RecordDigest, ExpiresAt: capture.ExpiresAt}
-		status := api.ProofReceiptOperationalEvidenceStatus(detail.OperationalEvidenceStatus.String())
-		verdict := api.ProofVerdict(detail.OperationalCurrentVerdict.String())
-		availability, currentVerdict = &status, &verdict
+		if detail.OperationalEvidenceStatus != model.ProofOperationalEvidenceStatusUnknown {
+			status := api.ProofReceiptOperationalEvidenceStatus(detail.OperationalEvidenceStatus.String())
+			verdict := api.ProofVerdict(detail.OperationalCurrentVerdict.String())
+			availability, currentVerdict = &status, &verdict
+		}
 	}
 
 	return api.ProofReceipt{

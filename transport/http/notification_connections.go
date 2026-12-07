@@ -8,6 +8,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/gofiber/fiber/v3"
 )
@@ -101,11 +102,24 @@ func (s *server) DisconnectNotificationConnection(c fiber.Ctx, rawOrg api.SlugPa
 	if err != nil {
 		return err
 	}
-	metadata, err := s.credentialsService.Revoke(c.Context(), credentialssvc.RevokeParams{Owner: owner, Actor: s.eventActor(c)})
+	metadata, err := s.disconnectNotificationConnection(c.Context(), owner.OrgSlug, owner.NotificationConnectionSlug, s.eventActor(c))
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(credentialMetadataToHTTP(metadata))
+	return c.JSON(metadata)
+}
+
+func (s *server) disconnectNotificationConnection(ctx context.Context, org, connection slug.Slug, actor model.EventActor) (api.CredentialMetadata, error) {
+	owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindNotificationConnection, OrgSlug: org, NotificationConnectionSlug: connection}
+	metadata, err := s.credentialsService.Revoke(ctx, credentialssvc.RevokeParams{Owner: owner, Actor: actor})
+	if err != nil {
+		return api.CredentialMetadata{}, err
+	}
+	if authorization.DelegatedSource(ctx) != "" {
+		metadata.OAuth.FailureCode = ""
+		metadata.OAuth.FailureMessage = ""
+	}
+	return credentialMetadataToHTTP(metadata), nil
 }
 
 func (s *server) notificationConnectionOwner(c fiber.Ctx, rawOrg, rawConnection string) (credentialssvc.CredentialOwner, error) {

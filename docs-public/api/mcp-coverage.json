@@ -777,27 +777,38 @@
     },
     {
       "id": "compileOperationalProofReceipt",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "stores a Proof receipt for a selected retained structural run check",
+      "sensitiveChannel": "audited derived receipt from a retained scoped check",
+      "acceptance": "exact source receipt, run, repository and saved inputs with no provider dispatch",
+      "tool": "compile_operational_proof_receipt",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-operational-receipts",
         "scope": "tenant",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated user"
         ],
         "permissions": [
           "pipelines:execute",
           "pipelines:read",
-          "datasources:read"
+          "datasources:read",
+          "environments:read",
+          "projects:read",
+          "queries:read"
         ],
         "selectors": [
           "pipelines:execute=project_environments",
-          "pipelines:read=project_environments",
-          "datasources:read=organization"
-        ]
+          "pipelines:read=project_environments|proof_receipts|runs",
+          "datasources:read=organization|binding.data_source_bindings|datasources",
+          "environments:read=project_environments",
+          "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
+          "projects:read=contracts",
+          "queries:read=queries"
+        ],
+        "conditions": "Delegated compilation checks the source receipt and its recorded repository as well as the run and its saved inputs"
       }
     },
     {
@@ -2012,9 +2023,10 @@
     },
     {
       "id": "disconnectNotificationConnection",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "revokes the selected local Slack notification connection",
+      "acceptance": "exact connection scope and required audit without provider contact",
+      "tool": "disconnect_notification_connection",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/notification-connections/{notification_connection_slug}/disconnect",
@@ -2022,14 +2034,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "alert_destinations:update"
         ],
         "selectors": [
           "alert_destinations:update=notification_connections"
-        ]
+        ],
+        "conditions": "Revokes the selected local Slack grant with required audit and no provider call"
       }
     },
     {
@@ -11029,6 +11044,281 @@
           {
             "status": "503",
             "description": "Credential storage is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "disconnect_notification_connection",
+      "operation": "disconnectNotificationConnection",
+      "successStatus": "200",
+      "effect": "revokes the selected local Slack notification connection",
+      "acceptance": "exact connection scope and required audit without provider contact",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/notification-connections/{notification_connection_slug}/disconnect",
+        "description": "Disconnect this local grant without revoking other provider installations",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "notification_connection_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the managed notification connection",
+                  "examples": [
+                    "ops-slack"
+                  ]
+                }
+              },
+              "required": [
+                "notification_connection_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CredentialKind": {
+              "description": "Credential storage and runtime resolution kind",
+              "enum": [
+                "static_secret",
+                "oauth2_grant"
+              ],
+              "examples": [
+                "oauth2_grant"
+              ],
+              "type": "string"
+            },
+            "CredentialOAuthMetadata": {
+              "additionalProperties": false,
+              "description": "Safe OAuth2 provider grant metadata",
+              "properties": {
+                "access_token_expires_at": {
+                  "anyOf": [
+                    {
+                      "description": "Access-token expiry. The token value is never returned.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "account": {
+                  "$ref": "#/$defs/OAuthProviderAccount"
+                },
+                "last_refreshed_at": {
+                  "anyOf": [
+                    {
+                      "description": "Last successful refresh timestamp",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "provider": {
+                  "$ref": "#/$defs/ProviderKey"
+                },
+                "revoked_at": {
+                  "anyOf": [
+                    {
+                      "description": "Provider grant revocation timestamp",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scopes": {
+                  "description": "Granted provider scope names",
+                  "examples": [
+                    [
+                      "contacts.read"
+                    ]
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "provider",
+                "scopes"
+              ],
+              "type": "object"
+            },
+            "CredentialStatus": {
+              "description": "Safe credential lifecycle state",
+              "enum": [
+                "pending",
+                "active",
+                "failed",
+                "revoked",
+                "rotated"
+              ],
+              "examples": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "OAuthProviderAccount": {
+              "additionalProperties": false,
+              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "properties": {
+                "email": {
+                  "description": "Provider account email when safe to expose",
+                  "examples": [
+                    "ops@example.com"
+                  ],
+                  "format": "email",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "examples": [
+                    "acct-123"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Provider account display name when safe to expose",
+                  "examples": [
+                    "Acme CRM"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "ProviderKey": {
+              "description": "Backend-registered provider key for connector OAuth2 flows",
+              "examples": [
+                "fakecrm"
+              ],
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/CredentialKind"
+            },
+            "oauth": {
+              "$ref": "#/$defs/CredentialOAuthMetadata"
+            },
+            "status": {
+              "$ref": "#/$defs/CredentialStatus"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "kind",
+            "status",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Safe connection result",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid organization or connection slug",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Not authorized to manage notification connections in this organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or connection is not accessible",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Connection identity or credential lifecycle conflict",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Organization credential mutation rate limit exceeded",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Credential storage or notification provider is unavailable",
             "mediaTypes": [
               "application/json"
             ]
@@ -64259,6 +64549,1131 @@
           {
             "status": "404",
             "description": "Control or scoped resource not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "compile_operational_proof_receipt",
+      "operation": "compileOperationalProofReceipt",
+      "successStatus": "200",
+      "effect": "stores a Proof receipt for a selected retained structural run check",
+      "acceptance": "exact source receipt, run, repository and saved inputs with no provider dispatch",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-operational-receipts",
+        "description": "Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need `pipelines:read` on the source receipt and run and `datasources:read` on the recorded repository and bound sources. Saved query operations require `queries:read`, contract pins require `projects:read`, and the retained environment or runtime-variable reads require `environments:read`. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.",
+        "inputSchema": {
+          "$defs": {
+            "CompileOperationalProofReceiptInput": {
+              "additionalProperties": false,
+              "description": "Admit a retained operational check against a selected static receipt. Does not execute a provider operation.",
+              "properties": {
+                "selection": {
+                  "$ref": "#/$defs/ProofOperationalSelection"
+                },
+                "source_receipt_id": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "source_receipt_id",
+                "selection"
+              ],
+              "type": "object"
+            },
+            "PipelineRunCheckWindow": {
+              "description": "Links the run source window without exposing cursor values. Batch checks do not establish table completeness or freshness.",
+              "properties": {
+                "backfill_chunk_index": {
+                  "type": "integer"
+                },
+                "backfill_series_slug": {
+                  "type": "string"
+                },
+                "has_lower_bound": {
+                  "type": "boolean"
+                },
+                "has_upper_bound": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "enum": [
+                    "full",
+                    "incremental",
+                    "backfill"
+                  ],
+                  "type": "string"
+                },
+                "source_steps": {
+                  "description": "Source observations in this exact run attempt; cursor values stay in protected runtime storage.",
+                  "items": {
+                    "$ref": "#/$defs/Slug"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "has_lower_bound",
+                "has_upper_bound",
+                "source_steps"
+              ],
+              "type": "object"
+            },
+            "ProofCandidateIdentity": {
+              "additionalProperties": false,
+              "description": "Exact tenant, target, Git candidate, compiled pipeline, binding, capability, compiler, and policy identity.",
+              "properties": {
+                "binding_fingerprint": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "capability_fingerprint": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "change_request_id": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "compiler_version": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "head_sha": {
+                  "pattern": "^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$",
+                  "type": "string"
+                },
+                "organization_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "pipeline_path": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "policy_version": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "provider_connection_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "repository_id": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "spec_hash": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "target_ref": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "organization_slug",
+                "project_slug",
+                "environment_slug",
+                "provider_connection_slug",
+                "repository_id",
+                "change_request_id",
+                "head_sha",
+                "target_ref",
+                "pipeline_path",
+                "spec_hash",
+                "binding_fingerprint",
+                "capability_fingerprint",
+                "compiler_version",
+                "policy_version"
+              ],
+              "type": "object"
+            },
+            "ProofOperationalSelection": {
+              "additionalProperties": false,
+              "description": "Exact selection of one durable structural check. No record or aggregate supplied by a caller is treated as evidence.",
+              "properties": {
+                "attempt": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "candidate": {
+                  "$ref": "#/$defs/ProofCandidateIdentity"
+                },
+                "candidate_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "check_id": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "compiled_plan_digest": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "completed_at": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "declaration": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "deployment_resolution_digest": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "evaluator": {
+                  "type": "string"
+                },
+                "evaluator_policy": {
+                  "type": "string"
+                },
+                "evidence_digest": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "string"
+                },
+                "origin": {
+                  "enum": [
+                    "step",
+                    "operation"
+                  ],
+                  "type": "string"
+                },
+                "phase": {
+                  "enum": [
+                    "event_admission",
+                    "producer_output",
+                    "normalized_input",
+                    "pre_sink"
+                  ],
+                  "type": "string"
+                },
+                "pipeline": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "projection_digest": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "run": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "started_at": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "step": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "target": {
+                  "description": "Empty for a check without a physical target, otherwise a slug.",
+                  "maxLength": 100,
+                  "pattern": "^$|^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "version_commit": {
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                  "type": "string"
+                },
+                "window": {
+                  "$ref": "#/$defs/PipelineRunCheckWindow"
+                }
+              },
+              "required": [
+                "candidate_slug",
+                "candidate",
+                "pipeline",
+                "version_commit",
+                "compiled_plan_digest",
+                "deployment_resolution_digest",
+                "run",
+                "attempt",
+                "check_id",
+                "step",
+                "input",
+                "origin",
+                "phase",
+                "declaration",
+                "projection_digest",
+                "target",
+                "window",
+                "evaluator",
+                "evaluator_policy",
+                "started_at",
+                "completed_at",
+                "evidence_digest"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/CompileOperationalProofReceiptInput"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "PipelineComparisonFinding": {
+              "properties": {
+                "message": {
+                  "description": "Semantic change with spec values omitted.",
+                  "type": "string"
+                },
+                "severity": {
+                  "$ref": "#/$defs/PipelineComparisonSeverity"
+                }
+              },
+              "required": [
+                "severity",
+                "message"
+              ],
+              "type": "object"
+            },
+            "PipelineComparisonSeverity": {
+              "enum": [
+                "safe",
+                "warning",
+                "breaking"
+              ],
+              "type": "string"
+            },
+            "PipelineRunCheckWindow": {
+              "description": "Links the run source window without exposing cursor values. Batch checks do not establish table completeness or freshness.",
+              "properties": {
+                "backfill_chunk_index": {
+                  "type": "integer"
+                },
+                "backfill_series_slug": {
+                  "type": "string"
+                },
+                "has_lower_bound": {
+                  "type": "boolean"
+                },
+                "has_upper_bound": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "enum": [
+                    "full",
+                    "incremental",
+                    "backfill"
+                  ],
+                  "type": "string"
+                },
+                "source_steps": {
+                  "description": "Source observations in this exact run attempt; cursor values stay in protected runtime storage.",
+                  "items": {
+                    "$ref": "#/$defs/Slug"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "has_lower_bound",
+                "has_upper_bound",
+                "source_steps"
+              ],
+              "type": "object"
+            },
+            "ProofCandidateIdentity": {
+              "additionalProperties": false,
+              "description": "Exact tenant, target, Git candidate, compiled pipeline, binding, capability, compiler, and policy identity.",
+              "properties": {
+                "binding_fingerprint": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "capability_fingerprint": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "change_request_id": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "compiler_version": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "head_sha": {
+                  "pattern": "^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$",
+                  "type": "string"
+                },
+                "organization_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "pipeline_path": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "policy_version": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "provider_connection_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "repository_id": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "spec_hash": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "target_ref": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "organization_slug",
+                "project_slug",
+                "environment_slug",
+                "provider_connection_slug",
+                "repository_id",
+                "change_request_id",
+                "head_sha",
+                "target_ref",
+                "pipeline_path",
+                "spec_hash",
+                "binding_fingerprint",
+                "capability_fingerprint",
+                "compiler_version",
+                "policy_version"
+              ],
+              "type": "object"
+            },
+            "ProofClaim": {
+              "additionalProperties": false,
+              "description": "One immutable clause result with explicit evidence requirement, actual level, freshness, verdict, and sanitized references.",
+              "properties": {
+                "actual_evidence_level": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/ProofEvidenceLevel"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "diagnostics": {
+                  "items": {
+                    "$ref": "#/$defs/ProofDiagnostic"
+                  },
+                  "maxItems": 100,
+                  "type": "array"
+                },
+                "evidence": {
+                  "items": {
+                    "$ref": "#/$defs/ProofEvidenceReference"
+                  },
+                  "maxItems": 100,
+                  "type": "array"
+                },
+                "expires_at": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "identity": {
+                  "$ref": "#/$defs/ProofClaimIdentity"
+                },
+                "observed_at": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "required_evidence_level": {
+                  "$ref": "#/$defs/ProofEvidenceLevel"
+                },
+                "verdict": {
+                  "$ref": "#/$defs/ProofVerdict"
+                }
+              },
+              "required": [
+                "identity",
+                "description",
+                "required_evidence_level",
+                "actual_evidence_level",
+                "observed_at",
+                "expires_at",
+                "verdict",
+                "evidence",
+                "diagnostics"
+              ],
+              "type": "object"
+            },
+            "ProofClaimFamily": {
+              "description": "Bounded connector-neutral family of an evaluated pipeline promise.",
+              "enum": [
+                "source_identity",
+                "destination_identity",
+                "access_capability",
+                "fields_types",
+                "cursor_checkpoint",
+                "delete_behavior",
+                "write_mode",
+                "coercion",
+                "idempotency",
+                "replay",
+                "drift_impact"
+              ],
+              "type": "string"
+            },
+            "ProofClaimIdentity": {
+              "additionalProperties": false,
+              "description": "Stable family and canonical semantic path within one immutable pipeline version.",
+              "properties": {
+                "family": {
+                  "$ref": "#/$defs/ProofClaimFamily"
+                },
+                "pipeline_version_hash": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "semantic_path": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "pattern": "^/",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "family",
+                "pipeline_version_hash",
+                "semantic_path"
+              ],
+              "type": "object"
+            },
+            "ProofDeployedCompatibility": {
+              "additionalProperties": false,
+              "properties": {
+                "baseline_spec_hash": {
+                  "type": "string"
+                },
+                "deployment_revision": {
+                  "format": "int64",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "findings": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineComparisonFinding"
+                  },
+                  "type": "array"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "severity": {
+                  "$ref": "#/$defs/PipelineComparisonSeverity"
+                },
+                "verdict": {
+                  "$ref": "#/$defs/ProofVerdict"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "verdict",
+                "findings"
+              ],
+              "type": "object"
+            },
+            "ProofDiagnostic": {
+              "additionalProperties": false,
+              "description": "Sanitized operator-facing diagnostic safe for a protected receipt.",
+              "properties": {
+                "code": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "remediation": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "retryable": {
+                  "type": "boolean"
+                },
+                "summary": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "summary",
+                "remediation",
+                "retryable"
+              ],
+              "type": "object"
+            },
+            "ProofEvidenceLevel": {
+              "description": "How directly a Proof claim was evaluated; levels are not interchangeable.",
+              "enum": [
+                "static",
+                "cached_observed",
+                "live_read_only",
+                "bounded_execution",
+                "operational"
+              ],
+              "type": "string"
+            },
+            "ProofEvidenceReference": {
+              "additionalProperties": false,
+              "description": "Sanitized digest reference to protected evidence; never a raw provider payload or URL with query parameters.",
+              "properties": {
+                "digest": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "$ref": "#/$defs/ProofEvidenceReferenceKind"
+                }
+              },
+              "required": [
+                "kind",
+                "digest"
+              ],
+              "type": "object"
+            },
+            "ProofEvidenceReferenceKind": {
+              "description": "Kind of sanitized evidence reference retained for a Proof claim.",
+              "enum": [
+                "validation",
+                "introspection",
+                "execution"
+              ],
+              "examples": [
+                "validation"
+              ],
+              "type": "string"
+            },
+            "ProofLifecycleLink": {
+              "additionalProperties": false,
+              "description": "Append-only record linking an exact receipt to later deployment or run evidence.",
+              "properties": {
+                "current_version_spec_hash": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "identifier": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "kind": {
+                  "$ref": "#/$defs/ProofLifecycleLinkKind"
+                },
+                "linked_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Slug"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "receipt_id": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "retain_until": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "run_slug": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Slug"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "description": "Informational comparison with the current deployment or executed run version.",
+                  "enum": [
+                    "matched",
+                    "expired",
+                    "superseded",
+                    "version_mismatch",
+                    "deployment_mismatch"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "receipt_id",
+                "identifier",
+                "linked_at",
+                "retain_until",
+                "status",
+                "pipeline_slug",
+                "run_slug",
+                "current_version_spec_hash"
+              ],
+              "type": "object"
+            },
+            "ProofLifecycleLinkKind": {
+              "description": "Kind of append-only lifecycle record linked to a Proof receipt.",
+              "enum": [
+                "deployment",
+                "run"
+              ],
+              "examples": [
+                "deployment"
+              ],
+              "type": "string"
+            },
+            "ProofOperationalCapture": {
+              "additionalProperties": false,
+              "description": "Immutable operational capture bound to one retained check. Later missing evidence is disclosed separately from this captured result.",
+              "properties": {
+                "expires_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "policy_version": {
+                  "type": "string"
+                },
+                "record_digest": {
+                  "type": "string"
+                },
+                "selection": {
+                  "$ref": "#/$defs/ProofOperationalSelection"
+                },
+                "source_receipt_id": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "source_receipt_id",
+                "policy_version",
+                "selection",
+                "record_digest",
+                "expires_at"
+              ],
+              "type": "object"
+            },
+            "ProofOperationalSelection": {
+              "additionalProperties": false,
+              "description": "Exact selection of one durable structural check. No record or aggregate supplied by a caller is treated as evidence.",
+              "properties": {
+                "attempt": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "candidate": {
+                  "$ref": "#/$defs/ProofCandidateIdentity"
+                },
+                "candidate_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "check_id": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "compiled_plan_digest": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "completed_at": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "declaration": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "deployment_resolution_digest": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "evaluator": {
+                  "type": "string"
+                },
+                "evaluator_policy": {
+                  "type": "string"
+                },
+                "evidence_digest": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "string"
+                },
+                "origin": {
+                  "enum": [
+                    "step",
+                    "operation"
+                  ],
+                  "type": "string"
+                },
+                "phase": {
+                  "enum": [
+                    "event_admission",
+                    "producer_output",
+                    "normalized_input",
+                    "pre_sink"
+                  ],
+                  "type": "string"
+                },
+                "pipeline": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "projection_digest": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "run": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "started_at": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "step": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "target": {
+                  "description": "Empty for a check without a physical target, otherwise a slug.",
+                  "maxLength": 100,
+                  "pattern": "^$|^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "version_commit": {
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                  "type": "string"
+                },
+                "window": {
+                  "$ref": "#/$defs/PipelineRunCheckWindow"
+                }
+              },
+              "required": [
+                "candidate_slug",
+                "candidate",
+                "pipeline",
+                "version_commit",
+                "compiled_plan_digest",
+                "deployment_resolution_digest",
+                "run",
+                "attempt",
+                "check_id",
+                "step",
+                "input",
+                "origin",
+                "phase",
+                "declaration",
+                "projection_digest",
+                "target",
+                "window",
+                "evaluator",
+                "evaluator_policy",
+                "started_at",
+                "completed_at",
+                "evidence_digest"
+              ],
+              "type": "object"
+            },
+            "ProofVerdict": {
+              "description": "Clause or aggregate result. Superseded identifies a historical assessment.",
+              "enum": [
+                "passed",
+                "failed",
+                "unverified",
+                "inconclusive",
+                "stale",
+                "superseded"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Immutable, tenant-scoped, sanitized informational Braidplane Proof receipt.",
+          "properties": {
+            "aggregate_verdict": {
+              "$ref": "#/$defs/ProofVerdict"
+            },
+            "candidate": {
+              "$ref": "#/$defs/ProofCandidateIdentity"
+            },
+            "claims": {
+              "description": "The delegated view includes candidate-scoped claims with no material from linked resources. The receipt verdict covers the retained receipt as a whole.",
+              "items": {
+                "$ref": "#/$defs/ProofClaim"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            },
+            "created_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "deployed_compatibility": {
+              "$ref": "#/$defs/ProofDeployedCompatibility"
+            },
+            "id": {
+              "$ref": "#/$defs/Slug"
+            },
+            "lifecycle_links": {
+              "items": {
+                "$ref": "#/$defs/ProofLifecycleLink"
+              },
+              "maxItems": 1000,
+              "type": "array"
+            },
+            "operational": {
+              "$ref": "#/$defs/ProofOperationalCapture"
+            },
+            "operational_admission_enabled": {
+              "description": "Operational structural admission is supported. Separate from the immutable captured receipt; permissions remain mandatory.",
+              "type": "boolean"
+            },
+            "operational_current_verdict": {
+              "$ref": "#/$defs/ProofVerdict"
+            },
+            "operational_evidence_status": {
+              "description": "Current supporting evidence availability; captured claims stay historical.",
+              "enum": [
+                "available",
+                "missing",
+                "expired",
+                "changed"
+              ],
+              "type": "string"
+            },
+            "retain_until": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "schema_version": {
+              "enum": [
+                1
+              ],
+              "type": "integer"
+            },
+            "supersedes_receipt_id": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "schema_version",
+            "id",
+            "candidate",
+            "claims",
+            "aggregate_verdict",
+            "supersedes_receipt_id",
+            "created_at",
+            "retain_until",
+            "lifecycle_links"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Protected operational Proof receipt",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authenticated user required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Operational admission not authorized or retained evidence no longer usable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Control or scoped resource not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Proof retention or another compilation is in progress. Retry the request.",
             "mediaTypes": [
               "application/json"
             ]

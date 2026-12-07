@@ -3,11 +3,13 @@ package proofreceiptsvc
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/logging"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
 	"github.com/Braidplane/braidplane-core/pkg/proofevidence"
@@ -24,14 +26,31 @@ import (
 // OperationalCompiler admits structural checks and preserves historical receipts.
 type OperationalCompiler struct {
 	Service
-	base   *Compiler
-	runs   proofreceipts.OperationalRepository
-	events eventrecorder.Recorder
+	base           *Compiler
+	runs           proofreceipts.OperationalRepository
+	events         eventrecorder.Recorder
+	retentionLocks postgres.SessionLocker
 }
 
 type OperationalService interface {
 	Service
 	CompileOperational(context.Context, ObservationScope, slug.Slug, slug.Slug, OperationalSelection) (*proofreceipts.Receipt, error)
+}
+
+type DelegatedOperationalService interface {
+	OperationalService
+	SupportsDelegatedOperational() bool
+}
+
+var ErrOperationalRetentionBusy = xerror.New(xerror.KindUnavailable, "PROOF_RETENTION_BUSY", "Proof retention or another compilation is in progress. Retry the request.")
+
+func (s *OperationalCompiler) WithRetentionSessionLock(locker postgres.SessionLocker) *OperationalCompiler {
+	s.retentionLocks = locker
+	return s
+}
+
+func (s *OperationalCompiler) SupportsDelegatedOperational() bool {
+	return s.retentionLocks != nil
 }
 
 func NewOperationalCompiler(service Service, base *Compiler, runs proofreceipts.OperationalRepository, events eventrecorder.Recorder) (*OperationalCompiler, error) {
@@ -61,8 +80,12 @@ func (s *OperationalCompiler) CompileOperational(ctx context.Context, scope Obse
 	if err := validateOperationalSelection(selection); err != nil {
 		return nil, err
 	}
-	return postgres.InTx(ctx, s.base.txm, func(ctx context.Context, db postgres.DBTX) (*proofreceipts.Receipt, error) {
-		if err := s.base.repo.LockTarget(ctx, db, "proof-retention:"+scope.Organization.String()); err != nil {
+	lockKey := "proof-retention:" + scope.Organization.String()
+	compile := func(ctx context.Context, db postgres.DBTX) (*proofreceipts.Receipt, error) {
+		if err := authorization.CheckPipelineInputRead(ctx, scope.Organization, authorization.Input{
+			Resource: model.ResourcePipelines,
+			Target:   model.AuthorizationTarget{Kind: "proof_receipts", Slug: sourceReceipt, ProjectSlug: scope.Project, EnvironmentSlug: scope.Environment},
+		}); err != nil {
 			return nil, err
 		}
 		source, err := s.base.repo.FindBySlug(ctx, db, scope.Organization, scope.Project, scope.Environment, sourceReceipt)
@@ -71,6 +94,18 @@ func (s *OperationalCompiler) CompileOperational(ctx context.Context, scope Obse
 		}
 		if source.Value.Operational != nil || source.Value.Candidate != selection.Candidate || source.Value.Candidate.CompilerVersion != CompilerVersion {
 			return nil, proofevidence.ErrAuthorizationDenied
+		}
+		if authorization.DelegatedSource(ctx) != "" {
+			if source.SourceSlug != source.Value.Candidate.ProviderConnectionSlug || source.SourceID <= 0 {
+				return nil, proofevidence.ErrAuthorizationDenied
+			}
+			if err := authorization.CheckPipelineInputRead(ctx, scope.Organization, authorization.Input{
+				Resource:         model.ResourceDataSources,
+				Target:           model.AuthorizationTarget{Kind: "datasources", Slug: source.SourceSlug},
+				ExpectedTargetID: "datasources:" + strconv.FormatInt(source.SourceID, 10),
+			}); err != nil {
+				return nil, err
+			}
 		}
 		target, observation, expires, err := s.loadOperational(ctx, db, selection)
 		if err != nil {
@@ -120,7 +155,36 @@ func (s *OperationalCompiler) CompileOperational(ctx context.Context, scope Obse
 			return nil, ErrObservationAuditUnavailable
 		}
 		return stored, nil
+	}
+	if authorization.DelegatedSource(ctx) == "" {
+		return postgres.InTx(ctx, s.base.txm, func(ctx context.Context, db postgres.DBTX) (*proofreceipts.Receipt, error) {
+			if err := s.base.repo.LockTarget(ctx, db, lockKey); err != nil {
+				return nil, err
+			}
+			return compile(ctx, db)
+		})
+	}
+	if !s.SupportsDelegatedOperational() {
+		return nil, xerror.ExecutionUnavailable().Detail("Operational Proof retention lock is unavailable")
+	}
+	// Establish the authorization snapshot only after acquiring the retention lock.
+	acquired, err := s.retentionLocks.WithLock(postgres.WithoutTransaction(ctx), lockKey, func(lockCtx context.Context) error {
+		var compileErr error
+		out, compileErr = postgres.InTx(postgres.WithConsistentSnapshot(lockCtx), s.base.txm, compile)
+		return compileErr
 	})
+	if err != nil {
+		if out == nil {
+			return nil, err
+		}
+		// InTx returns no receipt on commit failure. The locker discarded the connection.
+		logging.LogError(ctx, "release operational Proof retention lock after commit", err)
+		return out, nil
+	}
+	if !acquired {
+		return nil, ErrOperationalRetentionBusy
+	}
+	return out, nil
 }
 
 func operationalClaim(selection OperationalSelection, observation *OperationalObservation, verdict model.ProofVerdict, digest string) model.ProofClaim {
@@ -167,6 +231,12 @@ func (s *OperationalCompiler) loadOperational(ctx context.Context, db postgres.D
 	if receiptCandidate(target, bindings, capabilities, candidate.CompilerVersion, candidate.PolicyVersion) != candidate {
 		return nil, nil, time.Time{}, proofevidence.ErrAuthorizationDenied
 	}
+	if err := authorization.CheckPipelineInputRead(ctx, candidate.OrganizationSlug, authorization.Input{
+		Resource: model.ResourcePipelines,
+		Target:   model.AuthorizationTarget{Kind: "runs", Slug: expected.Run, ProjectSlug: candidate.ProjectSlug, EnvironmentSlug: candidate.EnvironmentSlug},
+	}); err != nil {
+		return nil, nil, time.Time{}, err
+	}
 	run, err := s.runs.FindOperationalRun(ctx, db, candidate.OrganizationSlug, candidate.ProjectSlug, candidate.EnvironmentSlug, expected.Run)
 	if err != nil {
 		return nil, nil, time.Time{}, err
@@ -188,7 +258,68 @@ func (s *OperationalCompiler) loadOperational(ctx context.Context, db postgres.D
 		}
 	}
 	observation, expires, err := operationalRunObservation(expected, run)
-	return target, observation, expires, err
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	if authorization.DelegatedSource(ctx) != "" {
+		if err := authorizeOperationalInputs(ctx, candidate, resolution); err != nil {
+			return nil, nil, time.Time{}, err
+		}
+	}
+	return target, observation, expires, nil
+}
+
+func authorizeOperationalInputs(ctx context.Context, candidate model.ProofCandidateIdentity, resolution *deploymentplan.Plan) error {
+	plan, err := contractplan.Read(resolution.CompiledPlan, resolution.CompiledDigest)
+	if err != nil {
+		return proofevidence.ErrAuthorizationDenied
+	}
+	checkContract := func(contract slug.Slug) error {
+		return authorization.CheckPipelineInputRead(ctx, candidate.OrganizationSlug, authorization.Input{
+			Resource: model.ResourceProjects,
+			Target:   model.AuthorizationTarget{Kind: "contracts", Slug: contract, ProjectSlug: candidate.ProjectSlug},
+		})
+	}
+	for _, pin := range plan.Pins {
+		if err := checkContract(pin.ContractSlug); err != nil {
+			return err
+		}
+	}
+	if plan.ProjectionInputs != nil {
+		for _, input := range plan.ProjectionInputs.Inputs {
+			if err := checkContract(slug.Slug(input.Contract)); err != nil {
+				return err
+			}
+		}
+	}
+	for _, operation := range plan.Operations {
+		var source slug.Slug
+		for _, target := range resolution.Targets {
+			if operation.Step == target.Step && operation.Role == target.Role && operation.DataSource == target.Reference {
+				source = target.DataSource
+				break
+			}
+		}
+		if source == "" {
+			return proofevidence.ErrAuthorizationDenied
+		}
+		if err := authorization.CheckPipelineInputRead(ctx, candidate.OrganizationSlug, authorization.Input{
+			Resource: model.ResourceQueries,
+			Target:   model.AuthorizationTarget{Kind: "queries", Slug: operation.Slug, DataSourceSlug: source},
+		}); err != nil {
+			return err
+		}
+		var content contractplan.OperationContent
+		if json.Unmarshal(operation.Content, &content) != nil {
+			return proofevidence.ErrAuthorizationDenied
+		}
+		for _, pin := range content.ContractPins {
+			if err := checkContract(pin.ContractSlug); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func operationalRunObservation(expected OperationalSelection, run *proofreceipts.OperationalRun) (*OperationalObservation, time.Time, error) {

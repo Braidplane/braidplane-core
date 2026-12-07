@@ -431,7 +431,7 @@ func mcpToolArguments(schema *jsonschema.Schema, raw json.RawMessage, operation 
 		return nil, xerror.ValidationFailed().Detail("arguments do not match the tool schema")
 	}
 	switch operation {
-	case "createQuery", "updateQuery", "compilePipelineVersion", "savePipelineDraft", "setProofObservationPolicy":
+	case "createQuery", "updateQuery", "compilePipelineVersion", "savePipelineDraft", "compileOperationalProofReceipt", "setProofObservationPolicy":
 		var err error
 		value, err = normalizeMCPIntegers(schema, value, operation == "savePipelineDraft")
 		if err != nil {
@@ -489,7 +489,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "The requested connector method is unavailable on this installation")
 	}
 	for _, reviewed := range []*xerror.Error{
-		proofreceiptsvc.ErrObservationAuditUnavailable,
+		proofreceiptsvc.ErrObservationAuditUnavailable, proofreceiptsvc.ErrOperationalRetentionBusy,
 		orgsvc.ErrOrganizationNotFound, projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
 		pipelinesvc.ErrPipelineDraftConflict, runrecencysvc.ErrRevisionConflict,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale,

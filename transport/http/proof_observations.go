@@ -31,7 +31,7 @@ func mapProofObservationError(err error) error {
 }
 
 func mapProofObservationErrorContext(ctx context.Context, err error) error {
-	for _, unavailable := range []*xerror.Error{proofreceiptsvc.ErrObservationAuditUnavailable, proofevidencesvc.ErrAdmissionLimit} {
+	for _, unavailable := range []*xerror.Error{proofreceiptsvc.ErrObservationAuditUnavailable, proofreceiptsvc.ErrOperationalRetentionBusy, proofevidencesvc.ErrAdmissionLimit} {
 		if xerror.Is(err, unavailable) {
 			return apierror.New(fiber.StatusServiceUnavailable, unavailable.Code(), unavailable.Message())
 		}

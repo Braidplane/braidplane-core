@@ -39,7 +39,7 @@ cancelProofObservation,tool,,,,exact observation write consent and required audi
 comparePipelineDeployment,tool,,,,
 compareRuntimeVariables,tool,,,,
 compileObservedProofReceipt,tool,,,,
-compileOperationalProofReceipt,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+compileOperationalProofReceipt,tool,,,audited derived receipt from a retained scoped check,
 compilePipelineVersion,tool,,,,
 completeOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 completeProjectRepositoryGitHubAuthorization,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
@@ -90,7 +90,7 @@ deleteRole,pending_policy,,product state change,,Map delegated principals and ta
 deleteRuntimeVariableDefinition,tool,,,,
 deployPipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 disableProjectEnvironment,tool,,,,
-disconnectNotificationConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+disconnectNotificationConnection,tool,,,,
 disconnectOrganizationGitHubAppConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 disconnectOrganizationGitLabConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 enableProjectEnvironment,tool,,,,
