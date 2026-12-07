@@ -150,6 +150,14 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 		contract.Description += " Use get_pipeline_webhook_delivery with the returned delivery and trigger identifiers to follow the attempt."
 		return contract, err
 	}
+	if tool.Operation == "getOrganizationGitHubAppConnection" || tool.Operation == "getOrganizationGitLabConnection" {
+		contract, err := apischema.MCPOptionalOperationResult(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return contract, err
+		}
+		contract.Description += " An empty object means the organization has no saved connection."
+		return contract, nil
+	}
 	return apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 }
 
@@ -274,6 +282,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_environment", "getEnvironment", "200", "reads metadata for one organization environment", "resource scope and tenant isolation", nil},
 	{"get_environment_runtime_variable", "getEnvironmentRuntimeVariable", "200", "reads one non-secret runtime variable override", "resource scope and value parity", nil},
 	{"get_environment_secret_metadata", "getEnvironmentSecret", "200", "reads metadata for one secret without retrieving its value", "exact secret metadata scope and value isolation", nil},
+	{"get_organization_github_app_connection", "getOrganizationGitHubAppConnection", "200", "reads the saved GitHub App installation and repository bindings", "organization user read without a provider call", []apischema.MCPFieldOmission{{Component: "GitHubAppConnection", Property: "repository_setup"}}},
+	{"get_organization_gitlab_connection", "getOrganizationGitLabConnection", "200", "reads the saved GitLab authorization status", "organization user read without a provider call and with diagnostics omitted", []apischema.MCPFieldOmission{{Component: "CredentialOAuthMetadata", Property: "failure_code"}, {Component: "CredentialOAuthMetadata", Property: "failure_message"}}},
 	{"get_organization_retention_policy", "getOrganizationRetentionPolicy", "200", "reads the organization's published data retention policy", "organization scope and policy parity", nil},
 	{"list_organization_retention_runs", "listOrganizationRetentionRuns", "200", "lists retained maintenance outcomes and the next scheduled run", "organization scope with internal job IDs omitted", nil},
 	{"update_organization_retention_policy", "updateOrganizationRetentionPolicy", "200", "updates the organization's policy for later scheduled maintenance", "write consent, organization scope and policy parity", nil},
@@ -488,6 +498,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listRoleGrants":                     {s.prepareMCPListRoleGrants, func() bool { return s.rolesService != nil }},
 		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},
 		"listRolePermissionCatalog":          {s.prepareMCPListRolePermissionCatalog, func() bool { return s.rolesService != nil }},
+		"getOrganizationGitHubAppConnection": {s.prepareMCPGetOrganizationGitHubAppConnection, func() bool { return s.githubAppService != nil }},
+		"getOrganizationGitLabConnection":    {s.prepareMCPGetOrganizationGitLabConnection, func() bool { return s.credentialsService != nil }},
 		"getOrganizationRetentionPolicy":     {s.prepareMCPGetOrganizationRetentionPolicy, orgsAvailable},
 		"listOrganizationRetentionRuns":      {s.prepareMCPListOrganizationRetentionRuns, func() bool { return orgsAvailable() && s.retentionService != nil }},
 		"updateOrganizationRetentionPolicy":  {s.prepareMCPUpdateOrganizationRetentionPolicy, func() bool { return orgsAvailable() && s.admissionService != nil }},

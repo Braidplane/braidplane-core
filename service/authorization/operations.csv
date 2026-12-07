@@ -101,11 +101,11 @@ getEnvironmentSecret,GET,/organizations/:slug/environments/:environment_slug/sec
 upsertEnvironmentSecret,PUT,/organizations/:slug/environments/:environment_slug/secrets/:environment_secret_key,tenant,"session, PAT, API key",environments:update,,environments:update=environment_secrets_upsert
 listEvents,GET,/organizations/:slug/events,tenant,"session, PAT, API key, delegated user, delegated machine",events:read,Delegated reads expose typed event fields,events:read=organization
 disconnectOrganizationGitHubAppConnection,DELETE,/organizations/:slug/github-app-connection,tenant,session,organizations:update,,organizations:update=organization
-getOrganizationGitHubAppConnection,GET,/organizations/:slug/github-app-connection,tenant,session,organizations:read,,organizations:read=organization
+getOrganizationGitHubAppConnection,GET,/organizations/:slug/github-app-connection,tenant,"session, delegated user",organizations:read,Read the retained installation without contacting GitHub,organizations:read=organization
 authorizeOrganizationGitHubAppConnection,POST,/organizations/:slug/github-app-connection/authorize,tenant,session,organizations:update,,organizations:update=organization
 startOrganizationGitHubAppInstall,POST,/organizations/:slug/github-app-connection/install,tenant,session,organizations:update,,organizations:update=organization
 disconnectOrganizationGitLabConnection,DELETE,/organizations/:slug/gitlab-connection,tenant,session,organizations:update,,organizations:update=organization
-getOrganizationGitLabConnection,GET,/organizations/:slug/gitlab-connection,tenant,session,organizations:read,,organizations:read=organization
+getOrganizationGitLabConnection,GET,/organizations/:slug/gitlab-connection,tenant,"session, delegated user",organizations:read,Read retained status without sending provider error details to delegated clients,organizations:read=organization
 startOrganizationGitLabAuthorization,POST,/organizations/:slug/gitlab-connection/authorization,tenant,session,organizations:update,,organizations:update=organization
 listOrganizationGitLabRepositories,GET,/organizations/:slug/gitlab-connection/repositories,tenant,"session, PAT, API key",datasources:read,,datasources:read=organization
 listMemberInvitations,GET,/organizations/:slug/member-invitations,tenant,"session, PAT, API key, delegated user, delegated machine",members:read,Delegated reads derive expiration from the deadline,members:read=organization
