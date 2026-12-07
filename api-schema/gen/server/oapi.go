@@ -15974,6 +15974,20 @@ type PipelineRunRecord struct {
 	Timeline PipelineRunTimeline `json:"timeline"`
 }
 
+// PipelineRunRecoveryReview defines model for PipelineRunRecoveryReview.
+type PipelineRunRecoveryReview struct {
+	// ReviewUrl First-party run Attempts page where an authorized operator can review and confirm recovery.
+	ReviewUrl string `json:"review_url"`
+
+	// RunSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	RunSlug Slug `json:"run_slug"`
+
+	// WorkerLoss The original run reached a terminal worker ownership loss.
+	WorkerLoss bool `json:"worker_loss"`
+}
+
 // PipelineRunReplaySafety Automatic replay-safety diagnostic for a run.
 type PipelineRunReplaySafety struct {
 	// BlockedReason Example: sink write failed
@@ -31067,6 +31081,9 @@ type ServerInterface interface {
 	// GetPipelineRunProgress Read durable pipeline execution progress
 	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/progress)
 	GetPipelineRunProgress(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam, params GetPipelineRunProgressParams) error
+	// PreparePipelineRunRecovery Prepare first-party review of pipeline run recovery
+	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/recovery-review)
+	PreparePipelineRunRecovery(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam) error
 	// ListPipelineRunTriggerRetryAttempts List trigger retry attempts for a pipeline run
 	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/trigger-retry-attempts)
 	ListPipelineRunTriggerRetryAttempts(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam) error
@@ -40801,6 +40818,59 @@ func (siw *ServerInterfaceWrapper) GetPipelineRunProgress(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// PreparePipelineRunRecovery operation middleware
+func (siw *ServerInterfaceWrapper) PreparePipelineRunRecovery(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "project_slug" -------------
+	var projectSlug ProjectSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_slug", c.Params("project_slug"), &projectSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter project_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "environment_slug" -------------
+	var environmentSlug EnvironmentSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment_slug", c.Params("environment_slug"), &environmentSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter environment_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "run_slug" -------------
+	var runSlug RunSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "run_slug", c.Params("run_slug"), &runSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter run_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PreparePipelineRunRecovery(c, slug, projectSlug, environmentSlug, runSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // ListPipelineRunTriggerRetryAttempts operation middleware
 func (siw *ServerInterfaceWrapper) ListPipelineRunTriggerRetryAttempts(c fiber.Ctx) error {
 
@@ -44245,6 +44315,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/runs/:run_slug/connected", wrapper.GetPipelineRunConnected)
 
 	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/runs/:run_slug/progress", wrapper.GetPipelineRunProgress)
+
+	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/runs/:run_slug/recovery-review", wrapper.PreparePipelineRunRecovery)
 
 	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/runs/:run_slug/trigger-retry-attempts", wrapper.ListPipelineRunTriggerRetryAttempts)
 
@@ -53918,6 +53990,71 @@ func (response GetPipelineRunProgress404JSONResponse) VisitGetPipelineRunProgres
 	return ctx.JSON(&response)
 }
 
+type PreparePipelineRunRecoveryRequestObject struct {
+	Slug            SlugParam            `json:"slug"`
+	ProjectSlug     ProjectSlugParam     `json:"project_slug"`
+	EnvironmentSlug EnvironmentSlugParam `json:"environment_slug"`
+	RunSlug         RunSlugParam         `json:"run_slug"`
+}
+
+type PreparePipelineRunRecoveryResponseObject interface {
+	VisitPreparePipelineRunRecoveryResponse(ctx fiber.Ctx) error
+}
+
+type PreparePipelineRunRecovery200JSONResponse PipelineRunRecoveryReview
+
+func (response PreparePipelineRunRecovery200JSONResponse) VisitPreparePipelineRunRecoveryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PreparePipelineRunRecovery400JSONResponse ErrorResponse
+
+func (response PreparePipelineRunRecovery400JSONResponse) VisitPreparePipelineRunRecoveryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type PreparePipelineRunRecovery401JSONResponse ErrorResponse
+
+func (response PreparePipelineRunRecovery401JSONResponse) VisitPreparePipelineRunRecoveryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type PreparePipelineRunRecovery403JSONResponse ErrorResponse
+
+func (response PreparePipelineRunRecovery403JSONResponse) VisitPreparePipelineRunRecoveryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type PreparePipelineRunRecovery404JSONResponse ErrorResponse
+
+func (response PreparePipelineRunRecovery404JSONResponse) VisitPreparePipelineRunRecoveryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type PreparePipelineRunRecovery503JSONResponse ErrorResponse
+
+func (response PreparePipelineRunRecovery503JSONResponse) VisitPreparePipelineRunRecoveryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
 type ListPipelineRunTriggerRetryAttemptsRequestObject struct {
 	Slug            SlugParam            `json:"slug"`
 	ProjectSlug     ProjectSlugParam     `json:"project_slug"`
@@ -57617,6 +57754,9 @@ type StrictServerInterface interface {
 	// GetPipelineRunProgress Read durable pipeline execution progress
 	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/progress)
 	GetPipelineRunProgress(ctx context.Context, request GetPipelineRunProgressRequestObject) (GetPipelineRunProgressResponseObject, error)
+	// PreparePipelineRunRecovery Prepare first-party review of pipeline run recovery
+	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/recovery-review)
+	PreparePipelineRunRecovery(ctx context.Context, request PreparePipelineRunRecoveryRequestObject) (PreparePipelineRunRecoveryResponseObject, error)
 	// ListPipelineRunTriggerRetryAttempts List trigger retry attempts for a pipeline run
 	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/trigger-retry-attempts)
 	ListPipelineRunTriggerRetryAttempts(ctx context.Context, request ListPipelineRunTriggerRetryAttemptsRequestObject) (ListPipelineRunTriggerRetryAttemptsResponseObject, error)
@@ -64297,6 +64437,36 @@ func (sh *strictHandler) GetPipelineRunProgress(ctx fiber.Ctx, slug SlugParam, p
 		return err
 	} else if validResponse, ok := response.(GetPipelineRunProgressResponseObject); ok {
 		if err := validResponse.VisitGetPipelineRunProgressResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PreparePipelineRunRecovery operation middleware
+func (sh *strictHandler) PreparePipelineRunRecovery(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam) error {
+	var request PreparePipelineRunRecoveryRequestObject
+
+	request.Slug = slug
+	request.ProjectSlug = projectSlug
+	request.EnvironmentSlug = environmentSlug
+	request.RunSlug = runSlug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PreparePipelineRunRecovery(ctx.Context(), request.(PreparePipelineRunRecoveryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreparePipelineRunRecovery")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PreparePipelineRunRecoveryResponseObject); ok {
+		if err := validResponse.VisitPreparePipelineRunRecoveryResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

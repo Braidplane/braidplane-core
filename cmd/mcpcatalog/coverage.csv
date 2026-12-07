@@ -225,6 +225,7 @@ prepareDataSourceSetup,tool,,,,
 prepareProofObservation,partial_tool,,returns authorized preview metadata without scheduling or contacting a provider,opaque confirmation token stays in authorized Core preview,Confirmation of an exact delegated preview needs a first-party review handoff that keeps the intent token out of MCP
 prepareEnvironmentSecret,tool,,,,
 preparePipelineWebhookSecretRotation,tool,,returns a link to first-party rotation review,,
+preparePipelineRunRecovery,tool,,returns a first-party review link for the selected run,,
 prepareStoredDataSourceConnectionTest,tool,,,,
 previewODCSRevisionImpact,tool,,,,
 previewPipelineDeployment,tool,,,,
@@ -232,7 +233,7 @@ publishPipelineDraft,tool,,,,
 purgeQuery,tool,,,,
 receivePipelineWebhook,workflow_stage,Pipeline trigger delivery,product state change,signed provider ingress,Verify receiver proof and queued authority
 reconcilePipelines,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-recoverPipelineRun,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+recoverPipelineRun,workflow_stage,Pipeline run recovery,confirms and starts recovery for the independently authorized run,first-party browser,Verify protected environment confirmation and native authorization before recovery
 refreshDataSourceProviderGrant,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 refreshDataSourceSchema,tool,,,,
 refreshPipelineDraftProposal,tool,,,,

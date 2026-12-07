@@ -1301,6 +1301,21 @@ REST responses
 - `403` Forbidden
 - `404` Run not found
 
+## `prepare_pipeline_run_recovery`
+
+Returns a link to the selected run's Attempts section. Recovery starts after the signed-in operator confirms it and Core verifies the retained execution evidence.
+
+OpenAPI operation `preparePipelineRunRecovery` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/recovery-review`.
+
+REST responses
+
+- `200` First-party recovery review for a terminal sink failure or reported worker loss
+- `400` Invalid or ineligible run
+- `401` Authentication required
+- `403` Forbidden
+- `404` Run not found in the selected scope
+- `503` First-party recovery review unavailable
+
 ## `get_pipeline_run_connected`
 
 Returns persisted logical-root evidence and immutable completion dispatch selections. Each causal endpoint is independently authorized; inaccessible links are omitted without identifiers or counts. Current trigger configuration is separate from this historical evidence. Reading never dispatches or reselects a deployment.

@@ -15975,6 +15975,20 @@ type PipelineRunRecord struct {
 	Timeline PipelineRunTimeline `json:"timeline"`
 }
 
+// PipelineRunRecoveryReview defines model for PipelineRunRecoveryReview.
+type PipelineRunRecoveryReview struct {
+	// ReviewUrl First-party run Attempts page where an authorized operator can review and confirm recovery.
+	ReviewUrl string `json:"review_url"`
+
+	// RunSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	RunSlug Slug `json:"run_slug"`
+
+	// WorkerLoss The original run reached a terminal worker ownership loss.
+	WorkerLoss bool `json:"worker_loss"`
+}
+
 // PipelineRunReplaySafety Automatic replay-safety diagnostic for a run.
 type PipelineRunReplaySafety struct {
 	// BlockedReason Example: sink write failed
@@ -32611,6 +32625,13 @@ type ClientInterface interface {
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/progress (the `GetPipelineRunProgress` operationId).
 	GetPipelineRunProgress(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam, params *GetPipelineRunProgressParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PreparePipelineRunRecovery Prepare first-party review of pipeline run recovery
+	//
+	// Returns a link to the selected run's Attempts section. Recovery starts after the signed-in operator confirms it and Core verifies the retained execution evidence.
+	//
+	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/recovery-review (the `PreparePipelineRunRecovery` operationId).
+	PreparePipelineRunRecovery(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListPipelineRunTriggerRetryAttempts List trigger retry attempts for a pipeline run
 	//
 	// Returns durable trigger retry decisions and execution handoff diagnostics for the run retry group.
@@ -38050,6 +38071,23 @@ func (c *Client) GetPipelineRunConnected(ctx context.Context, slug SlugParam, pr
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/progress (the `GetPipelineRunProgress` operationId).
 func (c *Client) GetPipelineRunProgress(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam, params *GetPipelineRunProgressParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetPipelineRunProgressRequest(c.Server, slug, projectSlug, environmentSlug, runSlug, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreparePipelineRunRecovery Prepare first-party review of pipeline run recovery
+//
+// Returns a link to the selected run's Attempts section. Recovery starts after the signed-in operator confirms it and Core verifies the retained execution evidence.
+//
+// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/recovery-review (the `PreparePipelineRunRecovery` operationId).
+func (c *Client) PreparePipelineRunRecovery(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreparePipelineRunRecoveryRequest(c.Server, slug, projectSlug, environmentSlug, runSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -52282,6 +52320,61 @@ func NewGetPipelineRunProgressRequest(server string, slug SlugParam, projectSlug
 	return req, nil
 }
 
+// NewPreparePipelineRunRecoveryRequest constructs an http.Request for the PreparePipelineRunRecovery method
+func NewPreparePipelineRunRecoveryRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "project_slug", projectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "environment_slug", environmentSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "run_slug", runSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/projects/%s/environments/%s/runs/%s/recovery-review", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListPipelineRunTriggerRetryAttemptsRequest constructs an http.Request for the ListPipelineRunTriggerRetryAttempts method
 func NewListPipelineRunTriggerRetryAttemptsRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam) (*http.Request, error) {
 	var err error
@@ -58636,6 +58729,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/progress (the `GetPipelineRunProgress` operationId).
 	GetPipelineRunProgressWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam, params *GetPipelineRunProgressParams, reqEditors ...RequestEditorFn) (*GetPipelineRunProgressResponse, error)
+
+	// PreparePipelineRunRecoveryWithResponse Prepare first-party review of pipeline run recovery
+	//
+	// Returns a link to the selected run's Attempts section. Recovery starts after the signed-in operator confirms it and Core verifies the retained execution evidence.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/recovery-review (the `PreparePipelineRunRecovery` operationId).
+	PreparePipelineRunRecoveryWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam, reqEditors ...RequestEditorFn) (*PreparePipelineRunRecoveryResponse, error)
 
 	// ListPipelineRunTriggerRetryAttemptsWithResponse List trigger retry attempts for a pipeline run
 	//
@@ -71791,6 +71893,82 @@ func (r GetPipelineRunProgressResponse) ContentType() string {
 	return ""
 }
 
+type PreparePipelineRunRecoveryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PipelineRunRecoveryReview
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PreparePipelineRunRecoveryResponse) GetJSON200() *PipelineRunRecoveryReview {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PreparePipelineRunRecoveryResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r PreparePipelineRunRecoveryResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PreparePipelineRunRecoveryResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PreparePipelineRunRecoveryResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PreparePipelineRunRecoveryResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PreparePipelineRunRecoveryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreparePipelineRunRecoveryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreparePipelineRunRecoveryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreparePipelineRunRecoveryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListPipelineRunTriggerRetryAttemptsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -79703,6 +79881,21 @@ func (c *ClientWithResponses) GetPipelineRunProgressWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseGetPipelineRunProgressResponse(rsp)
+}
+
+// PreparePipelineRunRecoveryWithResponse Prepare first-party review of pipeline run recovery
+//
+// Returns a link to the selected run's Attempts section. Recovery starts after the signed-in operator confirms it and Core verifies the retained execution evidence.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/recovery-review (the `PreparePipelineRunRecovery` operationId).
+func (c *ClientWithResponses) PreparePipelineRunRecoveryWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, runSlug RunSlugParam, reqEditors ...RequestEditorFn) (*PreparePipelineRunRecoveryResponse, error) {
+	rsp, err := c.PreparePipelineRunRecovery(ctx, slug, projectSlug, environmentSlug, runSlug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreparePipelineRunRecoveryResponse(rsp)
 }
 
 // ListPipelineRunTriggerRetryAttemptsWithResponse List trigger retry attempts for a pipeline run
@@ -90647,6 +90840,67 @@ func ParseGetPipelineRunProgressResponse(rsp *http.Response) (*GetPipelineRunPro
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePreparePipelineRunRecoveryResponse parses an HTTP response from a PreparePipelineRunRecoveryWithResponse call
+func ParsePreparePipelineRunRecoveryResponse(rsp *http.Response) (*PreparePipelineRunRecoveryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PreparePipelineRunRecoveryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PipelineRunRecoveryReview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
