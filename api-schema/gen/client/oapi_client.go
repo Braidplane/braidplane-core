@@ -32432,7 +32432,7 @@ type ClientInterface interface {
 
 	// CancelProofObservation Cancel an observation
 	//
-	// Requires a user with pipeline execute permission. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+	// Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}/cancel (the `CancelProofObservation` operationId).
 	CancelProofObservation(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, observationSlug ProofObservationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -37707,7 +37707,7 @@ func (c *Client) GetProofObservation(ctx context.Context, slug SlugParam, projec
 
 // CancelProofObservation Cancel an observation
 //
-// Requires a user with pipeline execute permission. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+// Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
 //
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}/cancel (the `CancelProofObservation` operationId).
 func (c *Client) CancelProofObservation(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, observationSlug ProofObservationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -58232,7 +58232,7 @@ type ClientWithResponsesInterface interface {
 
 	// CancelProofObservationWithResponse Cancel an observation
 	//
-	// Requires a user with pipeline execute permission. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+	// Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -70381,6 +70381,8 @@ type CancelProofObservationResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
 	// Headers200 the parsed response headers for an HTTP 200 response
 	Headers200 *CancelProofObservationResponse200Headers
 }
@@ -70408,6 +70410,11 @@ func (r CancelProofObservationResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r CancelProofObservationResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CancelProofObservationResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -78711,7 +78718,7 @@ func (c *ClientWithResponses) GetProofObservationWithResponse(ctx context.Contex
 
 // CancelProofObservationWithResponse Cancel an observation
 //
-// Requires a user with pipeline execute permission. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+// Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -88885,6 +88892,13 @@ func ParseCancelProofObservationResponse(rsp *http.Response) (*CancelProofObserv
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

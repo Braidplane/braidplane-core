@@ -6873,7 +6873,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}/cancel:
     post:
       summary: Cancel an observation
-      description: Requires a user with pipeline execute permission. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+      description: Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
       tags: [pipelines]
       operationId: cancelProofObservation
       parameters:
@@ -6914,6 +6914,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Control or scoped resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Required observation cancellation audit could not be recorded
           content:
             application/json:
               schema:
