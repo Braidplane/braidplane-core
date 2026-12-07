@@ -30,6 +30,7 @@ const (
 	OperationRegisterMCPMachineClient   = "registerMCPMachineClient"
 	OperationDisconnectMCPMachineClient = "disconnectMCPMachineClient"
 	OperationRecordPipelineValidation   = "recordPipelineValidation"
+	OperationUpdatePipeline             = "updatePipeline"
 )
 
 type operation struct {

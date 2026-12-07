@@ -154,7 +154,7 @@ func (s *LiveCompiler) PrepareObservation(ctx context.Context, scope Observation
 		if claimPath == "" {
 			return nil, proofevidence.ErrAuthorizationDenied
 		}
-		source, err := s.selectedSource(ctx, identity, pipeline, resolutions, claimPath, target)
+		source, err := s.selectedSource(ctx, identity, pipeline, resolutions, claimPath, target, true)
 		if err != nil || source.Credential == nil {
 			return nil, proofevidence.ErrAuthorizationDenied
 		}
@@ -227,7 +227,7 @@ func (s *LiveCompiler) AuthorizeObservation(ctx context.Context, scope Observati
 		if err != nil || identity != request.Candidate {
 			return nil, proofevidence.ErrAuthorizationDenied
 		}
-		source, err := s.selectedSource(ctx, identity, pipeline, resolutions, request.Claim.SemanticPath, intent.Target)
+		source, err := s.selectedSource(ctx, identity, pipeline, resolutions, request.Claim.SemanticPath, intent.Target, false)
 		now := time.Now().UTC()
 		if err != nil || !credentialMatches(source, request, now.Add(request.Limits.Timeout)) || !boundTargetMatches(source, intent.Target) {
 			return nil, proofevidence.ErrAuthorizationDenied

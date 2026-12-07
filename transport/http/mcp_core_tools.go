@@ -137,7 +137,7 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 	if tool.Operation == "listProofConfigurations" {
 		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, mcpProofConfigurationsField)
 	}
-	if tool.Operation == "publishPipelineDraft" || tool.Operation == "refreshPipelineDraftProposal" {
+	if tool.Operation == "publishPipelineDraft" || tool.Operation == "refreshPipelineDraftProposal" || tool.Operation == authorization.OperationUpdatePipeline {
 		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 		if err != nil {
 			return apischema.MCPOperationContract{}, err
@@ -204,6 +204,14 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 		}
 		contract.Description += " An empty object means the organization has no saved connection."
 		return contract, nil
+	}
+	if tool.Operation == "prepareProofObservation" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus)
+		if err != nil {
+			return contract, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("ProofObservationPreviewMetadata")
+		return contract, err
 	}
 	return apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 }
@@ -307,6 +315,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
 	{"list_pipeline_webhook_deliveries", "listPipelineWebhookDeliveries", "200", "lists authorized webhook delivery diagnostics", "separate authority for deliveries from older trigger revisions", nil},
 	{"get_pipeline_webhook_delivery", "getPipelineWebhookDelivery", "200", "reads one authorized webhook delivery diagnostic", "recorded revision scope and payload isolation", nil},
+	{"prepare_pipeline_webhook_secret_rotation", "preparePipelineWebhookSecretRotation", "200", "returns a first-party review link for the selected webhook trigger", "exact trigger update and deployed pipeline execute scope with independent browser confirmation", nil},
 	{"replay_pipeline_webhook_delivery", "replayPipelineWebhookDelivery", "200", "queues another attempt for the selected retained webhook delivery", "exact delivery and deployed pipeline checks with rechecked delegated retry and finalization", nil},
 	{
 		"get_pipeline_run", "getPipelineRun", "200", "reads retained run diagnostics and authorized artifact handoffs; diagnostics_truncated marks omitted details", "exact run scope and retained evidence redaction",
@@ -319,6 +328,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline", "getPipeline", "200", "reads the authored pipeline and current member's own draft", "exact pipeline scope and draft isolation", nil},
 	{"get_pipeline_draft", "getPipelineDraft", "200", "reads the delegated member's draft for one pipeline", "draft owner scope and redacted provider diagnostics", nil},
 	{"delete_pipeline_draft", "deletePipelineDraft", "204", "discards the delegated member's draft for one pipeline", "exact pipeline update, change consent, owner isolation and mutation audit", nil},
+	{"propose_pipeline_update", authorization.OperationUpdatePipeline, "200", "saves the caller’s draft and queues Git publication", "exact pipeline with separate draft and publish consent rechecked by the worker", nil},
 	{"publish_pipeline_draft", "publishPipelineDraft", "200", "queues Git publication for the caller's saved draft", "exact pipeline update and draft owner with rechecked delegated publication", nil},
 	{"refresh_pipeline_draft_proposal", "refreshPipelineDraftProposal", "200", "queues a status check for the proposal attached to the caller's saved draft", "exact draft owner, provider target and current originating grant", nil},
 	{"list_pipeline_versions", "listPipelineVersions", "200", "lists retained immutable versions of one pipeline", "exact pipeline scope and version identity parity", nil},
@@ -370,6 +380,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"disconnect_organization_github_app_connection", "disconnectOrganizationGitHubAppConnection", "204", "disconnects the saved GitHub App installation in Braidplane", "organization user update with required audit and no provider call", nil},
 	{"get_organization_github_app_connection", "getOrganizationGitHubAppConnection", "200", "reads the saved GitHub App installation and repository bindings", "organization user read without a provider call", []apischema.MCPFieldOmission{{Component: "GitHubAppConnection", Property: "repository_setup"}}},
 	{"disconnect_organization_gitlab_connection", "disconnectOrganizationGitLabConnection", "200", "revokes the organization's shared GitLab connection and disables attached data sources", "organization user update, local audit, exact credential revision and provider authority at dispatch", []apischema.MCPFieldOmission{{Component: "CredentialOAuthMetadata", Property: "failure_code"}, {Component: "CredentialOAuthMetadata", Property: "failure_message"}}},
+	{"list_data_source_provider_repositories", "listDataSourceProviderRepositories", "200", "lists repositories available to the saved data source", "exact source update permission and saved provider authority", nil},
 	{"list_organization_gitlab_repositories", "listOrganizationGitLabRepositories", "200", "contacts GitLab to list repository metadata for the shared organization connection", "organization-wide data source read and live delegation, credential revision, issuer and account checks", nil},
 	{"get_organization_gitlab_connection", "getOrganizationGitLabConnection", "200", "reads the saved GitLab authorization status", "organization user read without a provider call and with diagnostics omitted", []apischema.MCPFieldOmission{{Component: "CredentialOAuthMetadata", Property: "failure_code"}, {Component: "CredentialOAuthMetadata", Property: "failure_message"}}},
 	{"get_organization_retention_policy", "getOrganizationRetentionPolicy", "200", "reads the organization's published data retention policy", "organization scope and policy parity", nil},
@@ -389,6 +400,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"restore_query", "restoreQuery", "204", "restores a saved query and retains its execution history", "exact query scope, write consent and execution history", nil},
 	{"get_proof_observation_policy", "getProofObservationPolicy", "200", "reads the observation policy for one project environment", "audited delegated user with exact environment scope", nil},
 	{"set_proof_observation_policy", "setProofObservationPolicy", "200", "replaces the observation policy and cancels obsolete observations", "audited delegated user with update authority on the selected project environment", nil},
+	{"preview_proof_observation", "prepareProofObservation", "200", "previews the exact observation without contacting a provider or scheduling a job", "exact environment and organization data source authority with a redacted confirmation token", nil},
 	{"get_proof_observation", "getProofObservation", "200", "reads retained observation job status", "audited delegated user with exact observation scope", nil},
 	{"cancel_proof_observation", "cancelProofObservation", "200", "cancels a pending observation or requests cancellation of a running observation", "audited delegated user with execute authority on the selected observation", nil},
 	{"compile_observed_proof_receipt", "compileObservedProofReceipt", "200", "compiles an immutable receipt and may queue its configured check publication", "exact environment and authorized evidence with rechecked delegated publication", nil},
@@ -591,6 +603,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getPipeline":                        {s.prepareMCPGetPipeline, pipelinesAvailable},
 		"getPipelineDraft":                   {s.prepareMCPGetPipelineDraft, pipelinesAvailable},
 		"deletePipelineDraft":                {s.prepareMCPDeletePipelineDraft, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
+		"updatePipeline":                     {s.prepareMCPProposePipelineUpdate, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"publishPipelineDraft":               {s.prepareMCPPublishPipelineDraft, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"refreshPipelineDraftProposal":       {s.prepareMCPRefreshPipelineDraftProposal, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"listPipelineVersions":               {s.prepareMCPListPipelineVersions, pipelinesAvailable},
@@ -639,9 +652,12 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 
 		"disconnectOrganizationGitHubAppConnection": {s.prepareMCPDisconnectOrganizationGitHubAppConnection, func() bool { return s.githubAppService != nil && s.admissionService != nil }},
 		"getOrganizationGitHubAppConnection":        {s.prepareMCPGetOrganizationGitHubAppConnection, func() bool { return s.githubAppService != nil }},
-		"listOrganizationGitLabRepositories":        {s.prepareMCPListOrganizationGitLabRepositories, s.mcpGitLabRepositoryDiscoveryAvailable},
-		"getOrganizationGitLabConnection":           {s.prepareMCPGetOrganizationGitLabConnection, func() bool { return s.credentialsService != nil }},
-		"disconnectOrganizationGitLabConnection":    {s.prepareMCPDisconnectOrganizationGitLabConnection, func() bool { return s.credentialsService != nil && s.admissionService != nil }},
+		"listDataSourceProviderRepositories": {s.prepareMCPListDataSourceProviderRepositories, func() bool {
+			return dataSourcesAvailable() && (s.githubAppService != nil || s.mcpGitLabRepositoryDiscoveryAvailable())
+		}},
+		"listOrganizationGitLabRepositories":     {s.prepareMCPListOrganizationGitLabRepositories, s.mcpGitLabRepositoryDiscoveryAvailable},
+		"getOrganizationGitLabConnection":        {s.prepareMCPGetOrganizationGitLabConnection, func() bool { return s.credentialsService != nil }},
+		"disconnectOrganizationGitLabConnection": {s.prepareMCPDisconnectOrganizationGitLabConnection, func() bool { return s.credentialsService != nil && s.admissionService != nil }},
 
 		"getOrganizationRetentionPolicy":    {s.prepareMCPGetOrganizationRetentionPolicy, orgsAvailable},
 		"listOrganizationRetentionRuns":     {s.prepareMCPListOrganizationRetentionRuns, func() bool { return orgsAvailable() && s.retentionService != nil }},
@@ -659,6 +675,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"executePipeline":                   {s.prepareMCPExecutePipeline, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"getProofObservationPolicy":         {s.prepareMCPGetProofObservationPolicy, proofObservationsAvailable},
 		"setProofObservationPolicy":         {s.prepareMCPSetProofObservationPolicy, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
+		"prepareProofObservation":           {s.prepareMCPPreviewProofObservation, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
 		"getProofObservation":               {s.prepareMCPGetProofObservation, proofObservationsAvailable},
 		"cancelProofObservation":            {s.prepareMCPCancelProofObservation, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
 		"compileObservedProofReceipt":       {s.prepareMCPCompileObservedProofReceipt, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
@@ -707,6 +724,11 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"refreshDataSourceProviderGrant": {s.prepareMCPRefreshDataSourceProviderGrant, s.mcpGitLabGrantRefreshAvailable},
 
 		"prepareStoredDataSourceConnectionTest": {s.prepareMCPStoredDataSourceConnectionTest, func() bool { _, ok := s.dataSourceSetupAuthority(); return ok }},
+
+		"preparePipelineWebhookSecretRotation": {s.prepareMCPWebhookSecretRotation, func() bool {
+			_, ok := s.webhookSecretRotationAuthority()
+			return triggersAvailable() && ok
+		}},
 	}
 	contracts, err := PublicMCPToolContracts()
 	if err != nil {

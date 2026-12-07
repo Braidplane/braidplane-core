@@ -32,7 +32,7 @@ func DelegatedProviderBinding(ctx context.Context, db postgres.DBTX, input Input
 	}
 	binding.PrincipalID, binding.OrganizationID, binding.TargetID = facts.PrincipalID, facts.OrganizationID, facts.TargetID
 	binding.OperationScopeKey = DelegationScopeKey(input.Source, input.Operation)
-	if err := checkQueuedCredential(ctx, db, binding, input, binding.OperationScopeKey); err != nil {
+	if err := checkQueuedCredential(ctx, db, binding, input); err != nil {
 		return mcpauth.QueuedAuthorization{}, err
 	}
 	return binding, nil

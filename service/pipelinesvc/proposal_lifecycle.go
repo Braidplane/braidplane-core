@@ -50,8 +50,12 @@ func draftPublishAuthorization(args jobs.PipelineGitPublishProposalArgs) authori
 			Target: model.AuthorizationTarget{Kind: "projects", Slug: args.ProjectSlug},
 		}
 	}
+	operation := "publishPipelineDraft"
+	if args.PipelineUpdate {
+		operation = authorization.OperationUpdatePipeline
+	}
 	return authorization.Input{
-		Operation: "publishPipelineDraft", Source: authorization.SourceDelegatedUser, UserSlug: args.MemberSlug,
+		Operation: operation, Source: authorization.SourceDelegatedUser, UserSlug: args.MemberSlug,
 		OrgSlug: &args.OrganizationSlug, Action: model.Update, Resource: model.ResourcePipelines,
 		Target: model.AuthorizationTarget{Kind: "pipelines", ProjectSlug: args.ProjectSlug, Slug: args.PipelineSlug},
 	}

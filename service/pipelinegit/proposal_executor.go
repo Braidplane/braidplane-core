@@ -64,6 +64,7 @@ type ProposalOperation struct {
 	ProjectSlug          slug.Slug
 	PublishAttemptID     string
 	CreateOnly           bool
+	PipelineUpdate       bool `json:",omitempty"`
 	OrganizationSlug     slug.Slug
 	DataSourceSlug       slug.Slug
 	PipelineSlug         slug.Slug

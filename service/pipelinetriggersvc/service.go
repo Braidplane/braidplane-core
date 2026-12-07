@@ -53,6 +53,7 @@ type Service interface {
 		ctx context.Context,
 		orgSlug, projectSlug, environmentSlug, triggerSlug slug.Slug,
 		actor model.EventActor,
+		expectedETag *string,
 	) (model.PipelineWebhookSecret, error)
 }
 

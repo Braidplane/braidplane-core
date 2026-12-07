@@ -145,6 +145,12 @@ Listing uses the current
 installation configuration and the verified grant. Every tool still checks
 policy on its concrete resource before execution.
 
+Webhook secret rotation starts with `prepare_pipeline_webhook_secret_rotation`
+when the installation has a trusted HTTPS browser origin. Open the returned
+link in a signed-in Core browser and confirm the current trigger. Core checks
+the trigger and deployed pipeline again at confirmation. The replacement key
+appears once in the browser response.
+
 Snowflake onboarding requires an enabled connector and a configured workload
 identity issuer. The tool reads the selected source's saved identity and
 returns SQL for the customer administrator to review and run in Snowflake.

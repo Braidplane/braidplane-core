@@ -21,6 +21,8 @@ var (
 	ErrDelegatedTriggerActivation = xerror.New(xerror.KindForbidden, "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE", "Delegated activation is unavailable for this trigger configuration")
 	ErrDelegatedWebhookIssuance   = xerror.New(xerror.KindForbidden, "DELEGATED_WEBHOOK_ISSUANCE_UNAVAILABLE", "Webhook creation requires first-party secret delivery")
 
+	ErrWebhookSecretRotationChanged = xerror.New(xerror.KindAlreadyExists, "WEBHOOK_SECRET_ROTATION_CHANGED", "The webhook trigger or verification key changed since review")
+
 	// ErrProjectEnvironmentNotFound indicates that the target environment is not enabled for the project.
 	ErrProjectEnvironmentNotFound = xerror.NotFound(xerror.ProjectEnvironment)
 

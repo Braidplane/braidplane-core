@@ -14,6 +14,7 @@ UI GET /member-invitations/accept,workflow_stage,Browser action,retain invitatio
 UI GET /oauth/mcp/authorize,workflow_stage,MCP access and setup,validate the OAuth request and show consent for the current account or selected organization,first-party browser,Verify route guards and the browser-side effect
 UI GET /oauth/mcp/grants,workflow_stage,MCP access and setup,list approved MCP clients for current user and scope,first-party browser,Verify route guards and the browser-side effect
 UI GET /organizations/:slug/datasources/new,workflow_stage,Browser action,render data source form,,Verify route guards and the browser-side effect
+UI GET /orgs/:slug/projects/:projectSlug/environments/:environmentSlug/pipeline-triggers/:triggerSlug/webhook-secret/rotate,workflow_stage,Webhook secret rotation,review the authorized trigger and deployed pipeline without issuing a secret,first-party browser,Verify session and exact authorization without rotation
 UI GET /verify-email,workflow_stage,Core sign-in,render email verification form,first-party browser,Verify route guards and the browser-side effect
 UI GET /workspace,workflow_stage,Core workspace navigation,select a returned membership in the current session,,Verify route guards and the browser-side effect
 UI POST /auth/logout,workflow_stage,Core sign-in,destroy current session,first-party browser,Verify route guards and the browser-side effect
@@ -28,6 +29,7 @@ UI POST /oauth/mcp/token,workflow_stage,MCP access and setup,validate the author
 UI POST /organizations/:slug/switch,workflow_stage,Core workspace navigation,select a returned membership in the current session,,Verify route guards and the browser-side effect
 UI POST /orgs/:slug/data-sources/:dsSlug/test-connection/review,workflow_stage,Stored data source connection test,tests the authorized connection and shows a safe result,first-party browser,Verify session and CSRF without exposing provider diagnostics
 UI POST /orgs/:slug/data-sources/parse-uri,workflow_stage,Browser action,parse submitted connection URI,first-party browser,Verify route guards and the browser-side effect
+UI POST /orgs/:slug/projects/:projectSlug/environments/:environmentSlug/pipeline-triggers/:triggerSlug/webhook-secret/rotate,workflow_stage,Webhook secret rotation,confirm the reviewed trigger and issue the replacement key once,first-party browser,Verify CSRF and reject stale reviews without issuing a key
 UI POST /workspace,workflow_stage,Core workspace navigation,select a returned membership or newly created organization in the current session,,Verify route guards and the browser-side effect
 abandonProjectRepositorySetup,tool,,,,
 acceptMemberInvitation,credential_boundary,Invitation acceptance,accepts an offered organization membership,verified recipient and emailed invitation token,Verify a delegated credential cannot accept an invitation or gain membership
@@ -171,7 +173,7 @@ listAlertPolicySourceMetadata,tool,,,,
 listConnectorDescriptors,tool,,,,
 listDataSourceBindings,tool,,,,
 listDataSourceBranches,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
-listDataSourceProviderRepositories,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
+listDataSourceProviderRepositories,partial_tool,,reads saved GitHub bindings or discovers GitLab repositories through the attached grant,,Expired GitLab credentials need authorized Core renewal before delegated discovery can retry
 listDataSourceRefs,tool,,,,
 listDataSources,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listDriftImpactReports,tool,,read,,
@@ -220,8 +222,9 @@ listRoles,tool,,,,
 listSecurityAuditEvents,tool,,read,,
 patchUsersProfile,partial_tool,,updates the consenting user’s ordinary profile details,recent first-party browser sign-in for changes to MFA,Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes
 prepareDataSourceSetup,tool,,,,
-prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+prepareProofObservation,partial_tool,,returns authorized preview metadata without scheduling or contacting a provider,opaque confirmation token stays in authorized Core preview,Confirmation of an exact delegated preview needs a first-party review handoff that keeps the intent token out of MCP
 prepareEnvironmentSecret,tool,,,,
+preparePipelineWebhookSecretRotation,tool,,returns a link to first-party rotation review,,
 prepareStoredDataSourceConnectionTest,tool,,,,
 previewODCSRevisionImpact,tool,,,,
 previewPipelineDeployment,tool,,,,
@@ -252,7 +255,7 @@ revokeRoleGrant,tool,,,audited revocation of one existing role grant,
 rotateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 rotateDataSourceProviderGrant,workflow_stage,Provider grant rotation,starts replacement provider consent,Core and the provider consent page,Verify exact source update permission and keep the active grant until replacement consent completes
 rotatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
-rotatePipelineWebhookSecret,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
+rotatePipelineWebhookSecret,workflow_stage,Webhook secret rotation,rotates the authorized trigger key and reveals the replacement once,prepare_pipeline_webhook_secret_rotation opens first-party browser review,Verify delegated credentials cannot retrieve the replacement key
 savePipelineDraft,tool,,,,
 selectDataSourceProviderRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 setDataSourceProofConfiguration,partial_tool,,disables Proof and check publication with required audit,,Enablement and changes to enabled settings require delegated provider repository and webhook authorization
@@ -278,7 +281,7 @@ updateODCSContract,tool,,,,
 updateOrganization,tool,,,,
 updateOrganizationRetentionPolicy,tool,,updates retained policy for scheduled maintenance,,
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
-updatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+updatePipeline,tool,,,,
 updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds enabled schedules with preflight and existing keyed webhooks and ordinary completion triggers to their originating authorization,,Artifact handoff completion activation requires its own authorized execution path.
 updateProject,tool,,,exact project metadata update,
 updateQuery,tool,,,,

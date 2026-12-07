@@ -521,7 +521,7 @@ func TestSelectedTargetRechecksSavedOperationAndTenantBinding(t *testing.T) {
 				require.NotEqual(t, "Inline", scenario, "inline operations must not resolve a saved query")
 				return operation, nil
 			}}}
-			got, err := compiler.selectedSource(t.Context(), model.ProofCandidateIdentity{OrganizationSlug: "tenant"}, pipeline, bindings, "/steps/sink/destination/append_capability", target)
+			got, err := compiler.selectedSource(t.Context(), model.ProofCandidateIdentity{OrganizationSlug: "tenant"}, pipeline, bindings, "/steps/sink/destination/append_capability", target, false)
 			if scenario == "Saved" || scenario == "Inline" {
 				require.NoError(t, err)
 				require.Same(t, source, got)
@@ -598,7 +598,7 @@ func TestSelectedWorkspaceSavedOperationMatchesTargetAndRole(t *testing.T) {
 						return operation, nil
 					}}}
 					bindings := []model.ResolvedPipelineDataSourceRef{{RefSlug: "workspace-ref", DataSourceSlug: source.Slug, DataSourceType: source.Type}}
-					got, err := compiler.selectedSource(t.Context(), model.ProofCandidateIdentity{OrganizationSlug: "tenant"}, &pipelinespec.Pipeline{Steps: []pipelinespec.Step{step}}, bindings, path, selectedTarget)
+					got, err := compiler.selectedSource(t.Context(), model.ProofCandidateIdentity{OrganizationSlug: "tenant"}, &pipelinespec.Pipeline{Steps: []pipelinespec.Step{step}}, bindings, path, selectedTarget, false)
 					if scenario == "Saved" || scenario == "Inline" {
 						require.NoError(t, err)
 						require.Same(t, source, got)

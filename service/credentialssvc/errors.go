@@ -9,9 +9,9 @@ var (
 	ErrCredentialAuditUnavailable      = xerror.New(xerror.KindUnavailable, "CREDENTIAL_AUDIT_UNAVAILABLE", "credential access audit is unavailable")
 	ErrInvalidInput                    = xerror.ValidationFailed()
 	ErrCredentialNotFound              = repocredentials.ErrCredentialNotFound
-	ErrGitLabRepositoryGrantUnverified = xerror.New(xerror.KindInvalidInput, "GITLAB_REPOSITORY_GRANT_UNVERIFIED", "Reconnect the shared GitLab connection in Core to confirm its instance, account and repository read access.")
+	ErrGitLabRepositoryGrantUnverified = xerror.New(xerror.KindInvalidInput, "GITLAB_REPOSITORY_GRANT_UNVERIFIED", "Reconnect the GitLab connection in Core to confirm its instance, account and repository read access.")
 	ErrGitLabGrantReconnectRequired    = xerror.New(xerror.KindUnavailable, "GITLAB_GRANT_RECONNECT_REQUIRED", "Reconnect the GitLab data source in Core to restore provider authorization.")
-	ErrGitLabRepositoryGrantExpired    = xerror.New(xerror.KindInvalidInput, "GITLAB_REPOSITORY_GRANT_EXPIRED", "Renew the shared GitLab connection in Core, then retry repository discovery.")
+	ErrGitLabRepositoryGrantExpired    = xerror.New(xerror.KindInvalidInput, "GITLAB_REPOSITORY_GRANT_EXPIRED", "Renew the GitLab connection in Core, then retry repository discovery.")
 	ErrRuntimeCredentialChanged        = xerror.New(xerror.KindForbidden, "RUNTIME_CREDENTIAL_CHANGED", "The saved credential changed")
 	ErrOAuthStateInvalid               = repocredentials.ErrOAuthStateInvalid
 	ErrOAuthStateConsumed              = repocredentials.ErrOAuthStateConsumed

@@ -42,7 +42,9 @@ func (l *proofRetentionLocker) WithLock(ctx context.Context, key string, execute
 	return acquired, err
 }
 
-func checkOperationalProofReceipt(t *testing.T, db *pgxpool.Pool, bindings proofreceiptsvc.BindingResolver, audit *proofReadAudit, locks *proofRetentionLocker, user, readOnly, machine string,
+const nativeProofPreviewToken = "native-proof-preview-fixture"
+
+func checkOperationalProofReceipt(t *testing.T, db *pgxpool.Pool, bindings proofreceiptsvc.BindingResolver, observations *proofreceiptsvc.LiveCompiler, audit *proofReadAudit, locks *proofRetentionLocker, user, readOnly, machine string,
 	request func(*testing.T, string, string, string, string, int) string, call, legacyCall mcpFixtureCall,
 ) {
 	t.Helper()
@@ -51,6 +53,9 @@ func checkOperationalProofReceipt(t *testing.T, db *pgxpool.Pool, bindings proof
 	const bodyPath = `{"path":{"project_slug":"proof-preview","environment_slug":"proof-preview-qa"},"body":`
 	seedOperationalProofInputs(t, db, audit)
 	selection := seedOperationalProofCheck(t, db, bindings)
+	t.Run("preview is authorized without queuing an observation or returning its native token", func(t *testing.T) {
+		checkProofObservationPreview(t, db, observations, user, readOnly, machine, request, call, legacyCall)
+	})
 	raw, err := json.Marshal(struct {
 		Source    slug.Slug                       `json:"source_receipt_id"`
 		Selection model.ProofOperationalSelection `json:"selection"`
@@ -167,6 +172,61 @@ WHERE organization_id=10 AND entity_slug='proof-preview-qa' AND action='create' 
 	require.Contains(t, response, `"isError":true`)
 	require.NotContains(t, response, receipt.Id)
 	count(1)
+}
+
+func checkProofObservationPreview(t *testing.T, db *pgxpool.Pool, observations *proofreceiptsvc.LiveCompiler, user, readOnly, machine string,
+	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
+) {
+	t.Helper()
+	ctx := t.Context()
+	scope := proofreceiptsvc.ObservationScope{Organization: "first", Project: "proof-preview", Environment: "proof-preview-qa"}
+	_, err := observations.SetObservationPolicy(ctx, scope, "member", proofreceiptsvc.ObservationPolicySettings{
+		Enabled: true, TimeoutSeconds: 5, EvidenceTTLSeconds: 300, MaxRequests: 8, MaxRows: 100, MaxBytes: 4096,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM proof_observation_policies WHERE project_environment_id=3760`)
+		require.NoError(t, err)
+	})
+
+	const tool = "preview_proof_observation"
+	const path = "/organizations/first/projects/proof-preview/environments/proof-preview-qa/proof-observation-previews"
+	const body = `{"candidate_slug":"preview-candidate","step_slug":"extract","target":{"connector_type":"postgres","host":"preview-source.example.test","port":5432,"database":"warehouse","schema":"public","table":"orders"}}`
+	const args = `{"path":{"project_slug":"proof-preview","environment_slug":"proof-preview-qa"},"body":` + body + "}"
+	for _, caller := range []mcpFixtureCall{modern, legacy} {
+		requireMCPErrorCode(t, caller(readOnly, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, caller(machine, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+	}
+	request(t, http.MethodPost, path, user, body, http.StatusForbidden)
+
+	native := request(t, http.MethodPost, path, nativeProofPreviewToken, body, http.StatusOK)
+	require.Contains(t, native, `"intent_token":`)
+	for _, caller := range []mcpFixtureCall{modern, legacy} {
+		result := mcpStructuredResult(t, caller(user, tool, args, http.StatusOK))
+		require.NotContains(t, result, "intent_token")
+		require.Contains(t, result, `"operation":"postgres.table_metadata"`)
+		require.Contains(t, result, `"data_source_slug":"preview-source"`)
+		require.Contains(t, result, `"request_digest":"sha256:`)
+	}
+	_, err = db.Exec(ctx, `DELETE FROM authorization_scoped_grants WHERE member_id=19 AND role_id=3763`)
+	require.NoError(t, err)
+	for _, caller := range []mcpFixtureCall{modern, legacy} {
+		requireMCPErrorCode(t, caller(user, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+	}
+	_, err = db.Exec(ctx, `INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+		VALUES (10,19,3763,'resource','queries',3760)`)
+	require.NoError(t, err)
+	_, err = db.Exec(ctx, `DELETE FROM authorization_scoped_grants WHERE member_id=19 AND role_id=3761`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(ctx), `INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+			VALUES (10,19,3761,'organization','organizations',10)`)
+		require.NoError(t, err)
+	})
+	requireMCPErrorCode(t, modern(user, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+	var jobs int
+	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM proof_observation_jobs WHERE project_id=3760`).Scan(&jobs))
+	require.Zero(t, jobs)
 }
 
 func seedOperationalProofInputs(t *testing.T, db *pgxpool.Pool, audit *proofReadAudit) {

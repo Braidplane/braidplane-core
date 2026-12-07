@@ -97,7 +97,7 @@ func (s *LiveCompiler) evaluate(ctx context.Context, candidate model.ProofCandid
 			claims = append(claims, claim)
 			continue
 		}
-		source, err := s.selectedSource(ctx, candidate, pipeline, resolutions, request.Claim.SemanticPath, evidence.Target)
+		source, err := s.selectedSource(ctx, candidate, pipeline, resolutions, request.Claim.SemanticPath, evidence.Target, false)
 		if err != nil || !credentialMatches(source, request, now) || !boundTargetMatches(source, evidence.Target) {
 			return nil, proofevidence.ErrAuthorizationDenied
 		}
@@ -116,7 +116,7 @@ func (s *LiveCompiler) evaluate(ctx context.Context, candidate model.ProofCandid
 	return claims, nil
 }
 
-func (s *LiveCompiler) selectedSource(ctx context.Context, candidate model.ProofCandidateIdentity, pipeline *pipelinespec.Pipeline, resolutions []model.ResolvedPipelineDataSourceRef, claimPath string, target proofevidence.MetadataPlan) (*datasources.DataSource, error) {
+func (s *LiveCompiler) selectedSource(ctx context.Context, candidate model.ProofCandidateIdentity, pipeline *pipelinespec.Pipeline, resolutions []model.ResolvedPipelineDataSourceRef, claimPath string, target proofevidence.MetadataPlan, authorizeSavedQuery bool) (*datasources.DataSource, error) {
 	for _, step := range pipeline.Steps {
 		ref, operationType, operationRef, inline, path := selectedStep(step, target.ConnectorType)
 		if path != claimPath || !observationOperationTypeMatches(target.ConnectorType, operationType) {
@@ -139,6 +139,14 @@ func (s *LiveCompiler) selectedSource(ctx context.Context, candidate model.Proof
 			if operationRef != "" {
 				if len(inline) != 0 {
 					return nil, proofevidence.ErrAuthorizationDenied
+				}
+				if authorizeSavedQuery {
+					if err := authorization.CheckPipelineInputRead(ctx, candidate.OrganizationSlug, authorization.Input{
+						Resource: model.ResourceQueries,
+						Target:   model.AuthorizationTarget{Kind: "queries", Slug: operationRef, DataSourceSlug: source.Slug},
+					}); err != nil {
+						return nil, err
+					}
 				}
 				operation, err := postgres.InRead(ctx, s.base.txm, func(ctx context.Context, db postgres.DBTX) (*queries.Query, error) {
 					saved, _, err := s.operations.FindBySlug(ctx, db, candidate.OrganizationSlug, source.Slug, operationRef)

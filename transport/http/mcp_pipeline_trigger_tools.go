@@ -3,11 +3,14 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
 )
 
 func prepareMCPTriggerRead[Query, Result any](s *server, raw json.RawMessage, kind string, read func(context.Context, relatedReadAccess, slug.Slug, mcpPipelineArgs[struct{}, Query]) (Result, error)) (MCPInvocation, error) {
@@ -44,6 +47,41 @@ func (s *server) prepareMCPGetPipelineTrigger(raw json.RawMessage) (MCPInvocatio
 	return prepareMCPTriggerRead(s, raw, "pipeline_triggers", func(ctx context.Context, access relatedReadAccess, org slug.Slug, args mcpPipelineArgs[struct{}, struct{}]) (api.PipelineTrigger, error) {
 		return s.getPipelineTrigger(ctx, access, org, args.Path.Project, args.Path.Environment, args.Path.Trigger)
 	})
+}
+
+func (s *server) prepareMCPWebhookSecretRotation(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	authority, ok := s.webhookSecretRotationAuthority()
+	if !ok {
+		return MCPInvocation{}, apierror.New(http.StatusServiceUnavailable, "WEBHOOK_ROTATION_REVIEW_UNAVAILABLE", "The first-party rotation review is unavailable")
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourcePipelineTriggers,
+		Target:             model.AuthorizationTarget{Kind: "pipeline_triggers", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: path.Trigger},
+		skipWriteAdmission: true,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			input, err := mcpAuthorizedInput(ctx)
+			if err != nil {
+				return nil, err
+			}
+			trigger, err := s.webhookSecretRotationTarget(ctx, org, path.Project, path.Environment, path.Trigger, func(target model.AuthorizationTarget) error {
+				input.Action, input.Resource, input.Target = model.Execute, model.ResourcePipelines, target
+				_, err := s.authorizeRequest(ctx, input, false)
+				return err
+			})
+			if err != nil {
+				return nil, err
+			}
+			if pipelinetriggersvc.WebhookSecretRotationETag(trigger) == "" {
+				return nil, pipelinetriggersvc.ErrInvalidPipelineTriggerInput.Detail("webhook secret rotation requires a webhook trigger")
+			}
+			return webhookSecretRotationReview(authority, org, path.Project, path.Environment, path.Trigger, trigger.PipelineSlug), nil
+		},
+	}, nil
 }
 
 type mcpTriggerRetryPolicy struct {

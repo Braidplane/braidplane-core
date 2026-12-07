@@ -1244,6 +1244,21 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, trigger, or delivery not found
 
+## `prepare_pipeline_webhook_secret_rotation`
+
+Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.
+
+OpenAPI operation `preparePipelineWebhookSecretRotation` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate`.
+
+REST responses
+
+- `200` Safe rotation review metadata
+- `400` Trigger is not a webhook trigger
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization, project, environment, or trigger not found
+- `503` The installation has no trusted HTTPS browser origin for rotation review
+
 ## `replay_pipeline_webhook_delivery`
 
 Enqueues another attempt when encrypted execution input is still retained and no linked run requires pipeline run replay. Requires pipeline_triggers:update on the selected delivery and pipelines:execute on its recorded deployed pipeline. Delegated users also need change consent, and registered machines need an active grant. Each delegated retry and finalization rechecks the initiating grant, original access credential, and both permissions. Use get_pipeline_webhook_delivery with the returned delivery and trigger identifiers to follow the attempt.
@@ -1369,6 +1384,19 @@ REST responses
 ```json
 {}
 ```
+
+## `propose_pipeline_update`
+
+Saves the requesting member’s draft and queues Git publication for an existing pipeline. Repository reconciliation applies merged changes to the canonical pipeline. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.
+
+OpenAPI operation `updatePipeline` uses `PUT /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}`.
+
+REST responses
+
+- `200` Pipeline update proposal queued
+- `400` Invalid input (validation error, malformed JSON)
+- `403` Forbidden
+- `404` Pipeline not found
 
 ## `publish_pipeline_draft`
 
@@ -2196,6 +2224,20 @@ REST responses
 - `404` Organization or connection not found
 - `default` Request failed
 
+## `list_data_source_provider_repositories`
+
+Requires permission to update the selected data source. GitHub uses saved App bindings. Delegated GitLab discovery uses the attached grant and requires its verified issuer, verified account and current access token. Reconnect an unverified GitLab connection in Core. Renew an expired connection in Core before retrying discovery.
+
+OpenAPI operation `listDataSourceProviderRepositories` uses `GET /organizations/{slug}/data-sources/{ds_slug}/provider-repositories`.
+
+**Not covered:** Expired GitLab credentials need authorized Core renewal before delegated discovery can retry
+
+REST responses
+
+- `200` Provider repositories listed successfully
+- `400` Unsupported data source or unavailable provider authorization
+- `404` Data source not found
+
 ## `list_organization_gitlab_repositories`
 
 Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
@@ -2578,6 +2620,23 @@ REST responses
 - `403` Observation not authorized
 - `404` Observation control or selected resource not found
 - `503` Proof observation control or its audit is unavailable
+
+## `preview_proof_observation`
+
+Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
+
+OpenAPI operation `prepareProofObservation` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-previews`.
+
+**Not covered:** Confirmation of an exact delegated preview needs a first-party review handoff that keeps the intent token out of MCP
+
+REST responses
+
+- `200` Observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized
+- `404` Observation control or selected resource not found
+- `503` Observation budget exhausted
 
 ## `get_proof_observation`
 

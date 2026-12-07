@@ -184,6 +184,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Disconnect the organization's saved GitHub App connection"
 		case "getOrganizationGitLabConnection":
 			operation = "View the organization's saved GitLab connection"
+		case "listDataSourceProviderRepositories":
+			operation = "List repositories available to a data source you can update"
 		case "listOrganizationGitLabRepositories":
 			operation = "List repositories visible to the shared GitLab connection"
 		case "disconnectOrganizationGitLabConnection":
@@ -344,6 +346,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Read your own pipeline draft"
 		case "savePipelineDraft":
 			operation = "Save changes to your own pipeline draft"
+		case OperationUpdatePipeline:
+			operation = "Save changes to your own pipeline draft and queue Git publication"
 		case "deletePipelineDraft":
 			operation = "Discard your own pipeline draft"
 		case "publishPipelineDraft":
@@ -396,6 +400,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View Proof observation limits in a project environment"
 		case "setProofObservationPolicy":
 			operation = "Set Proof observation limits in a project environment"
+		case "prepareProofObservation":
+			operation = "Preview an exact read-only Proof observation without starting it"
 		case "getProofObservation":
 			operation = "View the status of a retained Proof observation"
 		case "cancelProofObservation":
@@ -540,6 +546,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List webhook delivery status for a pipeline trigger"
 		case "getPipelineWebhookDelivery":
 			operation = "View a pipeline webhook delivery and its status"
+		case "preparePipelineWebhookSecretRotation":
+			operation = "Open browser review for webhook secret rotation on an authorized pipeline"
 		case "replayPipelineWebhookDelivery":
 			operation = "Replay a retained pipeline webhook delivery"
 		}

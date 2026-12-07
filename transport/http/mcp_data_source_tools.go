@@ -9,6 +9,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 )
 
 func (s *server) prepareMCPGetSnowflakeOnboarding(raw json.RawMessage) (MCPInvocation, error) {
@@ -127,6 +129,28 @@ func (s *server) prepareMCPUpdateDataSource(raw json.RawMessage) (MCPInvocation,
 				return nil, err
 			}
 			return dataSourceUpdateReceipt{DataSourceSlug: updated.Slug, Name: updated.Name, ReadOnly: updated.ReadOnly}, nil
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPListDataSourceProviderRepositories(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
+		// The REST GET checks update permission to list repositories for repository selection.
+		skipWriteAdmission: true,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "connector.remote_metadata"); err != nil {
+				return nil, err
+			}
+			response, err := s.listDataSourceProviderRepositories(ctx, org, target.Slug)
+			if xerror.Is(err, credentialssvc.ErrProviderNotConfigured) {
+				return nil, connector.ErrConnectorUnavailable
+			}
+			return response, err
 		},
 	}, nil
 }

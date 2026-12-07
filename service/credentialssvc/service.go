@@ -58,6 +58,9 @@ func (s *service) ListProviderRepositories(
 	ctx context.Context,
 	params ListProviderRepositoriesParams,
 ) ([]ProviderRepository, error) {
+	if params.Provider == "gitlab" && authorization.DelegatedSource(ctx) != "" {
+		return s.listGitLabRepositories(ctx, params.Owner)
+	}
 	provider, accessToken, err := s.repositoryProvider(ctx, params.Owner, params.Provider)
 	if err != nil {
 		return nil, err

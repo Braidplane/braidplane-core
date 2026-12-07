@@ -18,7 +18,10 @@ func (s *service) GitLabRepositoryDiscoveryAvailable() bool {
 }
 
 func (s *service) ListOrganizationGitLabRepositories(ctx context.Context, org slug.Slug) ([]ProviderRepository, error) {
-	owner := CredentialOwner{Kind: CredentialOwnerKindOrganizationGitLab, OrgSlug: org}
+	return s.listGitLabRepositories(ctx, CredentialOwner{Kind: CredentialOwnerKindOrganizationGitLab, OrgSlug: org})
+}
+
+func (s *service) listGitLabRepositories(ctx context.Context, owner CredentialOwner) ([]ProviderRepository, error) {
 	provider, available := s.providers["gitlab"].(RepositoryProvider)
 	if !available {
 		return nil, ErrProviderNotConfigured

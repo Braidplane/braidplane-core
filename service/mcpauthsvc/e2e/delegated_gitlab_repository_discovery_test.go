@@ -17,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
+	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	gitlabprovider "github.com/Braidplane/braidplane-core/service/credentialssvc/provider/gitlab"
 	transport "github.com/Braidplane/braidplane-core/transport/http"
@@ -31,7 +32,7 @@ func (p issuerlessGitLabFixture) ExchangeCode(ctx context.Context, params creden
 }
 
 func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials credentialssvc.Service, providers credentialssvc.ProviderRegistry,
-	reader, writer, machine, nativeKey string, request func(*testing.T, string, string, string, string, int) string,
+	admission *observedAdmission, reader, writer, machine, nativeKey string, request func(*testing.T, string, string, string, string, int) string,
 	modern, legacy mcpFixtureCall, server *transport.Server,
 ) {
 	t.Helper()
@@ -41,7 +42,7 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	const access = "synthetic-gitlab-repository-access"
 	const wrongAccess = "synthetic-gitlab-other-account"
 	var pageCalls, accountCalls, accountID, refreshes atomic.Int32
-	var revokeBetweenPages, revokeDuringRefresh, wrongRenewal, oversizedInventory atomic.Bool
+	var revokeBetweenPages, removeSourcePermission, revokeDuringRefresh, wrongRenewal, oversizedInventory atomic.Bool
 	var omitRenewedScopes, widenRenewedScopes, changeRefreshSource atomic.Bool
 	accountID.Store(42)
 	origin := ""
@@ -112,6 +113,13 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 			}
 			if page == 1 {
 				w.Header().Set("X-Next-Page", "2")
+				if removeSourcePermission.Swap(false) {
+					if _, err := db.Exec(r.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=3823 AND member_id=19`); err != nil {
+						t.Errorf("remove source grant: %v", err)
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+				}
 				if revokeBetweenPages.Swap(false) {
 					_, err := db.Exec(r.Context(), `
 						UPDATE mcp_oauth_grants SET revoked_at=clock_timestamp()
@@ -268,6 +276,71 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	require.Equal(t, baseline, pageCalls.Load())
 	providers["gitlab"] = provider
 
+	t.Run("saved source uses exact authority and provider binding", func(t *testing.T) {
+		const sourceTool = "list_data_source_provider_repositories"
+		const sourceArgs = `{"path":{"ds_slug":"gitlab-repo-source"}}`
+		const sourcePath = "/organizations/first/data-sources/gitlab-repo-source/provider-repositories"
+		const gitHubArgs = `{"path":{"ds_slug":"github-repo-source"}}`
+		const gitHubPath = "/organizations/first/data-sources/github-repo-source/provider-repositories"
+		_, err := db.Exec(t.Context(), `
+INSERT INTO data_sources(id,organization_id,credential_id,name,slug,type,is_active,config,organization_gitlab_connection_id)
+SELECT 3823,10,credential_id,'Saved GitLab','gitlab-repo-source','gitlab',true,'{}',id
+FROM organization_gitlab_connections WHERE organization_id=10;
+WITH credential AS (
+    INSERT INTO credentials(organization_id,slug,kind,status,credential_type)
+    VALUES (10,'github-repo-source-static','static_secret','active','git') RETURNING id
+)
+INSERT INTO data_sources(id,organization_id,credential_id,name,slug,type,is_active,config)
+SELECT 3824,10,id,'Saved GitHub','github-repo-source','github',true,'{}' FROM credential;
+WITH installation AS (
+    INSERT INTO github_app_installations(organization_id,installation_id,account_id,account_login,account_type,repository_selection)
+    VALUES (10,3824,3825,'synthetic','Organization','selected') RETURNING id
+)
+INSERT INTO github_app_repositories(organization_id,installation_id,repository_id,full_name,owner_login,name)
+SELECT 10,id,3826,'synthetic/saved-binding','synthetic','saved-binding' FROM installation;`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `
+DELETE FROM authorization_scoped_grants WHERE role_id=3823;
+DELETE FROM roles WHERE id=3823;
+DELETE FROM data_sources WHERE id IN (3823,3824);
+DELETE FROM credentials WHERE organization_id=10 AND slug='github-repo-source-static';
+DELETE FROM github_app_repositories WHERE organization_id=10 AND repository_id=3826;
+DELETE FROM github_app_installations WHERE organization_id=10 AND installation_id=3824;`)
+			require.NoError(t, err)
+		})
+		before := pageCalls.Load()
+		requireMCPErrorCode(t, modern(writer, sourceTool, sourceArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		require.Equal(t, before, pageCalls.Load())
+		_, err = db.Exec(t.Context(), `
+INSERT INTO roles(id,organization_id,name,slug) VALUES (3823,10,'Repository source editor','repository-source-editor');
+INSERT INTO permissions(resource,action) VALUES ('datasources','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions(role_id,permission_id) SELECT 3823,id FROM permissions WHERE resource='datasources' AND action='update';
+INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,3823,'resource','datasources',3823),(10,NULL,15,3823,'resource','datasources',3823),
+       (10,19,NULL,3823,'resource','datasources',3824),(10,NULL,15,3823,'resource','datasources',3824);`)
+		require.NoError(t, err)
+		admission.afterWriteCheck = func(context.Context) error { return admissionsvc.ErrAdmissionDenied }
+		t.Cleanup(func() { admission.afterWriteCheck = nil })
+		requireMCPErrorCode(t, modern(reader, sourceTool, sourceArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		require.JSONEq(t, expected, request(t, http.MethodGet, sourcePath, nativeKey, "", http.StatusOK))
+		require.JSONEq(t, expected, request(t, http.MethodGet, sourcePath, writer, "", http.StatusOK))
+		require.JSONEq(t, expected, mcpStructuredResult(t, modern(writer, sourceTool, sourceArgs, http.StatusOK)))
+		require.JSONEq(t, expected, mcpStructuredResult(t, legacy(machine, sourceTool, sourceArgs, http.StatusOK)))
+		before = pageCalls.Load()
+		gitHub := request(t, http.MethodGet, gitHubPath, nativeKey, "", http.StatusOK)
+		require.Contains(t, gitHub, "synthetic/saved-binding")
+		delete(providers, "gitlab")
+		requireMCPErrorCode(t, modern(writer, sourceTool, sourceArgs, http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+		require.JSONEq(t, gitHub, mcpStructuredResult(t, modern(writer, sourceTool, gitHubArgs, http.StatusOK)))
+		providers["gitlab"] = provider
+		require.Equal(t, before, pageCalls.Load())
+		removeSourcePermission.Store(true)
+		denied := modern(writer, sourceTool, sourceArgs, http.StatusOK)
+		requireMCPErrorCode(t, denied, "AUTH_FORBIDDEN")
+		require.NotContains(t, denied, "Fixture repository")
+		require.Equal(t, before+1, pageCalls.Load())
+	})
 	t.Run("refresh verifies a saved GitLab grant and live delegation", func(t *testing.T) {
 		const refreshTool = "refresh_data_source_provider_grant"
 		const refreshArgs = `{"path":{"ds_slug":"gitlab-refresh-fixture"}}`
@@ -365,6 +438,8 @@ WHERE c.organization_id=10 AND c.slug=$1`, credential).Scan(&status, &code, &pay
 		require.Equal(t, accounts, accountCalls.Load())
 		assertBlocked(fixtureGrant)
 	})
+
+	baseline = pageCalls.Load()
 
 	revokeBetweenPages.Store(true)
 	rejected = modern(reader, tool, "{}", http.StatusOK)

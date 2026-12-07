@@ -14791,6 +14791,11 @@ type ListPipelineScheduleFiresParams struct {
 // ListPipelineScheduleFiresParamsDirection defines parameters for ListPipelineScheduleFires.
 type ListPipelineScheduleFiresParamsDirection string
 
+// RotatePipelineWebhookSecretParams defines parameters for RotatePipelineWebhookSecret.
+type RotatePipelineWebhookSecretParams struct {
+	IfMatch *string `json:"If-Match,omitempty"`
+}
+
 // ListPipelineValidationResultsParams defines parameters for ListPipelineValidationResults.
 type ListPipelineValidationResultsParams struct {
 	Limit        *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
@@ -23564,7 +23569,7 @@ type ClientInterface interface {
 	ListPipelineScheduleFires(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *ListPipelineScheduleFiresParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RotatePipelineWebhookSecret performs a POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate (the `RotatePipelineWebhookSecret` operationId) request.
-	RotatePipelineWebhookSecret(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+	RotatePipelineWebhookSecret(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *RotatePipelineWebhookSecretParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ValidatePipelineWithBody performs a POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation (the `ValidatePipeline` operationId) request,
 	// with any type of body and a specified content type.
@@ -26182,8 +26187,8 @@ func (c *Client) ListPipelineScheduleFires(ctx context.Context, slug SlugParam, 
 }
 
 // RotatePipelineWebhookSecret performs a POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate (the `RotatePipelineWebhookSecret` operationId) request.
-func (c *Client) RotatePipelineWebhookSecret(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRotatePipelineWebhookSecretRequest(c.Server, slug, projectSlug, environmentSlug, pipelineTriggerSlug)
+func (c *Client) RotatePipelineWebhookSecret(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *RotatePipelineWebhookSecretParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotatePipelineWebhookSecretRequest(c.Server, slug, projectSlug, environmentSlug, pipelineTriggerSlug, params)
 	if err != nil {
 		return nil, err
 	}
@@ -36054,7 +36059,7 @@ func NewListPipelineScheduleFiresRequest(server string, slug SlugParam, projectS
 }
 
 // NewRotatePipelineWebhookSecretRequest constructs an http.Request for the RotatePipelineWebhookSecret method
-func NewRotatePipelineWebhookSecretRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam) (*http.Request, error) {
+func NewRotatePipelineWebhookSecretRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *RotatePipelineWebhookSecretParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -36103,6 +36108,21 @@ func NewRotatePipelineWebhookSecretRequest(server string, slug SlugParam, projec
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -41635,7 +41655,7 @@ type ClientWithResponsesInterface interface {
 	// RotatePipelineWebhookSecretWithResponse performs a POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate (the `RotatePipelineWebhookSecret` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	RotatePipelineWebhookSecretWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*RotatePipelineWebhookSecretResponse, error)
+	RotatePipelineWebhookSecretWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *RotatePipelineWebhookSecretParams, reqEditors ...RequestEditorFn) (*RotatePipelineWebhookSecretResponse, error)
 
 	// ValidatePipelineWithBodyWithResponse performs a POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation (the `ValidatePipeline` operationId) request,
 	// with any type of body and a specified content type.
@@ -50181,6 +50201,8 @@ type RotatePipelineWebhookSecretResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON412 the response for an HTTP 412 `application/json` response
+	JSON412 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -50206,6 +50228,11 @@ func (r RotatePipelineWebhookSecretResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r RotatePipelineWebhookSecretResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON412 returns the response for an HTTP 412 `application/json` response
+func (r RotatePipelineWebhookSecretResponse) GetJSON412() *ErrorResponse {
+	return r.JSON412
 }
 
 // GetBody returns the raw response body bytes
@@ -56687,8 +56714,8 @@ func (c *ClientWithResponses) ListPipelineScheduleFiresWithResponse(ctx context.
 // RotatePipelineWebhookSecretWithResponse performs a POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate (the `RotatePipelineWebhookSecret` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) RotatePipelineWebhookSecretWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, reqEditors ...RequestEditorFn) (*RotatePipelineWebhookSecretResponse, error) {
-	rsp, err := c.RotatePipelineWebhookSecret(ctx, slug, projectSlug, environmentSlug, pipelineTriggerSlug, reqEditors...)
+func (c *ClientWithResponses) RotatePipelineWebhookSecretWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params *RotatePipelineWebhookSecretParams, reqEditors ...RequestEditorFn) (*RotatePipelineWebhookSecretResponse, error) {
+	rsp, err := c.RotatePipelineWebhookSecret(ctx, slug, projectSlug, environmentSlug, pipelineTriggerSlug, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -64008,6 +64035,13 @@ func ParseRotatePipelineWebhookSecretResponse(rsp *http.Response) (*RotatePipeli
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
 
 	}
 

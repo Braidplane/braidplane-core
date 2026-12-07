@@ -21,6 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/proofevidence"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/proofevidencesvc"
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 	"github.com/gofiber/fiber/v3"
@@ -132,6 +133,10 @@ func (s *server) PrepareProofObservation(c fiber.Ctx, org api.SlugParam, project
 	if err != nil {
 		return err
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		s.recordObservationAccessRejection(c, scope, model.Execute, model.ResourcePipelines)
+		return apierror.Forbidden(model.ResourcePipelines.String(), model.Execute.String())
+	}
 	if err := s.canObservationResource(c, scope, model.Read, model.ResourcePipelines); err != nil {
 		return err
 	}
@@ -142,25 +147,38 @@ func (s *server) PrepareProofObservation(c fiber.Ctx, org api.SlugParam, project
 	if c.Bind().Body(&body) != nil {
 		return apierror.InvalidRequestBody()
 	}
-	candidate, err := slug.New(body.CandidateSlug)
-	if err != nil {
-		return apierror.ValidationFailed("invalid Proof candidate slug")
-	}
-	step, err := slug.New(body.StepSlug)
-	if err != nil {
-		return apierror.ValidationFailed("invalid Proof step slug")
-	}
-	target, err := proofObservationTargetPlan(body.Target)
+	preview, err := s.prepareProofObservation(c.Context(), scope, actor, body)
 	if err != nil {
 		return err
 	}
-	preview, err := s.proofObservationService.PrepareObservation(c.Context(), scope, actor, candidate, step, target)
-	if err != nil {
-		return mapProofObservationError(err)
-	}
 	c.Set("Cache-Control", "no-store")
+	return c.JSON(preview)
+}
+
+type proofObservationPreview struct {
+	api.ProofObservationPreviewMetadata
+	IntentToken string `json:"intent_token"`
+}
+
+func (s *server) prepareProofObservation(ctx context.Context, scope proofreceiptsvc.ObservationScope, actor slug.Slug, body api.ProofObservationPreviewInput) (proofObservationPreview, error) {
+	candidate, err := slug.New(body.CandidateSlug)
+	if err != nil {
+		return proofObservationPreview{}, apierror.ValidationFailed("invalid Proof candidate slug")
+	}
+	step, err := slug.New(body.StepSlug)
+	if err != nil {
+		return proofObservationPreview{}, apierror.ValidationFailed("invalid Proof step slug")
+	}
+	target, err := proofObservationTargetPlan(body.Target)
+	if err != nil {
+		return proofObservationPreview{}, err
+	}
+	preview, err := s.proofObservationService.PrepareObservation(ctx, scope, actor, candidate, step, target)
+	if err != nil {
+		return proofObservationPreview{}, mapProofObservationErrorContext(ctx, err)
+	}
 	r := preview.Request
-	return c.JSON(api.ProofObservationPreview{IntentToken: preview.IntentToken, RequestDigest: preview.RequestDigest, Candidate: toAPIProofCandidateIdentity(r.Candidate), Claim: api.ProofClaimIdentity{Family: api.ProofClaimFamily(r.Claim.Family.String()), PipelineVersionHash: r.Claim.PipelineVersionHash, SemanticPath: r.Claim.SemanticPath}, Operation: api.ProofObservationPreviewOperation(r.Operation), MetadataExpiresAt: r.MetadataRetainUntil, RateWindowSeconds: int(r.Limits.RateWindow / time.Second), Target: body.Target, DataSourceSlug: r.DataSourceSlug.String(), CredentialVersion: r.CredentialVersion, PolicyVersion: r.PolicyVersion, ExpiresAt: preview.ExpiresAt, EvidenceExpiresAt: r.EvidenceRetainUntil, TimeoutSeconds: int(r.Limits.Timeout / time.Second), MaxRows: r.Limits.MaxRows, MaxBytes: r.Limits.MaxBytes, MaxRequests: r.Limits.MaxRequests})
+	return proofObservationPreview{IntentToken: preview.IntentToken, ProofObservationPreviewMetadata: api.ProofObservationPreviewMetadata{RequestDigest: preview.RequestDigest, Candidate: toAPIProofCandidateIdentity(r.Candidate), Claim: api.ProofClaimIdentity{Family: api.ProofClaimFamily(r.Claim.Family.String()), PipelineVersionHash: r.Claim.PipelineVersionHash, SemanticPath: r.Claim.SemanticPath}, Operation: api.ProofObservationPreviewOperation(r.Operation), MetadataExpiresAt: r.MetadataRetainUntil, RateWindowSeconds: int(r.Limits.RateWindow / time.Second), Target: body.Target, DataSourceSlug: r.DataSourceSlug.String(), CredentialVersion: r.CredentialVersion, PolicyVersion: r.PolicyVersion, ExpiresAt: preview.ExpiresAt, EvidenceExpiresAt: r.EvidenceRetainUntil, TimeoutSeconds: int(r.Limits.Timeout / time.Second), MaxRows: r.Limits.MaxRows, MaxBytes: r.Limits.MaxBytes, MaxRequests: r.Limits.MaxRequests}}, nil
 }
 
 func proofObservationTargetPlan(target api.ProofObservationTarget) (proofevidence.MetadataPlan, error) {

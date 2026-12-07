@@ -326,6 +326,9 @@ func (s *service) ListProviderRepositories(
 		return nil, ErrInvalidDataSourceType.Detail("provider repository selection requires a GitHub or GitLab data source")
 	}
 	if ds.Type == model.DataSourceTypeGithub {
+		if s.githubApps == nil && authorization.DelegatedSource(ctx) != "" {
+			return nil, connector.ErrConnectorUnavailable
+		}
 		connection, err := s.githubAppConnection(ctx, orgSlug)
 		if err != nil {
 			return nil, err

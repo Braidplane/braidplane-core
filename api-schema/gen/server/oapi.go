@@ -17605,6 +17605,17 @@ type PipelineWebhookSecretIssuance struct {
 	Value      string `json:"value"`
 }
 
+// PipelineWebhookSecretRotationReview defines model for PipelineWebhookSecretRotationReview.
+type PipelineWebhookSecretRotationReview struct {
+	// PipelineSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	PipelineSlug Slug `json:"pipeline_slug"`
+
+	// ReviewUrl First-party browser URL that requires its own signed-in session.
+	ReviewUrl string `json:"review_url"`
+}
+
 // PipelineWebhookVerificationStrategy defines model for PipelineWebhookVerificationStrategy.
 type PipelineWebhookVerificationStrategy string
 
@@ -18103,7 +18114,7 @@ type ProofObservationPolicyInput struct {
 	TimeoutSeconds     int   `json:"timeout_seconds"`
 }
 
-// ProofObservationPreview Review the exact candidate, target, credential version and limits before confirming. Preparation performs no provider call and reserves no job. The opaque token expires within one minute, is bound to this user, and must not be logged or retained.
+// ProofObservationPreview The opaque confirmation token expires within one minute, is bound to this user, and must not be logged or retained.
 type ProofObservationPreview struct {
 	// Candidate Exact tenant, target, Git candidate, compiled pipeline, binding, capability, compiler, and policy identity.
 	Candidate ProofCandidateIdentity `json:"candidate"`
@@ -18133,9 +18144,6 @@ type ProofObservationPreview struct {
 	TimeoutSeconds int                    `json:"timeout_seconds"`
 }
 
-// ProofObservationPreviewOperation defines model for ProofObservationPreview.Operation.
-type ProofObservationPreviewOperation string
-
 // ProofObservationPreviewInput defines model for ProofObservationPreviewInput.
 type ProofObservationPreviewInput struct {
 	// CandidateSlug URL-friendly identifier
@@ -18151,6 +18159,38 @@ type ProofObservationPreviewInput struct {
 	// Target Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.
 	Target ProofObservationTarget `json:"target"`
 }
+
+// ProofObservationPreviewMetadata The exact candidate, target, credential version and limits. Preparation performs no provider call and reserves no job.
+type ProofObservationPreviewMetadata struct {
+	// Candidate Exact tenant, target, Git candidate, compiled pipeline, binding, capability, compiler, and policy identity.
+	Candidate ProofCandidateIdentity `json:"candidate"`
+
+	// Claim Stable family and canonical semantic path within one immutable pipeline version.
+	Claim             ProofClaimIdentity `json:"claim"`
+	CredentialVersion string             `json:"credential_version"`
+
+	// DataSourceSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	DataSourceSlug    Slug                             `json:"data_source_slug"`
+	EvidenceExpiresAt time.Time                        `json:"evidence_expires_at"`
+	ExpiresAt         time.Time                        `json:"expires_at"`
+	MaxBytes          int64                            `json:"max_bytes"`
+	MaxRequests       int64                            `json:"max_requests"`
+	MaxRows           int64                            `json:"max_rows"`
+	MetadataExpiresAt time.Time                        `json:"metadata_expires_at"`
+	Operation         ProofObservationPreviewOperation `json:"operation"`
+	PolicyVersion     string                           `json:"policy_version"`
+	RateWindowSeconds int                              `json:"rate_window_seconds"`
+	RequestDigest     string                           `json:"request_digest"`
+
+	// Target Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.
+	Target         ProofObservationTarget `json:"target"`
+	TimeoutSeconds int                    `json:"timeout_seconds"`
+}
+
+// ProofObservationPreviewOperation defines model for ProofObservationPreviewOperation.
+type ProofObservationPreviewOperation string
 
 // ProofObservationTarget Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.
 type ProofObservationTarget struct {
@@ -21715,6 +21755,12 @@ type ListPipelineScheduleFiresParams struct {
 
 // ListPipelineScheduleFiresParamsDirection defines parameters for ListPipelineScheduleFires.
 type ListPipelineScheduleFiresParamsDirection string
+
+// RotatePipelineWebhookSecretParams defines parameters for RotatePipelineWebhookSecret.
+type RotatePipelineWebhookSecretParams struct {
+	// IfMatch A single strong ETag returned by the rotation review, if the caller reviewed the rotation first.
+	IfMatch *string `json:"If-Match,omitempty"`
+}
 
 // ListPipelineValidationResultsParams defines parameters for ListPipelineValidationResults.
 type ListPipelineValidationResultsParams struct {
@@ -30928,9 +30974,12 @@ type ServerInterface interface {
 	// ListPipelineScheduleFires List pipeline schedule fires
 	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/fires)
 	ListPipelineScheduleFires(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params ListPipelineScheduleFiresParams) error
+	// PreparePipelineWebhookSecretRotation Prepare pipeline webhook secret rotation
+	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate)
+	PreparePipelineWebhookSecretRotation(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam) error
 	// RotatePipelineWebhookSecret Rotate pipeline webhook verification secret
 	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate)
-	RotatePipelineWebhookSecret(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam) error
+	RotatePipelineWebhookSecret(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params RotatePipelineWebhookSecretParams) error
 	// ValidatePipeline Validate a pipeline spec
 	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-validation)
 	ValidatePipeline(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam) error
@@ -39019,6 +39068,59 @@ func (siw *ServerInterfaceWrapper) ListPipelineScheduleFires(c fiber.Ctx) error 
 	return handler(c)
 }
 
+// PreparePipelineWebhookSecretRotation operation middleware
+func (siw *ServerInterfaceWrapper) PreparePipelineWebhookSecretRotation(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "project_slug" -------------
+	var projectSlug ProjectSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_slug", c.Params("project_slug"), &projectSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter project_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "environment_slug" -------------
+	var environmentSlug EnvironmentSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment_slug", c.Params("environment_slug"), &environmentSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter environment_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "pipeline_trigger_slug" -------------
+	var pipelineTriggerSlug PipelineTriggerSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pipeline_trigger_slug", c.Params("pipeline_trigger_slug"), &pipelineTriggerSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter pipeline_trigger_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PreparePipelineWebhookSecretRotation(c, slug, projectSlug, environmentSlug, pipelineTriggerSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // RotatePipelineWebhookSecret operation middleware
 func (siw *ServerInterfaceWrapper) RotatePipelineWebhookSecret(c fiber.Ctx) error {
 
@@ -39057,8 +39159,30 @@ func (siw *ServerInterfaceWrapper) RotatePipelineWebhookSecret(c fiber.Ctx) erro
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter pipeline_trigger_slug: %w", err).Error())
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RotatePipelineWebhookSecretParams
+
+	headers := c.GetReqHeaders()
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch string
+		n := len(valueList)
+		if n != 1 {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("Too many values for ParamName If-Match, 1 is required, but %d found", n))
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter If-Match: %w", err).Error())
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
 	handler := func(c fiber.Ctx) error {
-		return siw.Handler.RotatePipelineWebhookSecret(c, slug, projectSlug, environmentSlug, pipelineTriggerSlug)
+		return siw.Handler.RotatePipelineWebhookSecret(c, slug, projectSlug, environmentSlug, pipelineTriggerSlug, params)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -44059,6 +44183,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/pipeline-triggers/:pipeline_trigger_slug/deliveries/:delivery_id/replay", wrapper.ReplayPipelineWebhookDelivery)
 
 	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/pipeline-triggers/:pipeline_trigger_slug/fires", wrapper.ListPipelineScheduleFires)
+
+	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/pipeline-triggers/:pipeline_trigger_slug/webhook-secret/rotate", wrapper.PreparePipelineWebhookSecretRotation)
 
 	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/pipeline-triggers/:pipeline_trigger_slug/webhook-secret/rotate", wrapper.RotatePipelineWebhookSecret)
 
@@ -51902,11 +52028,87 @@ func (response ListPipelineScheduleFires404JSONResponse) VisitListPipelineSchedu
 	return ctx.JSON(&response)
 }
 
+type PreparePipelineWebhookSecretRotationRequestObject struct {
+	Slug                SlugParam                `json:"slug"`
+	ProjectSlug         ProjectSlugParam         `json:"project_slug"`
+	EnvironmentSlug     EnvironmentSlugParam     `json:"environment_slug"`
+	PipelineTriggerSlug PipelineTriggerSlugParam `json:"pipeline_trigger_slug"`
+}
+
+type PreparePipelineWebhookSecretRotationResponseObject interface {
+	VisitPreparePipelineWebhookSecretRotationResponse(ctx fiber.Ctx) error
+}
+
+type PreparePipelineWebhookSecretRotation200ResponseHeaders struct {
+	ETag *string
+}
+
+type PreparePipelineWebhookSecretRotation200JSONResponse struct {
+	Body    PipelineWebhookSecretRotationReview
+	Headers PreparePipelineWebhookSecretRotation200ResponseHeaders
+}
+
+func (response PreparePipelineWebhookSecretRotation200JSONResponse) VisitPreparePipelineWebhookSecretRotationResponse(ctx fiber.Ctx) error {
+	if response.Headers.ETag != nil {
+		ctx.Response().Header.Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response.Body)
+}
+
+type PreparePipelineWebhookSecretRotation400JSONResponse ErrorResponse
+
+func (response PreparePipelineWebhookSecretRotation400JSONResponse) VisitPreparePipelineWebhookSecretRotationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type PreparePipelineWebhookSecretRotation401JSONResponse ErrorResponse
+
+func (response PreparePipelineWebhookSecretRotation401JSONResponse) VisitPreparePipelineWebhookSecretRotationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type PreparePipelineWebhookSecretRotation403JSONResponse ErrorResponse
+
+func (response PreparePipelineWebhookSecretRotation403JSONResponse) VisitPreparePipelineWebhookSecretRotationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type PreparePipelineWebhookSecretRotation404JSONResponse ErrorResponse
+
+func (response PreparePipelineWebhookSecretRotation404JSONResponse) VisitPreparePipelineWebhookSecretRotationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type PreparePipelineWebhookSecretRotation503JSONResponse ErrorResponse
+
+func (response PreparePipelineWebhookSecretRotation503JSONResponse) VisitPreparePipelineWebhookSecretRotationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
 type RotatePipelineWebhookSecretRequestObject struct {
 	Slug                SlugParam                `json:"slug"`
 	ProjectSlug         ProjectSlugParam         `json:"project_slug"`
 	EnvironmentSlug     EnvironmentSlugParam     `json:"environment_slug"`
 	PipelineTriggerSlug PipelineTriggerSlugParam `json:"pipeline_trigger_slug"`
+	Params              RotatePipelineWebhookSecretParams
 }
 
 type RotatePipelineWebhookSecretResponseObject interface {
@@ -51954,6 +52156,15 @@ type RotatePipelineWebhookSecret404JSONResponse ErrorResponse
 func (response RotatePipelineWebhookSecret404JSONResponse) VisitRotatePipelineWebhookSecretResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type RotatePipelineWebhookSecret412JSONResponse ErrorResponse
+
+func (response RotatePipelineWebhookSecret412JSONResponse) VisitRotatePipelineWebhookSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(412)
 
 	return ctx.JSON(&response)
 }
@@ -57313,6 +57524,9 @@ type StrictServerInterface interface {
 	// ListPipelineScheduleFires List pipeline schedule fires
 	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/fires)
 	ListPipelineScheduleFires(ctx context.Context, request ListPipelineScheduleFiresRequestObject) (ListPipelineScheduleFiresResponseObject, error)
+	// PreparePipelineWebhookSecretRotation Prepare pipeline webhook secret rotation
+	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate)
+	PreparePipelineWebhookSecretRotation(ctx context.Context, request PreparePipelineWebhookSecretRotationRequestObject) (PreparePipelineWebhookSecretRotationResponseObject, error)
 	// RotatePipelineWebhookSecret Rotate pipeline webhook verification secret
 	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate)
 	RotatePipelineWebhookSecret(ctx context.Context, request RotatePipelineWebhookSecretRequestObject) (RotatePipelineWebhookSecretResponseObject, error)
@@ -62984,14 +63198,45 @@ func (sh *strictHandler) ListPipelineScheduleFires(ctx fiber.Ctx, slug SlugParam
 	return nil
 }
 
+// PreparePipelineWebhookSecretRotation operation middleware
+func (sh *strictHandler) PreparePipelineWebhookSecretRotation(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam) error {
+	var request PreparePipelineWebhookSecretRotationRequestObject
+
+	request.Slug = slug
+	request.ProjectSlug = projectSlug
+	request.EnvironmentSlug = environmentSlug
+	request.PipelineTriggerSlug = pipelineTriggerSlug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PreparePipelineWebhookSecretRotation(ctx.Context(), request.(PreparePipelineWebhookSecretRotationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreparePipelineWebhookSecretRotation")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PreparePipelineWebhookSecretRotationResponseObject); ok {
+		if err := validResponse.VisitPreparePipelineWebhookSecretRotationResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
 // RotatePipelineWebhookSecret operation middleware
-func (sh *strictHandler) RotatePipelineWebhookSecret(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam) error {
+func (sh *strictHandler) RotatePipelineWebhookSecret(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, params RotatePipelineWebhookSecretParams) error {
 	var request RotatePipelineWebhookSecretRequestObject
 
 	request.Slug = slug
 	request.ProjectSlug = projectSlug
 	request.EnvironmentSlug = environmentSlug
 	request.PipelineTriggerSlug = pipelineTriggerSlug
+	request.Params = params
 
 	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
 		return sh.ssi.RotatePipelineWebhookSecret(ctx.Context(), request.(RotatePipelineWebhookSecretRequestObject))

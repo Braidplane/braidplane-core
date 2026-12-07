@@ -399,6 +399,10 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
 	api.RegisterHandlersWithOptions(app, server, api.FiberServerOptions{
 		HandlerMiddlewares: []api.HandlerMiddlewareFunc{transport.RequireMappedOperation, func(c fiber.Ctx, next fiber.Handler) error {
+			if c.Get(fiber.HeaderAuthorization) == "Bearer "+nativeProofPreviewToken {
+				reqctx.SetUserPrincipal(c, reqctx.UserPrincipal{Slug: "member", Source: reqctx.UserPrincipalSourcePersonalAccessToken})
+				return next(c)
+			}
 			if c.Get(fiber.HeaderAuthorization) == "Bearer "+nativeKey {
 				reqctx.SetAPIKeyPrincipal(c, reqctx.APIKeyPrincipal{Slug: "worker", OrgSlug: "first", Role: "visitor"})
 				return next(c)
@@ -1281,7 +1285,7 @@ AND (entity_slug,actor_type,actor_slug) IN (
 	t.Run("GitLab repository discovery checks its issuer account and live delegation", func(t *testing.T) {
 		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
-		checkGitLabRepositoryDiscovery(t, db, sourceStack.Credentials, providerFixtures, reader, writer, machineToken, nativeKey, request,
+		checkGitLabRepositoryDiscovery(t, db, sourceStack.Credentials, providerFixtures, admission, reader, writer, machineToken, nativeKey, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"), server)
 	})
 	t.Run("GitLab disconnect rechecks authority before provider revocation", func(t *testing.T) {
@@ -1335,7 +1339,7 @@ AND (entity_slug,actor_type,actor_slug) IN (
 	})
 	t.Run("operational Proof compilation authorizes retained evidence and saved inputs", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
-		checkOperationalProofReceipt(t, db, bindingService, observationAudit, retentionLocks, userToken, readOnly, machineToken, request,
+		checkOperationalProofReceipt(t, db, bindingService, proofObservationService, observationAudit, retentionLocks, userToken, readOnly, machineToken, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("Proof receipts require live authority on the recorded repository source", func(t *testing.T) {
@@ -3005,7 +3009,7 @@ DELETE FROM roles WHERE id BETWEEN 8201 AND 8204;
 	})
 	t.Run("queued webhook replay", func(t *testing.T) {
 		scheduler := pipelineschedulesvc.New(txm, pipelinetriggers.NewRepository(), pipelineService, scheduleJobs, nil)
-		checkQueuedWebhookReplay(t, db, webhookService, webhookExecutor, webhookCipher, scheduler, dataSources, sourceStack, request, issueUserToken, machineToken, &executePipelineQuery, &queuedConnectorExecutor, server, tokens)
+		checkQueuedWebhookReplay(t, db, webhookService, webhookExecutor, webhookCipher, scheduler, dataSources, sourceStack, request, issueUserToken, machineToken, &executePipelineQuery, &queuedConnectorExecutor, server, tokens, admission)
 	})
 	t.Run("isolated pipeline sinks", func(t *testing.T) {
 		checkIsolatedPipelineSinks(t, db, pipelineService, sourceStack, dataSources, providerFixtures, request, issueUserToken, &queuedConnectorExecutor, &executePipelineQuery)
