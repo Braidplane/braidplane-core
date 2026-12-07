@@ -2993,7 +2993,7 @@ REST responses
 
 ## `confirm_pipeline_deployment`
 
-Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. The MCP tool confirms a flat deployment with existing bindings. Use preview_deployment_targets and pass its digest and revision. This operation does not run the pipeline.
+Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, confirm a flat deployment with existing bindings and require the digest and matching revision from deployment preview. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 
 
 OpenAPI operation `deployPipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy`.

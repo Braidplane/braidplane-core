@@ -32329,7 +32329,7 @@ type ClientInterface interface {
 
 	// DeployPipelineWithBody Deploy pipeline version
 	//
-	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. The MCP tool confirms a flat deployment with existing bindings. Use preview_deployment_targets and pass its digest and revision. This operation does not run the pipeline.
+	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, confirm a flat deployment with existing bindings and require the digest and matching revision from deployment preview. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32338,7 +32338,7 @@ type ClientInterface interface {
 
 	// DeployPipeline Deploy pipeline version
 	//
-	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. The MCP tool confirms a flat deployment with existing bindings. Use preview_deployment_targets and pass its digest and revision. This operation does not run the pipeline.
+	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, confirm a flat deployment with existing bindings and require the digest and matching revision from deployment preview. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -37482,7 +37482,7 @@ func (c *Client) BootstrapPipelineCheckpoints(ctx context.Context, slug SlugPara
 
 // DeployPipelineWithBody Deploy pipeline version
 //
-// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. The MCP tool confirms a flat deployment with existing bindings. Use preview_deployment_targets and pass its digest and revision. This operation does not run the pipeline.
+// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, confirm a flat deployment with existing bindings and require the digest and matching revision from deployment preview. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37501,7 +37501,7 @@ func (c *Client) DeployPipelineWithBody(ctx context.Context, slug SlugParam, pro
 
 // DeployPipeline Deploy pipeline version
 //
-// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. The MCP tool confirms a flat deployment with existing bindings. Use preview_deployment_targets and pass its digest and revision. This operation does not run the pipeline.
+// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, confirm a flat deployment with existing bindings and require the digest and matching revision from deployment preview. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58139,7 +58139,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeployPipelineWithBodyWithResponse Deploy pipeline version
 	//
-	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. The MCP tool confirms a flat deployment with existing bindings. Use preview_deployment_targets and pass its digest and revision. This operation does not run the pipeline.
+	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, confirm a flat deployment with existing bindings and require the digest and matching revision from deployment preview. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58148,7 +58148,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeployPipelineWithResponse Deploy pipeline version
 	//
-	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. The MCP tool confirms a flat deployment with existing bindings. Use preview_deployment_targets and pass its digest and revision. This operation does not run the pipeline.
+	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, confirm a flat deployment with existing bindings and require the digest and matching revision from deployment preview. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -78730,7 +78730,7 @@ func (c *ClientWithResponses) BootstrapPipelineCheckpointsWithResponse(ctx conte
 
 // DeployPipelineWithBodyWithResponse Deploy pipeline version
 //
-// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. The MCP tool confirms a flat deployment with existing bindings. Use preview_deployment_targets and pass its digest and revision. This operation does not run the pipeline.
+// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, confirm a flat deployment with existing bindings and require the digest and matching revision from deployment preview. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78745,7 +78745,7 @@ func (c *ClientWithResponses) DeployPipelineWithBodyWithResponse(ctx context.Con
 
 // DeployPipelineWithResponse Deploy pipeline version
 //
-// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. The MCP tool confirms a flat deployment with existing bindings. Use preview_deployment_targets and pass its digest and revision. This operation does not run the pipeline.
+// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, confirm a flat deployment with existing bindings and require the digest and matching revision from deployment preview. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
