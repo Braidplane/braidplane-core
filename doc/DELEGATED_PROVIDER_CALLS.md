@@ -154,6 +154,16 @@ that a PASV reply cannot choose another host and that saved writes are denied.
 `TestGuardedFTPSRevocationStopsEncryptedLogin` uses a verified synthetic
 certificate to check refusal before password transmission over FTPS.
 
+## Shared GitLab connection disconnect
+
+Core revokes the exact stored organization credential, disables its attached
+sources, and writes the credential lifecycle audit in one transaction. A
+delegated user needs change consent and organization-wide update permission.
+Before sending the best-effort GitLab revocation, Core rechecks the caller's
+authority and that the same revoked credential revision is still selected.
+Local revocation remains committed if the provider call is refused or fails.
+Delegated results return saved metadata with provider diagnostics omitted.
+
 ## Alert destination tests
 
 Each test job binds its saved destination and recipient to the original

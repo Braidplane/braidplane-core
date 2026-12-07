@@ -38,12 +38,16 @@ func (s *server) readOrganizationGitLabConnection(ctx context.Context, org slug.
 	if err != nil {
 		return nil, err
 	}
-	if authorization.DelegatedSource(ctx) != "" {
-		connection.Credential.OAuth.FailureCode = ""
-		connection.Credential.OAuth.FailureMessage = ""
-	}
-	result := credentialMetadataToHTTP(connection.Credential)
+	result := organizationGitLabMetadataToHTTP(ctx, connection.Credential)
 	return &result, nil
+}
+
+func organizationGitLabMetadataToHTTP(ctx context.Context, metadata credentialssvc.CredentialMetadata) api.CredentialMetadata {
+	if authorization.DelegatedSource(ctx) != "" {
+		metadata.OAuth.FailureCode = ""
+		metadata.OAuth.FailureMessage = ""
+	}
+	return credentialMetadataToHTTP(metadata)
 }
 
 func (s *server) StartOrganizationGitLabAuthorization(c fiber.Ctx, orgParam api.SlugParam) error {
@@ -81,11 +85,19 @@ func (s *server) DisconnectOrganizationGitLabConnection(c fiber.Ctx, orgParam ap
 	if err := chargeAuthorizedOrganizationAbuseControl(c, org.String(), "credential.mutation", true); err != nil {
 		return err
 	}
-	metadata, err := s.credentialsService.Revoke(c.Context(), credentialssvc.RevokeParams{Owner: organizationGitLabOwner(org), Actor: s.eventActor(c)})
+	metadata, err := s.disconnectOrganizationGitLabConnection(c.Context(), org, s.eventActor(c))
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(credentialMetadataToHTTP(metadata))
+	return c.JSON(metadata)
+}
+
+func (s *server) disconnectOrganizationGitLabConnection(ctx context.Context, org slug.Slug, actor model.EventActor) (api.CredentialMetadata, error) {
+	metadata, err := s.credentialsService.Revoke(ctx, credentialssvc.RevokeParams{Owner: organizationGitLabOwner(org), Actor: actor})
+	if err != nil {
+		return api.CredentialMetadata{}, err
+	}
+	return organizationGitLabMetadataToHTTP(ctx, metadata), nil
 }
 
 func (s *server) ListOrganizationGitLabRepositories(c fiber.Ctx, orgParam api.SlugParam) error {
