@@ -116,6 +116,7 @@ VALUES (10,19,NULL,3681,'organization','organizations',10),(10,NULL,15,3681,'org
 	}
 	request(t, http.MethodDelete, path, writer, "", http.StatusNoContent)
 	state(true, false)
+	request(t, http.MethodDelete, path, writer, "", http.StatusNotFound)
 	var userEvents, allEvents int
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE actor_type='user' AND actor_slug='member'), count(*)
 FROM events WHERE organization_id=10 AND entity_slug='first' AND event_class='security_audit' AND metadata->>'change'='disconnected'`).Scan(&userEvents, &allEvents))

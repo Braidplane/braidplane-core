@@ -1483,9 +1483,11 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Disconnect the managed GitHub App installation
-      description: Requires organization update access from a signed-in user or an approved delegated user. Removes the organization’s saved connection in Braidplane without contacting GitHub.
+      description: Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
       tags: [organizations]
       operationId: disconnectOrganizationGitHubAppConnection
+      security:
+        - SessionAuth: []
       parameters:
         - $ref: '#/components/parameters/SlugParam'
       responses:
@@ -1504,7 +1506,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
-          description: Organization not found
+          description: Organization or active GitHub App connection not found
           content:
             application/json:
               schema:

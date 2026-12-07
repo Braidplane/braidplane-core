@@ -1840,7 +1840,7 @@ REST responses
 
 ## `disconnect_organization_github_app_connection`
 
-Requires organization update access from a signed-in user or an approved delegated user. Removes the organization’s saved connection in Braidplane without contacting GitHub.
+Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
 
 OpenAPI operation `disconnectOrganizationGitHubAppConnection` uses `DELETE /organizations/{slug}/github-app-connection`.
 
@@ -1849,7 +1849,7 @@ REST responses
 - `204` Connection revoked in Braidplane
 - `401` Authentication required
 - `403` Forbidden
-- `404` Organization not found
+- `404` Organization or active GitHub App connection not found
 
 **MCP structured result**
 
