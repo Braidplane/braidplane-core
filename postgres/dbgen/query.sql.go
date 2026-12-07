@@ -1562,15 +1562,16 @@ func (q *Queries) BindDelegatedSavedQuery(ctx context.Context, arg BindDelegated
 }
 
 const bindDelegatedSchema = `-- name: BindDelegatedSchema :execrows
-INSERT INTO execution_schema_targets (request_id, job_id, credential_updated_at, github_token_expires_at)
-SELECT req.id, q.job_id, c.updated_at, $1::timestamptz
+INSERT INTO execution_schema_targets (request_id, job_id, standing_job_id, credential_updated_at, github_token_expires_at)
+SELECT req.id, q.job_id, standing.job_id, c.updated_at, $1::timestamptz
 FROM execution_requests req
 JOIN data_sources ds ON ds.id = req.scope_data_source_id AND ds.organization_id = req.organization_id
 JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = req.organization_id
 LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = c.id
-JOIN queued_delegated_authorizations q ON q.job_id = $2::bigint
-JOIN river_job job ON job.id = q.job_id
-WHERE req.id = $3::uuid AND req.state = 'pending'
+JOIN river_job job ON job.id = $2::bigint
+LEFT JOIN queued_delegated_authorizations q ON q.job_id = job.id AND NOT $3::boolean
+LEFT JOIN owned_standing_preflight_schema_jobs standing ON standing.job_id = job.id AND $3::boolean
+WHERE req.id = $4::uuid AND req.state = 'pending'
     AND ((req.kind = 'delegated_schema_introspection' AND ds.type IN ('http', 'postgres'))
         OR (req.kind = 'delegated_mysql_schema_introspection' AND ds.type = 'mysql'
             AND job.args #>> '{provider,mysql}' = 'true')
@@ -1629,16 +1630,17 @@ WHERE req.id = $3::uuid AND req.state = 'pending'
                     AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = job.args #>> '{provider,bigquery_account_id}'
                     AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
                     AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
-    AND q.organization_id = req.organization_id::text AND q.target_id = 'datasources:' || ds.id::text
-    AND job.kind = 'data_source_schema_import' AND job.queue = 'data_source_schema_import_delegated_v2'
-    AND q.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
+    AND (standing.organization_id = req.organization_id AND standing.data_source_id = ds.id
+        OR (q.organization_id = req.organization_id::text AND q.target_id = 'datasources:' || ds.id::text
+            AND job.kind = 'data_source_schema_import' AND job.queue = 'data_source_schema_import_delegated_v2'
+            AND q.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')))
     AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = job.args->>'attempt_id'
-    AND ds.type = $4::text AND ds.config = $5::jsonb
+    AND ds.type = $5::text AND ds.config = $6::jsonb
     AND ds.connection_test_revision = (job.args #>> '{provider,connection_revision}')::bigint + CASE
         WHEN c.kind = 'oauth2_grant' AND c.updated_at <> (split_part(job.args #>> '{provider,credential_version}', '/', 2))::timestamptz
         THEN 1 ELSE 0 END
     AND encode(sha256(convert_to(ds.config::text, 'UTF8')), 'hex') = job.args #>> '{provider,config_digest}'
-    AND c.slug = $6::text AND c.updated_at = $7::timestamptz
+    AND c.slug = $7::text AND c.updated_at = $8::timestamptz
     AND c.slug = split_part(job.args #>> '{provider,credential_version}', '/', 1)
     AND c.status = 'active'
 `
@@ -1646,6 +1648,7 @@ WHERE req.id = $3::uuid AND req.state = 'pending'
 type BindDelegatedSchemaParams struct {
 	GithubTokenExpiresAt pgtype.Timestamptz
 	JobID                int64
+	StandingPreflight    bool
 	RequestID            pgtype.UUID
 	SourceType           string
 	ExpectedConfig       []byte
@@ -1657,6 +1660,7 @@ func (q *Queries) BindDelegatedSchema(ctx context.Context, arg BindDelegatedSche
 	result, err := q.db.Exec(ctx, bindDelegatedSchema,
 		arg.GithubTokenExpiresAt,
 		arg.JobID,
+		arg.StandingPreflight,
 		arg.RequestID,
 		arg.SourceType,
 		arg.ExpectedConfig,
@@ -2051,9 +2055,9 @@ func (q *Queries) BindSchedulePreflightWorker(ctx context.Context, arg BindSched
 
 const bindStandingPreflightSchemaJob = `-- name: BindStandingPreflightSchemaJob :execrows
 INSERT INTO standing_preflight_schema_jobs
-    (job_id, pipeline_trigger_id, trigger_revision, scheduled_fire_at, preflight_job_id, data_source_id, request_digest)
+    (job_id, pipeline_trigger_id, trigger_revision, scheduled_fire_at, preflight_job_id, data_source_id, request_digest, refresh_scope_key)
 SELECT child.id, pf.pipeline_trigger_id, pf.trigger_revision, pf.scheduled_fire_at, parent.id, ds.id,
-    sha256(convert_to(child.args::text, 'UTF8'))
+    sha256(convert_to(child.args::text, 'UTF8')), $1::text
 FROM pipeline_schedule_preflights pf
 JOIN pipeline_triggers trigger ON (trigger.id, trigger.revision) = (pf.pipeline_trigger_id, pf.trigger_revision)
 JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) = (trigger.id, trigger.revision)
@@ -2062,16 +2066,16 @@ JOIN projects project ON (project.id, project.organization_id) = (pe.project_id,
 JOIN organizations org ON org.id = pe.organization_id
 JOIN environments env ON (env.id, env.organization_id) = (pe.environment_id, pe.organization_id)
 JOIN river_job parent ON parent.id = pf.worker_job_id
-JOIN river_job child ON child.id = $1::bigint
-JOIN data_sources ds ON (ds.id, ds.organization_id) = ($2::bigint, org.id)
-WHERE org.slug = $3 AND project.slug = $4
-    AND env.slug = $5 AND trigger.slug = $6
-    AND trigger.pipeline_slug = $7 AND pf.pipeline_slug = trigger.pipeline_slug
-    AND trigger.revision = $8 AND pf.scheduled_fire_at = $9
+JOIN river_job child ON child.id = $2::bigint
+JOIN data_sources ds ON (ds.id, ds.organization_id) = ($3::bigint, org.id)
+WHERE org.slug = $4 AND project.slug = $5
+    AND env.slug = $6 AND trigger.slug = $7
+    AND trigger.pipeline_slug = $8 AND pf.pipeline_slug = trigger.pipeline_slug
+    AND trigger.revision = $9 AND pf.scheduled_fire_at = $10
     AND trigger.enabled AND trigger.trigger_type = 'schedule' AND trigger.schedule_preflight_lead_minutes IS NOT NULL
     AND pe.deleted_at IS NULL AND env.deleted_at IS NULL AND ds.deleted_at IS NULL
     AND pf.completed_at IS NULL AND pf.scheduled_fire_at > clock_timestamp()
-    AND parent.id = $10::bigint AND parent.state = 'running'
+    AND parent.id = $11::bigint AND parent.state = 'running'
     AND parent.kind = 'pipeline_schedule_preflight'
     AND NOT (parent.metadata ? 'cancel_attempted_at')
     AND parent.args @> jsonb_build_object('organization_slug', org.slug, 'project_slug', project.slug,
@@ -2080,13 +2084,14 @@ WHERE org.slug = $3 AND project.slug = $4
         THEN (parent.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
     AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
     AND NOT (child.metadata ? 'cancel_attempted_at')
-    AND child.args = $11::jsonb AND child.args->>'delegated' = 'true' AND child.args->>'standing_preflight' = 'true'
+    AND child.args = $12::jsonb AND child.args->>'delegated' = 'true' AND child.args->>'standing_preflight' = 'true'
     AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
     AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = child.args->>'attempt_id'
 ON CONFLICT DO NOTHING
 `
 
 type BindStandingPreflightSchemaJobParams struct {
+	RefreshScopeKey string
 	ChildJobID      int64
 	DataSourceID    int64
 	OrgSlug         slug.Slug
@@ -2102,6 +2107,7 @@ type BindStandingPreflightSchemaJobParams struct {
 
 func (q *Queries) BindStandingPreflightSchemaJob(ctx context.Context, arg BindStandingPreflightSchemaJobParams) (int64, error) {
 	result, err := q.db.Exec(ctx, bindStandingPreflightSchemaJob,
+		arg.RefreshScopeKey,
 		arg.ChildJobID,
 		arg.DataSourceID,
 		arg.OrgSlug,
@@ -3092,6 +3098,40 @@ func (q *Queries) ClaimedSchemaAuthorization(ctx context.Context, arg ClaimedSch
 		arg.ClaimToken,
 		arg.UserScope,
 		arg.MachineScope,
+	)
+	var facts []byte
+	err := row.Scan(&facts)
+	return facts, err
+}
+
+const claimedStandingSchemaAuthorization = `-- name: ClaimedStandingSchemaAuthorization :one
+SELECT public.claimed_standing_schema_authorization($1::uuid, $2::uuid,
+    $3::text, $4::text,
+    $5::text, $6::text,
+    $7::text, $8::text)::jsonb AS facts
+`
+
+type ClaimedStandingSchemaAuthorizationParams struct {
+	RequestID           pgtype.UUID
+	ClaimToken          pgtype.UUID
+	UserRefreshScope    string
+	MachineRefreshScope string
+	UserCreateScope     string
+	UserUpdateScope     string
+	MachineCreateScope  string
+	MachineUpdateScope  string
+}
+
+func (q *Queries) ClaimedStandingSchemaAuthorization(ctx context.Context, arg ClaimedStandingSchemaAuthorizationParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, claimedStandingSchemaAuthorization,
+		arg.RequestID,
+		arg.ClaimToken,
+		arg.UserRefreshScope,
+		arg.MachineRefreshScope,
+		arg.UserCreateScope,
+		arg.UserUpdateScope,
+		arg.MachineCreateScope,
+		arg.MachineUpdateScope,
 	)
 	var facts []byte
 	err := row.Scan(&facts)
@@ -30097,39 +30137,10 @@ func (q *Queries) LockSnowflakeWIFConnection(ctx context.Context, arg LockSnowfl
 }
 
 const lookupOwnedStandingPreflightSchemaJob = `-- name: LookupOwnedStandingPreflightSchemaJob :one
-SELECT org.slug AS org_slug, project.slug AS project_slug, env.slug AS environment_slug,
-    trigger.slug AS trigger_slug, trigger.pipeline_slug, trigger.revision AS trigger_revision,
-    ds.slug AS data_source_slug, ds.id AS data_source_id
-FROM standing_preflight_schema_jobs bound
-JOIN pipeline_schedule_preflights pf
-    ON (pf.pipeline_trigger_id, pf.trigger_revision, pf.scheduled_fire_at) =
-        (bound.pipeline_trigger_id, bound.trigger_revision, bound.scheduled_fire_at)
-JOIN pipeline_triggers trigger ON (trigger.id, trigger.revision) = (pf.pipeline_trigger_id, pf.trigger_revision)
-JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
-JOIN projects project ON (project.id, project.organization_id) = (pe.project_id, pe.organization_id)
-JOIN organizations org ON org.id = pe.organization_id
-JOIN environments env ON (env.id, env.organization_id) = (pe.environment_id, pe.organization_id)
-JOIN river_job parent ON parent.id = bound.preflight_job_id
-JOIN river_job child ON child.id = bound.job_id
-JOIN data_sources ds ON (ds.id, ds.organization_id) = (bound.data_source_id, org.id)
-WHERE bound.job_id = $1::bigint AND child.state = 'running'
-    AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
-    AND NOT (child.metadata ? 'cancel_attempted_at')
-    AND child.args = $2::jsonb AND child.args->>'delegated' = 'true' AND child.args->>'standing_preflight' = 'true'
-    AND sha256(convert_to(child.args::text, 'UTF8')) = bound.request_digest
-    AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
-    AND ds.deleted_at IS NULL AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = child.args->>'attempt_id'
-    AND trigger.enabled AND trigger.trigger_type = 'schedule' AND trigger.pipeline_slug = pf.pipeline_slug
-    AND pe.deleted_at IS NULL AND env.deleted_at IS NULL
-    AND pf.worker_job_id = bound.preflight_job_id AND pf.completed_at IS NULL AND pf.scheduled_fire_at > clock_timestamp()
-    AND parent.kind = 'pipeline_schedule_preflight' AND parent.state IN ('available', 'running', 'scheduled', 'retryable')
-    AND NOT (parent.metadata ? 'cancel_attempted_at')
-    AND parent.args @> jsonb_build_object('organization_slug', org.slug, 'project_slug', project.slug,
-        'environment_slug', env.slug, 'trigger_slug', trigger.slug, 'trigger_revision', trigger.revision)
-    AND CASE WHEN pg_input_is_valid(parent.args->>'scheduled_fire_at', 'timestamp with time zone')
-        THEN (parent.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
-    AND CASE WHEN pg_input_is_valid(pf.schema_refreshes->>ds.slug::text, 'timestamp with time zone')
-        THEN (pf.schema_refreshes->>ds.slug::text)::timestamptz = ds.schema_import_started_at ELSE false END
+SELECT org_slug, project_slug, environment_slug, trigger_slug, pipeline_slug, trigger_revision,
+    data_source_slug, data_source_id, refresh_scope_key
+FROM owned_standing_preflight_schema_jobs
+WHERE job_id = $1::bigint AND request_args = $2::jsonb
 `
 
 type LookupOwnedStandingPreflightSchemaJobParams struct {
@@ -30138,14 +30149,15 @@ type LookupOwnedStandingPreflightSchemaJobParams struct {
 }
 
 type LookupOwnedStandingPreflightSchemaJobRow struct {
-	OrgSlug         slug.Slug
-	ProjectSlug     slug.Slug
-	EnvironmentSlug slug.Slug
-	TriggerSlug     slug.Slug
+	OrgSlug         string
+	ProjectSlug     string
+	EnvironmentSlug string
+	TriggerSlug     string
 	PipelineSlug    string
 	TriggerRevision int64
-	DataSourceSlug  slug.Slug
-	DataSourceID    int
+	DataSourceSlug  string
+	DataSourceID    int64
+	RefreshScopeKey pgtype.Text
 }
 
 func (q *Queries) LookupOwnedStandingPreflightSchemaJob(ctx context.Context, arg LookupOwnedStandingPreflightSchemaJobParams) (LookupOwnedStandingPreflightSchemaJobRow, error) {
@@ -30160,6 +30172,7 @@ func (q *Queries) LookupOwnedStandingPreflightSchemaJob(ctx context.Context, arg
 		&i.TriggerRevision,
 		&i.DataSourceSlug,
 		&i.DataSourceID,
+		&i.RefreshScopeKey,
 	)
 	return i, err
 }

@@ -91,7 +91,7 @@ func (b *Broker) bindDelegatedSchema(ctx context.Context, tx postgres.DBTX, id u
 		return authorization.ErrQueuedAuthorityLost
 	}
 	bound, err := b.repo.BindDelegatedSchema(ctx, tx, requestrepo.SchemaTarget{
-		RequestID: id, JobID: payload.DelegatedJobID, SourceType: payload.DataSourceType.String(),
+		RequestID: id, JobID: payload.DelegatedJobID, StandingPreflight: payload.StandingPreflight, SourceType: payload.DataSourceType.String(),
 		Config: payload.ConfigJSON, Credential: credential, CredentialUpdatedAt: at,
 		GitHubTokenExpiresAt: expires,
 	})
@@ -119,6 +119,58 @@ func (b *Broker) checkDelegatedSchema(ctx context.Context, id, claim uuid.UUID) 
 	}
 	if !allowed {
 		return authorization.ErrQueuedAuthorityLost
+	}
+	return nil
+}
+
+type standingSchemaAuthorizationRepository interface {
+	ClaimedStandingSchemaAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID, requestrepo.StandingSchemaScopes) (requestrepo.StandingSchemaAuthorization, error)
+}
+
+func (b *Broker) checkStandingSchema(ctx context.Context, id, claim uuid.UUID) error {
+	repo, ok := b.repo.(standingSchemaAuthorizationRepository)
+	if !ok {
+		return authorization.ErrQueuedAuthorityLost
+	}
+	const refresh, create, update = "refreshDataSourceSchema", "createPipelineTrigger", "updatePipelineTrigger"
+	scopes := requestrepo.StandingSchemaScopes{
+		UserRefresh:    authorization.DelegationScopeKey(authorization.SourceDelegatedUser, refresh),
+		MachineRefresh: authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, refresh),
+		UserCreate:     authorization.DelegationScopeKey(authorization.SourceDelegatedUser, create),
+		UserUpdate:     authorization.DelegationScopeKey(authorization.SourceDelegatedUser, update),
+		MachineCreate:  authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, create),
+		MachineUpdate:  authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, update),
+	}
+	facts, err := postgres.InRead(postgres.WithoutTransaction(ctx), b.txm, func(ctx context.Context, db postgres.DBTX) (requestrepo.StandingSchemaAuthorization, error) {
+		return repo.ClaimedStandingSchemaAuthorization(ctx, db, id, claim, scopes)
+	})
+	if err != nil {
+		return err
+	}
+	trigger, action := facts.TriggerUpdate, model.Update
+	switch facts.Operation {
+	case create:
+		trigger, action = facts.TriggerCreate, model.Create
+	case update:
+	default:
+		return authorization.ErrQueuedAuthorityLost
+	}
+	for _, check := range []struct {
+		facts    model.AuthorizationFacts
+		action   model.Action
+		resource model.Resource
+	}{
+		{facts.DataSource, model.Update, model.ResourceDataSources},
+		{facts.Pipeline, model.Execute, model.ResourcePipelines},
+		{trigger, action, model.ResourcePipelineTriggers},
+	} {
+		allowed, err := authorization.CanWithResolvedFacts(ctx, check.action, check.resource, check.facts)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return authorization.ErrQueuedAuthorityLost
+		}
 	}
 	return nil
 }

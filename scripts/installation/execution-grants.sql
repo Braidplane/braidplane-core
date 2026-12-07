@@ -47,6 +47,7 @@ GRANT EXECUTE ON FUNCTION
     public.claimed_proposal_authorization(uuid, uuid),
     public.claimed_proposal_refresh_authorization(uuid, uuid, text),
     public.claimed_schema_authorization(uuid, uuid, text, text),
+    public.claimed_standing_schema_authorization(uuid, uuid, text, text, text, text, text, text),
     public.claimed_saved_query_authorization(uuid, uuid, text, text),
     public.claimed_pipeline_connector_authorization(uuid, uuid, bigint, text, text, text, text, timestamptz, boolean, text, text),
     public.execution_request_metrics(),

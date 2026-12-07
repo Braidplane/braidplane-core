@@ -268,7 +268,7 @@ func (s *service) introspectDelegatedSchema(
 	}
 	schema, err := s.readIsolatedSchema(ctx, SchemaIntrospectionRequest{
 		OrganizationSlug: args.OrganizationSlug, DataSourceSlug: args.DataSourceSlug, DataSourceType: ds.Type,
-		DelegatedJobID: jobID, ConfigJSON: ds.Config, CredentialsJSON: payload, CredentialReference: version, GitHubToken: githubToken, GitLabRead: gitlabRead,
+		StandingPreflight: args.StandingPreflight, DelegatedJobID: jobID, ConfigJSON: ds.Config, CredentialsJSON: payload, CredentialReference: version, GitHubToken: githubToken, GitLabRead: gitlabRead,
 		BigQueryOAuth:  args.IsDelegatedBigQuery() && args.Provider.BigQueryAccountID != "",
 		MaxResultBytes: s.schemaMaxBytes, MaxResultItems: s.schemaMaxItems,
 	})

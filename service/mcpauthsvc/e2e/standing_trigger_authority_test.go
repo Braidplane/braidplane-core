@@ -363,9 +363,17 @@ INSERT INTO role_permissions (role_id,permission_id) SELECT 81200,id FROM permis
 			_, err = authorization.CheckStandingPreflightSchemaAccess(ctx, tx, origin.target, source, 81201)
 			require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 		}
+		var revision time.Time
+		require.NoError(t, tx.QueryRow(ctx, "SELECT updated_at FROM credentials WHERE id=81200").Scan(&revision))
+		configDigest := sha256.Sum256([]byte("{}"))
 		request := jobs.DataSourceSchemaImportArgs{
 			Delegated: true, StandingPreflight: true, OrganizationSlug: machineTarget.Org, DataSourceSlug: source,
 			AttemptID: "test-standing-attempt", RequestedAt: now, Actor: machinePrincipal.EventActor(),
+			Provider: &jobs.SchemaImportProvider{
+				ConnectionRevision: 1,
+				ConfigDigest:       hex.EncodeToString(configDigest[:]),
+				CredentialVersion:  "standing-http-key/" + revision.UTC().Format(time.RFC3339Nano),
+			},
 		}
 		raw, err := json.Marshal(request)
 		require.NoError(t, err)
@@ -408,11 +416,69 @@ RETURNING id`, raw).Scan(&childID))
 		actor, err := authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
 		require.NoError(t, err)
 		require.Equal(t, machinePrincipal, actor)
+		providerRequest, providerClaim := uuid.New(), uuid.New()
+		execArgs(`
+INSERT INTO execution_requests (id,claim_token,organization_id,data_source_id,scope_data_source_id,kind,
+    request_ciphertext,deadline_at,expires_at)
+VALUES ($1,$2,81200,81200,81200,'delegated_schema_introspection','synthetic',now()+interval '10 minutes',now()+interval '1 hour')`,
+			providerRequest.String(), providerClaim.String())
+		executions := executionrequests.Repository{}
+		target := executionrequests.SchemaTarget{
+			RequestID: providerRequest, JobID: childID, SourceType: "http", Config: []byte("{}"),
+			Credential: "standing-http-key", CredentialUpdatedAt: revision,
+		}
+		bound, err := executions.BindDelegatedSchema(ctx, tx, target)
+		require.NoError(t, err)
+		require.False(t, bound, "an access-token request cannot claim a standing schema import")
+		target.StandingPreflight = true
+		bound, err = executions.BindDelegatedSchema(ctx, tx, target)
+		require.NoError(t, err)
+		require.True(t, bound)
+		execArgs("UPDATE execution_requests SET state='running', lease_expires_at=now()+interval '1 minute' WHERE id=$1", providerRequest.String())
+		scopes := executionrequests.StandingSchemaScopes{
+			UserRefresh: userRefresh, MachineRefresh: machineRefresh, UserUpdate: userScope, MachineUpdate: machineScope,
+		}
+		providerFacts := func(claim uuid.UUID) executionrequests.StandingSchemaAuthorization {
+			t.Helper()
+			facts, err := executions.ClaimedStandingSchemaAuthorization(ctx, tx, providerRequest, claim, scopes)
+			require.NoError(t, err)
+			return facts
+		}
+		require.Empty(t, providerFacts(uuid.New()).Operation, "wrong executor claim has no authority facts")
+		facts := providerFacts(providerClaim)
+		require.Equal(t, operation, facts.Operation)
+		require.Equal(t, machinePrincipal.PrincipalID, facts.DataSource.PrincipalID)
+		for _, check := range []struct {
+			facts    model.AuthorizationFacts
+			action   model.Action
+			resource model.Resource
+		}{
+			{facts.DataSource, model.Update, model.ResourceDataSources},
+			{facts.Pipeline, model.Execute, model.ResourcePipelines},
+			{facts.TriggerUpdate, model.Update, model.ResourcePipelineTriggers},
+		} {
+			allowed, err := authorization.CanWithResolvedFacts(ctx, check.action, check.resource, check.facts)
+			require.NoError(t, err)
+			require.True(t, allowed)
+		}
+		execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope})
+		require.Empty(t, providerFacts(providerClaim).Operation, "removing refresh scope stops an already claimed provider")
+		exec("CREATE ROLE fixture_standing_schema_executor")
+		exec("GRANT EXECUTE ON FUNCTION public.claimed_standing_schema_authorization(uuid,uuid,text,text,text,text,text,text) TO fixture_standing_schema_executor")
+		exec("SET LOCAL ROLE fixture_standing_schema_executor")
+		substituted := scopes
+		substituted.MachineRefresh = machineScope
+		selected, err := executions.ClaimedStandingSchemaAuthorization(ctx, tx, providerRequest, providerClaim, substituted)
+		require.NoError(t, err)
+		require.Empty(t, selected.Operation, "a different active scope cannot authorize schema refresh")
+		exec("RESET ROLE")
+		execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope, machineRefresh})
 		execArgs("UPDATE river_job SET state='running', attempted_at=now() WHERE id=$1", parentID)
 		for _, id := range []int64{parentID, childID} {
 			execArgs("UPDATE river_job SET metadata=metadata || jsonb_build_object('cancel_attempted_at',now()) WHERE id=$1", id)
 			_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
 			require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+			require.Empty(t, providerFacts(providerClaim).Operation)
 			execArgs("UPDATE river_job SET metadata=metadata-'cancel_attempted_at' WHERE id=$1", id)
 		}
 		execArgs("UPDATE river_job SET state='cancelled', finalized_at=now() WHERE id=$1", parentID)

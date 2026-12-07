@@ -14555,14 +14555,15 @@ SELECT claimed_pipeline_connector_authorization(sqlc.arg('request_id')::uuid, sq
     sqlc.arg('read_only')::boolean, sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text)::jsonb AS facts;
 
 -- name: BindDelegatedSchema :execrows
-INSERT INTO execution_schema_targets (request_id, job_id, credential_updated_at, github_token_expires_at)
-SELECT req.id, q.job_id, c.updated_at, sqlc.narg('github_token_expires_at')::timestamptz
+INSERT INTO execution_schema_targets (request_id, job_id, standing_job_id, credential_updated_at, github_token_expires_at)
+SELECT req.id, q.job_id, standing.job_id, c.updated_at, sqlc.narg('github_token_expires_at')::timestamptz
 FROM execution_requests req
 JOIN data_sources ds ON ds.id = req.scope_data_source_id AND ds.organization_id = req.organization_id
 JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = req.organization_id
 LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = c.id
-JOIN queued_delegated_authorizations q ON q.job_id = sqlc.arg('job_id')::bigint
-JOIN river_job job ON job.id = q.job_id
+JOIN river_job job ON job.id = sqlc.arg('job_id')::bigint
+LEFT JOIN queued_delegated_authorizations q ON q.job_id = job.id AND NOT sqlc.arg('standing_preflight')::boolean
+LEFT JOIN owned_standing_preflight_schema_jobs standing ON standing.job_id = job.id AND sqlc.arg('standing_preflight')::boolean
 WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
     AND ((req.kind = 'delegated_schema_introspection' AND ds.type IN ('http', 'postgres'))
         OR (req.kind = 'delegated_mysql_schema_introspection' AND ds.type = 'mysql'
@@ -14622,9 +14623,10 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
                     AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = job.args #>> '{provider,bigquery_account_id}'
                     AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
                     AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
-    AND q.organization_id = req.organization_id::text AND q.target_id = 'datasources:' || ds.id::text
-    AND job.kind = 'data_source_schema_import' AND job.queue = 'data_source_schema_import_delegated_v2'
-    AND q.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
+    AND (standing.organization_id = req.organization_id AND standing.data_source_id = ds.id
+        OR (q.organization_id = req.organization_id::text AND q.target_id = 'datasources:' || ds.id::text
+            AND job.kind = 'data_source_schema_import' AND job.queue = 'data_source_schema_import_delegated_v2'
+            AND q.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')))
     AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = job.args->>'attempt_id'
     AND ds.type = sqlc.arg('source_type')::text AND ds.config = sqlc.arg('expected_config')::jsonb
     AND ds.connection_test_revision = (job.args #>> '{provider,connection_revision}')::bigint + CASE
@@ -14638,6 +14640,12 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
 -- name: ClaimedSchemaAuthorization :one
 SELECT claimed_schema_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
     sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text)::jsonb AS facts;
+
+-- name: ClaimedStandingSchemaAuthorization :one
+SELECT public.claimed_standing_schema_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
+    sqlc.arg('user_refresh_scope')::text, sqlc.arg('machine_refresh_scope')::text,
+    sqlc.arg('user_create_scope')::text, sqlc.arg('user_update_scope')::text,
+    sqlc.arg('machine_create_scope')::text, sqlc.arg('machine_update_scope')::text)::jsonb AS facts;
 
 -- name: BindDelegatedSavedQuery :execrows
 INSERT INTO execution_saved_query_targets (request_id, query_id, query_updated_at, query_digest, config_digest, connection_revision,
@@ -15471,9 +15479,9 @@ WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.
 
 -- name: BindStandingPreflightSchemaJob :execrows
 INSERT INTO standing_preflight_schema_jobs
-    (job_id, pipeline_trigger_id, trigger_revision, scheduled_fire_at, preflight_job_id, data_source_id, request_digest)
+    (job_id, pipeline_trigger_id, trigger_revision, scheduled_fire_at, preflight_job_id, data_source_id, request_digest, refresh_scope_key)
 SELECT child.id, pf.pipeline_trigger_id, pf.trigger_revision, pf.scheduled_fire_at, parent.id, ds.id,
-    sha256(convert_to(child.args::text, 'UTF8'))
+    sha256(convert_to(child.args::text, 'UTF8')), sqlc.arg('refresh_scope_key')::text
 FROM pipeline_schedule_preflights pf
 JOIN pipeline_triggers trigger ON (trigger.id, trigger.revision) = (pf.pipeline_trigger_id, pf.trigger_revision)
 JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) = (trigger.id, trigger.revision)
@@ -15527,39 +15535,10 @@ SELECT EXISTS (
 );
 
 -- name: LookupOwnedStandingPreflightSchemaJob :one
-SELECT org.slug AS org_slug, project.slug AS project_slug, env.slug AS environment_slug,
-    trigger.slug AS trigger_slug, trigger.pipeline_slug, trigger.revision AS trigger_revision,
-    ds.slug AS data_source_slug, ds.id AS data_source_id
-FROM standing_preflight_schema_jobs bound
-JOIN pipeline_schedule_preflights pf
-    ON (pf.pipeline_trigger_id, pf.trigger_revision, pf.scheduled_fire_at) =
-        (bound.pipeline_trigger_id, bound.trigger_revision, bound.scheduled_fire_at)
-JOIN pipeline_triggers trigger ON (trigger.id, trigger.revision) = (pf.pipeline_trigger_id, pf.trigger_revision)
-JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
-JOIN projects project ON (project.id, project.organization_id) = (pe.project_id, pe.organization_id)
-JOIN organizations org ON org.id = pe.organization_id
-JOIN environments env ON (env.id, env.organization_id) = (pe.environment_id, pe.organization_id)
-JOIN river_job parent ON parent.id = bound.preflight_job_id
-JOIN river_job child ON child.id = bound.job_id
-JOIN data_sources ds ON (ds.id, ds.organization_id) = (bound.data_source_id, org.id)
-WHERE bound.job_id = sqlc.arg('job_id')::bigint AND child.state = 'running'
-    AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
-    AND NOT (child.metadata ? 'cancel_attempted_at')
-    AND child.args = sqlc.arg('request')::jsonb AND child.args->>'delegated' = 'true' AND child.args->>'standing_preflight' = 'true'
-    AND sha256(convert_to(child.args::text, 'UTF8')) = bound.request_digest
-    AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
-    AND ds.deleted_at IS NULL AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = child.args->>'attempt_id'
-    AND trigger.enabled AND trigger.trigger_type = 'schedule' AND trigger.pipeline_slug = pf.pipeline_slug
-    AND pe.deleted_at IS NULL AND env.deleted_at IS NULL
-    AND pf.worker_job_id = bound.preflight_job_id AND pf.completed_at IS NULL AND pf.scheduled_fire_at > clock_timestamp()
-    AND parent.kind = 'pipeline_schedule_preflight' AND parent.state IN ('available', 'running', 'scheduled', 'retryable')
-    AND NOT (parent.metadata ? 'cancel_attempted_at')
-    AND parent.args @> jsonb_build_object('organization_slug', org.slug, 'project_slug', project.slug,
-        'environment_slug', env.slug, 'trigger_slug', trigger.slug, 'trigger_revision', trigger.revision)
-    AND CASE WHEN pg_input_is_valid(parent.args->>'scheduled_fire_at', 'timestamp with time zone')
-        THEN (parent.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
-    AND CASE WHEN pg_input_is_valid(pf.schema_refreshes->>ds.slug::text, 'timestamp with time zone')
-        THEN (pf.schema_refreshes->>ds.slug::text)::timestamptz = ds.schema_import_started_at ELSE false END;
+SELECT org_slug, project_slug, environment_slug, trigger_slug, pipeline_slug, trigger_revision,
+    data_source_slug, data_source_id, refresh_scope_key
+FROM owned_standing_preflight_schema_jobs
+WHERE job_id = sqlc.arg('job_id')::bigint AND request_args = sqlc.arg('request')::jsonb;
 
 -- name: HasOwnedStandingScheduleRun :one
 SELECT EXISTS (
