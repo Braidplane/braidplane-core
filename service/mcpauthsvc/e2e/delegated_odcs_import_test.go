@@ -1,0 +1,222 @@
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/cgi" //nolint:gosec // Synthetic Git HTTP backend on the pinned Go toolchain.
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	"github.com/Braidplane/braidplane-core/pkg/repostore"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/executionbroker"
+	"github.com/Braidplane/braidplane-core/service/pipelinegit"
+)
+
+type odcsImportSourceFixture struct {
+	pipelinegit.SourceResolver
+}
+
+func (f *odcsImportSourceFixture) SupportsDelegatedProjectSource() bool {
+	source, ok := f.SourceResolver.(interface{ SupportsDelegatedProjectSource() bool })
+	return ok && source.SupportsDelegatedProjectSource()
+}
+
+func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, stack *datasourcee2e.Stack,
+	projectService pipelinegit.ProjectBackendService, dataSources pipelinegit.GitExecutionAuthResolver,
+	source *odcsImportSourceFixture,
+	request func(*testing.T, string, string, string, string, int) string,
+	userToken, machineToken string, modern, legacy mcpFixtureCall,
+) {
+	t.Helper()
+	ctx := t.Context()
+	const (
+		project       = "odcs-import-fixture"
+		sourceSlug    = "odcs-import-git"
+		path          = "/organizations/first/projects/" + project + "/contracts/import"
+		preview       = `{"apply":false,"expected_commit":""}`
+		syntheticODCS = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"import-fixture","version":"1","schema":[]}`
+	)
+	root := t.TempDir()
+	repo := filepath.Join(root, "fixture.git")
+	git, err := exec.LookPath("git")
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(repo, "contracts"), 0o700))
+	runGit := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, git, args...)
+		cmd.Dir = repo
+		cmd.Env = repostore.SanitizedGitEnv(os.Environ(), []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"})
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", output)
+		return strings.TrimSpace(string(output))
+	}
+	runGit("init", "--initial-branch=main")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "contracts", "sample.json"), []byte(syntheticODCS), 0o600))
+	runGit("add", "contracts")
+	runGit("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--no-gpg-sign", "-m", "fixture")
+	commit := runGit("rev-parse", "HEAD")
+
+	execSQL := func(query string, args ...any) {
+		t.Helper()
+		_, err := db.Exec(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	var contacts atomic.Int32
+	var rotateDuringPreflight atomic.Bool
+	backend := &cgi.Handler{Path: git, Args: []string{"http-backend"},
+		Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=fixture"}}
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		contacts.Add(1)
+		user, password, ok := r.BasicAuth()
+		assert.True(t, ok)
+		assert.Equal(t, "fixture", user)
+		assert.Equal(t, "synthetic-odcs-import-token", password)
+		if rotateDuringPreflight.Swap(false) {
+			_, err := db.Exec(ctx, "UPDATE data_sources SET connection_test_revision=connection_test_revision+1 WHERE organization_id=10 AND slug=$1", sourceSlug)
+			assert.NoError(t, err)
+		}
+		backend.ServeHTTP(w, r)
+	}))
+	t.Cleanup(provider.Close)
+	originalTransport := http.DefaultTransport
+	http.DefaultTransport = provider.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = originalTransport })
+
+	remote := provider.URL + "/fixture.git"
+	credential, err := stack.Credentials.CreateStaticSecret(ctx, credentialssvc.CreateStaticSecretParams{
+		Owner:          credentialssvc.CredentialOwner{OrgSlug: "first", DataSourceSlug: sourceSlug},
+		CredentialType: credentialssvc.StaticCredentialTypeGit,
+		PlaintextJSON:  []byte(`{"auth_type":"https","username":"fixture","token":"synthetic-odcs-import-token"}`),
+	})
+	require.NoError(t, err)
+	execSQL(`INSERT INTO data_sources(organization_id,credential_id,name,slug,type,is_active,config)
+SELECT 10,id,'ODCS import Git',$1,'git',true,jsonb_build_object('repo_url',$2::text,'default_branch','main','allow_private_hosts',true)
+FROM credentials WHERE organization_id=10 AND slug=$3`, sourceSlug, remote, credential.Slug)
+	execSQL(`INSERT INTO projects(organization_id,name,slug) VALUES(10,'ODCS import fixture','odcs-import-fixture');
+INSERT INTO roles(organization_id,name,slug) VALUES(10,'ODCS importer','odcs-import-fixture');
+INSERT INTO permissions(resource,action) VALUES ('projects','create'),('datasources','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.organization_id=10 AND r.slug='odcs-import-fixture'
+AND (p.resource,p.action) IN (('projects','create'),('datasources','read'));
+INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, actor.member_id,actor.api_key_id,r.id,'resource','projects',p.id FROM projects p
+JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-import-fixture')
+CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id)
+WHERE (p.organization_id,p.slug)=(10,'odcs-import-fixture');`)
+	require.NoError(t, projects.NewRepository().SetPipelineBackend(ctx, db, &projects.SetPipelineBackendParams{
+		OrgSlug: "first", Slug: project, PipelineBackendDataSourceSlug: sourceSlug,
+		PipelineBackendRepo: repostore.NormalizeRemoteURL(remote), PipelineBackendTrackedBranch: "main", PipelineBackendPipelineDir: "pipelines",
+	}))
+
+	cipher, err := crypto.NewAES256(make([]byte, 32))
+	require.NoError(t, err)
+	logger := slog.New(slog.DiscardHandler)
+	dispatch := make(proposalDispatchFixture, 1)
+	broker, err := executionbroker.New(stack.Txm, cipher, dispatch, 10*time.Second, nil, logger, testutil.FakeOperationAdmission{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, broker.Close()) })
+	executor, err := executionbroker.New(postgres.NewTransactionManager(proposalExecutorPool(t, db)), cipher, dispatch,
+		10*time.Second, connector.NewConnector, logger, testutil.FakeOperationAdmission{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, executor.Close()) })
+	source.SourceResolver, err = pipelinegit.NewRemoteSourceResolver(projectService, dataSources, broker, 8<<20)
+	require.NoError(t, err)
+	t.Cleanup(func() { source.SourceResolver = nil })
+
+	call := func(transport mcpFixtureCall, token, body string) string {
+		return transport(token, "import_odcs_artifacts", mcpODCSArguments(t, project, "", "", body, nil), http.StatusOK)
+	}
+	withoutSourceRead := call(modern, userToken, preview)
+	require.Contains(t, withoutSourceRead, `"isError":true`, withoutSourceRead)
+	require.Zero(t, contacts.Load())
+	require.Empty(t, dispatch)
+
+	execSQL(`INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,actor.member_id,actor.api_key_id,r.id,'resource','datasources',ds.id FROM data_sources ds
+JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-import-fixture')
+CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id)
+WHERE (ds.organization_id,ds.slug)=(10,'odcs-import-git')`)
+	execute := func(request func() string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			select {
+			case id := <-dispatch:
+				if err := waitForFixtureExecution(ctx, db, id.String()); err != nil {
+					done <- err
+					return
+				}
+				_, err := executor.Process(ctx, id)
+				done <- err
+			case <-ctx.Done():
+				done <- ctx.Err()
+			}
+		}()
+		response := request()
+		require.NoError(t, <-done, response)
+		return response
+	}
+	rest := execute(func() string { return request(t, http.MethodPost, path, userToken, preview, http.StatusOK) })
+	require.Contains(t, rest, `"original":`)
+	require.Contains(t, rest, commit)
+	artifactCount := func() int {
+		t.Helper()
+		var count int
+		err := db.QueryRow(ctx, `SELECT count(*) FROM odcs_contracts c JOIN projects p ON p.id=c.project_id
+WHERE p.organization_id=10 AND p.slug=$1`, slug.Slug(project)).Scan(&count)
+		require.NoError(t, err)
+		return count
+	}
+	for _, client := range []struct {
+		transport mcpFixtureCall
+		token     string
+	}{{modern, userToken}, {legacy, machineToken}} {
+		response := execute(func() string { return call(client.transport, client.token, preview) })
+		result := mcpStructuredResult(t, response)
+		require.Contains(t, result, commit)
+		require.Contains(t, result, `"applied":false`)
+		require.Contains(t, result, `"artifact_count":1`)
+		require.Contains(t, result, "contracts/sample.json")
+		require.NotContains(t, result, `"original":`)
+	}
+	require.Zero(t, artifactCount())
+
+	apply := fmt.Sprintf(`{"apply":true,"expected_commit":%q}`, commit)
+	before := contacts.Load()
+	rotateDuringPreflight.Store(true)
+	denied := execute(func() string { return call(modern, userToken, apply) })
+	require.Contains(t, denied, `"isError":true`, denied)
+	require.Equal(t, before+1, contacts.Load())
+	require.Zero(t, artifactCount())
+
+	changed := fmt.Sprintf(`{"apply":true,"expected_commit":%q}`, strings.Repeat("0", 40))
+	conflict := execute(func() string { return call(legacy, machineToken, changed) })
+	require.Contains(t, conflict, "ODCS_IMPORT_CONFLICT", conflict)
+	require.Zero(t, artifactCount())
+
+	applied := execute(func() string { return call(legacy, machineToken, apply) })
+	require.Contains(t, mcpStructuredResult(t, applied), `"applied":true`)
+	require.Equal(t, 1, artifactCount())
+}

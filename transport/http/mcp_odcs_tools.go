@@ -211,6 +211,68 @@ func (s *server) prepareMCPInspectODCSRevision(raw json.RawMessage) (MCPInvocati
 	}), nil
 }
 
+func (s *server) prepareMCPImportODCSArtifacts(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPODCSArgs[struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	var body api.ImportODCSArtifactsJSONRequestBody
+	if err := decodeODCSBody(context.Background(), args.Body, &body); err != nil {
+		return MCPInvocation{}, err
+	}
+	return args.Path.invocation(model.Create, func(ctx context.Context, org slug.Slug) (any, error) {
+		result, err := s.importODCSArtifacts(ctx, org, args.Path.Project, body)
+		if err != nil {
+			return nil, err
+		}
+		return odcsArtifactImportReceipt(result)
+	}), nil
+}
+
+type mcpODCSImportReceipt struct {
+	Commit           string               `json:"commit"`
+	Applied          bool                 `json:"applied"`
+	ArtifactCount    int                  `json:"artifact_count"`
+	DetailsTruncated bool                 `json:"details_truncated"`
+	SourceRepo       string               `json:"source_repo,omitempty"`
+	Artifacts        []mcpODCSImportEntry `json:"artifacts,omitempty"`
+}
+
+type mcpODCSImportEntry struct {
+	ContractSlug   slug.Slug `json:"contract_slug"`
+	RevisionSlug   slug.Slug `json:"revision_slug"`
+	Path           string    `json:"path"`
+	Format         string    `json:"format"`
+	Digest         string    `json:"digest"`
+	ArtifactDigest string    `json:"artifact_digest"`
+}
+
+func odcsArtifactImportReceipt(result *model.ODCSArtifactImport) (mcpODCSImportReceipt, error) {
+	receipt := mcpODCSImportReceipt{
+		Applied: result.Applied, Commit: result.Commit, ArtifactCount: len(result.Artifacts),
+	}
+	if len(result.Artifacts) == 0 {
+		return receipt, nil
+	}
+	receipt.SourceRepo = result.Artifacts[0].SourceRepo
+	artifacts := make([]mcpODCSImportEntry, 0, len(result.Artifacts))
+	for _, artifact := range result.Artifacts {
+		artifacts = append(artifacts, mcpODCSImportEntry{
+			ContractSlug: artifact.ContractSlug, RevisionSlug: artifact.RevisionSlug,
+			Path: artifact.Path, Format: artifact.Format,
+			Digest: artifact.Digest, ArtifactDigest: artifact.ArtifactDigest,
+		})
+	}
+	receipt.Artifacts = artifacts
+	if encoded, err := json.Marshal(receipt); err != nil {
+		return mcpODCSImportReceipt{}, err
+	} else if len(encoded) > mcpMaxToolResultBytes {
+		receipt.Artifacts = nil
+		receipt.DetailsTruncated = true
+	}
+	return receipt, nil
+}
+
 func (s *server) prepareMCPGetODCSArtifact(raw json.RawMessage) (MCPInvocation, error) {
 	args, err := parseMCPODCSArgs[api.GetODCSArtifactParams](raw)
 	if err != nil {

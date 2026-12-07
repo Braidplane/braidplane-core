@@ -5,8 +5,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
@@ -65,8 +67,23 @@ func (s *snapshotRepoStore) FileExists(_ context.Context, path string) (bool, er
 }
 
 func ExecuteGitSourceSnapshot(ctx context.Context, request RemoteSourceRequest) (*RemoteSourceSnapshot, error) {
+	delegated := request.Delegated != nil
 	if request.MaxBytes <= 0 || request.MaxFiles <= 0 {
 		return nil, xerror.ExecutionUnavailable().Detail("Git source snapshot limits are required")
+	}
+	if delegated {
+		if request.Delegated.Source != request.DataSourceSlug || request.Delegated.Branch != request.Branch ||
+			request.Delegated.Repository == "" || request.Branch == "" {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		var err error
+		ctx, request.Auth, err = datasourcessvc.BindDelegatedProjectSourceRead(ctx, request.Auth, request.Delegated)
+		if err != nil {
+			return nil, err
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
 	}
 	auth, err := datasourcessvc.PrepareGitExecutionAuth(ctx, request.Auth)
 	if err != nil {
@@ -74,7 +91,15 @@ func ExecuteGitSourceSnapshot(ctx context.Context, request RemoteSourceRequest) 
 	}
 	defer auth.Cleanup()
 	remote := repostore.NewRemoteGit()
-	if err := remote.CheckRemote(ctx, auth.RepoURL, auth.Env); err != nil {
+	repository := repostore.NormalizeRemoteURL(auth.RepoURL)
+	check := remote.CheckRemote
+	if delegated {
+		if repository != request.Delegated.Repository {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		check = repostore.CheckGuardedRemote
+	}
+	if err := check(ctx, auth.RepoURL, auth.Env); err != nil {
 		return nil, xerror.Wrapf("Git source pre-flight check: %w", err)
 	}
 	store, root, cleanup, err := remote.CloneRemote(ctx, auth.RepoURL, request.Branch, auth.Env)
@@ -84,7 +109,11 @@ func ExecuteGitSourceSnapshot(ctx context.Context, request RemoteSourceRequest) 
 	if cleanup != nil {
 		defer cleanup()
 	}
-	entries, err := store.ListFiles(ctx, "")
+	directory := ""
+	if delegated {
+		directory = "contracts"
+	}
+	entries, err := store.ListFiles(ctx, directory)
 	if err != nil {
 		return nil, err
 	}
@@ -111,9 +140,13 @@ func ExecuteGitSourceSnapshot(ctx context.Context, request RemoteSourceRequest) 
 		ref := "refs/heads/" + request.Branch
 		sourceRef = &ref
 	}
-	normalized := repostore.NormalizeRemoteURL(auth.RepoURL)
+	if delegated {
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+	}
 	return &RemoteSourceSnapshot{
-		Files: files, SourceRepo: &normalized, SourceRef: sourceRef,
+		Files: files, SourceRepo: &repository, SourceRef: sourceRef,
 		LastAppliedCommit: metadata.LastCommit,
 	}, nil
 }

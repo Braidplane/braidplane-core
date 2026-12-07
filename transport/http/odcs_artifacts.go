@@ -24,11 +24,15 @@ func (s *server) ImportODCSArtifacts(c fiber.Ctx, orgParam api.SlugParam, projec
 	if err := bindODCSBody(c, &input); err != nil {
 		return err
 	}
-	result, err := s.odcsArtifactImporter.Import(c.Context(), org, project, input.Apply, input.ExpectedCommit)
+	result, err := s.importODCSArtifacts(c.Context(), org, project, input)
 	if err != nil {
-		return mapServiceError(err)
+		return mapServiceErrorContext(c.Context(), err)
 	}
 	return c.JSON(result)
+}
+
+func (s *server) importODCSArtifacts(ctx context.Context, org, project slug.Slug, input api.ImportODCSArtifactsJSONRequestBody) (*model.ODCSArtifactImport, error) {
+	return s.odcsArtifactImporter.Import(ctx, org, project, input.Apply, input.ExpectedCommit)
 }
 
 func (s *server) GetODCSArtifact(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, contractParam api.ContractSlugParam, revisionParam api.RevisionSlugParam, params api.GetODCSArtifactParams) error {

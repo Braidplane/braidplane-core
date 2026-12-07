@@ -53,6 +53,7 @@ class InstallationDatabaseTest(unittest.TestCase):
         query_grant = "    public.claimed_saved_query_authorization(uuid, uuid, text, text),\n"
         branch_grant = "    public.claimed_git_branch_authorization(uuid, uuid, text, text),\n"
         probe_grant = "    public.claimed_git_branch_authorization(uuid, uuid, text, text, text),\n"
+        odcs_grant = "    public.claimed_odcs_source_authorization(uuid, uuid, text, text),\n"
         run_grant = "    public.claimed_pipeline_connector_authorization(uuid, uuid, bigint, text, text, text, text, timestamptz, boolean, text, text),\n"
         self.assertIn(proposal_grant, old_execution)
         self.assertIn(refresh_grant, old_execution)
@@ -60,7 +61,7 @@ class InstallationDatabaseTest(unittest.TestCase):
         self.assertIn(query_grant, old_execution)
         self.assertIn(branch_grant, old_execution)
         self.assertIn(standing_schema_grant, old_execution)
-        for capability in (proposal_grant, refresh_grant, schema_grant, standing_schema_grant, query_grant, branch_grant, probe_grant, run_grant):
+        for capability in (proposal_grant, refresh_grant, schema_grant, standing_schema_grant, query_grant, branch_grant, probe_grant, odcs_grant, run_grant):
             old_execution = old_execution.replace(capability, "")
         self.psql(old_execution)
         self.psql("SET ROLE braidplane_migrator;\n" + migrations[-1].read_text())
@@ -93,6 +94,7 @@ class InstallationDatabaseTest(unittest.TestCase):
             "claimed_saved_query_authorization(uuid,uuid,text,text)",
             "claimed_git_branch_authorization(uuid,uuid,text,text)",
             "claimed_git_branch_authorization(uuid,uuid,text,text,text)",
+            "claimed_odcs_source_authorization(uuid,uuid,text,text)",
             "claimed_pipeline_connector_authorization(uuid,uuid,bigint,text,text,text,text,timestamptz,boolean,text,text)",
             "begin_retained_file(uuid,uuid,text,bigint,timestamptz)",
             "append_retained_file_chunk(uuid,uuid,text,integer,integer,bytea)",
@@ -116,6 +118,10 @@ class InstallationDatabaseTest(unittest.TestCase):
             self.assertEqual(unclaimed.stdout.strip().splitlines()[-1], "t", kind)
         unclaimed_probe = self.psql("SET ROLE braidplane_executor; SELECT public.claimed_git_branch_authorization(NULL,NULL,'','','selectDataSourceProviderRepository') IS NULL;")
         self.assertEqual(unclaimed_probe.stdout.strip().splitlines()[-1], "t")
+        denied_odcs = self.psql("SET ROLE braidplane_executor; SELECT * FROM public.execution_odcs_source_targets;", check=False)
+        self.assertIn("permission denied", denied_odcs.stderr)
+        unclaimed_odcs = self.psql("SET ROLE braidplane_executor; SELECT public.claimed_odcs_source_authorization(NULL,NULL,'','') IS NULL;")
+        self.assertEqual(unclaimed_odcs.stdout.strip().splitlines()[-1], "t")
         standing = self.psql("SET ROLE braidplane_executor; SELECT public.claimed_standing_schema_authorization(NULL,NULL,'','','','','','') IS NULL;")
         self.assertEqual(standing.stdout.strip().splitlines()[-1], "t")
         run = self.psql("SET ROLE braidplane_executor; SELECT public.claimed_pipeline_connector_authorization(NULL,NULL,0,'','','','',NULL,false,'','') IS NULL;")

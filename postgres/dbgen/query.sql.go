@@ -1288,6 +1288,93 @@ func (q *Queries) BindDelegatedGitBranch(ctx context.Context, arg BindDelegatedG
 	return result.RowsAffected(), nil
 }
 
+const bindDelegatedODCSSource = `-- name: BindDelegatedODCSSource :execrows
+INSERT INTO execution_odcs_source_targets (
+    request_id, project_id, source_id, repository, branch, config_digest, connection_revision, credential_id,
+    credential_updated_at, grant_id, credential_hash, issuer, audience, principal_id, operation_scope_key,
+    github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id
+)
+SELECT req.id, p.id, ds.id, p.pipeline_backend_repo, p.pipeline_backend_tracked_branch,
+    sha256(convert_to(ds.config::text, 'UTF8')), ds.connection_test_revision, c.id, c.updated_at,
+    $1::bigint, $2::text, $3::text,
+    $4::text, $5::text, $6::text,
+    $7::bigint, $8::bigint,
+    $9::timestamptz, $10::text
+FROM execution_requests req
+JOIN projects p ON p.organization_id = req.organization_id AND p.slug = $11::text
+JOIN data_sources ds ON ds.organization_id = p.organization_id AND ds.id = p.pipeline_backend_data_source_id
+JOIN credentials c ON c.organization_id = ds.organization_id AND c.id = ds.credential_id
+WHERE req.id = $12::uuid AND req.kind = 'delegated_odcs_source_snapshot'
+    AND req.organization_id::text = $13::text
+    AND 'projects:' || p.id::text = $14::text
+    AND 'datasources:' || ds.id::text = $15::text
+    AND ds.slug = $16::text
+    AND p.pipeline_backend_repo = $17::text
+    AND p.pipeline_backend_tracked_branch = $18::text
+    AND ds.is_active AND ds.deleted_at IS NULL AND ds.type = $19::text
+    AND ds.config = $20::jsonb AND ds.connection_test_revision = $21::bigint
+    AND c.slug = $22::text AND c.updated_at = $23::timestamptz
+    AND c.status = 'active' AND c.revoked_at IS NULL
+`
+
+type BindDelegatedODCSSourceParams struct {
+	GrantID              int64
+	CredentialHash       string
+	Issuer               string
+	Audience             string
+	PrincipalID          string
+	OperationScopeKey    string
+	GithubInstallationID pgtype.Int8
+	GithubAccountID      pgtype.Int8
+	GithubTokenExpiresAt pgtype.Timestamptz
+	GitlabAccountID      pgtype.Text
+	ProjectSlug          string
+	RequestID            pgtype.UUID
+	OrganizationID       string
+	ProjectTargetID      string
+	SourceTargetID       string
+	SourceSlug           string
+	Repository           string
+	Branch               string
+	SourceType           string
+	Config               []byte
+	ConnectionRevision   int64
+	CredentialSlug       string
+	CredentialUpdatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) BindDelegatedODCSSource(ctx context.Context, arg BindDelegatedODCSSourceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindDelegatedODCSSource,
+		arg.GrantID,
+		arg.CredentialHash,
+		arg.Issuer,
+		arg.Audience,
+		arg.PrincipalID,
+		arg.OperationScopeKey,
+		arg.GithubInstallationID,
+		arg.GithubAccountID,
+		arg.GithubTokenExpiresAt,
+		arg.GitlabAccountID,
+		arg.ProjectSlug,
+		arg.RequestID,
+		arg.OrganizationID,
+		arg.ProjectTargetID,
+		arg.SourceTargetID,
+		arg.SourceSlug,
+		arg.Repository,
+		arg.Branch,
+		arg.SourceType,
+		arg.Config,
+		arg.ConnectionRevision,
+		arg.CredentialSlug,
+		arg.CredentialUpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const bindDelegatedPipelineConnector = `-- name: BindDelegatedPipelineConnector :execrows
 INSERT INTO execution_pipeline_connector_targets
     (request_id, job_id, run_id, source_id, config_digest, connection_revision, credential_id, credential_revision, read_only,
@@ -3175,6 +3262,30 @@ func (q *Queries) ClaimedGitBranchAuthorization(ctx context.Context, arg Claimed
 		arg.UserScope,
 		arg.MachineScope,
 		arg.Operation,
+	)
+	var facts []byte
+	err := row.Scan(&facts)
+	return facts, err
+}
+
+const claimedODCSSourceAuthorization = `-- name: ClaimedODCSSourceAuthorization :one
+SELECT claimed_odcs_source_authorization($1::uuid, $2::uuid,
+    $3::text, $4::text)::jsonb AS facts
+`
+
+type ClaimedODCSSourceAuthorizationParams struct {
+	RequestID    pgtype.UUID
+	ClaimToken   pgtype.UUID
+	UserScope    string
+	MachineScope string
+}
+
+func (q *Queries) ClaimedODCSSourceAuthorization(ctx context.Context, arg ClaimedODCSSourceAuthorizationParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, claimedODCSSourceAuthorization,
+		arg.RequestID,
+		arg.ClaimToken,
+		arg.UserScope,
+		arg.MachineScope,
 	)
 	var facts []byte
 	err := row.Scan(&facts)

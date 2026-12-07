@@ -85,6 +85,13 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 				return nil, err
 			}
 		}
+		if tool.Operation == "importODCSArtifacts" {
+			contract.OutputSchema, err = apischema.MCPObjectSchema("ODCSArtifactImportMCPReceipt")
+			if err != nil {
+				return nil, err
+			}
+			contract.Description += " Returns the commit and artifact count with metadata when it fits the MCP result limit. Use the authorized Core REST import preview for the complete manifest."
+		}
 		if tool.Operation == "executeQuery" {
 			contract.Description += " The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit."
 		}
@@ -441,6 +448,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{mcpGetODCSRevisionTool, "getODCSRevision", "200", "reads an admitted stored ODCS revision", "exact contract scope and corrupted revision rejection", nil},
 	{mcpInspectODCSRevisionTool, "inspectODCSRevision", "200", "inspects a stored revision and projects the selected schema object", "exact contract scope and projection parity", nil},
 	{mcpGetODCSArtifactTool, "getODCSArtifact", "200", "reads a verified original Git artifact and its provenance", "exact contract and revision scope with original digest verification", nil},
+	{"import_odcs_artifacts", "importODCSArtifacts", "200", "previews or applies ODCS artifacts from the saved project Git backend", "project create, exact saved data source read, isolated Git dispatch and immutable preview commit", nil},
 	{"preview_odcs_revision_impact", "previewODCSRevisionImpact", "200", "compares retained revisions and their persisted pipeline consumers", "contract, project consumer inventory and selected pipeline read scope", nil},
 	{"list_environments", "listEnvironments", "200", "lists the organization's paginated environment catalog", "organization scope and page parity", nil},
 	{
@@ -496,6 +504,9 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	bindingsWritable := func() bool { return bindingsAvailable() && s.admissionService != nil }
 	odcsAvailable := func() bool { return s.odcsContractsService != nil }
 	odcsWriteAdmissionAvailable := func() bool { return odcsAvailable() && s.admissionService != nil }
+	odcsImportAvailable := func() bool {
+		return s.admissionService != nil && s.odcsArtifactImporter.SupportsDelegatedProjectSource()
+	}
 	queriesAvailable := func() bool { return s.queriesService != nil }
 	queryWritesAvailable := func() bool { return queriesAvailable() && s.admissionService != nil }
 	repositorySetupAvailable := func() bool { return s.repositorySetupService != nil }
@@ -716,6 +727,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getODCSRevision":                  {s.prepareMCPGetODCSRevision, odcsAvailable},
 		"inspectODCSRevision":              {s.prepareMCPInspectODCSRevision, odcsAvailable},
 		"getODCSArtifact":                  {s.prepareMCPGetODCSArtifact, func() bool { return s.odcsArtifactImporter != nil }},
+		"importODCSArtifacts":              {s.prepareMCPImportODCSArtifacts, odcsImportAvailable},
 		"previewODCSRevisionImpact":        {s.prepareMCPPreviewODCSRevisionImpact, odcsWriteAdmissionAvailable},
 		"listEnvironments":                 {s.prepareMCPListEnvironments, environmentsAvailable},
 		"listProjectEnvironments":          {s.prepareMCPListProjectEnvironments, environmentsAvailable},

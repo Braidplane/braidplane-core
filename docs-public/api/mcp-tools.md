@@ -3318,6 +3318,23 @@ REST responses
 - `403` Forbidden
 - `404` Artifact not found for this revision and provenance key
 
+## `import_odcs_artifacts`
+
+Preview or explicitly apply contracts/ YAML and JSON artifacts from the configured project Git backend. Apply requires the exact previewed commit. No pipeline references are upgraded. Returns the commit and artifact count with metadata when it fits the MCP result limit. Use the authorized Core REST import preview for the complete manifest.
+
+OpenAPI operation `importODCSArtifacts` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/import`.
+
+**Not covered:** MCP returns bounded metadata. Use the authorized REST preview for the complete manifest and original bytes.
+
+REST responses
+
+- `200` Complete immutable import manifest; original bytes are base64 encoded.
+- `400` Invalid artifact or request
+- `401` Authentication required
+- `403` Forbidden
+- `404` Project or configured Git source not found
+- `409` Commit or identity conflict
+
 ## `preview_odcs_revision_impact`
 
 Shows which persisted pipelines may be affected by a contract revision change. Delegated calls require read access to the selected contract and project-wide pipeline consumer read access, and exclude member drafts. Impact on external consumers is unknown.

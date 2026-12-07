@@ -51,6 +51,7 @@ GRANT EXECUTE ON FUNCTION
     public.claimed_saved_query_authorization(uuid, uuid, text, text),
     public.claimed_git_branch_authorization(uuid, uuid, text, text),
     public.claimed_git_branch_authorization(uuid, uuid, text, text, text),
+    public.claimed_odcs_source_authorization(uuid, uuid, text, text),
     public.claimed_pipeline_connector_authorization(uuid, uuid, bigint, text, text, text, text, timestamptz, boolean, text, text),
     public.execution_request_metrics(),
     public.connector_execution_admission_metrics(),

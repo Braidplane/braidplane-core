@@ -108,6 +108,7 @@ func (Repository) Preflight(ctx context.Context, db postgres.DBTX) error {
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_saved_query_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_git_branch_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_git_branch_authorization(uuid,uuid,text,text,text)'), 'EXECUTE'), false)
+			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_odcs_source_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
  AND to_regprocedure('public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)') IS NOT NULL
  AND has_function_privilege(current_user,'public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)','EXECUTE')
 				AND to_regprocedure('public.complete_execution_request(uuid,uuid,bytea,boolean)') IS NOT NULL
@@ -146,6 +147,7 @@ func (Repository) PreflightDelivery(ctx context.Context, db postgres.DBTX) error
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_saved_query_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_git_branch_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_git_branch_authorization(uuid,uuid,text,text,text)'), 'EXECUTE'), false)
+			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_odcs_source_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
  AND to_regprocedure('public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)') IS NOT NULL
  AND has_function_privilege(current_user,'public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)','EXECUTE')
 			AND to_regprocedure('public.complete_execution_request(uuid,uuid,bytea,boolean)') IS NOT NULL

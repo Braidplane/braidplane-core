@@ -12762,6 +12762,49 @@ components:
             $ref: '#/components/schemas/ODCSImpactDiagnostic'
         impact:
           $ref: '#/components/schemas/DriftImpactReportPreview'
+    ODCSArtifactImportMCPReceipt:
+      type: object
+      required: [commit, applied, artifact_count, details_truncated]
+      additionalProperties: false
+      properties:
+        commit:
+          type: string
+          pattern: '^[0-9a-f]{40}$'
+        applied:
+          type: boolean
+        artifact_count:
+          type: integer
+          minimum: 0
+          maximum: 128
+        details_truncated:
+          description: The manifest metadata exceeded the MCP result size limit.
+          type: boolean
+        source_repo:
+          type: string
+          description: Public Git repository identity for the manifest.
+        artifacts:
+          type: array
+          maxItems: 128
+          items:
+            $ref: '#/components/schemas/ODCSArtifactImportMCPEntry'
+    ODCSArtifactImportMCPEntry:
+      type: object
+      required: [contract_slug, revision_slug, path, format, digest, artifact_digest]
+      additionalProperties: false
+      properties:
+        contract_slug:
+          type: string
+        revision_slug:
+          type: string
+        path:
+          type: string
+        format:
+          type: string
+          enum: [json, yaml]
+        digest:
+          type: string
+        artifact_digest:
+          type: string
     ODCSArtifactImport:
       type: object
       required: [commit, applied, artifacts]

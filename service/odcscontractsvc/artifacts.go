@@ -20,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 )
 
@@ -73,11 +74,19 @@ func validateArtifactKey(repo, commit, filePath string) error {
 	return nil
 }
 
+func (s *ArtifactImporter) SupportsDelegatedProjectSource() bool {
+	if s == nil {
+		return false
+	}
+	source, ok := s.source.(interface{ SupportsDelegatedProjectSource() bool })
+	return ok && source.SupportsDelegatedProjectSource()
+}
+
 func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, apply bool, expectedCommit string) (*model.ODCSArtifactImport, error) {
 	if apply && !fullCommit.MatchString(expectedCommit) {
 		return nil, ErrArtifact.WithPublicDetail("apply requires the exact full commit from preview")
 	}
-	source, err := s.source.Resolve(ctx, org, pipelinegit.SourceRequest{ProjectSlug: project})
+	source, err := s.source.Resolve(ctx, org, pipelinegit.SourceRequest{ProjectSlug: project, Operation: datasourcessvc.ImportODCSArtifactsOperation})
 	if err != nil {
 		return nil, err
 	}
@@ -163,6 +172,11 @@ func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, a
 		run = s.txm.RunInTx
 	}
 	err = run(ctx, func(ctx context.Context, db postgres.DBTX) error {
+		if source.VerifyAuthority != nil {
+			if err := source.VerifyAuthority(ctx); err != nil {
+				return err
+			}
+		}
 		// Serialize catalog creation and verify the backend has not changed while Git was read.
 		var p *projects.Project
 		var err error
@@ -239,6 +253,9 @@ func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, a
 				}
 			}
 			result.Artifacts = append(result.Artifacts, a)
+		}
+		if source.VerifyAuthority != nil {
+			return source.VerifyAuthority(ctx)
 		}
 		return nil
 	})
