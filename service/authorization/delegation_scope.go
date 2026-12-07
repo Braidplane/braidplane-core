@@ -434,6 +434,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Send a test notification to the selected alert destination"
 		case "listNotificationConnections":
 			operation = "List notification connection status and workspace and channel metadata"
+		case "createNotificationConnection":
+			operation = "Create a pending Slack notification connection"
 		case "disconnectNotificationConnection":
 			operation = "Disconnect the selected Slack notification connection in Core"
 		case "listAlertPolicySourceMetadata":

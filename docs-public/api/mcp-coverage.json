@@ -1202,9 +1202,10 @@
     },
     {
       "id": "createNotificationConnection",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "creates a pending Slack notification connection without provider contact",
+      "acceptance": "organization scope and audit with no stored secret or install",
+      "tool": "create_notification_connection",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/notification-connections",
@@ -1212,14 +1213,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "alert_destinations:create"
         ],
         "selectors": [
           "alert_destinations:create=organization"
-        ]
+        ],
+        "conditions": "Creates only a local pending connection and required audit"
       }
     },
     {
@@ -11854,6 +11858,285 @@
           {
             "status": "503",
             "description": "Credential storage is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "create_notification_connection",
+      "operation": "createNotificationConnection",
+      "successStatus": "201",
+      "effect": "creates a pending Slack notification connection without provider contact",
+      "acceptance": "organization scope and audit with no stored secret or install",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/notification-connections",
+        "description": "Requires alert_destinations:create at organization scope and a configured Slack integration. Creates a local pending connection. Complete the separate first-party browser flow to authorize Slack. Delegated users require change consent and machine registrations require the corresponding operation scope.",
+        "inputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NewNotificationConnection": {
+              "additionalProperties": false,
+              "examples": [
+                {
+                  "name": "Operations Slack",
+                  "provider": "slack",
+                  "slug": "ops-slack"
+                }
+              ],
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "provider": {
+                  "$ref": "#/$defs/NotificationProvider"
+                },
+                "slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Optional resource identifier. Generated from name when omitted; collisions receive a random suffix."
+                }
+              },
+              "required": [
+                "name",
+                "provider"
+              ],
+              "type": "object"
+            },
+            "NotificationProvider": {
+              "description": "Managed notification provider. Slack is currently supported.",
+              "enum": [
+                "slack"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/NewNotificationConnection"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CredentialStatus": {
+              "description": "Safe credential lifecycle state",
+              "enum": [
+                "pending",
+                "active",
+                "failed",
+                "revoked",
+                "rotated"
+              ],
+              "examples": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NotificationConnectionMetadata": {
+              "description": "Safe metadata for the selected notification provider. Never includes credentials.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/SlackNotificationConnectionMetadata"
+                }
+              ]
+            },
+            "NotificationProvider": {
+              "description": "Managed notification provider. Slack is currently supported.",
+              "enum": [
+                "slack"
+              ],
+              "type": "string"
+            },
+            "SlackNotificationConnectionMetadata": {
+              "additionalProperties": false,
+              "examples": [
+                {
+                  "channel_id": "CTEST",
+                  "channel_name": "#operations",
+                  "workspace_id": "TTEST",
+                  "workspace_name": "Synthetic workspace"
+                }
+              ],
+              "properties": {
+                "channel_id": {
+                  "type": "string"
+                },
+                "channel_name": {
+                  "type": "string"
+                },
+                "workspace_id": {
+                  "type": "string"
+                },
+                "workspace_name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "workspace_id",
+                "workspace_name",
+                "channel_id",
+                "channel_name"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "examples": [
+            {
+              "metadata": {
+                "channel_id": "CTEST",
+                "channel_name": "#operations",
+                "workspace_id": "TTEST",
+                "workspace_name": "Synthetic workspace"
+              },
+              "name": "Operations Slack",
+              "provider": "slack",
+              "slug": "ops-slack",
+              "status": "active",
+              "updated_at": "2026-10-19T10:00:00Z"
+            }
+          ],
+          "properties": {
+            "metadata": {
+              "$ref": "#/$defs/NotificationConnectionMetadata"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "provider": {
+              "$ref": "#/$defs/NotificationProvider"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "$ref": "#/$defs/CredentialStatus"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "provider",
+            "status",
+            "metadata",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "201",
+            "description": "Pending connection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid organization, connection identity or request body",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Not authorized to manage notification connections in this organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or connection is not accessible",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Connection identity or credential lifecycle conflict",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Organization credential mutation rate limit exceeded",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Credential storage or notification provider is unavailable",
             "mediaTypes": [
               "application/json"
             ]

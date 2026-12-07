@@ -31761,12 +31761,16 @@ type ClientInterface interface {
 
 	// CreateNotificationConnectionWithBody Create a pending managed notification connection
 	//
+	// Requires alert_destinations:create at organization scope and a configured Slack integration. Creates a local pending connection. Complete the separate first-party browser flow to authorize Slack. Delegated users require change consent and machine registrations require the corresponding operation scope.
+	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /organizations/{slug}/notification-connections (the `CreateNotificationConnection` operationId).
 	CreateNotificationConnectionWithBody(ctx context.Context, slug SlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateNotificationConnection Create a pending managed notification connection
+	//
+	// Requires alert_destinations:create at organization scope and a configured Slack integration. Creates a local pending connection. Complete the separate first-party browser flow to authorize Slack. Delegated users require change consent and machine registrations require the corresponding operation scope.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -36201,6 +36205,8 @@ func (c *Client) ListNotificationConnections(ctx context.Context, slug SlugParam
 
 // CreateNotificationConnectionWithBody Create a pending managed notification connection
 //
+// Requires alert_destinations:create at organization scope and a configured Slack integration. Creates a local pending connection. Complete the separate first-party browser flow to authorize Slack. Delegated users require change consent and machine registrations require the corresponding operation scope.
+//
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /organizations/{slug}/notification-connections (the `CreateNotificationConnection` operationId).
@@ -36217,6 +36223,8 @@ func (c *Client) CreateNotificationConnectionWithBody(ctx context.Context, slug 
 }
 
 // CreateNotificationConnection Create a pending managed notification connection
+//
+// Requires alert_destinations:create at organization scope and a configured Slack integration. Creates a local pending connection. Complete the separate first-party browser flow to authorize Slack. Delegated users require change consent and machine registrations require the corresponding operation scope.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -57571,12 +57579,16 @@ type ClientWithResponsesInterface interface {
 
 	// CreateNotificationConnectionWithBodyWithResponse Create a pending managed notification connection
 	//
+	// Requires alert_destinations:create at organization scope and a configured Slack integration. Creates a local pending connection. Complete the separate first-party browser flow to authorize Slack. Delegated users require change consent and machine registrations require the corresponding operation scope.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /organizations/{slug}/notification-connections (the `CreateNotificationConnection` operationId).
 	CreateNotificationConnectionWithBodyWithResponse(ctx context.Context, slug SlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateNotificationConnectionResponse, error)
 
 	// CreateNotificationConnectionWithResponse Create a pending managed notification connection
+	//
+	// Requires alert_destinations:create at organization scope and a configured Slack integration. Creates a local pending connection. Complete the separate first-party browser flow to authorize Slack. Delegated users require change consent and machine registrations require the corresponding operation scope.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -77822,6 +77834,8 @@ func (c *ClientWithResponses) ListNotificationConnectionsWithResponse(ctx contex
 
 // CreateNotificationConnectionWithBodyWithResponse Create a pending managed notification connection
 //
+// Requires alert_destinations:create at organization scope and a configured Slack integration. Creates a local pending connection. Complete the separate first-party browser flow to authorize Slack. Delegated users require change consent and machine registrations require the corresponding operation scope.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /organizations/{slug}/notification-connections (the `CreateNotificationConnection` operationId).
@@ -77834,6 +77848,8 @@ func (c *ClientWithResponses) CreateNotificationConnectionWithBodyWithResponse(c
 }
 
 // CreateNotificationConnectionWithResponse Create a pending managed notification connection
+//
+// Requires alert_destinations:create at organization scope and a configured Slack integration. Creates a local pending connection. Complete the separate first-party browser flow to authorize Slack. Delegated users require change consent and machine registrations require the corresponding operation scope.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

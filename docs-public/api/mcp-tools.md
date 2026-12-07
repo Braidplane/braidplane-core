@@ -270,6 +270,23 @@ REST responses
 - `404` Organization or connection is not accessible
 - `503` Credential storage is unavailable
 
+## `create_notification_connection`
+
+Requires alert_destinations:create at organization scope and a configured Slack integration. Creates a local pending connection. Complete the separate first-party browser flow to authorize Slack. Delegated users require change consent and machine registrations require the corresponding operation scope.
+
+OpenAPI operation `createNotificationConnection` uses `POST /organizations/{slug}/notification-connections`.
+
+REST responses
+
+- `201` Pending connection
+- `400` Invalid organization, connection identity or request body
+- `401` Authentication is required
+- `403` Not authorized to manage notification connections in this organization
+- `404` Organization or connection is not accessible
+- `409` Connection identity or credential lifecycle conflict
+- `429` Organization credential mutation rate limit exceeded
+- `503` Credential storage or notification provider is unavailable
+
 ## `disconnect_notification_connection`
 
 Disconnect this local grant without revoking other provider installations

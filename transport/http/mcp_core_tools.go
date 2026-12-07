@@ -229,6 +229,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"delete_alert_policy", "deleteAlertPolicy", "204", "deletes an alert policy and its routing bindings", "exact target, change consent and required security audit", nil},
 	{"list_alert_policy_source_metadata", "listAlertPolicySourceMetadata", "200", "lists source selector metadata for alert policies", "independent event read scope for observed source references", nil},
 	{"list_notification_connections", "listNotificationConnections", "200", "lists safe metadata for managed notification connections", "organization scope and credentials omitted", nil},
+	{"create_notification_connection", "createNotificationConnection", "201", "creates a pending Slack notification connection without provider contact", "organization scope and audit with no stored secret or install", nil},
 	{"disconnect_notification_connection", "disconnectNotificationConnection", "200", "revokes the selected local Slack notification connection", "exact connection scope and required audit without provider contact", []apischema.MCPFieldOmission{{Component: "CredentialOAuthMetadata", Property: "failure_code"}, {Component: "CredentialOAuthMetadata", Property: "failure_message"}}},
 	{"disable_data_source_proof", "setDataSourceProofConfiguration", "200", "disables Proof and provider check publication without contacting the provider", "exact source scope, organization pipeline update permission and required audit", nil},
 	{"get_data_source_proof_configuration", "getDataSourceProofConfiguration", "200", "reads saved Proof settings and available targets", "source scope and separate organization pipeline authority", nil},
@@ -440,6 +441,10 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	orgsAvailable := func() bool { return s.orgService != nil }
 	notificationsAvailable := func() bool { return s.notificationsService != nil }
 	notificationsWritable := func() bool { return notificationsAvailable() && s.admissionService != nil }
+	notificationConnectionCreationAvailable := func() bool {
+		capability, ok := s.credentialsService.(interface{ SupportsNotificationConnectionCreation() bool })
+		return ok && s.admissionService != nil && capability.SupportsNotificationConnectionCreation()
+	}
 	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
 	bindingsAvailable := func() bool { return s.dataSourceRefsService != nil }
 	bindingsWritable := func() bool { return bindingsAvailable() && s.admissionService != nil }
@@ -487,6 +492,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"deleteAlertPolicy":                   {s.prepareMCPDeleteAlertPolicy, notificationsWritable},
 		"listAlertPolicySourceMetadata":       {s.prepareMCPListAlertPolicySourceMetadata, func() bool { return s.eventsService != nil }},
 		"listNotificationConnections":         {s.prepareMCPListNotificationConnections, func() bool { return s.credentialsService != nil }},
+		"createNotificationConnection":        {s.prepareMCPCreateNotificationConnection, notificationConnectionCreationAvailable},
 		"disconnectNotificationConnection":    {s.prepareMCPDisconnectNotificationConnection, func() bool { return s.credentialsService != nil && s.admissionService != nil }},
 		"listEvents":                          {s.prepareMCPListEvents, eventsAvailable},
 		"listSecurityAuditEvents":             {s.prepareMCPListSecurityAuditEvents, func() bool { return eventsAvailable() && s.orgService != nil }},

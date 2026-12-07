@@ -26479,6 +26479,7 @@
         }
       },
       "post": {
+        "description": "",
         "operationId": "createNotificationConnection",
         "parameters": [
           {
