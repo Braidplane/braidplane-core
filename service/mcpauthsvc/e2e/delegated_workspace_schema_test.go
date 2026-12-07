@@ -45,6 +45,7 @@ type workspaceProviderFixture struct {
 	dispatch proposalDispatchFixture
 	provider *atomic.Pointer[http.HandlerFunc]
 	service  datasourcessvc.Service
+	cipher   crypto.AES256
 }
 
 func newWorkspaceProviderFixture(t *testing.T, db *pgxpool.Pool, stack *datasourcee2e.Stack, providers credentialssvc.ProviderRegistry,
@@ -125,7 +126,7 @@ func newWorkspaceProviderFixture(t *testing.T, db *pgxpool.Pool, stack *datasour
 		Provider: "google_workspace", State: install.Install.State, Code: "fixture-code",
 	})
 	require.NoError(t, err)
-	return workspaceProviderFixture{control: broker, isolated: isolated, dispatch: dispatch, provider: &dispatchProvider, service: service}
+	return workspaceProviderFixture{control: broker, isolated: isolated, dispatch: dispatch, provider: &dispatchProvider, service: service, cipher: cipher}
 }
 
 func checkDelegatedWorkspaceSchema(t *testing.T, db *pgxpool.Pool, stack *datasourcee2e.Stack, providers credentialssvc.ProviderRegistry,
