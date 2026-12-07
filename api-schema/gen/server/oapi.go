@@ -5429,70 +5429,34 @@ func (e ProofObservationOutcome) Valid() bool {
 
 // Defines values for ProofObservationPreviewOperation.
 const (
-	ProofObservationPreviewOperationProofObservationOperationContactMetadata           ProofObservationPreviewOperation = "hubspot.contact_metadata"
-	ProofObservationPreviewOperationProofObservationOperationFileMetadata              ProofObservationPreviewOperation = "google_workspace.file_metadata"
-	ProofObservationPreviewOperationProofObservationOperationMongoDBCollectionMetadata ProofObservationPreviewOperation = "mongodb.collection_metadata"
-	ProofObservationPreviewOperationProofObservationOperationMySQLTableMetadata        ProofObservationPreviewOperation = "mysql.table_metadata"
-	ProofObservationPreviewOperationProofObservationOperationPostgresTableMetadata     ProofObservationPreviewOperation = "postgres.table_metadata"
-	ProofObservationPreviewOperationProofObservationOperationS3ObjectMetadata          ProofObservationPreviewOperation = "s3.object_metadata"
-	ProofObservationPreviewOperationProofObservationOperationTableMetadata             ProofObservationPreviewOperation = "bigquery.table_metadata"
-	ProofObservationPreviewOperationProofObservationOperationWorksheetMetadata         ProofObservationPreviewOperation = "google_workspace.worksheet_metadata"
+	ProofObservationOperationContactMetadata           ProofObservationPreviewOperation = "hubspot.contact_metadata"
+	ProofObservationOperationFileMetadata              ProofObservationPreviewOperation = "google_workspace.file_metadata"
+	ProofObservationOperationMongoDBCollectionMetadata ProofObservationPreviewOperation = "mongodb.collection_metadata"
+	ProofObservationOperationMySQLTableMetadata        ProofObservationPreviewOperation = "mysql.table_metadata"
+	ProofObservationOperationPostgresTableMetadata     ProofObservationPreviewOperation = "postgres.table_metadata"
+	ProofObservationOperationS3ObjectMetadata          ProofObservationPreviewOperation = "s3.object_metadata"
+	ProofObservationOperationTableMetadata             ProofObservationPreviewOperation = "bigquery.table_metadata"
+	ProofObservationOperationWorksheetMetadata         ProofObservationPreviewOperation = "google_workspace.worksheet_metadata"
 )
 
 // Valid indicates whether the value is a known member of the ProofObservationPreviewOperation enum.
 func (e ProofObservationPreviewOperation) Valid() bool {
 	switch e {
-	case ProofObservationPreviewOperationProofObservationOperationContactMetadata:
+	case ProofObservationOperationContactMetadata:
 		return true
-	case ProofObservationPreviewOperationProofObservationOperationFileMetadata:
+	case ProofObservationOperationFileMetadata:
 		return true
-	case ProofObservationPreviewOperationProofObservationOperationMongoDBCollectionMetadata:
+	case ProofObservationOperationMongoDBCollectionMetadata:
 		return true
-	case ProofObservationPreviewOperationProofObservationOperationMySQLTableMetadata:
+	case ProofObservationOperationMySQLTableMetadata:
 		return true
-	case ProofObservationPreviewOperationProofObservationOperationPostgresTableMetadata:
+	case ProofObservationOperationPostgresTableMetadata:
 		return true
-	case ProofObservationPreviewOperationProofObservationOperationS3ObjectMetadata:
+	case ProofObservationOperationS3ObjectMetadata:
 		return true
-	case ProofObservationPreviewOperationProofObservationOperationTableMetadata:
+	case ProofObservationOperationTableMetadata:
 		return true
-	case ProofObservationPreviewOperationProofObservationOperationWorksheetMetadata:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ProofObservationPreviewMetadataOperation.
-const (
-	ProofObservationPreviewMetadataOperationProofObservationOperationContactMetadata           ProofObservationPreviewMetadataOperation = "hubspot.contact_metadata"
-	ProofObservationPreviewMetadataOperationProofObservationOperationFileMetadata              ProofObservationPreviewMetadataOperation = "google_workspace.file_metadata"
-	ProofObservationPreviewMetadataOperationProofObservationOperationMongoDBCollectionMetadata ProofObservationPreviewMetadataOperation = "mongodb.collection_metadata"
-	ProofObservationPreviewMetadataOperationProofObservationOperationMySQLTableMetadata        ProofObservationPreviewMetadataOperation = "mysql.table_metadata"
-	ProofObservationPreviewMetadataOperationProofObservationOperationPostgresTableMetadata     ProofObservationPreviewMetadataOperation = "postgres.table_metadata"
-	ProofObservationPreviewMetadataOperationProofObservationOperationS3ObjectMetadata          ProofObservationPreviewMetadataOperation = "s3.object_metadata"
-	ProofObservationPreviewMetadataOperationProofObservationOperationTableMetadata             ProofObservationPreviewMetadataOperation = "bigquery.table_metadata"
-	ProofObservationPreviewMetadataOperationProofObservationOperationWorksheetMetadata         ProofObservationPreviewMetadataOperation = "google_workspace.worksheet_metadata"
-)
-
-// Valid indicates whether the value is a known member of the ProofObservationPreviewMetadataOperation enum.
-func (e ProofObservationPreviewMetadataOperation) Valid() bool {
-	switch e {
-	case ProofObservationPreviewMetadataOperationProofObservationOperationContactMetadata:
-		return true
-	case ProofObservationPreviewMetadataOperationProofObservationOperationFileMetadata:
-		return true
-	case ProofObservationPreviewMetadataOperationProofObservationOperationMongoDBCollectionMetadata:
-		return true
-	case ProofObservationPreviewMetadataOperationProofObservationOperationMySQLTableMetadata:
-		return true
-	case ProofObservationPreviewMetadataOperationProofObservationOperationPostgresTableMetadata:
-		return true
-	case ProofObservationPreviewMetadataOperationProofObservationOperationS3ObjectMetadata:
-		return true
-	case ProofObservationPreviewMetadataOperationProofObservationOperationTableMetadata:
-		return true
-	case ProofObservationPreviewMetadataOperationProofObservationOperationWorksheetMetadata:
+	case ProofObservationOperationWorksheetMetadata:
 		return true
 	default:
 		return false
@@ -18169,9 +18133,6 @@ type ProofObservationPreview struct {
 	TimeoutSeconds int                    `json:"timeout_seconds"`
 }
 
-// ProofObservationPreviewOperation defines model for ProofObservationPreview.Operation.
-type ProofObservationPreviewOperation string
-
 // ProofObservationPreviewInput defines model for ProofObservationPreviewInput.
 type ProofObservationPreviewInput struct {
 	// CandidateSlug URL-friendly identifier
@@ -18200,25 +18161,25 @@ type ProofObservationPreviewMetadata struct {
 	// DataSourceSlug URL-friendly identifier
 	//
 	// Example: acme-corp
-	DataSourceSlug    Slug                                     `json:"data_source_slug"`
-	EvidenceExpiresAt time.Time                                `json:"evidence_expires_at"`
-	ExpiresAt         time.Time                                `json:"expires_at"`
-	MaxBytes          int64                                    `json:"max_bytes"`
-	MaxRequests       int64                                    `json:"max_requests"`
-	MaxRows           int64                                    `json:"max_rows"`
-	MetadataExpiresAt time.Time                                `json:"metadata_expires_at"`
-	Operation         ProofObservationPreviewMetadataOperation `json:"operation"`
-	PolicyVersion     string                                   `json:"policy_version"`
-	RateWindowSeconds int                                      `json:"rate_window_seconds"`
-	RequestDigest     string                                   `json:"request_digest"`
+	DataSourceSlug    Slug                             `json:"data_source_slug"`
+	EvidenceExpiresAt time.Time                        `json:"evidence_expires_at"`
+	ExpiresAt         time.Time                        `json:"expires_at"`
+	MaxBytes          int64                            `json:"max_bytes"`
+	MaxRequests       int64                            `json:"max_requests"`
+	MaxRows           int64                            `json:"max_rows"`
+	MetadataExpiresAt time.Time                        `json:"metadata_expires_at"`
+	Operation         ProofObservationPreviewOperation `json:"operation"`
+	PolicyVersion     string                           `json:"policy_version"`
+	RateWindowSeconds int                              `json:"rate_window_seconds"`
+	RequestDigest     string                           `json:"request_digest"`
 
 	// Target Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.
 	Target         ProofObservationTarget `json:"target"`
 	TimeoutSeconds int                    `json:"timeout_seconds"`
 }
 
-// ProofObservationPreviewMetadataOperation defines model for ProofObservationPreviewMetadata.Operation.
-type ProofObservationPreviewMetadataOperation string
+// ProofObservationPreviewOperation defines model for ProofObservationPreviewOperation.
+type ProofObservationPreviewOperation string
 
 // ProofObservationTarget Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.
 type ProofObservationTarget struct {

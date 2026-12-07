@@ -19693,6 +19693,11 @@ components:
               maxLength: 16384
               minLength: 1
 
+    ProofObservationPreviewOperation:
+      type: string
+      enum: [hubspot.contact_metadata, bigquery.table_metadata, google_workspace.worksheet_metadata, google_workspace.file_metadata, postgres.table_metadata, mysql.table_metadata, s3.object_metadata, mongodb.collection_metadata]
+      x-enum-varnames: [ProofObservationOperationContactMetadata, ProofObservationOperationTableMetadata, ProofObservationOperationWorksheetMetadata, ProofObservationOperationFileMetadata, ProofObservationOperationPostgresTableMetadata, ProofObservationOperationMySQLTableMetadata, ProofObservationOperationS3ObjectMetadata, ProofObservationOperationMongoDBCollectionMetadata]
+
     ProofObservationPreviewMetadata:
       type: object
       description: The exact candidate, target, credential version and limits. Preparation performs no provider call and reserves no job.
@@ -19706,9 +19711,7 @@ components:
         claim:
           $ref: '#/components/schemas/ProofClaimIdentity'
         operation:
-          type: string
-          enum: [hubspot.contact_metadata, bigquery.table_metadata, google_workspace.worksheet_metadata, google_workspace.file_metadata, postgres.table_metadata, mysql.table_metadata, s3.object_metadata, mongodb.collection_metadata]
-          x-enum-varnames: [ProofObservationOperationContactMetadata, ProofObservationOperationTableMetadata, ProofObservationOperationWorksheetMetadata, ProofObservationOperationFileMetadata, ProofObservationOperationPostgresTableMetadata, ProofObservationOperationMySQLTableMetadata, ProofObservationOperationS3ObjectMetadata, ProofObservationOperationMongoDBCollectionMetadata]
+          $ref: '#/components/schemas/ProofObservationPreviewOperation'
         metadata_expires_at:
           type: string
           format: date-time

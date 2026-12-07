@@ -69794,6 +69794,19 @@
               ],
               "type": "object"
             },
+            "ProofObservationPreviewOperation": {
+              "enum": [
+                "hubspot.contact_metadata",
+                "bigquery.table_metadata",
+                "google_workspace.worksheet_metadata",
+                "google_workspace.file_metadata",
+                "postgres.table_metadata",
+                "mysql.table_metadata",
+                "s3.object_metadata",
+                "mongodb.collection_metadata"
+              ],
+              "type": "string"
+            },
             "ProofObservationTarget": {
               "description": "Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.",
               "oneOf": [
@@ -70006,17 +70019,7 @@
               "type": "string"
             },
             "operation": {
-              "enum": [
-                "hubspot.contact_metadata",
-                "bigquery.table_metadata",
-                "google_workspace.worksheet_metadata",
-                "google_workspace.file_metadata",
-                "postgres.table_metadata",
-                "mysql.table_metadata",
-                "s3.object_metadata",
-                "mongodb.collection_metadata"
-              ],
-              "type": "string"
+              "$ref": "#/$defs/ProofObservationPreviewOperation"
             },
             "policy_version": {
               "type": "string"
