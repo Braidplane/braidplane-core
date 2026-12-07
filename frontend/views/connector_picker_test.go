@@ -23,10 +23,12 @@ func TestConnectorPickerUsesRegisteredAvailability(t *testing.T) {
 				{Id: "oauth", Name: "Connect with OAuth", Availability: missing},
 			}},
 			{Id: "google_workspace", Availability: missing},
-			{Id: "acme/fixture-connector", Name: "Fixture Connector", Availability: available,
+			{
+				Id: "acme/fixture-connector", Name: "Fixture Connector", Availability: available,
 				ForcedReadOnly: true, SupportsPipelineSource: true, Methods: []api.ConnectorMethod{
 					{Id: "token", Name: "Access token", Availability: available, Secrets: &[]api.ConnectorField{{Key: "token", Label: "Access token"}}},
-				}, Operations: &[]api.ConnectorReadOperation{}},
+				}, Operations: &[]api.ConnectorReadOperation{},
+			},
 			{Id: "mysql", Availability: disabled},
 		},
 	}
