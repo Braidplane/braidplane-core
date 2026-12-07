@@ -343,7 +343,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	pipelineCreationsAvailable := func() bool { return s.pipelineCreationsService != nil }
 	pipelineCreationQueueAvailable := func() bool {
 		_, available := s.pipelineCreationsService.(mcpPipelineCreationQueue)
-		return available
+		return available && s.admissionService != nil
 	}
 	triggersAvailable := func() bool { return s.pipelineTriggersService != nil }
 	webhooksAvailable := func() bool { return s.pipelineWebhookService != nil }
