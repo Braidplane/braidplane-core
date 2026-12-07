@@ -22,7 +22,6 @@ templ MCPUserGrantsPage(view model.MCPUserGrantsView) {
 				<h1 class="text-2xl font-semibold">MCP connections</h1>
 				if view.Organization == "" {
 					<p>Account-only connections</p>
-					<a class="link" href={ templ.URL(httpsecurity.MCPUserGrantsPath) }>Current workspace connections</a>
 				} else {
 					<p class="break-words">Organization { view.Organization.String() }</p>
 					<a class="link" href={ templ.URL(httpsecurity.MCPUserGrantsPath + "?" + httpsecurity.MCPAccountOnlyQuery + "=1") }>Account-only connections</a>
