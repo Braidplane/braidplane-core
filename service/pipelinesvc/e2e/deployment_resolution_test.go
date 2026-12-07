@@ -25,7 +25,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/richcontractfixture"
-	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
@@ -183,14 +182,15 @@ func testDeploymentResolutionPinsAttempt(t *testing.T, scoped, rich, event, requ
 	gitSource := &ownershipGitSourceResolver{source: &pipelinegit.Source{RepoStore: pipelinegit.NewSnapshotRepoStore(map[string][]byte{"pipelines/sync.pipeline.json": authored}), SourceRef: &ref, LastAppliedCommit: &commit}}
 
 	calls := 0
-	failNextCompletion := false
+	var failNextCompletion error
 	rebindAfterDispatch := false
 	producer := &resolutionRunProducer{}
 	executor := resolutionQueryExecutor{execute: func(ctx context.Context, actualOrg, source slug.Slug, content contractplan.OperationContent) (*result.ExecutionResult, error) {
 		calls++
-		if failNextCompletion {
-			failNextCompletion = false
-			return nil, xerror.ConnectionFailed(xerror.DataSource)
+		if failNextCompletion != nil {
+			err := failNextCompletion
+			failNextCompletion = nil
+			return nil, err
 		}
 		require.Equal(t, org, actualOrg)
 		require.Equal(t, slug.Slug("physical"), source)
@@ -374,7 +374,7 @@ func testDeploymentResolutionPinsAttempt(t *testing.T, scoped, rich, event, requ
 			require.NoError(t, err)
 			live, err := pipelinesvc.New(plans, deploymentresolutions.NewRepository(), store, pool, txm, pipelineruns.New(), incrementalcheckpoints.New(), pipelineruntime.NewRunStore(txm, pool, clock.New(), testutil.FakeRunSucceededNotifier{}, pipelineruns.New()), driftimpact.New(), executor, allowAuthorizationService{}, &fakes.AdmissionService{}, sources, &fakes.ProjectsService{}, gitSource, clock.New(), runProducer, noopPipelineGitProducer{}, events, resolutionRuntimeResolver{refs}, testSinkEffectLedger(t, txm), newTestProofLinks(), testutil.FakeRunSucceededNotifier{})
 			require.NoError(t, err)
-			testSuccessfulCompletionRuntime(ctx, t, pool, live, runProducer, org, project, "dev", original, func() int { return calls }, func() { failNextCompletion = true })
+			testSuccessfulCompletionRuntime(ctx, t, pool, live, runProducer, org, project, "dev", original, func() int { return calls }, func(err error) { failNextCompletion = err })
 		})
 		calls = 0
 	}

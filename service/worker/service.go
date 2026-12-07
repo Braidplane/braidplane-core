@@ -322,6 +322,7 @@ func (s *Service) Queues() map[string]river.QueueConfig {
 		jobs.PipelineRunQueue:                     {MaxWorkers: s.queueConcurrency.PipelineRun},
 		jobs.DelegatedPipelineRunQueue:            {MaxWorkers: s.queueConcurrency.PipelineRun},
 		jobs.LegacyDelegatedPipelineRunQueue:      {MaxWorkers: s.queueConcurrency.PipelineRun},
+		jobs.StandingCompletionRunQueue:           {MaxWorkers: s.queueConcurrency.PipelineRun},
 		jobs.DataSourceSchemaImportQueue:          {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
 		jobs.DelegatedDataSourceSchemaImportQueue: {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
 		jobs.LegacyDelegatedSchemaImportQueue:     {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},

@@ -2845,8 +2845,8 @@ func (r *Runner) Run(
 	runResult.Timeline.Revision++
 	runResult.Timeline.DeploymentResolutionDigest = req.DeploymentResolutionDigest
 	runResult.Timeline.Admissions = deploymentplan.Admissions(ctx)
-	_, _, _, standing := authorization.StandingSchedulePublication(ctx)
-	if standing {
+	checkpointBeforeCompletion := authorization.CheckpointBeforeRunCompletion(ctx)
+	if checkpointBeforeCompletion {
 		// Once terminal, this run no longer owns the worker's publication authority.
 		if err := saveCheckpoint(ctx, nil); err != nil {
 			if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
@@ -2892,7 +2892,7 @@ func (r *Runner) Run(
 	if persistErr != nil {
 		return runResult, xerror.Wrapf("persist pipeline run: %w", persistErr)
 	}
-	if !standing {
+	if !checkpointBeforeCompletion {
 		if err := saveCheckpoint(ctx, nil); err != nil {
 			logging.LogError(ctx, "save checkpoint", err)
 		}

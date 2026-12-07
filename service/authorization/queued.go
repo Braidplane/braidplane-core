@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
@@ -28,11 +29,12 @@ var ErrQueuedAuthorityLost = xerror.New(
 )
 
 type (
-	delegatedCredentialKey   struct{}
-	queuedJobIDKey           struct{}
-	queuedJobQueueKey        struct{}
-	queuedPublicationKey     struct{}
-	gitLabProposalVersionKey struct{}
+	delegatedCredentialKey     struct{}
+	queuedJobIDKey             struct{}
+	queuedJobQueueKey          struct{}
+	standingCompletionClaimKey struct{}
+	queuedPublicationKey       struct{}
+	gitLabProposalVersionKey   struct{}
 )
 
 func WithGitLabProposalVersion(ctx context.Context, version string) context.Context {
@@ -61,6 +63,16 @@ type QueuedPublication struct {
 	Verify     func(context.Context, postgres.DBTX) error
 }
 
+type standingCompletionPublication struct {
+	jobID  int64
+	verify func(context.Context, postgres.DBTX) error
+}
+
+// WithStandingCompletionPublication guards writes by the claimed completion job and its live origin.
+func WithStandingCompletionPublication(ctx context.Context, jobID int64, verify func(context.Context, postgres.DBTX) error) context.Context {
+	return context.WithValue(ctx, queuedPublicationKey{}, standingCompletionPublication{jobID: jobID, verify: verify})
+}
+
 func WithQueuedJobID(ctx context.Context, jobID int64) context.Context {
 	return context.WithValue(ctx, queuedJobIDKey{}, jobID)
 }
@@ -79,6 +91,22 @@ func QueuedJobQueue(ctx context.Context) string {
 	return queue
 }
 
+// StandingCompletionClaim identifies one delivery of a River job. A snoozed
+// job can reuse the attempt number, so the timestamp is part of the identity.
+type StandingCompletionClaim struct {
+	Attempt     int32     `json:"attempt"`
+	AttemptedAt time.Time `json:"attempted_at"`
+}
+
+func WithStandingCompletionClaim(ctx context.Context, claim StandingCompletionClaim) context.Context {
+	return context.WithValue(ctx, standingCompletionClaimKey{}, claim)
+}
+
+func StandingCompletionClaimFromContext(ctx context.Context) (StandingCompletionClaim, bool) {
+	claim, ok := ctx.Value(standingCompletionClaimKey{}).(StandingCompletionClaim)
+	return claim, ok && claim.Attempt > 0 && !claim.AttemptedAt.IsZero()
+}
+
 // WithQueuedPublication carries the bound request to its runtime result stores.
 func WithQueuedPublication(ctx context.Context, publication QueuedPublication) context.Context {
 	return context.WithValue(ctx, queuedPublicationKey{}, publication)
@@ -87,7 +115,17 @@ func WithQueuedPublication(ctx context.Context, publication QueuedPublication) c
 // HasQueuedPublication identifies runtime work bound to an original delegated job.
 func HasQueuedPublication(ctx context.Context) bool {
 	switch ctx.Value(queuedPublicationKey{}).(type) {
-	case QueuedPublication, standingSchedulePublication, standingWebhookPublication:
+	case QueuedPublication, standingSchedulePublication, standingWebhookPublication, standingCompletionPublication:
+		return true
+	default:
+		return false
+	}
+}
+
+// CheckpointBeforeRunCompletion reports whether closing the run releases its worker's checkpoint authority.
+func CheckpointBeforeRunCompletion(ctx context.Context) bool {
+	switch ctx.Value(queuedPublicationKey{}).(type) {
+	case standingSchedulePublication, standingCompletionPublication:
 		return true
 	default:
 		return false
@@ -113,6 +151,9 @@ func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay, standi
 		}
 		return standing.jobID, false, true
 	}
+	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingCompletionPublication); ok {
+		return standing.jobID, false, true
+	}
 	if id := QueuedPublicationJob(ctx, "replayPipelineWebhookDelivery"); id > 0 {
 		return id, true, false
 	}
@@ -120,6 +161,17 @@ func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay, standi
 }
 
 func RunQueuedPublication(ctx context.Context, txm postgres.TransactionManager, write func(context.Context, postgres.DBTX) error) error {
+	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingCompletionPublication); ok {
+		return txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+			if standing.jobID <= 0 || standing.verify == nil {
+				return ErrQueuedDelegationDenied
+			}
+			if err := standing.verify(ctx, tx); err != nil {
+				return err
+			}
+			return write(ctx, tx)
+		})
+	}
 	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingWebhookPublication); ok {
 		return txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 			principal, err := CheckStandingWebhookRun(ctx, tx, standing.target, standing.jobID)

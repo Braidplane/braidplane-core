@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"slices"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -16,11 +17,13 @@ const (
 	PipelineRunQueue                = "pipeline_run"
 	LegacyDelegatedPipelineRunQueue = "pipeline_run_delegated"
 	DelegatedPipelineRunQueue       = "pipeline_run_delegated_v2"
+	StandingCompletionRunQueue      = "pipeline_run_completion_standing_v1"
 )
 
 // PipelineRunExecutionArgs is the durable River payload for one manually started run.
 type PipelineRunExecutionArgs struct {
 	Delegated                  bool                              `json:"delegated,omitempty"`
+	StandingCompletion         bool                              `json:"standing_completion,omitempty"`
 	CompletionSnapshotID       int                               `json:"completion_snapshot_id,omitempty"`
 	ScheduledAt                time.Time                         `json:"scheduled_at,omitempty"`
 	DeploymentResolutionDigest *string                           `json:"deployment_resolution_digest,omitempty"`
@@ -45,7 +48,7 @@ func (PipelineRunExecutionArgs) Kind() string {
 
 // InsertOpts schedules manual/API run work on the pipeline run queue.
 func (a PipelineRunExecutionArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{
+	opts := river.InsertOpts{
 		Queue:       PipelineRunQueue,
 		ScheduledAt: a.ScheduledAt,
 		UniqueOpts: river.UniqueOpts{
@@ -53,4 +56,10 @@ func (a PipelineRunExecutionArgs) InsertOpts() river.InsertOpts {
 			ByState: rivertype.UniqueOptsByStateDefault(),
 		},
 	}
+	if a.StandingCompletion {
+		// River finalizes by job ID. Pristine repairs must use a fresh ID after a rescue.
+		opts.MaxAttempts = 1
+		opts.UniqueOpts.ByState = slices.DeleteFunc(opts.UniqueOpts.ByState, func(state rivertype.JobState) bool { return state == rivertype.JobStateCompleted })
+	}
+	return opts
 }

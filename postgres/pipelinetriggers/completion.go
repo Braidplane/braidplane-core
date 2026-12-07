@@ -173,15 +173,26 @@ func (r *repository) LoadCompletionSnapshot(ctx context.Context, db postgres.DBT
 		CausalDepth: int(row.CausalDepth), State: row.State, DecisionReason: row.DecisionReason.String,
 	}
 	var captured struct {
-		CompletionConfig *model.PipelineTriggerCompletionConfig `json:"completion_config"`
-		ActorType        model.EventActorType                   `json:"updated_by_actor_type"`
-		ActorSlug        *slug.Slug                             `json:"updated_by_actor_slug"`
+		CompletionConfig   *model.PipelineTriggerCompletionConfig `json:"completion_config"`
+		ActorType          model.EventActorType                   `json:"updated_by_actor_type"`
+		ActorSlug          *slug.Slug                             `json:"updated_by_actor_slug"`
+		StandingDelegated  bool                                   `json:"standing_delegated"`
+		StandingUpstreamID int64                                  `json:"standing_upstream_pipeline_id"`
+		PipelineID         int64                                  `json:"pipeline_id"`
 	}
 	if err := json.Unmarshal(row.TriggerConfiguration, &captured); err != nil {
 		return nil, xerror.Unexpected().With(err)
 	}
 	if captured.CompletionConfig != nil {
 		snapshot.ArtifactHandoff = captured.CompletionConfig.ArtifactHandoff
+	}
+	if captured.StandingDelegated {
+		snapshot.StandingOrigin = &model.StandingCompletionOrigin{
+			TriggerID: row.TriggerID, UpstreamPipelineID: captured.StandingUpstreamID, DownstreamPipelineID: captured.PipelineID,
+		}
+		if captured.CompletionConfig != nil {
+			snapshot.StandingOrigin.UpstreamPipeline = captured.CompletionConfig.UpstreamPipelineSlug
+		}
 	}
 	if row.ArtifactDeliveryID.Valid {
 		snapshot.ArtifactDeliveryID = uuid.UUID{UUID: row.ArtifactDeliveryID.Bytes}

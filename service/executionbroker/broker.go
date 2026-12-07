@@ -262,6 +262,12 @@ func (b *Broker) ExecuteConnector(
 			request.QueuedSource.StandingSchedule != standingSchedule || authorization.DelegatedSource(ctx) != "" {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
+		claim, standingCompletion := authorization.StandingCompletionClaimFromContext(ctx)
+		supplied := request.QueuedSource.CompletionClaim
+		if standingCompletion != (supplied != nil) ||
+			(supplied != nil && (claim.Attempt != supplied.Attempt || !claim.AttemptedAt.Equal(supplied.AttemptedAt))) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
 		kind, preparationKind = queuedPipelineConnectorKind(request.DataSourceType), kindDelegatedPipelineS3Preparation
 	}
 	if authorization.DelegatedSource(ctx) != "" || request.DelegatedQuery != nil {
