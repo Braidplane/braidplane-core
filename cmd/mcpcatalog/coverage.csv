@@ -94,7 +94,7 @@ deployPipeline,partial_tool,,confirms an existing flat deployment target and rec
 disableProjectEnvironment,tool,,,,
 disconnectNotificationConnection,tool,,,,
 disconnectOrganizationGitHubAppConnection,tool,,product state change,,
-disconnectOrganizationGitLabConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+disconnectOrganizationGitLabConnection,tool,,,,
 enableProjectEnvironment,tool,,,,
 executePipeline,tool,,,,
 executeQuery,tool,,,,

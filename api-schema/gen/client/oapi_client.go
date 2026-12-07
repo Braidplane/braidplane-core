@@ -31629,6 +31629,8 @@ type ClientInterface interface {
 
 	// DisconnectOrganizationGitLabConnection Revoke the shared GitLab connection for all attached data sources
 	//
+	// Requires organization update access. Delegated users also need change consent and receive saved connection metadata with provider diagnostics omitted. Core revokes the stored credential and disables attached data sources. It attempts GitLab revocation while authority and the selected credential revision remain current.
+	//
 	// Corresponds with DELETE /organizations/{slug}/gitlab-connection (the `DisconnectOrganizationGitLabConnection` operationId).
 	DisconnectOrganizationGitLabConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -35888,6 +35890,8 @@ func (c *Client) StartOrganizationGitHubAppInstall(ctx context.Context, slug Slu
 }
 
 // DisconnectOrganizationGitLabConnection Revoke the shared GitLab connection for all attached data sources
+//
+// Requires organization update access. Delegated users also need change consent and receive saved connection metadata with provider diagnostics omitted. Core revokes the stored credential and disables attached data sources. It attempts GitLab revocation while authority and the selected credential revision remain current.
 //
 // Corresponds with DELETE /organizations/{slug}/gitlab-connection (the `DisconnectOrganizationGitLabConnection` operationId).
 func (c *Client) DisconnectOrganizationGitLabConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57419,6 +57423,8 @@ type ClientWithResponsesInterface interface {
 
 	// DisconnectOrganizationGitLabConnectionWithResponse Revoke the shared GitLab connection for all attached data sources
 	//
+	// Requires organization update access. Delegated users also need change consent and receive saved connection metadata with provider diagnostics omitted. Core revokes the stored credential and disables attached data sources. It attempts GitLab revocation while authority and the selected credential revision remain current.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with DELETE /organizations/{slug}/gitlab-connection (the `DisconnectOrganizationGitLabConnection` operationId).
@@ -77575,6 +77581,8 @@ func (c *ClientWithResponses) StartOrganizationGitHubAppInstallWithResponse(ctx 
 }
 
 // DisconnectOrganizationGitLabConnectionWithResponse Revoke the shared GitLab connection for all attached data sources
+//
+// Requires organization update access. Delegated users also need change consent and receive saved connection metadata with provider diagnostics omitted. Core revokes the stored credential and disables attached data sources. It attempts GitLab revocation while authority and the selected credential revision remain current.
 //
 // Returns a wrapper object for the known response body format(s).
 //

@@ -2156,22 +2156,25 @@
     },
     {
       "id": "disconnectOrganizationGitLabConnection",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "revokes the organization's shared GitLab connection and disables attached data sources",
+      "acceptance": "organization user update, local audit, exact credential revision and provider authority at dispatch",
+      "tool": "disconnect_organization_gitlab_connection",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/gitlab-connection",
         "scope": "tenant",
         "principals": [
-          "session"
+          "session",
+          "delegated user"
         ],
         "permissions": [
           "organizations:update"
         ],
         "selectors": [
           "organizations:update=organization"
-        ]
+        ],
+        "conditions": "Requires organization-wide update and rechecks authority before provider revocation"
       }
     },
     {
@@ -58005,6 +58008,224 @@
           {
             "status": "404",
             "description": "Organization not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "disconnect_organization_gitlab_connection",
+      "operation": "disconnectOrganizationGitLabConnection",
+      "successStatus": "200",
+      "effect": "revokes the organization's shared GitLab connection and disables attached data sources",
+      "acceptance": "organization user update, local audit, exact credential revision and provider authority at dispatch",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/gitlab-connection",
+        "description": "Requires organization update access. Delegated users also need change consent and receive saved connection metadata with provider diagnostics omitted. Core revokes the stored credential and disables attached data sources. It attempts GitLab revocation while authority and the selected credential revision remain current.\n",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CredentialKind": {
+              "description": "Credential storage and runtime resolution kind",
+              "enum": [
+                "static_secret",
+                "oauth2_grant"
+              ],
+              "examples": [
+                "oauth2_grant"
+              ],
+              "type": "string"
+            },
+            "CredentialOAuthMetadata": {
+              "additionalProperties": false,
+              "description": "Safe OAuth2 provider grant metadata",
+              "properties": {
+                "access_token_expires_at": {
+                  "anyOf": [
+                    {
+                      "description": "Access-token expiry. The token value is never returned.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "account": {
+                  "$ref": "#/$defs/OAuthProviderAccount"
+                },
+                "last_refreshed_at": {
+                  "anyOf": [
+                    {
+                      "description": "Last successful refresh timestamp",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "provider": {
+                  "$ref": "#/$defs/ProviderKey"
+                },
+                "revoked_at": {
+                  "anyOf": [
+                    {
+                      "description": "Provider grant revocation timestamp",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scopes": {
+                  "description": "Granted provider scope names",
+                  "examples": [
+                    [
+                      "contacts.read"
+                    ]
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "provider",
+                "scopes"
+              ],
+              "type": "object"
+            },
+            "CredentialStatus": {
+              "description": "Safe credential lifecycle state",
+              "enum": [
+                "pending",
+                "active",
+                "failed",
+                "revoked",
+                "rotated"
+              ],
+              "examples": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "OAuthProviderAccount": {
+              "additionalProperties": false,
+              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "properties": {
+                "email": {
+                  "description": "Provider account email when safe to expose",
+                  "examples": [
+                    "ops@example.com"
+                  ],
+                  "format": "email",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "examples": [
+                    "acct-123"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Provider account display name when safe to expose",
+                  "examples": [
+                    "Acme CRM"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "ProviderKey": {
+              "description": "Backend-registered provider key for connector OAuth2 flows",
+              "examples": [
+                "fakecrm"
+              ],
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/CredentialKind"
+            },
+            "oauth": {
+              "$ref": "#/$defs/CredentialOAuthMetadata"
+            },
+            "status": {
+              "$ref": "#/$defs/CredentialStatus"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "kind",
+            "status",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Revoked connection metadata",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Organization management permission required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or connection not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "default",
+            "description": "Request failed",
             "mediaTypes": [
               "application/json"
             ]

@@ -868,11 +868,33 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 		return metadata, nil
 	}
 	provider, providerErr := s.providerForGrant(grant, tokenSet)
+	providerCtx := postgres.WithoutTransaction(ctx)
+	if providerErr == nil && grant.Owner.Kind == CredentialOwnerKindOrganizationGitLab {
+		callerCtx := providerCtx
+		providerCtx = providercall.WithCheck(callerCtx, func(ctx context.Context) error {
+			if err := providercall.Check(callerCtx); err != nil {
+				return err
+			}
+			// Replay the caller's authority in a fresh read of the just-revoked revision.
+			return s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
+				current, err := s.repo.FindOAuthGrant(ctx, db, toRepoResolveParams(ResolveRuntimeCredentialParams{Owner: params.Owner}))
+				if err != nil {
+					return err
+				}
+				if current.Slug != stored.Slug || current.Status != CredentialStatusRevoked.String() ||
+					!current.GrantUpdatedAt.Equal(stored.GrantUpdatedAt) {
+					return ErrOAuthIntentConflict
+				}
+				return nil
+			})
+		})
+		providerErr = providercall.Check(providerCtx)
+	}
 	if providerErr == nil {
 		if confirmHubSpotRevoke && strings.TrimSpace(tokenSet.RefreshToken) == "" {
 			return metadata, ErrProviderRevokeUnconfirmed
 		}
-		providerErr = provider.Revoke(postgres.WithoutTransaction(ctx), RevokeProviderGrantParams{
+		providerErr = provider.Revoke(providerCtx, RevokeProviderGrantParams{
 			AccessToken:  tokenSet.AccessToken,
 			RefreshToken: tokenSet.RefreshToken,
 		})

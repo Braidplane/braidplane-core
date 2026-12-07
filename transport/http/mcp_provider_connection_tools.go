@@ -45,3 +45,15 @@ func (s *server) prepareMCPGetOrganizationGitLabConnection(_ json.RawMessage) (M
 		},
 	}, nil
 }
+
+func (s *server) prepareMCPDisconnectOrganizationGitLabConnection(_ json.RawMessage) (MCPInvocation, error) {
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceOrganizations,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "credential.mutation"); err != nil {
+				return nil, err
+			}
+			return s.disconnectOrganizationGitLabConnection(ctx, org, reqctx.AuditActor(ctx))
+		},
+	}, nil
+}

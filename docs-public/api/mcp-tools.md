@@ -1972,6 +1972,21 @@ REST responses
 - `403` Forbidden
 - `404` Organization not found
 
+## `disconnect_organization_gitlab_connection`
+
+Requires organization update access. Delegated users also need change consent and receive saved connection metadata with provider diagnostics omitted. Core revokes the stored credential and disables attached data sources. It attempts GitLab revocation while authority and the selected credential revision remain current.
+
+
+OpenAPI operation `disconnectOrganizationGitLabConnection` uses `DELETE /organizations/{slug}/gitlab-connection`.
+
+REST responses
+
+- `200` Revoked connection metadata
+- `401` Authentication required
+- `403` Organization management permission required
+- `404` Organization or connection not found
+- `default` Request failed
+
 ## `get_organization_gitlab_connection`
 
 Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab. An empty object means the organization has no saved connection.

@@ -105,7 +105,7 @@ disconnectOrganizationGitHubAppConnection,DELETE,/organizations/:slug/github-app
 getOrganizationGitHubAppConnection,GET,/organizations/:slug/github-app-connection,tenant,"session, delegated user",organizations:read,Read the retained installation without contacting GitHub,organizations:read=organization
 authorizeOrganizationGitHubAppConnection,POST,/organizations/:slug/github-app-connection/authorize,tenant,session,organizations:update,,organizations:update=organization
 startOrganizationGitHubAppInstall,POST,/organizations/:slug/github-app-connection/install,tenant,session,organizations:update,,organizations:update=organization
-disconnectOrganizationGitLabConnection,DELETE,/organizations/:slug/gitlab-connection,tenant,session,organizations:update,,organizations:update=organization
+disconnectOrganizationGitLabConnection,DELETE,/organizations/:slug/gitlab-connection,tenant,"session, delegated user",organizations:update,Requires organization-wide update and rechecks authority before provider revocation,organizations:update=organization
 getOrganizationGitLabConnection,GET,/organizations/:slug/gitlab-connection,tenant,"session, delegated user",organizations:read,Read retained status without sending provider error details to delegated clients,organizations:read=organization
 startOrganizationGitLabAuthorization,POST,/organizations/:slug/gitlab-connection/authorization,tenant,session,organizations:update,,organizations:update=organization
 listOrganizationGitLabRepositories,GET,/organizations/:slug/gitlab-connection/repositories,tenant,"session, PAT, API key",datasources:read,,datasources:read=organization
