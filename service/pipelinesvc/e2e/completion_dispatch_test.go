@@ -634,7 +634,7 @@ func testStandingCompletionRuntime(
 	input.RetryPolicy.MaxAttempts, input.RetryPolicy.Jitter = 2, false
 	trigger, err := checker.CreatePipelineTrigger(ctx, org, project, environment, input, actor)
 	require.NoError(t, err)
-	const issuer, audience, operation = "https://standing-issuer.example.test", "https://standing-api.example.test", "updatePipelineTrigger"
+	const issuer, audience, operation = "https://standing-issuer.example.test", "https://standing-api.example.test", "createPipelineTrigger"
 	scope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation)
 	require.NotEmpty(t, scope)
 	var grantID int64

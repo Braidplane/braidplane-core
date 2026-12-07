@@ -152,6 +152,16 @@ func (b *Broker) checkPipelineConnector(ctx context.Context, id, claim uuid.UUID
 		}
 		if facts.StandingCompletion.Valid {
 			related = facts.StandingCompletion
+			if strings.HasPrefix(related.TargetID, "project_environments:") {
+				action, operation = model.Create, "createPipelineTrigger"
+				allowed, err := authorization.CanWithResolvedFacts(ctx, model.Update, model.ResourcePipelineTriggers, related)
+				if err != nil {
+					return err
+				}
+				if !allowed {
+					return authorization.ErrQueuedAuthorityLost
+				}
+			}
 		}
 		source := authorization.SourceDelegatedUser
 		if strings.HasPrefix(facts.Pipeline.PrincipalID, "api_key:") {
