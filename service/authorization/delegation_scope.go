@@ -294,6 +294,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View Proof observation limits in a project environment"
 		case "getProofObservation":
 			operation = "View the status of a retained Proof observation"
+		case "cancelProofObservation":
+			operation = "Cancel a selected Proof observation"
 		case "compileObservedProofReceipt":
 			operation = "Compile a receipt from selected Proof observations and queue its check when enabled"
 		case "listProofReceipts":

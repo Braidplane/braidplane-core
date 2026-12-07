@@ -52749,6 +52749,15 @@ func (response CancelProofObservation404JSONResponse) VisitCancelProofObservatio
 	return ctx.JSON(&response)
 }
 
+type CancelProofObservation503JSONResponse ErrorResponse
+
+func (response CancelProofObservation503JSONResponse) VisitCancelProofObservationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
 type CompileOperationalProofReceiptRequestObject struct {
 	Slug            SlugParam            `json:"slug"`
 	ProjectSlug     ProjectSlugParam     `json:"project_slug"`

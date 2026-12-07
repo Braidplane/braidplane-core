@@ -1929,6 +1929,21 @@ REST responses
 - `404` Control or scoped resource not found
 - `503` Required observation access audit could not be recorded
 
+## `cancel_proof_observation`
+
+Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+
+OpenAPI operation `cancelProofObservation` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}/cancel`.
+
+REST responses
+
+- `200` Protected observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized or evidence no longer usable
+- `404` Control or scoped resource not found
+- `503` Required observation cancellation audit could not be recorded
+
 ## `compile_observed_proof_receipt`
 
 Requires a user with pipeline execute and read permissions in the selected project environment and organization-wide data-source read permission. Delegated users also need change consent and receive a redacted receipt. The request compiles one or two explicitly selected terminal observations without dispatching observations. Any configured deferred check publication keeps the initiating authorization. Complete metadata requires current policy, target, credential and unexpired evidence. Failed attempts use only retained outcome classifications and produce inconclusive or unverified claims without an actual evidence level, including after policy disable or credential loss. Pending, mismatched, corrupted, or expired records are rejected. Refresh creates a new immutable receipt and replay with the same authority reuses its existing receipt.
