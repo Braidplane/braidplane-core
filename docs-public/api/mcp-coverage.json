@@ -2658,9 +2658,10 @@
     },
     {
       "id": "getGoogleWorkspaceFile",
-      "status": "pending_policy",
-      "effects": "provider contact",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "reads metadata for one selected Google Workspace file",
+      "acceptance": "exact source read permission and saved OAuth grant without disclosing file contents",
+      "tool": "get_google_workspace_file",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/{file_id}",
@@ -2668,14 +2669,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:read"
         ],
         "selectors": [
           "datasources:read=datasources"
-        ]
+        ],
+        "conditions": "Exact saved Workspace source and provider grant"
       }
     },
     {
@@ -2704,9 +2708,10 @@
     },
     {
       "id": "getGoogleWorkspaceWorksheets",
-      "status": "pending_policy",
-      "effects": "provider contact",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "lists worksheet metadata without reading cells",
+      "acceptance": "exact source read permission rechecked between Drive and Sheets",
+      "tool": "get_google_workspace_worksheets",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/spreadsheets/{file_id}/worksheets",
@@ -2714,14 +2719,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:read"
         ],
         "selectors": [
           "datasources:read=datasources"
-        ]
+        ],
+        "conditions": "Exact saved Workspace source and provider grant"
       }
     },
     {
@@ -4319,9 +4327,10 @@
     },
     {
       "id": "listGoogleWorkspaceFiles",
-      "status": "pending_policy",
-      "effects": "provider contact",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "reads one page of selected Google Workspace file metadata",
+      "acceptance": "exact source read permission, saved OAuth grant and bounded provider page",
+      "tool": "list_google_workspace_files",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/files",
@@ -4329,14 +4338,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:read"
         ],
         "selectors": [
           "datasources:read=datasources"
-        ]
+        ],
+        "conditions": "Exact saved Workspace source and provider grant"
       }
     },
     {
@@ -7097,9 +7109,10 @@
     },
     {
       "id": "verifyGoogleWorkspaceFiles",
-      "status": "pending_policy",
-      "effects": "provider contact",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "checks selected files against the saved source revision without changing it",
+      "acceptance": "exact source update permission and saved OAuth grant rechecked for each file",
+      "tool": "verify_google_workspace_files",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/verify",
@@ -7107,14 +7120,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:update"
         ],
         "selectors": [
           "datasources:update=datasources"
-        ]
+        ],
+        "conditions": "Exact saved Workspace source and provider grant"
       }
     },
     {
@@ -52440,6 +52456,639 @@
           {
             "status": "409",
             "description": "Project environment default conflict",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_google_workspace_files",
+      "operation": "listGoogleWorkspaceFiles",
+      "successStatus": "200",
+      "effect": "reads one page of selected Google Workspace file metadata",
+      "acceptance": "exact source read permission, saved OAuth grant and bounded provider page",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/files",
+        "description": "One bounded page of authorized file metadata, including My Drive and shared drives. No file contents or credentials are returned. Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "drive_id": {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                "folder_id": {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                "mime_type": {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                "page_token": {
+                  "maxLength": 2048,
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "GoogleWorkspaceFile": {
+              "additionalProperties": false,
+              "properties": {
+                "can_add_children": {
+                  "type": "boolean"
+                },
+                "can_download": {
+                  "type": "boolean"
+                },
+                "can_edit": {
+                  "type": "boolean"
+                },
+                "drive_id": {
+                  "type": "string"
+                },
+                "file_id": {
+                  "type": "string"
+                },
+                "mime_type": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file_id",
+                "name",
+                "mime_type"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "files": {
+              "items": {
+                "$ref": "#/$defs/GoogleWorkspaceFile"
+              },
+              "type": "array"
+            },
+            "next_page_token": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "files"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "One page of files",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input or data source type",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Missing data source permission",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Google Workspace provider or discovery is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_google_workspace_file",
+      "operation": "getGoogleWorkspaceFile",
+      "successStatus": "200",
+      "effect": "reads metadata for one selected Google Workspace file",
+      "acceptance": "exact source read permission and saved OAuth grant without disclosing file contents",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/{file_id}",
+        "description": "Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                },
+                "file_id": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ds_slug",
+                "file_id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "can_add_children": {
+              "type": "boolean"
+            },
+            "can_download": {
+              "type": "boolean"
+            },
+            "can_edit": {
+              "type": "boolean"
+            },
+            "drive_id": {
+              "type": "string"
+            },
+            "file_id": {
+              "type": "string"
+            },
+            "mime_type": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "file_id",
+            "name",
+            "mime_type"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Target metadata",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Target not accessible",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Provider unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_google_workspace_worksheets",
+      "operation": "getGoogleWorkspaceWorksheets",
+      "successStatus": "200",
+      "effect": "lists worksheet metadata without reading cells",
+      "acceptance": "exact source read permission rechecked between Drive and Sheets",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/spreadsheets/{file_id}/worksheets",
+        "description": "Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                },
+                "file_id": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ds_slug",
+                "file_id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "GoogleWorkspaceWorksheet": {
+              "additionalProperties": false,
+              "description": "Grid worksheet metadata. Statements use worksheet_id and resolve the current title at execution.",
+              "properties": {
+                "column_count": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "row_count": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "worksheet_id": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "worksheet_id",
+                "title",
+                "row_count",
+                "column_count"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "spreadsheet_id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "worksheets": {
+              "items": {
+                "$ref": "#/$defs/GoogleWorkspaceWorksheet"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "spreadsheet_id",
+            "title",
+            "worksheets"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Target metadata",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Target not accessible",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Provider unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "verify_google_workspace_files",
+      "operation": "verifyGoogleWorkspaceFiles",
+      "successStatus": "200",
+      "effect": "checks selected files against the saved source revision without changing it",
+      "acceptance": "exact source update permission and saved OAuth grant rechecked for each file",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/verify",
+        "description": "Verify file access with the connected account grant and expected source revision without changing the source target. Delegated callers need datasources:update on the selected source and a current selected-file OAuth grant. Users must choose Read and change during consent because this request can renew the saved OAuth credential.",
+        "inputSchema": {
+          "$defs": {
+            "GoogleWorkspaceVerificationRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "expected_revision": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "file_ids": {
+                  "items": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "type": "string"
+                  },
+                  "maxItems": 100,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "file_ids",
+                "expected_revision"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/GoogleWorkspaceVerificationRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "GoogleWorkspaceFile": {
+              "additionalProperties": false,
+              "properties": {
+                "can_add_children": {
+                  "type": "boolean"
+                },
+                "can_download": {
+                  "type": "boolean"
+                },
+                "can_edit": {
+                  "type": "boolean"
+                },
+                "drive_id": {
+                  "type": "string"
+                },
+                "file_id": {
+                  "type": "string"
+                },
+                "mime_type": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file_id",
+                "name",
+                "mime_type"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "files": {
+              "items": {
+                "$ref": "#/$defs/GoogleWorkspaceFile"
+              },
+              "type": "array"
+            },
+            "next_page_token": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "files"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Verified file metadata",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid selection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission or Google account mismatch",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Source revision changed; reload before selecting",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Workspace or provider verification unavailable",
             "mediaTypes": [
               "application/json"
             ]

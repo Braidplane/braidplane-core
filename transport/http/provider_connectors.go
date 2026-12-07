@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -671,24 +672,22 @@ func (s *server) ListGoogleWorkspaceFiles(c fiber.Ctx, slugParam api.SlugParam, 
 	if err := s.canOrg(c, org, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
-	options := workspace.ListOptions{}
-	if params.PageToken != nil {
-		options.PageToken = *params.PageToken
-	}
-	if params.FolderId != nil {
-		options.FolderID = *params.FolderId
-	}
-	if params.DriveId != nil {
-		options.DriveID = *params.DriveId
-	}
-	if params.MimeType != nil {
-		options.MIMEType = *params.MimeType
-	}
-	page, err := s.datasourcesService.ListGoogleWorkspaceFiles(c.Context(), org, source, options)
+	page, err := s.listGoogleWorkspaceFiles(c.Context(), org, source, params)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(workspaceDiscoveryToHTTP(page))
+	return c.JSON(page)
+}
+
+func (s *server) listGoogleWorkspaceFiles(ctx context.Context, org, source slug.Slug, params api.ListGoogleWorkspaceFilesParams) (api.GoogleWorkspaceFileDiscovery, error) {
+	page, err := s.datasourcesService.ListGoogleWorkspaceFiles(ctx, org, source, workspace.ListOptions{
+		PageToken: ptr.Value(params.PageToken), FolderID: ptr.Value(params.FolderId),
+		DriveID: ptr.Value(params.DriveId), MIMEType: ptr.Value(params.MimeType),
+	})
+	if err != nil {
+		return api.GoogleWorkspaceFileDiscovery{}, err
+	}
+	return workspaceDiscoveryToHTTP(page), nil
 }
 
 func (s *server) GetGoogleWorkspacePicker(c fiber.Ctx, slugParam api.SlugParam, sourceParam api.DataSourceSlugParam) error {
@@ -719,12 +718,20 @@ func (s *server) VerifyGoogleWorkspaceFiles(c fiber.Ctx, slugParam api.SlugParam
 	if err := c.Bind().Body(&request); err != nil {
 		return apierror.InvalidRequestBody()
 	}
-	params := datasourcessvc.WorkspaceVerificationParams{FileIDs: request.FileIds, ExpectedRevision: request.ExpectedRevision}
-	page, err := s.datasourcesService.VerifyGoogleWorkspaceFiles(c.Context(), org, source, s.eventActor(c), params)
+	page, err := s.verifyGoogleWorkspaceFiles(c.Context(), org, source, s.eventActor(c), request)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(workspaceDiscoveryToHTTP(page))
+	return c.JSON(page)
+}
+
+func (s *server) verifyGoogleWorkspaceFiles(ctx context.Context, org, source slug.Slug, actor model.EventActor, request api.GoogleWorkspaceVerificationRequest) (api.GoogleWorkspaceFileDiscovery, error) {
+	params := datasourcessvc.WorkspaceVerificationParams{FileIDs: request.FileIds, ExpectedRevision: request.ExpectedRevision}
+	page, err := s.datasourcesService.VerifyGoogleWorkspaceFiles(ctx, org, source, actor, params)
+	if err != nil {
+		return api.GoogleWorkspaceFileDiscovery{}, err
+	}
+	return workspaceDiscoveryToHTTP(page), nil
 }
 
 func (s *server) GetGoogleWorkspaceFile(c fiber.Ctx, slugParam api.SlugParam, dsSlugParam api.DataSourceSlugParam, id string) error {
@@ -735,11 +742,19 @@ func (s *server) GetGoogleWorkspaceFile(c fiber.Ctx, slugParam api.SlugParam, ds
 	if err := s.canOrg(c, org, model.Read, model.ResourceDataSources); err != nil {
 		return err
 	}
-	f, err := s.datasourcesService.GetGoogleWorkspaceFile(c.Context(), org, source, id)
+	file, err := s.getGoogleWorkspaceFile(c.Context(), org, source, id)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(workspaceFileToHTTP(*f))
+	return c.JSON(file)
+}
+
+func (s *server) getGoogleWorkspaceFile(ctx context.Context, org, source slug.Slug, id string) (api.GoogleWorkspaceFile, error) {
+	file, err := s.datasourcesService.GetGoogleWorkspaceFile(ctx, org, source, id)
+	if err != nil {
+		return api.GoogleWorkspaceFile{}, err
+	}
+	return workspaceFileToHTTP(*file), nil
 }
 
 func (s *server) GetGoogleWorkspaceWorksheets(c fiber.Ctx, slugParam api.SlugParam, dsSlugParam api.DataSourceSlugParam, id string) error {

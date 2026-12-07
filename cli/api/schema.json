@@ -23296,6 +23296,16 @@
             },
             "description": ""
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
           "403": {
             "content": {
               "application/json": {
@@ -23427,6 +23437,7 @@
     },
     "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/{file_id}": {
       "get": {
+        "description": "",
         "operationId": "getGoogleWorkspaceFile",
         "parameters": [
           {
@@ -23453,6 +23464,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GoogleWorkspaceFile"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -23493,6 +23514,7 @@
     },
     "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/spreadsheets/{file_id}/worksheets": {
       "get": {
+        "description": "",
         "operationId": "getGoogleWorkspaceWorksheets",
         "parameters": [
           {
@@ -23519,6 +23541,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GoogleWorkspaceSchemaResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },

@@ -113,9 +113,9 @@ getEffectivePermissions,tool,,,self-only current effective permissions,
 getEnvironment,tool,,,,
 getEnvironmentRuntimeVariable,tool,,,,
 getEnvironmentSecret,tool,,,metadata only; existing Core secret entry,
-getGoogleWorkspaceFile,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
+getGoogleWorkspaceFile,tool,,,,
 getGoogleWorkspacePicker,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
-getGoogleWorkspaceWorksheets,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
+getGoogleWorkspaceWorksheets,tool,,,,
 getMemberInvitation,tool,,read,,
 getNotification,tool,,,,
 getODCSArtifact,tool,,,,
@@ -179,7 +179,7 @@ listEnvironmentRuntimeVariables,tool,,,,
 listEnvironmentSecrets,tool,,,metadata only; existing Core secret entry,
 listEnvironments,tool,,,,
 listEvents,tool,,read,,
-listGoogleWorkspaceFiles,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
+listGoogleWorkspaceFiles,tool,,,,
 listInventoryDataSources,pending_policy,,read,,Define and verify separate instance authority
 listInventoryDeployments,pending_policy,,read,,Define and verify separate instance authority
 listInventoryOrganizations,pending_policy,,read,,Define and verify separate instance authority
@@ -291,5 +291,5 @@ upsertEnvironmentSecret,workflow_stage,Environment secret review,creates or repl
 upsertRuntimeVariableDefinition,tool,,,,
 validatePipeline,tool,,,,
 verifyEmail,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
-verifyGoogleWorkspaceFiles,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
+verifyGoogleWorkspaceFiles,tool,,,,
 verifySessionMFA,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries

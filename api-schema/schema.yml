@@ -5240,7 +5240,10 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/verify:
     post:
       summary: Verify Google file access
-      description: Verify file access with the connected account grant and expected source revision without changing the source target.
+      description: >-
+        Verify file access with the connected account grant and expected source revision without changing the source target.
+        Delegated callers need datasources:update on the selected source and a current selected-file OAuth grant.
+        Users must choose Read and change during consent because this request can renew the saved OAuth credential.
       operationId: verifyGoogleWorkspaceFiles
       tags: [data-sources]
       parameters:
@@ -5290,7 +5293,10 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files:
     get:
       summary: Discover grant-accessible Google files
-      description: One bounded page of authorized file metadata, including My Drive and shared drives. No file contents or credentials are returned.
+      description: >-
+        One bounded page of authorized file metadata, including My Drive and shared drives. No file contents or credentials are returned.
+        Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant.
+        Users must choose Read and change during consent because this request can renew the saved OAuth credential.
       tags: [data-sources]
       operationId: listGoogleWorkspaceFiles
       parameters:
@@ -5321,6 +5327,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
         '403':
           description: Missing data source permission
           content:
@@ -5343,6 +5354,9 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/{file_id}:
     get:
       summary: Read target metadata without contents
+      description: >-
+        Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant.
+        Users must choose Read and change during consent because this request can renew the saved OAuth credential.
       operationId: getGoogleWorkspaceFile
       tags: [data-sources]
       parameters:
@@ -5358,6 +5372,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/GoogleWorkspaceFile'}
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
         '403':
           description: Permission denied
           content:
@@ -5377,6 +5396,9 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/google-workspace/spreadsheets/{file_id}/worksheets:
     get:
       summary: Read target metadata without contents
+      description: >-
+        Delegated callers need datasources:read on the selected source and a current selected-file OAuth grant.
+        Users must choose Read and change during consent because this request can renew the saved OAuth credential.
       operationId: getGoogleWorkspaceWorksheets
       tags: [data-sources]
       parameters:
@@ -5392,6 +5414,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/GoogleWorkspaceSchemaResponse'}
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
         '403':
           description: Permission denied
           content:

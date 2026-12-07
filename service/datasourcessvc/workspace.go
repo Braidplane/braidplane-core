@@ -9,6 +9,7 @@ import (
 	"time"
 
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	provider "github.com/Braidplane/braidplane-core/pkg/googleworkspace"
@@ -16,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 )
 
@@ -155,62 +157,120 @@ func (s *service) finalizeWorkspaceConsent(ctx context.Context, install credenti
 	})
 }
 
-func (s *service) workspaceClient(ctx context.Context, org, source slug.Slug) (*provider.Client, *repods.DataSource, error) {
+func (s *service) workspaceClient(ctx context.Context, org, source slug.Slug, expectedRevision *int64) (context.Context, *provider.Client, error) {
 	ds, err := s.findRepoDataSource(ctx, org, source)
 	if err != nil {
-		return nil, nil, err
+		return ctx, nil, err
 	}
 	if ds.Type != model.DataSourceTypeGoogleWorkspace {
-		return nil, nil, ErrInvalidInput.Detail("Choose a Workspace data source")
+		return ctx, nil, ErrInvalidInput.Detail("Choose a Workspace data source")
 	}
-
 	var cfg workspace.Config
 	if err := json.Unmarshal(ds.Config, &cfg); err != nil {
-		return nil, nil, err
+		return ctx, nil, err
 	}
-	raw, _, err := s.resolveCredentialPayload(ctx, org, ds)
+	if expectedRevision != nil && ds.ConnectionTestRevision != *expectedRevision {
+		return ctx, nil, ErrConnectionTestConflict
+	}
+	ctx, raw, err := s.workspaceCredential(ctx, org, ds)
 	if err != nil {
-		return nil, nil, err
+		return ctx, nil, err
 	}
 	defer clear(raw)
 	var creds provider.Credentials
 	if err := json.Unmarshal(raw, &creds); err != nil {
-		return nil, nil, xerror.InvalidCredentials()
+		return ctx, nil, xerror.InvalidCredentials()
 	}
 	client, err := provider.New(ctx, creds)
-	return client, ds, err
+	return ctx, client, err
+}
+
+func (s *service) workspaceCredential(ctx context.Context, org slug.Slug, ds *repods.DataSource) (context.Context, []byte, error) {
+	if authorization.DelegatedSource(ctx) == "" {
+		raw, _, err := s.resolveCredentialPayload(ctx, org, ds)
+		return ctx, raw, err
+	}
+	if err := s.connectorRegistry.Require(ds.Type, storedConnectorMethod(ds.Type, ds.Credential)); err != nil {
+		return ctx, nil, err
+	}
+	version := schemaProviderVersion(ds)
+	if version == "" {
+		return ctx, nil, authorization.ErrDelegatedAuthorizationChanged
+	}
+	account := ds.Credential.Account.ID
+	revision := ds.ConnectionTestRevision
+	requireLiveToken := false
+	guarded := providercall.WithCheck(ctx, func(ctx context.Context) error {
+		current, err := s.findRepoDataSource(ctx, org, ds.Slug)
+		if err != nil {
+			return err
+		}
+		if current.Type != ds.Type || current.Credential == nil || current.Credential.Account.ID != account ||
+			current.ConnectionTestRevision != revision || !bytes.Equal(current.Config, ds.Config) ||
+			schemaProviderVersion(current) != version || (requireLiveToken && !current.Credential.AccessTokenExpiresAt.After(time.Now())) {
+			return authorization.ErrDelegatedAuthorizationChanged
+		}
+		return nil
+	})
+	raw, resolvedVersion, err := s.resolveVersionedCredentialPayload(guarded, org, ds, version)
+	if err != nil {
+		return guarded, nil, err
+	}
+	if resolvedVersion != version {
+		// A refresh from this call advances the credential and its source together.
+		version = resolvedVersion
+		revision++
+	}
+	requireLiveToken = true
+	if err := providercall.Check(guarded); err != nil {
+		clear(raw)
+		return guarded, nil, err
+	}
+	return guarded, raw, nil
 }
 
 func (s *service) ListGoogleWorkspaceFiles(ctx context.Context, org, source slug.Slug, options workspace.ListOptions) (*workspace.Discovery, error) {
 	if err := options.Validate(); err != nil {
 		return nil, xerror.Wrapf("validate Workspace list options: %w", err)
 	}
-	client, _, err := s.workspaceClient(ctx, org, source)
+	ctx, client, err := s.workspaceClient(ctx, org, source, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = client.Close() }()
 	ctx = schemaquota.WithQuota(ctx, s.schemaMaxItems, s.schemaMaxBytes)
-	return client.Discovery(ctx, options, provider.Limits{}, s.schemaMaxItems)
+	result, err := client.Discovery(ctx, options, provider.Limits{}, s.schemaMaxItems)
+	if err != nil {
+		return nil, err
+	}
+	return result, providercall.Check(ctx)
 }
 
 func (s *service) GetGoogleWorkspaceFile(ctx context.Context, org, source slug.Slug, id string) (*workspace.File, error) {
-	client, _, err := s.workspaceClient(ctx, org, source)
+	ctx, client, err := s.workspaceClient(ctx, org, source, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = client.Close() }()
-	return client.FileMetadata(ctx, id, provider.Limits{})
+	result, err := client.FileMetadata(ctx, id, provider.Limits{})
+	if err != nil {
+		return nil, err
+	}
+	return result, providercall.Check(ctx)
 }
 
 func (s *service) GetGoogleWorkspaceWorksheets(ctx context.Context, org, source slug.Slug, id string) (*workspace.Metadata, error) {
-	client, _, err := s.workspaceClient(ctx, org, source)
+	ctx, client, err := s.workspaceClient(ctx, org, source, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = client.Close() }()
 	ctx = schemaquota.WithQuota(ctx, s.schemaMaxItems, s.schemaMaxBytes)
-	return client.Metadata(ctx, id, provider.Limits{})
+	result, err := client.Metadata(ctx, id, provider.Limits{})
+	if err != nil {
+		return nil, err
+	}
+	return result, providercall.Check(ctx)
 }
 
 func (s *service) VerifyGoogleWorkspaceFiles(ctx context.Context, org, source slug.Slug, _ model.EventActor, params WorkspaceVerificationParams) (*workspace.Discovery, error) {
@@ -227,14 +287,11 @@ func (s *service) VerifyGoogleWorkspaceFiles(ctx context.Context, org, source sl
 		}
 		seen[id] = true
 	}
-	client, ds, err := s.workspaceClient(ctx, org, source)
+	ctx, client, err := s.workspaceClient(ctx, org, source, &params.ExpectedRevision)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = client.Close() }()
-	if ds.ConnectionTestRevision != params.ExpectedRevision {
-		return nil, ErrConnectionTestConflict
-	}
 	result := &workspace.Discovery{Files: []workspace.File{}}
 	ctx = schemaquota.WithQuota(ctx, s.schemaMaxItems, s.schemaMaxBytes)
 	for _, id := range params.FileIDs {
@@ -250,6 +307,10 @@ func (s *service) VerifyGoogleWorkspaceFiles(ctx context.Context, org, source sl
 			return nil, err
 		}
 		result.Files = append(result.Files, *f)
+	}
+	if authorization.DelegatedSource(ctx) != "" {
+		// The provider check follows a credential refresh initiated by this request.
+		return result, providercall.Check(ctx)
 	}
 	current, err := s.findRepoDataSource(ctx, org, source)
 	if err != nil {

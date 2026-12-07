@@ -10,6 +10,7 @@ import (
 
 	apischema "github.com/Braidplane/braidplane-core/api-schema"
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -333,6 +334,10 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"delete_runtime_variable_definition", "deleteRuntimeVariableDefinition", "204", "deletes an organization default and preserves environment overrides", "definition scope and confirmation of protected environments", nil},
 	{"disable_project_environment", "disableProjectEnvironment", "204", "removes a project's opt-in to a runtime environment", "association scope and protected confirmation", nil},
 	{"enable_project_environment", "enableProjectEnvironment", "200", "enables an environment for a project and can set the project default", "project scope and protected confirmation", nil},
+	{"list_google_workspace_files", "listGoogleWorkspaceFiles", "200", "reads one page of selected Google Workspace file metadata", "exact source read permission, saved OAuth grant and bounded provider page", nil},
+	{"get_google_workspace_file", "getGoogleWorkspaceFile", "200", "reads metadata for one selected Google Workspace file", "exact source read permission and saved OAuth grant without disclosing file contents", nil},
+	{"get_google_workspace_worksheets", "getGoogleWorkspaceWorksheets", "200", "lists worksheet metadata without reading cells", "exact source read permission rechecked between Drive and Sheets", nil},
+	{"verify_google_workspace_files", "verifyGoogleWorkspaceFiles", "200", "checks selected files against the saved source revision without changing it", "exact source update permission and saved OAuth grant rechecked for each file", nil},
 	{"refresh_data_source_schema", "refreshDataSourceSchema", "202", "queues an authorized refresh for the selected saved source", "exact source write scope, shared organization rate limit and originating worker authority", nil},
 	{"get_cached_data_source_schema", "introspectDataSourceSchema", "200", "reads the stored schema without contacting a provider", "exact source scope and cache-only redaction parity", nil},
 	{"get_cached_data_source_schema_page", "getCachedDataSourceSchemaPage", "200", "reads a bounded fragment of the stored schema without contacting a provider", "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change", nil},
@@ -449,6 +454,11 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		return ok && s.admissionService != nil && capability.SupportsNotificationConnectionCreation()
 	}
 	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
+	workspaceDiscoveryAvailable := func() bool {
+		return dataSourcesAvailable() && s.connectorRegistry != nil &&
+			s.connectorRegistry.Availability(model.DataSourceTypeGoogleWorkspace, connector.MethodOAuth).Code == connector.Available
+	}
+	workspaceVerificationAvailable := func() bool { return workspaceDiscoveryAvailable() && s.admissionService != nil }
 	bindingsAvailable := func() bool { return s.dataSourceRefsService != nil }
 	bindingsWritable := func() bool { return bindingsAvailable() && s.admissionService != nil }
 	odcsAvailable := func() bool { return s.odcsContractsService != nil }
@@ -521,6 +531,10 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getDataSource":                       {s.prepareMCPGetDataSource, dataSourcesAvailable},
 		"getSnowflakeOnboarding":              {s.prepareMCPGetSnowflakeOnboarding, s.snowflakeOnboardingAvailable},
 		"updateDataSource":                    {s.prepareMCPUpdateDataSource, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
+		"listGoogleWorkspaceFiles":            {s.prepareMCPListGoogleWorkspaceFiles, workspaceDiscoveryAvailable},
+		"getGoogleWorkspaceFile":              {s.prepareMCPGetGoogleWorkspaceFile, workspaceDiscoveryAvailable},
+		"getGoogleWorkspaceWorksheets":        {s.prepareMCPGetGoogleWorkspaceWorksheets, workspaceDiscoveryAvailable},
+		"verifyGoogleWorkspaceFiles":          {s.prepareMCPVerifyGoogleWorkspaceFiles, workspaceVerificationAvailable},
 		"refreshDataSourceSchema":             {s.prepareMCPRefreshDataSourceSchema, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"introspectDataSourceSchema":          {s.prepareMCPCachedDataSourceSchema, dataSourcesAvailable},
 		"getCachedDataSourceSchemaPage":       {s.prepareMCPCachedDataSourceSchemaPage, dataSourcesAvailable},
