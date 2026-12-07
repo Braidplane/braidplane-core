@@ -61,7 +61,7 @@ func (s *TokenService) BeginUserConsent(ctx context.Context, request Authorizati
 	readScopeKeys := authorization.ReadOnlyUserDelegationScopeKeys()
 	if browser.Organization == "" {
 		scopeKeys = authorization.DelegationScopeKeys(authorization.SourceDelegatedAccount)
-		readScopeKeys = scopeKeys
+		readScopeKeys = authorization.ReadOnlyAccountDelegationScopeKeys()
 	}
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (model.MCPConsentPrompt, error) {
 		id, err := mcpauth.CreateUserGrant(ctx, tx, s.issuance(binding.clientID),
@@ -94,7 +94,7 @@ func (s *TokenService) BeginUserConsent(ctx context.Context, request Authorizati
 // CompleteUserConsent consumes the prompt and issues a code in the same transaction.
 // The browser boundary must validate CSRF before calling it.
 func (s *TokenService) CompleteUserConsent(ctx context.Context, nonce string, browser BrowserIdentity, decision ConsentDecision) (string, error) {
-	if decision != ConsentDeny && decision != ConsentReadOnly && (decision != ConsentReadWrite || browser.Organization == "") {
+	if decision != ConsentDeny && decision != ConsentReadOnly && decision != ConsentReadWrite {
 		return "", ErrInvalidRequest
 	}
 	if !browser.valid() || !validBase64URL32(nonce) {
@@ -112,7 +112,7 @@ func (s *TokenService) CompleteUserConsent(ctx context.Context, nonce string, br
 			if decision == ConsentReadOnly {
 				readScopeKeys := authorization.ReadOnlyUserDelegationScopeKeys()
 				if browser.Organization == "" {
-					readScopeKeys = authorization.DelegationScopeKeys(authorization.SourceDelegatedAccount)
+					readScopeKeys = authorization.ReadOnlyAccountDelegationScopeKeys()
 				}
 				err := mcpauth.NarrowUserGrantScopes(ctx, tx, pending.GrantID, readScopeKeys)
 				if err != nil {

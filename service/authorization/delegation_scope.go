@@ -21,7 +21,9 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 					slices.Equal(op.selectors["profile:read"], []string{"none"})
 				organizationList := id == "listOrganizations" && op.class == "pre-tenant" &&
 					op.route == "GET /organizations" && slices.Equal(op.selectors["organizations:read"], []string{"none"})
-				if len(op.selectors) != 1 || (!profileRead && !organizationList) {
+				invitationDecline := id == "declineMyMemberInvitation" && op.class == "self" &&
+					op.route == "POST /member-invitations/:slug/:invitation_slug/decline" && slices.Equal(op.selectors["profile:update"], []string{"none"})
+				if len(op.selectors) != 1 || (!profileRead && !organizationList && !invitationDecline) {
 					continue
 				}
 			} else if !op.hasDelegatedTarget() {
@@ -65,6 +67,14 @@ func DelegationScopeKeys(source Source) []string {
 // DelegationScopeKey returns the current mapping revision for an operation.
 func DelegationScopeKey(source Source, operation string) string {
 	return delegatedScopeKeys[source][operation]
+}
+
+// ReadOnlyAccountDelegationScopeKeys returns the reviewed account reads.
+func ReadOnlyAccountDelegationScopeKeys() []string {
+	return slices.DeleteFunc(DelegationScopeKeys(SourceDelegatedAccount), func(key string) bool {
+		operation, _, _ := strings.Cut(key, ":")
+		return !strings.HasPrefix(operationRules[operation].route, "GET ")
+	})
 }
 
 // ReadOnlyUserDelegationScopeKeys returns reviewed reads at their current mapping revision.
@@ -141,6 +151,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View your profile, including your email address"
 		case "listMyMemberInvitations":
 			operation = "List pending invitations addressed to your verified email"
+		case "declineMyMemberInvitation":
+			operation = "Decline pending invitations addressed to your verified email"
 		case "listOrganizations":
 			operation = "List the organizations you belong to"
 		case "getOrganization":

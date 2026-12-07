@@ -117,8 +117,8 @@ type mcpResultMapping struct {
 	field, mediaType string
 }
 
-// MCPOperationSchema projects one reviewed tenant operation from the public
-// OpenAPI source. The transport supplies the organization from the access grant.
+// MCPOperationSchema projects one reviewed operation from the public OpenAPI source.
+// For tenant operations, the transport supplies the organization from the access grant.
 func MCPOperationSchema(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
 	projector, err := mcpSource()
 	if err != nil {
@@ -233,7 +233,9 @@ func (p *MCPProjector) operation(operationID, successStatus string, result mcpRe
 	}
 	doc := p.doc
 	doc.internal = location.internal
-	contract, err := doc.projectMCPOperation(operation, inherited, successStatus, result, optionalResult, omissions)
+	const tenantPath = "/organizations/{slug}"
+	scopedOrganization := location.path == tenantPath || strings.HasPrefix(location.path, tenantPath+"/")
+	contract, err := doc.projectMCPOperation(operation, inherited, successStatus, result, optionalResult, omissions, scopedOrganization)
 	if err != nil {
 		return MCPOperationContract{}, xerror.Wrapf("project MCP operation %s: %w", operationID, err)
 	}
@@ -241,7 +243,7 @@ func (p *MCPProjector) operation(operationID, successStatus string, result mcpRe
 	return contract, nil
 }
 
-func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus string, result mcpResultMapping, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
+func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus string, result mcpResultMapping, optionalResult bool, omissions []MCPFieldOmission, scopedOrganization bool) (MCPOperationContract, error) {
 	parameters := map[string]mcpParameter{}
 	for _, group := range [][]mcpParameter{inherited, operation.Parameters} {
 		seen := map[string]bool{}
@@ -281,7 +283,7 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 		names := []string{}
 		for _, key := range slices.Sorted(maps.Keys(parameters)) {
 			p := parameters[key]
-			if key == "path.slug" || p.In != location {
+			if (scopedOrganization && key == "path.slug") || p.In != location {
 				continue
 			}
 			schema := p.Schema

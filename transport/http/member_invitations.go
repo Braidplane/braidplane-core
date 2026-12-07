@@ -334,18 +334,19 @@ func (s *server) DeclineMyMemberInvitation(
 		return err
 	}
 
-	invitation, err := s.membersService.DeclineMyMemberInvitation(
-		c.Context(),
-		userSlug,
-		orgSlug,
-		invitationSlug,
-		s.eventActor(c),
-	)
+	invitation, err := s.declineMyMemberInvitation(c.Context(), userSlug, orgSlug, invitationSlug, s.eventActor(c))
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(invitation)
+}
 
-	return c.JSON(memberInvitationToHTTP(*invitation))
+func (s *server) declineMyMemberInvitation(ctx context.Context, user, org, invitation slug.Slug, actor model.EventActor) (api.MemberInvitation, error) {
+	result, err := s.membersService.DeclineMyMemberInvitation(ctx, user, org, invitation, actor)
+	if err != nil {
+		return api.MemberInvitation{}, err
+	}
+	return memberInvitationToHTTP(*result), nil
 }
 
 func (s *server) invitationUserPrincipal(c fiber.Ctx, action model.Action) (slug.Slug, error) {
