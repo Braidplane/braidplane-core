@@ -3,10 +3,14 @@ package credentialssvc
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
@@ -812,7 +816,14 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 		},
 	)
 	if err != nil {
+		if params.ExpectedETag != nil && xerror.Is(err, ErrCredentialNotFound) {
+			return CredentialMetadata{}, ErrOAuthGrantConflict
+		}
 		return CredentialMetadata{}, err
+	}
+	if params.ExpectedETag != nil && (grant.Status != CredentialStatusActive ||
+		*params.ExpectedETag != metadataFromGrant(grant).GrantETag(grant.Owner)) {
+		return CredentialMetadata{}, ErrOAuthGrantConflict
 	}
 	if grant.Owner.Kind != params.Owner.Kind {
 		return CredentialMetadata{}, ErrInvalidInput.Detail("Manage the shared GitLab connection in organization settings.")
@@ -861,6 +872,10 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 		return s.recordCredentialLifecycle(ctx, stored.Owner, params.Actor, model.EventActionRevoke, metadataFromGrant(stored), "revoked_locally")
 	})
 	if err != nil {
+		var conflict *pgconn.PgError
+		if params.ExpectedETag != nil && xerror.As(err, &conflict) && conflict.Code == "40001" {
+			return CredentialMetadata{}, ErrOAuthGrantConflict.With(err)
+		}
 		return CredentialMetadata{}, err
 	}
 	metadata := metadataFromGrant(stored)
@@ -1540,6 +1555,13 @@ func accessTokenRuntime(accessToken string, scopes []string) (RuntimeCredential,
 // RuntimeCredentialVersion identifies the exact credential expected by a runtime caller.
 func RuntimeCredentialVersion(credentialSlug slug.Slug, updatedAt time.Time) string {
 	return credentialSlug.String() + "/" + updatedAt.UTC().Format(time.RFC3339Nano)
+}
+
+// GrantETag binds a browser review to the owner and current credential version.
+func (metadata CredentialMetadata) GrantETag(owner CredentialOwner) string {
+	identity := fmt.Sprintf("%s/%s/%s/%s/%s", owner.Kind, owner.OrgSlug, owner.DataSourceSlug,
+		owner.NotificationConnectionSlug, RuntimeCredentialVersion(metadata.Slug, metadata.UpdatedAt))
+	return fmt.Sprintf(`"%x"`, sha256.Sum256([]byte(identity)))
 }
 
 func metadataFromRecord(record CredentialRecord) CredentialMetadata {

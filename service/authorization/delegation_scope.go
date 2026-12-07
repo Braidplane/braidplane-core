@@ -216,6 +216,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Archive a data source"
 		case "restoreDataSource":
 			operation = "Restore an archived data source"
+		case "prepareDataSourceProviderGrantRevocation":
+			operation = "Open browser review for revoking an authorized data source's provider grant"
 		case "prepareStoredDataSourceConnectionTest":
 			operation = "Open browser review for testing an authorized saved connection"
 		case "introspectDataSourceSchema":

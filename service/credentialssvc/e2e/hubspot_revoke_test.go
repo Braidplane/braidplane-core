@@ -70,18 +70,28 @@ func TestHubSpotRevokePersistsProviderConfirmation(t *testing.T) {
 				Owner: owner, Provider: "hubspot", Intent: credentialssvc.OAuthInstallIntentRotate,
 			})
 			require.NoError(t, err)
-			_, err = svc.CompleteOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{
+			completed, err := svc.CompleteOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{
 				Provider: "hubspot", State: install.State, Code: "synthetic-code",
 			})
 			require.NoError(t, err)
+			stale := completed.Credential
+			stale.UpdatedAt = stale.UpdatedAt.Add(-time.Second)
+			staleTag := stale.GrantETag(owner)
+			_, err = svc.Revoke(t.Context(), credentialssvc.RevokeParams{Owner: owner, ExpectedETag: &staleTag})
+			require.ErrorIs(t, err, credentialssvc.ErrOAuthGrantConflict)
+			require.Zero(t, revokeCalls.Load())
+			require.Positive(t, storedGrantTokenPayloadLen(t, pool, org, source))
 
-			first, err := svc.Revoke(t.Context(), credentialssvc.RevokeParams{Owner: owner})
+			tag := completed.Credential.GrantETag(owner)
+			first, err := svc.Revoke(t.Context(), credentialssvc.RevokeParams{Owner: owner, ExpectedETag: &tag})
 			require.ErrorIs(t, err, tc.wantError)
 			require.Equal(t, credentialssvc.CredentialStatusRevoked, first.Status)
 			require.Zero(t, storedGrantTokenPayloadLen(t, pool, org, source))
 			active, _ := storedDataSourceHealth(t, pool, org, source)
 			require.False(t, active)
 
+			_, err = svc.Revoke(t.Context(), credentialssvc.RevokeParams{Owner: owner, ExpectedETag: &tag})
+			require.ErrorIs(t, err, credentialssvc.ErrOAuthGrantConflict)
 			again, err := svc.Revoke(t.Context(), credentialssvc.RevokeParams{Owner: owner})
 			require.ErrorIs(t, err, tc.wantError)
 			require.Equal(t, first.OAuth.FailureCode, again.OAuth.FailureCode)

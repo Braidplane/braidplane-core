@@ -172,6 +172,8 @@ GET,/orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/revi
 POST,/orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review,"session, workspace","upsertEnvironmentSecret, local: submit the exact secret write"
 GET,/orgs/:slug/data-sources/:dsSlug/test-connection/review,"session, workspace","prepareStoredDataSourceConnectionTest, local: review the exact saved connection"
 POST,/orgs/:slug/data-sources/:dsSlug/test-connection/review,"session, workspace","testStoredDataSourceConnection, local: show a safe result for the confirmed test"
+GET,/orgs/:slug/data-sources/:dsSlug/provider-grant/revoke/review,"session, workspace","prepareDataSourceProviderGrantRevocation, local: review the current grant for the exact data source"
+POST,/orgs/:slug/data-sources/:dsSlug/provider-grant/revoke/review,"session, workspace","revokeDataSourceProviderGrant, local: report the outcome without provider diagnostics"
 POST,/orgs/:slug/data-sources/:dsSlug/update,"session, workspace","getDataSource, listConnectorDescriptors, updateDataSource"
 POST,/orgs/:slug/data-sources/:dsSlug/credentials/update,"session, workspace","getDataSource, listConnectorDescriptors, updateDataSourceCredentials"
 POST,/orgs/:slug/data-sources/:dsSlug/schema/refresh,"session, workspace","getDataSource, refreshDataSourceSchema"

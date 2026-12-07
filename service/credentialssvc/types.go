@@ -338,8 +338,9 @@ type RefreshGrantParams struct {
 }
 
 type RevokeParams struct {
-	Owner CredentialOwner `validate:"required"`
-	Actor model.EventActor
+	Owner        CredentialOwner `validate:"required"`
+	Actor        model.EventActor
+	ExpectedETag *string
 }
 
 type RotateParams struct {
