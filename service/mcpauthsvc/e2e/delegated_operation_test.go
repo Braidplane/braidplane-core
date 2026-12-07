@@ -840,7 +840,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		checkReadinessCatalog(t, db, readOnly, machineToken, nativeKey, request, server, tokens)
 	})
-	t.Run("Proof observation reads and cancellation require a scoped audited user", func(t *testing.T) {
+	t.Run("Proof observation reads and writes require a scoped audited user", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkProofObservationCatalog(t, db, proofObservationService, observationAudit, readOnly.AccessToken, userToken, machineToken, nativeKey, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))

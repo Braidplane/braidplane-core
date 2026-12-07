@@ -219,4 +219,56 @@ WHERE legacy.organization_id=10 AND legacy.slug='legacy-observation' AND sibling
 AND entity_slug='catalog-qa' AND action='revoke' AND actor_type='user' AND actor_slug='member'
 AND event_class='security_audit' AND metadata->>'accepted'='true' AND slug LIKE 'evt-proof-observation-%'`).Scan(&revoked))
 	require.Equal(t, 3, revoked)
+
+	t.Run("policy writes need exact authority, consent and audit", func(t *testing.T) {
+		const setTool = "set_proof_observation_policy"
+		const settings = `{"enabled":false,"timeout_seconds":6,"evidence_ttl_seconds":180,"max_requests":10,"max_rows":120,"max_bytes":4096}`
+		setArgs := strings.TrimSuffix(policyArgs, "}") + `,"body":` + settings + "}"
+		request(t, http.MethodPut, policyPath, writer, settings, http.StatusForbidden)
+		requireMCPErrorCode(t, call(writer, setTool, setArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		_, err := db.Exec(t.Context(), `
+INSERT INTO permissions (resource,action) VALUES ('environments','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 162,id FROM permissions WHERE (resource,action)=('environments','update');
+`)
+		require.NoError(t, err)
+		for _, token := range []string{user, machine} {
+			requireMCPErrorCode(t, call(token, setTool, setArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		}
+		requireMCPErrorCode(t, call(writer, setTool, strings.Replace(setArgs, "catalog-qa", "catalog-staging", 1), http.StatusOK), "AUTH_FORBIDDEN")
+		request(t, http.MethodPut, strings.Replace(policyPath, "/first/", "/second/", 1), writer, settings, http.StatusUnauthorized)
+
+		audit.unavailable = true
+		t.Cleanup(func() { audit.unavailable = false })
+		requireMCPErrorCode(t, call(writer, setTool, setArgs, http.StatusOK), "PROOF_OBSERVATION_AUDIT_UNAVAILABLE")
+		failure := request(t, http.MethodPut, policyPath, writer, settings, http.StatusServiceUnavailable)
+		require.Contains(t, failure, "PROOF_OBSERVATION_AUDIT_UNAVAILABLE")
+		audit.unavailable = false
+		require.Contains(t, request(t, http.MethodGet, policyPath, writer, "", http.StatusOK), policy.Version)
+		var stillPending bool
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT state='pending' AND canceled_at IS NULL
+FROM proof_observation_jobs WHERE organization_id=10 AND slug='sibling-observation'`).Scan(&stillPending))
+		require.True(t, stillPending)
+
+		modernResult := mcpStructuredResult(t, call(writer, setTool, setArgs, http.StatusOK))
+		require.Contains(t, modernResult, `"enabled":false`)
+		require.NotContains(t, modernResult, policy.Version)
+		require.JSONEq(t, modernResult, request(t, http.MethodGet, policyPath, writer, "", http.StatusOK))
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT state='finished' AND canceled_at IS NOT NULL AND result->>'outcome'='canceled'
+FROM proof_observation_jobs WHERE organization_id=10 AND slug='sibling-observation'`).Scan(&stillPending))
+		require.True(t, stillPending)
+
+		legacyArgs := strings.Replace(setArgs, `"timeout_seconds":6`, `"timeout_seconds":7`, 1)
+		legacyResult := mcpStructuredResult(t, legacy(writer, setTool, legacyArgs, http.StatusOK))
+		require.Contains(t, legacyResult, `"timeout_seconds":7`)
+		require.JSONEq(t, legacyResult, request(t, http.MethodGet, policyPath, writer, "", http.StatusOK))
+		restResult := request(t, http.MethodPut, policyPath, writer, settings, http.StatusOK)
+		require.Contains(t, restResult, `"timeout_seconds":6`)
+		require.JSONEq(t, restResult, request(t, http.MethodGet, policyPath, writer, "", http.StatusOK))
+
+		var accepted int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM events WHERE organization_id=10
+AND entity_slug='catalog-qa' AND action='update' AND actor_type='user' AND actor_slug='member'
+AND event_class='security_audit' AND metadata->>'accepted'='true' AND slug LIKE 'evt-proof-observation-%'`).Scan(&accepted))
+		require.Equal(t, 4, accepted)
+	})
 }

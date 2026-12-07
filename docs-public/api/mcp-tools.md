@@ -1964,6 +1964,21 @@ REST responses
 - `404` Observation control or selected resource not found
 - `503` Required observation access audit could not be recorded
 
+## `set_proof_observation_policy`
+
+Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.
+
+OpenAPI operation `setProofObservationPolicy` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy`.
+
+REST responses
+
+- `200` Observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized
+- `404` Observation control or selected resource not found
+- `503` Proof observation control or its audit is unavailable
+
 ## `get_proof_observation`
 
 Requires a user with pipeline read permission. Returns status without provider metadata or credentials, including after policy disable. Deadline expiry fences completion even if cleanup has not yet terminalized the stored state. Unavailable when live observation controls are disabled.

@@ -78,6 +78,17 @@ func (s *server) prepareMCPGetProofObservationPolicy(raw json.RawMessage) (MCPIn
 	}), nil
 }
 
+func (s *server) prepareMCPSetProofObservationPolicy(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPProofArgs[struct{}, api.ProofObservationPolicyInput](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return s.mcpProofOperation(path, model.Update, model.ResourceEnvironments, "project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.setProofObservationPolicy(ctx, path.proofScope(org), executiondelivery.InitiatingUser(ctx), args.Body)
+	}), nil
+}
+
 func (s *server) prepareMCPGetProofObservation(raw json.RawMessage) (MCPInvocation, error) {
 	args, err := parseMCPProofArgs[struct{}, struct{}](raw)
 	if err != nil {

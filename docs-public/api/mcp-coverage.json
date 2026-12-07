@@ -6100,23 +6100,27 @@
     },
     {
       "id": "setProofObservationPolicy",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "replaces the observation policy and cancels obsolete observations",
+      "sensitiveChannel": "audited replacement of observation limits in one project environment",
+      "acceptance": "audited delegated user with update authority on the selected project environment",
+      "tool": "set_proof_observation_policy",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy",
         "scope": "tenant",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated user"
         ],
         "permissions": [
           "environments:update"
         ],
         "selectors": [
           "environments:update=project_environments"
-        ]
+        ],
+        "conditions": "Audit user-controlled observation bounds in the selected environment"
       }
     },
     {
@@ -62813,6 +62817,224 @@
           {
             "status": "503",
             "description": "Required observation access audit could not be recorded",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "set_proof_observation_policy",
+      "operation": "setProofObservationPolicy",
+      "successStatus": "200",
+      "effect": "replaces the observation policy and cancels obsolete observations",
+      "acceptance": "audited delegated user with update authority on the selected project environment",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy",
+        "description": "Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.",
+        "inputSchema": {
+          "$defs": {
+            "ProofObservationPolicyInput": {
+              "additionalProperties": false,
+              "description": "Per-connector cumulative limits in a rolling hour. Each observation is additionally capped at two requests, 1000 fields and one MiB. No retries or chargeable jobs are allowed.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "evidence_ttl_seconds": {
+                  "maximum": 3600,
+                  "minimum": 60,
+                  "type": "integer"
+                },
+                "max_bytes": {
+                  "format": "int64",
+                  "maximum": 67108864,
+                  "minimum": 1024,
+                  "type": "integer"
+                },
+                "max_requests": {
+                  "format": "int64",
+                  "maximum": 120,
+                  "minimum": 2,
+                  "type": "integer"
+                },
+                "max_rows": {
+                  "format": "int64",
+                  "maximum": 1000000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "timeout_seconds": {
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "enabled",
+                "timeout_seconds",
+                "evidence_ttl_seconds",
+                "max_requests",
+                "max_rows",
+                "max_bytes"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/ProofObservationPolicyInput"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ProofObservationPolicyInput": {
+              "additionalProperties": false,
+              "description": "Per-connector cumulative limits in a rolling hour. Each observation is additionally capped at two requests, 1000 fields and one MiB. No retries or chargeable jobs are allowed.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "evidence_ttl_seconds": {
+                  "maximum": 3600,
+                  "minimum": 60,
+                  "type": "integer"
+                },
+                "max_bytes": {
+                  "format": "int64",
+                  "maximum": 67108864,
+                  "minimum": 1024,
+                  "type": "integer"
+                },
+                "max_requests": {
+                  "format": "int64",
+                  "maximum": 120,
+                  "minimum": 2,
+                  "type": "integer"
+                },
+                "max_rows": {
+                  "format": "int64",
+                  "maximum": 1000000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "timeout_seconds": {
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "enabled",
+                "timeout_seconds",
+                "evidence_ttl_seconds",
+                "max_requests",
+                "max_rows",
+                "max_bytes"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "settings": {
+              "$ref": "#/$defs/ProofObservationPolicyInput"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "version",
+            "settings"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Observation control result",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authenticated user required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Observation not authorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Observation control or selected resource not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Proof observation control or its audit is unavailable",
             "mediaTypes": [
               "application/json"
             ]
