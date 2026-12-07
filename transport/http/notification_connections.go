@@ -55,21 +55,32 @@ func (s *server) CreateNotificationConnection(c fiber.Ctx, rawOrg api.SlugParam)
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
+	connection, err := s.createNotificationConnection(c.Context(), org, s.eventActor(c), req)
+	if err != nil {
+		return err
+	}
+	return c.Status(http.StatusCreated).JSON(connection)
+}
+
+func (s *server) createNotificationConnection(ctx context.Context, org slug.Slug, actor model.EventActor, req api.NewNotificationConnection) (api.NotificationConnection, error) {
 	if !req.Provider.Valid() {
-		return apierror.ValidationFailed("A supported notification provider is required")
+		return api.NotificationConnection{}, apierror.ValidationFailed("A supported notification provider is required")
 	}
 	var connectionSlug slug.Slug
 	if req.Slug != nil {
+		var err error
 		connectionSlug, err = slug.New(*req.Slug)
+		if err != nil {
+			return api.NotificationConnection{}, apierror.ValidationFailed("Invalid connection slug")
+		}
 	}
+	connection, err := s.credentialsService.CreateNotificationConnection(ctx, credentialssvc.CreateNotificationConnectionParams{
+		Actor: actor, OrgSlug: org, Slug: connectionSlug, Name: req.Name, Provider: string(req.Provider),
+	})
 	if err != nil {
-		return apierror.ValidationFailed("Invalid connection slug")
+		return api.NotificationConnection{}, mapServiceErrorContext(ctx, err)
 	}
-	connection, err := s.credentialsService.CreateNotificationConnection(c.Context(), credentialssvc.CreateNotificationConnectionParams{Actor: s.eventActor(c), OrgSlug: org, Slug: connectionSlug, Name: req.Name, Provider: string(req.Provider)})
-	if err != nil {
-		return mapServiceError(err)
-	}
-	return c.Status(http.StatusCreated).JSON(notificationConnectionToHTTP(connection))
+	return notificationConnectionToHTTP(connection), nil
 }
 
 func notificationConnectionToHTTP(connection credentialssvc.NotificationConnection) api.NotificationConnection {

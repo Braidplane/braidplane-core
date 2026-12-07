@@ -322,6 +322,24 @@ func (s *server) prepareMCPListNotificationConnections(_ json.RawMessage) (MCPIn
 	}, nil
 }
 
+func (s *server) prepareMCPCreateNotificationConnection(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Body api.NewNotificationConnection `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Create, Resource: model.ResourceAlertDestinations,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "credential.mutation"); err != nil {
+				return nil, err
+			}
+			return s.createNotificationConnection(ctx, org, reqctx.AuditActor(ctx), args.Body)
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPDisconnectNotificationConnection(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
 		Path struct {

@@ -55,7 +55,7 @@ createDataSourceRef,tool,,,,
 createEnvironment,tool,,,,
 createMember,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createMemberInvitation,credential_boundary,Invitation management,offers organization membership and queues email,Core member management and recipient email,Verify a delegated credential cannot create an offer or queue its delivery
-createNotificationConnection,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+createNotificationConnection,tool,,,,
 createODCSContract,tool,,,,
 createODCSRevision,tool,,,,
 createOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity

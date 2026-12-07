@@ -13,6 +13,11 @@ import (
 	repocredentials "github.com/Braidplane/braidplane-core/postgres/credentials"
 )
 
+func (s *service) SupportsNotificationConnectionCreation() bool {
+	_, err := s.provider("slack")
+	return err == nil
+}
+
 func (s *service) CreateNotificationConnection(ctx context.Context, params CreateNotificationConnectionParams) (NotificationConnection, error) {
 	params.Name = strings.TrimSpace(params.Name)
 	if err := validate.Default().Struct(params); err != nil {

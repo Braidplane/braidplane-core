@@ -964,6 +964,73 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		beforeResolve = revokeInspectionScope
 		require.Contains(t, call(mcpReadOnly, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 	})
+	t.Run("create a pending notification connection without provider authorization", func(t *testing.T) {
+		const tool = "create_notification_connection"
+		const requestBody = `{"slug":"fixture-pending-denied","name":"Synthetic Slack","provider":"slack"}`
+		const denied = `{"body":` + requestBody + `}`
+		calls := []mcpFixtureCall{newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")}
+		for _, call := range calls {
+			requireMCPErrorCode(t, call(userToken, tool, denied, http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+		}
+		// An adapter is installed, but any provider operation would fail the fixture.
+		providerFixtures["slack"] = struct{ credentialssvc.ProviderAdapter }{}
+		t.Cleanup(func() { delete(providerFixtures, "slack") })
+		for _, call := range calls {
+			requireMCPErrorCode(t, call(userToken, tool, denied, http.StatusOK), "AUTH_FORBIDDEN")
+			requireMCPErrorCode(t, call(machineToken, tool, denied, http.StatusOK), "AUTH_FORBIDDEN")
+		}
+		_, err := db.Exec(t.Context(), `INSERT INTO permissions (resource,action)
+VALUES ('alert_destinations','create') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 13,id FROM permissions
+WHERE (resource,action)=('alert_destinations','create')`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM role_permissions WHERE role_id=13
+AND permission_id=(SELECT id FROM permissions WHERE (resource,action)=('alert_destinations','create'))`)
+			require.NoError(t, err)
+		})
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		for _, call := range calls {
+			requireMCPErrorCode(t, call(readOnly, tool, denied, http.StatusOK), "AUTH_FORBIDDEN")
+		}
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM events
+WHERE organization_id=10 AND entity_slug LIKE 'fixture-pending-%';
+WITH removed AS (
+ DELETE FROM notification_connections WHERE organization_id=10 AND slug LIKE 'fixture-pending-%' RETURNING credential_id
+)
+DELETE FROM credentials WHERE id IN (SELECT credential_id FROM removed)`)
+			require.NoError(t, err)
+		})
+		for i, call := range calls {
+			token := []string{userToken, machineToken}[i]
+			name := fmt.Sprintf("fixture-pending-%d", i)
+			args := fmt.Sprintf(`{"body":{"slug":%q,"name":"Synthetic Slack","provider":"slack"}}`, name)
+			var connection api.NotificationConnection
+			raw := mcpStructuredResult(t, call(token, tool, args, http.StatusOK))
+			require.NoError(t, json.Unmarshal([]byte(raw), &connection))
+			require.Equal(t, name, connection.Slug)
+			require.Equal(t, "pending", string(connection.Status))
+		}
+		native := request(t, http.MethodPost, first+"/notification-connections", nativeKey,
+			`{"slug":"fixture-pending-rest","name":"Synthetic Slack","provider":"slack"}`, http.StatusCreated)
+		require.Contains(t, native, `"status":"pending"`)
+		var pending, providerEffects, audited int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT
+ count(*) FILTER (WHERE n.organization_id=10 AND c.status='pending'),
+ count(*) FILTER (WHERE i.id IS NOT NULL OR g.id IS NOT NULL)
+FROM notification_connections n JOIN credentials c ON c.id=n.credential_id
+LEFT JOIN credential_oauth_installs i ON i.notification_connection_id=n.id
+LEFT JOIN credential_oauth_grants g ON g.credential_id=c.id
+WHERE n.slug LIKE 'fixture-pending-%'`).Scan(&pending, &providerEffects))
+		require.Equal(t, 3, pending)
+		require.Zero(t, providerEffects)
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM events
+WHERE organization_id=10 AND action='create' AND metadata->>'outcome'='pending'
+AND (entity_slug,actor_type,actor_slug) IN (
+ ('fixture-pending-0','user','member'), ('fixture-pending-1','api_key','worker'), ('fixture-pending-rest','api_key','worker'))`).Scan(&audited))
+		require.Equal(t, 3, audited)
+	})
 	t.Run("notification and alert policy catalogs use current selected scopes", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkNotificationCatalog(t, db, eventsService, readOnly.AccessToken, userToken, machineToken, nativeKey, request, func(t *testing.T) mcpFixtureCall {
