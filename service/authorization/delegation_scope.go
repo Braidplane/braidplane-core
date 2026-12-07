@@ -63,6 +63,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
 		"getCachedDataSourceSchemaPage",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
+		"getOrganizationGitHubAppConnection", "getOrganizationGitLabConnection",
 		"getDataSourceProofConfiguration", "listProofConfigurations",
 		"getProofObservationPolicy", "getProofObservation",
 		"listProofReceipts", "getProofReceipt",
@@ -126,6 +127,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View the organization"
 		case "updateOrganization":
 			operation = "Rename the organization"
+		case "getOrganizationGitHubAppConnection":
+			operation = "View the organization's saved GitHub App connection"
+		case "getOrganizationGitLabConnection":
+			operation = "View the organization's saved GitLab connection"
 		case "revokeMemberInvitation":
 			operation = "Revoke a pending member invitation"
 		case "removeMember":
@@ -140,6 +145,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create projects and enable their default environment"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "deleteDataSource":
+			operation = "Archive a data source"
 		case "restoreDataSource":
 			operation = "Restore an archived data source"
 		case "prepareStoredDataSourceConnectionTest":
@@ -294,6 +301,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View Proof observation limits in a project environment"
 		case "getProofObservation":
 			operation = "View the status of a retained Proof observation"
+		case "cancelProofObservation":
+			operation = "Cancel a selected Proof observation"
 		case "compileObservedProofReceipt":
 			operation = "Compile a receipt from selected Proof observations and queue its check when enabled"
 		case "listProofReceipts":

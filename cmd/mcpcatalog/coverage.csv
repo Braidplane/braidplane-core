@@ -35,7 +35,7 @@ attachDataSourceOrganizationGitLabConnection,pending_policy,,product state chang
 authorizeOrganizationGitHubAppConnection,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 authorizeProofObservation,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 bootstrapPipelineCheckpoints,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-cancelProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+cancelProofObservation,tool,,,,exact observation write consent and required audit parity
 comparePipelineDeployment,tool,,,,
 compareRuntimeVariables,tool,,,,
 compileObservedProofReceipt,tool,,,,
@@ -72,7 +72,7 @@ declineMyMemberInvitation,pending_policy,,product state change,,Map delegated pr
 deleteAPIKey,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deleteAlertDestination,tool,,,,
 deleteAlertPolicy,tool,,,,
-deleteDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+deleteDataSource,tool,,,,exact data source scope write consent and audit actor parity
 deleteDataSourceBinding,tool,,,,
 deleteDataSourceRef,tool,,,,
 deleteEnvironment,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
@@ -120,8 +120,8 @@ getODCSArtifact,tool,,,,
 getODCSContract,tool,,,,
 getODCSRevision,tool,,,,
 getOrganization,tool,,,,
-getOrganizationGitHubAppConnection,pending_policy,,read,,Map delegated principals and targets and verify REST parity
-getOrganizationGitLabConnection,pending_policy,,read,,Map delegated principals and targets and verify REST parity
+getOrganizationGitHubAppConnection,tool,,,retained installation and repository metadata,
+getOrganizationGitLabConnection,tool,,,retained credential metadata with provider diagnostics omitted,
 getOrganizationRetentionPolicy,tool,,read,,
 getPersonalAccessToken,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 getPipeline,tool,,,authored spec and authorized member draft,

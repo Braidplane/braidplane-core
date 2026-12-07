@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/gofiber/fiber/v3"
@@ -12,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/githubappsvc"
 )
 
@@ -23,14 +25,23 @@ func (s *server) GetOrganizationGitHubAppConnection(c fiber.Ctx, slugParam api.S
 	if err != nil {
 		return err
 	}
-	connection, err := s.githubAppService.Get(c.Context(), org)
+	connection, err := s.readOrganizationGitHubAppConnection(c.Context(), org)
 	if err != nil {
 		return mapServiceError(err)
 	}
 	if connection == nil {
 		return c.SendStatus(fiber.StatusNoContent)
 	}
-	return c.JSON(githubAppConnectionToHTTP(connection))
+	return c.JSON(connection)
+}
+
+func (s *server) readOrganizationGitHubAppConnection(ctx context.Context, org slug.Slug) (*api.GitHubAppConnection, error) {
+	connection, err := s.githubAppService.Get(ctx, org)
+	if err != nil || connection == nil {
+		return nil, err
+	}
+	result := githubAppConnectionToHTTP(connection)
+	return &result, nil
 }
 
 func (s *server) StartOrganizationGitHubAppInstall(c fiber.Ctx, slugParam api.SlugParam, params api.StartOrganizationGitHubAppInstallParams) error {
@@ -174,10 +185,11 @@ func githubAppOrg(c fiber.Ctx, s *server, value api.SlugParam, action model.Acti
 	if err != nil {
 		return "", apierror.ValidationFailed(fmt.Sprintf("Invalid organization slug: %v", err))
 	}
-	if err := s.canOrgUserSession(c, org, action, model.ResourceOrganizations); err != nil {
-		return "", err
+	if action == model.Read && authorization.DelegatedSource(c.Context()) != "" {
+		_, err := s.canOrgUserPrincipal(c, org, action, model.ResourceOrganizations)
+		return org, err
 	}
-	return org, nil
+	return org, s.canOrgUserSession(c, org, action, model.ResourceOrganizations)
 }
 
 func githubAppConnectionToHTTP(connection *githubappsvc.Connection) api.GitHubAppConnection {

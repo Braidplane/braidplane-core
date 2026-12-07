@@ -1527,6 +1527,26 @@ REST responses
 - `404` Data source not found
 - `503` The installation cannot provide first-party connection test review
 
+## `archive_data_source`
+
+Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+
+OpenAPI operation `deleteDataSource` uses `DELETE /organizations/{slug}/data-sources/{ds_slug}`.
+
+REST responses
+
+- `204` Data source deleted
+- `400` Invalid input or the source is still used as a project pipeline backend
+- `401` Authentication required
+- `403` Forbidden
+- `404` Data source not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `restore_data_source`
 
 Restores a soft-deleted data source. Retained schema metadata, queries, and query executions become visible again through normal paths unless they have their own tombstone.
@@ -1617,6 +1637,36 @@ REST responses
 
 - `200` Environment secret metadata
 - `404` Organization, environment, or environment secret not found
+
+## `get_organization_github_app_connection`
+
+Requires organization read access. Returns the saved installation and repository bindings without contacting GitHub. An empty object means the organization has no saved connection.
+
+OpenAPI operation `getOrganizationGitHubAppConnection` uses `GET /organizations/{slug}/github-app-connection`.
+
+REST responses
+
+- `200` Verified installation binding
+- `204` No GitHub App installation is bound
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization not found
+
+## `get_organization_gitlab_connection`
+
+Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab. An empty object means the organization has no saved connection.
+
+OpenAPI operation `getOrganizationGitLabConnection` uses `GET /organizations/{slug}/gitlab-connection`.
+
+REST responses
+
+- `200` Organization GitLab connection
+- `204` No connection has been configured
+- `400` Invalid request or stale repository/target configuration
+- `401` Authentication required
+- `403` Required organization or data-source permissions missing
+- `404` Organization, source, or connection not found
+- `default` Request failed
 
 ## `get_organization_retention_policy`
 
@@ -1945,6 +1995,21 @@ REST responses
 - `403` Observation not authorized or evidence no longer usable
 - `404` Control or scoped resource not found
 - `503` Required observation access audit could not be recorded
+
+## `cancel_proof_observation`
+
+Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+
+OpenAPI operation `cancelProofObservation` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}/cancel`.
+
+REST responses
+
+- `200` Protected observation control result
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Observation not authorized or evidence no longer usable
+- `404` Control or scoped resource not found
+- `503` Required observation cancellation audit could not be recorded
 
 ## `compile_observed_proof_receipt`
 

@@ -31094,7 +31094,7 @@ type ClientInterface interface {
 
 	// DeleteDataSource Delete a data source
 	//
-	// Soft-deletes a data source from the organization. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+	// Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
 	//
 	// Corresponds with DELETE /organizations/{slug}/data-sources/{ds_slug} (the `DeleteDataSource` operationId).
 	DeleteDataSource(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31583,6 +31583,8 @@ type ClientInterface interface {
 
 	// GetOrganizationGitHubAppConnection Get the managed GitHub App connection
 	//
+	// Requires organization read access. Returns the saved installation and repository bindings without contacting GitHub.
+	//
 	// Corresponds with GET /organizations/{slug}/github-app-connection (the `GetOrganizationGitHubAppConnection` operationId).
 	GetOrganizationGitHubAppConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -31611,6 +31613,8 @@ type ClientInterface interface {
 	DisconnectOrganizationGitLabConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetOrganizationGitLabConnection Read the shared GitLab connection's safe credential metadata
+	//
+	// Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab.
 	//
 	// Corresponds with GET /organizations/{slug}/gitlab-connection (the `GetOrganizationGitLabConnection` operationId).
 	GetOrganizationGitLabConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -32432,7 +32436,7 @@ type ClientInterface interface {
 
 	// CancelProofObservation Cancel an observation
 	//
-	// Requires a user with pipeline execute permission. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+	// Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}/cancel (the `CancelProofObservation` operationId).
 	CancelProofObservation(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, observationSlug ProofObservationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34659,7 +34663,7 @@ func (c *Client) TestDataSourceConnection(ctx context.Context, slug SlugParam, b
 
 // DeleteDataSource Delete a data source
 //
-// Soft-deletes a data source from the organization. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+// Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
 //
 // Corresponds with DELETE /organizations/{slug}/data-sources/{ds_slug} (the `DeleteDataSource` operationId).
 func (c *Client) DeleteDataSource(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35778,6 +35782,8 @@ func (c *Client) DisconnectOrganizationGitHubAppConnection(ctx context.Context, 
 
 // GetOrganizationGitHubAppConnection Get the managed GitHub App connection
 //
+// Requires organization read access. Returns the saved installation and repository bindings without contacting GitHub.
+//
 // Corresponds with GET /organizations/{slug}/github-app-connection (the `GetOrganizationGitHubAppConnection` operationId).
 func (c *Client) GetOrganizationGitHubAppConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetOrganizationGitHubAppConnectionRequest(c.Server, slug)
@@ -35856,6 +35862,8 @@ func (c *Client) DisconnectOrganizationGitLabConnection(ctx context.Context, slu
 }
 
 // GetOrganizationGitLabConnection Read the shared GitLab connection's safe credential metadata
+//
+// Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab.
 //
 // Corresponds with GET /organizations/{slug}/gitlab-connection (the `GetOrganizationGitLabConnection` operationId).
 func (c *Client) GetOrganizationGitLabConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -37707,7 +37715,7 @@ func (c *Client) GetProofObservation(ctx context.Context, slug SlugParam, projec
 
 // CancelProofObservation Cancel an observation
 //
-// Requires a user with pipeline execute permission. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+// Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
 //
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}/cancel (the `CancelProofObservation` operationId).
 func (c *Client) CancelProofObservation(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, observationSlug ProofObservationSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56712,7 +56720,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteDataSourceWithResponse Delete a data source
 	//
-	// Soft-deletes a data source from the organization. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+	// Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57279,6 +57287,8 @@ type ClientWithResponsesInterface interface {
 
 	// GetOrganizationGitHubAppConnectionWithResponse Get the managed GitHub App connection
 	//
+	// Requires organization read access. Returns the saved installation and repository bindings without contacting GitHub.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /organizations/{slug}/github-app-connection (the `GetOrganizationGitHubAppConnection` operationId).
@@ -57313,6 +57323,8 @@ type ClientWithResponsesInterface interface {
 	DisconnectOrganizationGitLabConnectionWithResponse(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*DisconnectOrganizationGitLabConnectionResponse, error)
 
 	// GetOrganizationGitLabConnectionWithResponse Read the shared GitLab connection's safe credential metadata
+	//
+	// Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -58232,7 +58244,7 @@ type ClientWithResponsesInterface interface {
 
 	// CancelProofObservationWithResponse Cancel an observation
 	//
-	// Requires a user with pipeline execute permission. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+	// Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -61936,8 +61948,29 @@ func (r TestDataSourceConnectionResponse) ContentType() string {
 type DeleteDataSourceResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r DeleteDataSourceResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteDataSourceResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteDataSourceResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -70381,6 +70414,8 @@ type CancelProofObservationResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
 	// Headers200 the parsed response headers for an HTTP 200 response
 	Headers200 *CancelProofObservationResponse200Headers
 }
@@ -70408,6 +70443,11 @@ func (r CancelProofObservationResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r CancelProofObservationResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CancelProofObservationResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -76165,7 +76205,7 @@ func (c *ClientWithResponses) TestDataSourceConnectionWithResponse(ctx context.C
 
 // DeleteDataSourceWithResponse Delete a data source
 //
-// Soft-deletes a data source from the organization. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+// Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77110,6 +77150,8 @@ func (c *ClientWithResponses) DisconnectOrganizationGitHubAppConnectionWithRespo
 
 // GetOrganizationGitHubAppConnectionWithResponse Get the managed GitHub App connection
 //
+// Requires organization read access. Returns the saved installation and repository bindings without contacting GitHub.
+//
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /organizations/{slug}/github-app-connection (the `GetOrganizationGitHubAppConnection` operationId).
@@ -77174,6 +77216,8 @@ func (c *ClientWithResponses) DisconnectOrganizationGitLabConnectionWithResponse
 }
 
 // GetOrganizationGitLabConnectionWithResponse Read the shared GitLab connection's safe credential metadata
+//
+// Requires organization read access. Delegated users receive saved connection metadata with provider diagnostics omitted. Reading status does not contact GitLab.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -78711,7 +78755,7 @@ func (c *ClientWithResponses) GetProofObservationWithResponse(ctx context.Contex
 
 // CancelProofObservationWithResponse Cancel an observation
 //
-// Requires a user with pipeline execute permission. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+// Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -82292,6 +82336,27 @@ func ParseDeleteDataSourceResponse(rsp *http.Response) (*DeleteDataSourceRespons
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -88885,6 +88950,13 @@ func ParseCancelProofObservationResponse(rsp *http.Response) (*CancelProofObserv
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
