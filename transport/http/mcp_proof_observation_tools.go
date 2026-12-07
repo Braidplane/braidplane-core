@@ -78,6 +78,17 @@ func (s *server) prepareMCPGetProofObservationPolicy(raw json.RawMessage) (MCPIn
 	}), nil
 }
 
+func (s *server) prepareMCPSetProofObservationPolicy(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPProofArgs[struct{}, api.ProofObservationPolicyInput](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return s.mcpProofOperation(path, model.Update, model.ResourceEnvironments, "project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.setProofObservationPolicy(ctx, path.proofScope(org), executiondelivery.InitiatingUser(ctx), args.Body)
+	}), nil
+}
+
 func (s *server) prepareMCPGetProofObservation(raw json.RawMessage) (MCPInvocation, error) {
 	args, err := parseMCPProofArgs[struct{}, struct{}](raw)
 	if err != nil {
@@ -136,6 +147,22 @@ func (s *server) prepareMCPGetProofReceipt(raw json.RawMessage) (MCPInvocation, 
 			return err
 		})
 	}), nil
+}
+
+func (s *server) prepareMCPCompileOperationalProofReceipt(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPProofArgs[struct{}, api.CompileOperationalProofReceiptInput](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	invocation := s.mcpProofOperation(path, model.Execute, model.ResourcePipelines, "project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.compileOperationalProofReceipt(ctx, path.proofScope(org), executiondelivery.InitiatingUser(ctx), args.Body)
+	})
+	invocation.AdditionalChecks = []MCPAdditionalCheck{
+		{Action: model.Read, Target: invocation.Target, SkipWriteAdmission: true},
+		{Action: model.Read, Resource: model.ResourceDataSources, SkipWriteAdmission: true},
+	}
+	return invocation, nil
 }
 
 func (s *server) prepareMCPCompileObservedProofReceipt(raw json.RawMessage) (MCPInvocation, error) {

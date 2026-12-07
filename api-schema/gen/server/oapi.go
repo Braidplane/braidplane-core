@@ -9929,7 +9929,7 @@ type DataSource struct {
 	// SchemaDiagnostic Safe operator-facing schema diagnostic from a failed import or local cached-schema rendering failure. Credentials and secret material must not be included.
 	SchemaDiagnostic *DataSourceSchemaDiagnostic `json:"schema_diagnostic,omitempty"`
 
-	// SchemaIncluded False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.
+	// SchemaIncluded False when the response omits the cached schema. Retrieve the retained schema through its read operation.
 	SchemaIncluded *bool `json:"schema_included,omitempty"`
 
 	// SchemaStatus Cache/import state for schema metadata. Detail reads are cache-only; refresh/import operations move the data source toward ready or return failure diagnostics.
@@ -46152,11 +46152,38 @@ func (response UpdateDataSource400JSONResponse) VisitUpdateDataSourceResponse(ct
 	return ctx.JSON(&response)
 }
 
+type UpdateDataSource401JSONResponse ErrorResponse
+
+func (response UpdateDataSource401JSONResponse) VisitUpdateDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateDataSource403JSONResponse ErrorResponse
+
+func (response UpdateDataSource403JSONResponse) VisitUpdateDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type UpdateDataSource404JSONResponse ErrorResponse
 
 func (response UpdateDataSource404JSONResponse) VisitUpdateDataSourceResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateDataSource500JSONResponse ErrorResponse
+
+func (response UpdateDataSource500JSONResponse) VisitUpdateDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(500)
 
 	return ctx.JSON(&response)
 }
@@ -52847,6 +52874,15 @@ type CompileOperationalProofReceipt404JSONResponse ErrorResponse
 func (response CompileOperationalProofReceipt404JSONResponse) VisitCompileOperationalProofReceiptResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type CompileOperationalProofReceipt503JSONResponse ErrorResponse
+
+func (response CompileOperationalProofReceipt503JSONResponse) VisitCompileOperationalProofReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }

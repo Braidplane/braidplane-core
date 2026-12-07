@@ -13,6 +13,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
+	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
 )
@@ -126,6 +127,7 @@ func checkDisabledTriggerCreates(t *testing.T, db *pgxpool.Pool, writer, machine
 	}
 	scheduleDefinition := schedule
 	webhookDefinition := webhook
+	completionDefinition := completion
 	schedule = withSlug("disabled-create-schedule", scheduleDefinition)
 	completion = withSlug("disabled-create-completion", completion)
 	webhook = withSlug("disabled-create-webhook", webhook)
@@ -232,7 +234,7 @@ WHERE d.project_environment_id=71 AND d.pipeline_slug='catalog'`).Scan(&authored
 			_, err := db.Exec(cleanup, "UPDATE pipeline_deployments SET current_resolution_digest=NULL WHERE id=$1", deploymentID)
 			require.NoError(t, err)
 			_, err = db.Exec(cleanup, `DELETE FROM pipeline_triggers WHERE project_environment_id=71
-AND slug IN ('standing-create-user','standing-create-machine')`)
+AND slug IN ('standing-create-user','standing-create-machine','standing-completion-rest','standing-completion-user','standing-completion-machine')`)
 			require.NoError(t, err)
 		})
 
@@ -323,5 +325,90 @@ WHERE tr.id=121 AND d.operation='updatePipelineTrigger' AND (
         AND d.pinned_deployment_id=$1 AND d.pinned_deployment_revision=$2 AND d.pinned_resolution_digest=$3))
 `, deploymentID, deploymentRevision, digest).Scan(&origins))
 		require.Equal(t, 2, origins)
+
+		activeCompletion := strings.Replace(completionDefinition, `"enabled":false`, `"enabled":true`, 1)
+		activeCompletion = strings.Replace(activeCompletion, `"execution_grant_enabled":false`, `"execution_grant_enabled":true`, 1)
+		const completionPath = "/organizations/first/projects/visible/environments/catalog-qa/pipeline-triggers/synthetic-completion"
+		completionArgs := func(body string) string {
+			return fmt.Sprintf(`{"path":{"project_slug":"visible","environment_slug":"catalog-qa","pipeline_trigger_slug":"synthetic-completion"},"body":%s}`, body)
+		}
+		_, err = db.Exec(ctx, `DELETE FROM authorization_scoped_grants WHERE member_id=19 AND role_id=3982 AND target_id=71`)
+		require.NoError(t, err)
+		request(t, http.MethodPut, completionPath, writer, activeCompletion, http.StatusForbidden)
+		requireMCPErrorCode(t, call(writer, "update_pipeline_trigger", completionArgs(activeCompletion), http.StatusOK), "AUTH_FORBIDDEN")
+		_, err = db.Exec(ctx, `INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
+ (10,19,NULL,3982,'resource','pipelines',71),(10,NULL,15,3981,'resource','pipeline_triggers',122)`)
+		require.NoError(t, err)
+		const replaceDeployedSpec = `UPDATE pipeline_versions SET spec_jsonb=$1::jsonb
+WHERE id=(SELECT current_version_id FROM pipeline_deployments WHERE id=$2)`
+		requiresArtifact := strings.Replace(string(authored), `"query": {`, `"query": {"artifact_input":true,`, 1)
+		require.NotEqual(t, string(authored), requiresArtifact)
+		_, err = db.Exec(ctx, replaceDeployedSpec, requiresArtifact, deploymentID)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), replaceDeployedSpec, authored, deploymentID)
+			require.NoError(t, err)
+		})
+		failure := request(t, http.MethodPut, completionPath, writer, activeCompletion, http.StatusForbidden)
+		require.Contains(t, failure, "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE")
+		requireMCPErrorCode(t, legacyCall(machine, "update_pipeline_trigger", completionArgs(activeCompletion), http.StatusOK), "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE")
+		requireMCPErrorCode(t, legacyCall(machine, tool, args(withSlug("standing-completion-machine", activeCompletion)), http.StatusOK), "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE")
+		var stillDisabled bool
+		require.NoError(t, db.QueryRow(ctx, "SELECT NOT enabled FROM pipeline_triggers WHERE id=122").Scan(&stillDisabled))
+		require.True(t, stillDisabled)
+		_, err = db.Exec(ctx, replaceDeployedSpec, authored, deploymentID)
+		require.NoError(t, err)
+
+		for _, principal := range []struct {
+			token string
+			call  triggerUpdateCall
+		}{{writer, call}, {machine, legacyCall}} {
+			result := mcpStructuredResult(t, principal.call(principal.token, "update_pipeline_trigger", completionArgs(activeCompletion), http.StatusOK))
+			require.Contains(t, result, `"execution_grant_enabled":true`)
+			require.JSONEq(t, result, request(t, http.MethodGet, completionPath, principal.token, "", http.StatusOK))
+			var exactOrigin bool
+			require.NoError(t, db.QueryRow(ctx, `SELECT EXISTS (
+SELECT 1 FROM pipeline_trigger_delegations d
+JOIN pipeline_triggers tr ON (tr.id,tr.revision)=(d.pipeline_trigger_id,d.trigger_revision)
+JOIN mcp_oauth_grants g ON (g.issuer,g.audience)=(d.issuer,d.audience)
+  AND (g.grant_id=d.user_grant_id OR g.machine_client_id=d.machine_client_id)
+JOIN mcp_oauth_credentials c ON c.grant_id=g.grant_id
+WHERE tr.id=122 AND tr.enabled AND d.operation='updatePipelineTrigger' AND c.credential_hash=$1
+)`, oauthflow.HashState(principal.token)).Scan(&exactOrigin))
+			require.True(t, exactOrigin)
+		}
+
+		exec(`DELETE FROM authorization_scoped_grants WHERE member_id=19 AND role_id=122 AND target_id=71`)
+		missingDownstream := withSlug("standing-completion-user", activeCompletion)
+		request(t, http.MethodPost, path, writer, missingDownstream, http.StatusForbidden)
+		requireMCPErrorCode(t, call(writer, tool, args(missingDownstream), http.StatusOK), "AUTH_FORBIDDEN")
+		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,122,'resource','pipelines',71)`)
+
+		for _, principal := range []struct {
+			token, slug string
+			call        triggerUpdateCall
+		}{{writer, "standing-completion-rest", nil}, {writer, "standing-completion-user", call}, {machine, "standing-completion-machine", legacyCall}} {
+			body := withSlug(principal.slug, activeCompletion)
+			var result string
+			if principal.call == nil {
+				result = request(t, http.MethodPost, path, principal.token, body, http.StatusCreated)
+			} else {
+				result = mcpStructuredResult(t, principal.call(principal.token, tool, args(body), http.StatusOK))
+			}
+			require.Contains(t, result, `"execution_grant_enabled":true`)
+			require.NotContains(t, result, `"webhook_secret"`)
+			var exactOrigin bool
+			require.NoError(t, db.QueryRow(ctx, `SELECT EXISTS (
+SELECT 1 FROM pipeline_trigger_delegations d
+JOIN pipeline_triggers tr ON (tr.id,tr.revision)=(d.pipeline_trigger_id,d.trigger_revision)
+JOIN mcp_oauth_grants g ON (g.issuer,g.audience)=(d.issuer,d.audience)
+  AND (g.grant_id=d.user_grant_id OR g.machine_client_id=d.machine_client_id)
+JOIN mcp_oauth_credentials c ON c.grant_id=g.grant_id
+WHERE tr.project_environment_id=71 AND tr.slug=$1 AND tr.enabled
+  AND d.operation='createPipelineTrigger' AND c.credential_hash=$2
+)`, principal.slug, oauthflow.HashState(principal.token)).Scan(&exactOrigin))
+			require.True(t, exactOrigin)
+		}
 	})
 }

@@ -35,6 +35,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/apikeys"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
@@ -58,6 +59,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/roles"
 	"github.com/Braidplane/braidplane-core/postgres/runrecency"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
+	"github.com/Braidplane/braidplane-core/service/apikeyssvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/contractplansvc"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -228,7 +230,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	})
 	require.NoError(t, err)
 	require.EqualValues(t, 3, updated.RowsAffected())
-	var beforeResolve func(context.Context, model.AuthorizationTarget) error
+	var beforeResolve, afterResolve func(context.Context, model.AuthorizationTarget) error
 	policy, err := authorization.New(nil, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
 		if target.Slug == "policy-unavailable" {
 			return model.AuthorizationFacts{}, xerror.Unexpected().Detail("synthetic policy facts error")
@@ -238,9 +240,13 @@ WHERE credential_hash = ANY($1)`, []string{
 				return model.AuthorizationFacts{}, err
 			}
 		}
-		return postgres.InRead(ctx, txm, func(ctx context.Context, db postgres.DBTX) (model.AuthorizationFacts, error) {
+		facts, err := postgres.InRead(ctx, txm, func(ctx context.Context, db postgres.DBTX) (model.AuthorizationFacts, error) {
 			return authstore.Resolve(ctx, db, org, user, key, target)
 		})
+		if err == nil && afterResolve != nil {
+			err = afterResolve(ctx, target)
+		}
+		return facts, err
 	})
 	require.NoError(t, err)
 	orgRepo, projectRepo := organizations.NewRepository(), projects.NewRepository()
@@ -262,8 +268,9 @@ WHERE credential_hash = ANY($1)`, []string{
 	var schemaIntrospection func(context.Context) (*sqlconnector.Schema, error)
 	var testDataSourceConnection func(context.Context) error
 	eventsService := eventssvc.New(txm, events.New(), nil)
+	sourceUpdateAudit := &dataSourceUpdateAudit{EventProducer: eventtest.NewProducer(eventsService)}
 	dataSources := sourceStack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{
-		EventProducer:        eventtest.NewProducer(eventsService),
+		EventProducer:        sourceUpdateAudit,
 		SchemaImportProducer: schemaJobs,
 		GitHubApps:           githubApps,
 		ConnectorFactory: func(ctx context.Context, dsType model.DataSourceType, config, credential []byte) (connector.Connector, error) {
@@ -304,6 +311,8 @@ WHERE credential_hash = ANY($1)`, []string{
 	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
 	environmentService := environmentssvc.New(txm, environmentRepo, audit, environmentssvc.WithCredentialService(sourceStack.Credentials))
 	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), eventtest.NewProducer(eventsService))
+	apiKeyRepository := &observedAPIKeyMetadata{Repository: apikeys.NewRepository()}
+	apiKeyService := apikeyssvc.New(txm, apiKeyRepository, roleService, eventtest.NewProducer(eventsService))
 	invitationAudit := &projectAudit{}
 	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, nil, nil, invitationAudit, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil)
@@ -334,7 +343,8 @@ WHERE credential_hash = ANY($1)`, []string{
 	require.NoError(t, err)
 	creations, err := pipelinesvc.NewCreationService(txm, pipelinecreations.New(), projectService, pipelineStore, policy, gitJobs, audit)
 	require.NoError(t, err)
-	proofObservationService, observationAudit := newProofObservationCatalog(t, txm, eventrecorder.New(eventsService))
+	retentionLocks := &proofRetentionLocker{SessionLocker: postgres.NewSessionLocker(db)}
+	proofObservationService, proofReceiptService, observationAudit := newProofObservationCatalog(t, txm, retentionLocks, bindingService, environmentService, eventrecorder.New(eventsService))
 	webhookSecrets, ok := sourceStack.Credentials.(credentialssvc.PipelineWebhookSecretLifecycleService)
 	require.True(t, ok)
 	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, eventtest.NewProducer(eventsService), webhookSecrets)
@@ -354,8 +364,8 @@ WHERE credential_hash = ANY($1)`, []string{
 		new(pipelinegit.ManagedRepositoryBootstrapper), new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
 	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
-		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
-		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofObservationService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
+		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, apiKeyService, nil, sourceStack.Credentials, dataSources,
+		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofReceiptService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
 		"https://api.example.test", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
@@ -541,6 +551,11 @@ WHERE organization_id=10 AND event_class='security_audit' AND entity_type='data_
 		require.Equal(t, 2, archiveActors)
 	})
 
+	t.Run("data source update requires exact read and write authority with a durable audit", func(t *testing.T) {
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkDataSourceUpdate(t, db, sourceUpdateAudit, reader, userToken, machineToken, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+	})
 	t.Run("first-party data source setup", func(t *testing.T) {
 		const path = "/data-source-setup"
 		const tool = "prepare_data_source_setup"
@@ -842,6 +857,11 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		checkRoleReductions(t, db, reader, userToken, machineToken, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
+	t.Run("API key metadata follows management opt-in and exact role", func(t *testing.T) {
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkAPIKeyMetadata(t, db, reader, userToken, machineToken, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"), &afterResolve, apiKeyRepository)
+	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens)
@@ -850,9 +870,14 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		checkReadinessCatalog(t, db, readOnly, machineToken, nativeKey, request, server, tokens)
 	})
-	t.Run("Proof observation reads and cancellation require a scoped audited user", func(t *testing.T) {
+	t.Run("Proof observation reads and writes require a scoped audited user", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkProofObservationCatalog(t, db, proofObservationService, observationAudit, readOnly.AccessToken, userToken, machineToken, nativeKey, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+	})
+	t.Run("operational Proof compilation authorizes retained evidence and saved inputs", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkOperationalProofReceipt(t, db, bindingService, observationAudit, retentionLocks, userToken, readOnly, machineToken, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("Proof receipts require live authority on the recorded repository source", func(t *testing.T) {

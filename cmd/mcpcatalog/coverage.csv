@@ -39,7 +39,7 @@ cancelProofObservation,tool,,,,exact observation write consent and required audi
 comparePipelineDeployment,tool,,,,
 compareRuntimeVariables,tool,,,,
 compileObservedProofReceipt,tool,,,,
-compileOperationalProofReceipt,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+compileOperationalProofReceipt,tool,,,audited derived receipt from a retained scoped check,
 compilePipelineVersion,tool,,,,
 completeOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 completeProjectRepositoryGitHubAuthorization,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
@@ -59,7 +59,7 @@ createODCSRevision,tool,,,,
 createOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,tool,,,,
-createPipelineTrigger,partial_tool,,creates a schedule or disabled completion definition; an enabled schedule and its preflight and retries retain their originating authorization,,Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
+createPipelineTrigger,partial_tool,,creates a schedule or ordinary completion trigger; enabled revisions and subsequent runs retain their originating authorization,,Webhook creation needs first-party delivery of its one-time secret. Artifact handoff completion needs its own authorized execution path.
 createProject,tool,,,project admission and actor attribution,
 createProjectRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 createQuery,tool,,,,
@@ -98,7 +98,7 @@ executePipeline,tool,,,,
 executeQuery,tool,,,,
 exportSecurityAuditEvents,tool,,,,
 formatPipelineSpec,tool,,,submitted spec only,
-getAPIKey,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
+getAPIKey,tool,,reads safe metadata for the selected API key,,
 getAlertDestination,tool,,,,
 getAlertPolicy,tool,,,,
 getAuthenticationMethods,workflow_stage,Core account setup,read,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
@@ -161,7 +161,7 @@ initiateGoogleAuth,workflow_stage,Provider authorization,read,OAuth issuer or fi
 inspectODCSRevision,tool,,,,
 getCachedDataSourceSchemaPage,tool,,read,,Verify bounded reconstruction and exact target authorization across pages
 introspectDataSourceSchema,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listAPIKeys,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
+listAPIKeys,tool,,lists a page of safe API key metadata,,
 listAlertDeliveryAttempts,tool,,,,
 listAlertDestinations,tool,,,,
 listAlertPolicies,tool,,,,
@@ -255,7 +255,7 @@ selectDataSourceProviderRepository,pending_policy,,provider contact,,Map delegat
 setDataSourceProofConfiguration,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 setPipelineExecutionControl,tool,,,,
 setProjectPipelineBackend,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-setProofObservationPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+setProofObservationPolicy,tool,,,audited replacement of observation limits in one project environment,
 startOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startOrganizationGitLabAuthorization,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startProviderConnectorInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
@@ -266,7 +266,7 @@ testStoredDataSourceConnection,workflow_stage,Stored data source connection test
 updateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 updateAlertPolicy,tool,,,,
-updateDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+updateDataSource,partial_tool,,,updates the display name or makes a non-Git data source read-only with a durable audit and no provider call,Git write-mode changes need serialization with project backend attachment. Configuration and activation changes and restoration of write access require live provider authorization.
 updateDataSourceCredentials,workflow_stage,Data source credential replacement,stores replacement credentials for the selected source,Core credential form,Verify exact source update permission and deny direct delegated credential submission
 updateDataSourceRef,tool,,,,
 updateEnvironment,tool,,,,
@@ -276,7 +276,7 @@ updateOrganization,tool,,,,
 updateOrganizationRetentionPolicy,tool,,updates retained policy for scheduled maintenance,,
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds enabled schedules with preflight and existing keyed webhooks to their originating authorization for later runs and retries,,Completion activation needs future worker reauthorization.
+updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds enabled schedules with preflight and existing keyed webhooks and ordinary completion triggers to their originating authorization,,Artifact handoff completion activation requires its own authorized execution path.
 updateProject,tool,,,exact project metadata update,
 updateQuery,tool,,,,
 updateRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate

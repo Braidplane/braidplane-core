@@ -31,7 +31,7 @@ func mapProofObservationError(err error) error {
 }
 
 func mapProofObservationErrorContext(ctx context.Context, err error) error {
-	for _, unavailable := range []*xerror.Error{proofreceiptsvc.ErrObservationAuditUnavailable, proofevidencesvc.ErrAdmissionLimit} {
+	for _, unavailable := range []*xerror.Error{proofreceiptsvc.ErrObservationAuditUnavailable, proofreceiptsvc.ErrOperationalRetentionBusy, proofevidencesvc.ErrAdmissionLimit} {
 		if xerror.Is(err, unavailable) {
 			return apierror.New(fiber.StatusServiceUnavailable, unavailable.Code(), unavailable.Message())
 		}
@@ -109,11 +109,22 @@ func (s *server) SetProofObservationPolicy(c fiber.Ctx, org api.SlugParam, proje
 	if c.Bind().Body(&body) != nil {
 		return apierror.InvalidRequestBody()
 	}
-	policy, err := s.proofObservationService.SetObservationPolicy(c.Context(), scope, actor, proofreceiptsvc.ObservationPolicySettings{Enabled: body.Enabled, TimeoutSeconds: body.TimeoutSeconds, EvidenceTTLSeconds: body.EvidenceTtlSeconds, MaxRequests: body.MaxRequests, MaxRows: body.MaxRows, MaxBytes: body.MaxBytes})
+	policy, err := s.setProofObservationPolicy(c.Context(), scope, actor, body)
 	if err != nil {
 		return mapProofObservationError(err)
 	}
-	return c.JSON(toAPIObservationPolicy(policy))
+	return c.JSON(policy)
+}
+
+func (s *server) setProofObservationPolicy(ctx context.Context, scope proofreceiptsvc.ObservationScope, actor slug.Slug, body api.ProofObservationPolicyInput) (api.ProofObservationPolicy, error) {
+	policy, err := s.proofObservationService.SetObservationPolicy(ctx, scope, actor, proofreceiptsvc.ObservationPolicySettings{
+		Enabled: body.Enabled, TimeoutSeconds: body.TimeoutSeconds, EvidenceTTLSeconds: body.EvidenceTtlSeconds,
+		MaxRequests: body.MaxRequests, MaxRows: body.MaxRows, MaxBytes: body.MaxBytes,
+	})
+	if err != nil {
+		return api.ProofObservationPolicy{}, err
+	}
+	return toAPIObservationPolicy(policy), nil
 }
 
 func (s *server) PrepareProofObservation(c fiber.Ctx, org api.SlugParam, project api.ProjectSlugParam, environment api.EnvironmentSlugParam) error {

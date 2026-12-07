@@ -60,6 +60,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 	var keys []string
 	for _, operationID := range []string{
 		OperationGetEffectivePermissions,
+		"listAPIKeys", "getAPIKey",
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
 		"getCachedDataSourceSchemaPage",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
@@ -143,8 +144,14 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Rename projects"
 		case "createProject":
 			operation = "Create projects and enable their default environment"
+		case "listAPIKeys":
+			operation = "List organization API key metadata"
+		case "getAPIKey":
+			operation = "View metadata for an organization API key"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "updateDataSource":
+			operation = "Rename data sources or make eligible sources read-only"
 		case "deleteDataSource":
 			operation = "Archive a data source"
 		case "restoreDataSource":
@@ -303,12 +310,16 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List repository Proof settings across the organization"
 		case "getProofObservationPolicy":
 			operation = "View Proof observation limits in a project environment"
+		case "setProofObservationPolicy":
+			operation = "Set Proof observation limits in a project environment"
 		case "getProofObservation":
 			operation = "View the status of a retained Proof observation"
 		case "cancelProofObservation":
 			operation = "Cancel a selected Proof observation"
 		case "compileObservedProofReceipt":
 			operation = "Compile a receipt from selected Proof observations and queue its check when enabled"
+		case "compileOperationalProofReceipt":
+			operation = "Compile an operational Proof receipt from a retained structural run check"
 		case "listProofReceipts":
 			operation = "List retained Proof receipts in a project environment"
 		case "getProofReceipt":

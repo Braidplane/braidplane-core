@@ -119,13 +119,21 @@ func (op operation) accepts(source Source, permission string, tenant, keyManager
 	if source == SourceManagingPAT && slices.Contains(op.sources, string(SourcePAT)) {
 		return true
 	}
-	if source == SourceAPIKey && keyManager && slices.Contains(op.sources, "key-management-enabled API key") {
-		return true
+	if slices.Contains(op.sources, "key-management-enabled API key") {
+		if source == SourceAPIKey && keyManager {
+			return true
+		}
+		if source == SourceDelegatedMachine && !keyManager {
+			return false
+		}
 	}
 	return slices.Contains(op.sources, string(source))
 }
 
 func (input Input) keyManagementAllowed(facts model.AuthorizationFacts) bool {
+	if input.Source == SourceDelegatedMachine {
+		return facts.CanManageAPIKeys && facts.APIKeyRoleSlug != ""
+	}
 	// The request carries the role used to filter keys or select a child key's role.
 	return facts.CanManageAPIKeys && input.APIKeyRoleSlug != "" && input.APIKeyRoleSlug == facts.APIKeyRoleSlug
 }
