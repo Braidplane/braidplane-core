@@ -702,6 +702,41 @@ REST responses
 }
 ```
 
+## `archive_role`
+
+Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
+
+OpenAPI operation `deleteRole` uses `DELETE /organizations/{slug}/roles/{role_slug}`.
+
+REST responses
+
+- `204` Role archived
+- `404` Role not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `revoke_role_grant`
+
+Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.
+
+OpenAPI operation `revokeRoleGrant` uses `DELETE /organizations/{slug}/authorization/grants/{grant_slug}`.
+
+REST responses
+
+- `204` Grant revoked
+- `403` Organization role update permission required
+- `404` Grant unavailable
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `list_role_permission_catalog`
 
 List permissions that can be assigned to organization roles

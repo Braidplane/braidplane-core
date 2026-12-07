@@ -210,6 +210,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_roles", "listRoles", "200", "lists one page of roles and their permissions", "organization scope and separate authorization for archived roles", nil},
 	{"list_role_grants", "listRoleGrants", "200", "lists one page of additional role grants, optionally filtered by subject", "organization scope, subject filtering and paging parity", nil},
 	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
+	{"archive_role", "deleteRole", "204", "archives a custom role so its permissions no longer apply", "exact role scope with default role protection and a durable audit", nil},
+	{"revoke_role_grant", "revokeRoleGrant", "204", "revokes one existing role grant", "delegated user with organization role authority and a durable audit", nil},
 	{"list_role_permission_catalog", "listRolePermissionCatalog", "200", "lists permissions assignable to organization roles", "organization role scope", nil},
 	{
 		"get_project_repository_setup", "getProjectRepositorySetup", "200", "reads the current stored repository setup status or returns an empty object when inactive", "project scope and empty result when no setup is active",
@@ -502,6 +504,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listRoles":                          {s.prepareMCPListRoles, func() bool { return s.rolesService != nil }},
 		"listRoleGrants":                     {s.prepareMCPListRoleGrants, func() bool { return s.rolesService != nil }},
 		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},
+		"deleteRole":                         {s.prepareMCPArchiveRole, func() bool { return s.rolesService != nil && s.admissionService != nil }},
+		"revokeRoleGrant":                    {s.prepareMCPRevokeRoleGrant, func() bool { return s.rolesService != nil && s.admissionService != nil }},
 		"listRolePermissionCatalog":          {s.prepareMCPListRolePermissionCatalog, func() bool { return s.rolesService != nil }},
 		"getOrganizationGitHubAppConnection": {s.prepareMCPGetOrganizationGitHubAppConnection, func() bool { return s.githubAppService != nil }},
 		"getOrganizationGitLabConnection":    {s.prepareMCPGetOrganizationGitLabConnection, func() bool { return s.credentialsService != nil }},
