@@ -67,8 +67,12 @@ func (p *pipelineScheduleProducer) EnqueueRunFinalization(ctx context.Context, t
 	if _, ok := args.(jobs.PipelineTriggerRetryExecutionArgs); ok {
 		queueName = jobs.PipelineRetryQueue
 	}
-	if webhook, ok := args.(jobs.PipelineWebhookDeliveryArgs); ok && webhook.Delegated {
-		queueName = jobs.DelegatedWebhookReplayQueue
+	if webhook, ok := args.(jobs.PipelineWebhookDeliveryArgs); ok {
+		if webhook.Standing {
+			queueName = jobs.StandingWebhookDeliveryQueue
+		} else if webhook.Delegated {
+			queueName = jobs.DelegatedWebhookReplayQueue
+		}
 	}
 	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Args: args, Queue: queueName})
 }

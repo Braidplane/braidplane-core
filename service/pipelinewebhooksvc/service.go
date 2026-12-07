@@ -392,7 +392,8 @@ func safeDecisionReason(value *string) *string {
 	case "invalid_json", "input_mapping_failed", "envelope_decryption_failed", "execution_envelope_invalid",
 		"invalid_version_policy", "execution_rejected", "execution_returned_no_run", "non_retryable_failure_kind",
 		"retryable_failure_kind", "retry_policy_disabled", "max_attempts_exhausted", "max_elapsed_exhausted",
-		"execution_envelope_expired", "operator_replay", "provider_outcome_uncertain":
+		"execution_envelope_expired", "operator_replay", "provider_outcome_uncertain",
+		"queued_authority_unavailable", "worker_ownership_lost":
 		return value
 	default:
 		fallback := "delivery_failed"
@@ -401,7 +402,7 @@ func safeDecisionReason(value *string) *string {
 }
 
 func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhookDeliveryArgs) (retErr error) {
-	if args.Standing && (args.Delegated || args.Cleanup || args.FinalizeOnly ||
+	if args.Standing && (args.Delegated || args.Cleanup ||
 		authorization.QueuedJobQueue(ctx) != jobs.StandingWebhookDeliveryQueue) {
 		return authorization.ErrQueuedDelegationDenied
 	}
@@ -437,7 +438,7 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 	if delivery.StandingDelegated != args.Standing {
 		return authorization.ErrQueuedDelegationDenied
 	}
-	if args.FinalizeOnly && !delivery.Resuming {
+	if args.FinalizeOnly && !delivery.Resuming && !args.Standing {
 		return nil
 	}
 	if args.Delegated != (delivery.DelegatedReplayJobID > 0) {
@@ -478,6 +479,7 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 	actor := model.ExternalEventActor()
 	if args.Standing {
 		target := standingWebhookTarget(delivery, runSlug)
+		target.FinalizeOnly = args.FinalizeOnly
 		refusalCtx := ctx
 		defer func() {
 			if xerror.Is(retErr, authorization.ErrQueuedAuthorityLost) {
@@ -494,6 +496,9 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 		}
 		actor = principal.EventActor()
 		ctx = authorization.WithStandingWebhookPublication(ctx, target, args.WorkerJobID, actor)
+		if args.FinalizeOnly {
+			delivery.Resuming = true
+		}
 	}
 	var source pipelinerun.RunSourceSummary
 	if !delivery.Resuming {
@@ -530,6 +535,14 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 		}
 		if run == nil || (run.Metadata.Status != "succeeded" && run.Metadata.Status != "failed" && run.Metadata.Status != "canceled") {
 			return xerror.Unexpected().Detail("webhook finalization is awaiting a terminal attempt")
+		}
+		if args.Standing && args.FinalizeOnly {
+			if run.Timeline.Failure != nil && run.Timeline.Failure.OutcomeUncertain {
+				return s.complete(ctx, args, "rejected", "platform", "provider_outcome_uncertain", now, delivery.EnvelopeExpiresAt)
+			}
+			if run.Metadata.Status == "canceled" {
+				return s.complete(ctx, args, "rejected", "platform", "worker_ownership_lost", now, delivery.EnvelopeExpiresAt)
+			}
 		}
 		if failure := run.Timeline.Failure; failure != nil && failure.OutcomeUncertain &&
 			failure.ReasonCode != pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain {

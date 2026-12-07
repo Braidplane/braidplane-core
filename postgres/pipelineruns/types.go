@@ -104,4 +104,5 @@ type InterruptedRun struct {
 	OrgSlug, ProjectSlug, EnvironmentSlug slug.Slug
 	RunSlug, JobState                     string
 	Delegated                             bool
+	StandingWebhookJobID                  int64
 }

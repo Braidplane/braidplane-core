@@ -375,6 +375,7 @@ UPDATE pipeline_webhook_deliveries SET retry_max_attempts=2, retry_max_elapsed_s
 					exec("UPDATE mcp_oauth_machine_clients SET expires_at=now()+interval '1 hour' WHERE client_id='standing-machine'")
 				}
 				checkStandingWebhookDispatch(t, tx, deliveryTarget, job, run, actor)
+				checkStandingWebhookWorkerLoss(t, tx, deliveryTarget, job, run, actor)
 				exec("UPDATE pipeline_triggers SET revision=3 WHERE id=$1", fixture.id)
 				deny(job, run)
 			})

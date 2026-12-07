@@ -68,6 +68,7 @@ func (s *Service) expireStandingDelivery(ctx context.Context, args jobs.Pipeline
 			return err
 		}
 		target := standingWebhookTarget(delivery, run)
+		target.FinalizeOnly = args.FinalizeOnly
 		if _, err := authorization.CheckStandingWebhookRun(ctx, tx, target, args.WorkerJobID); err != nil {
 			if xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
 				return nil

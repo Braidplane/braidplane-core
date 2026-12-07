@@ -610,7 +610,10 @@ func (r *repository) ListInterruptedForSystem(ctx context.Context, db postgres.D
 	}
 	result := make([]InterruptedRun, len(rows))
 	for i, row := range rows {
-		result[i] = InterruptedRun{OrgSlug: row.OrgSlug, ProjectSlug: row.ProjectSlug, EnvironmentSlug: row.EnvironmentSlug, RunSlug: row.RunSlug, JobState: row.JobState, Delegated: row.Delegated}
+		result[i] = InterruptedRun{
+			OrgSlug: row.OrgSlug, ProjectSlug: row.ProjectSlug, EnvironmentSlug: row.EnvironmentSlug,
+			RunSlug: row.RunSlug, JobState: row.JobState, Delegated: row.Delegated, StandingWebhookJobID: row.StandingWebhookJobID,
+		}
 	}
 	return result, nil
 }
