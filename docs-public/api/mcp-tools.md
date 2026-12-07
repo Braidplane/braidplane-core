@@ -554,6 +554,43 @@ REST responses
 }
 ```
 
+## `get_user_profile`
+
+Returns the authenticated user's profile information. An account-only MCP grant can read the consenting user's profile.
+
+OpenAPI operation `getUsersProfile` uses `GET /users/profile`.
+
+REST responses
+
+- `200` Current user profile
+- `401` Unauthorized - user not authenticated
+
+**MCP structured result**
+
+```json
+{
+  "created_at": "2025-10-04T10:30:00Z",
+  "email": "john.doe@example.com",
+  "full_name": "John Doe",
+  "has_local_password": true,
+  "locale": "pl",
+  "mfa_email_enabled": false,
+  "role": "user",
+  "slug": "johndoe",
+  "updated_at": "2025-10-04T10:30:00Z"
+}
+```
+
+## `list_my_pending_member_invitations`
+
+Lists pending invitations addressed to the authenticated user's verified email address. An account-only MCP grant can list these invitations.
+
+OpenAPI operation `listMyMemberInvitations` uses `GET /member-invitations`.
+
+REST responses
+
+- `200` List of pending invitations
+
 ## `list_member_invitations`
 
 Lists pending and historical member invitations for the organization. Pending invitations are separate from active members. For delegated reads, invitations past their deadline appear expired in the response. Recipient and role are included. The inviter and accepting-account fields are null.

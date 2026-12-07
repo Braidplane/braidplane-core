@@ -22,8 +22,10 @@ templ MCPUserGrantsPage(view model.MCPUserGrantsView) {
 				<h1 class="text-2xl font-semibold">MCP connections</h1>
 				if view.Organization == "" {
 					<p>Account-only connections</p>
+					<a class="link" href={ templ.URL(httpsecurity.MCPUserGrantsPath) }>Current workspace connections</a>
 				} else {
 					<p class="break-words">Organization { view.Organization.String() }</p>
+					<a class="link" href={ templ.URL(httpsecurity.MCPUserGrantsPath + "?" + httpsecurity.MCPAccountOnlyQuery + "=1") }>Account-only connections</a>
 				}
 				if len(view.ClientIDs) == 0 {
 					<p>No connections on this page.</p>
@@ -36,6 +38,9 @@ templ MCPUserGrantsPage(view model.MCPUserGrantsView) {
 									<input type="hidden" name="_csrf" value={ view.CSRF }/>
 									<input type="hidden" name="client_id" value={ clientID }/>
 									<input type="hidden" name="organization" value={ view.Organization.String() }/>
+									if view.Organization == "" {
+										<input type="hidden" name={ httpsecurity.MCPAccountOnlyQuery } value="1"/>
+									}
 									<button type="submit" class="btn btn-sm btn-outline" aria-label={ "Disconnect " + clientID }>Disconnect</button>
 								</form>
 							</li>
@@ -43,7 +48,11 @@ templ MCPUserGrantsPage(view model.MCPUserGrantsView) {
 					</ul>
 				}
 				if view.NextCursor != "" {
-					<a class="btn btn-sm btn-outline" href={ templ.URL(httpsecurity.MCPUserGrantsPath + "?after=" + url.QueryEscape(view.NextCursor)) }>Next page</a>
+					{{ query := url.Values{"after": {view.NextCursor}} }}
+					if view.Organization == "" {
+						{{ query.Set(httpsecurity.MCPAccountOnlyQuery, "1") }}
+					}
+					<a class="btn btn-sm btn-outline" href={ templ.URL(httpsecurity.MCPUserGrantsPath + "?" + query.Encode()) }>Next page</a>
 				}
 			</main>
 		</body>

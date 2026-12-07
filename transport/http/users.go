@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/locale"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
 func (s *server) PostUsers(c fiber.Ctx) error {
@@ -180,12 +182,19 @@ func (s *server) GetUsersProfile(c fiber.Ctx) error {
 	}
 
 	userSlug := reqctx.GetUserSlug(c, s.sessionStore)
-	user, err := s.usersService.GetUserBySlug(c.Context(), userSlug)
+	profile, err := s.getUserProfile(c.Context(), userSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(profile)
+}
 
-	return c.JSON(userToHTTP(user))
+func (s *server) getUserProfile(ctx context.Context, userSlug slug.Slug) (*api.User, error) {
+	user, err := s.usersService.GetUserBySlug(ctx, userSlug)
+	if err != nil {
+		return nil, err
+	}
+	return userToHTTP(user), nil
 }
 
 func (s *server) PatchUsersProfile(c fiber.Ctx) error {

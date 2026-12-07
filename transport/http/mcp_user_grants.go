@@ -30,16 +30,28 @@ func RegisterMCPUserGrantRoutes(app *fiber.App, tokens *mcpauthsvc.TokenService,
 	path := paths[0]
 	app.Get(path, func(c fiber.Ctx) error {
 		setMCPBrowserHeaders(c)
+		query, ok := mcpOAuthValues(c.Request().URI().QueryString())
+		if !ok {
+			return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
+		}
+		destination := path
 		browser := mcpBrowserIdentity(c, store)
+		if query.Has(httpsecurity.MCPAccountOnlyQuery) {
+			if query.Get(httpsecurity.MCPAccountOnlyQuery) != "1" {
+				return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
+			}
+			browser.Organization = ""
+			query.Del(httpsecurity.MCPAccountOnlyQuery)
+			destination += "?" + url.Values{httpsecurity.MCPAccountOnlyQuery: {"1"}}.Encode()
+		}
+		if len(query) != 0 && (len(query) != 1 || !query.Has("after")) {
+			return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
+		}
 		if browser.User == "" {
 			if len(c.Request().Header.PeekAll(fiber.HeaderAuthorization)) != 0 {
 				return mcpOAuthError(c, fiber.StatusForbidden, mcpOAuthInvalidRequest)
 			}
-			return mcpConsentRedirect(c, "/auth/login?return_to="+url.QueryEscape(path))
-		}
-		query, ok := mcpOAuthValues(c.Request().URI().QueryString())
-		if !ok || (len(query) != 0 && (len(query) != 1 || !query.Has("after"))) {
-			return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
+			return mcpConsentRedirect(c, "/auth/login?return_to="+url.QueryEscape(destination))
 		}
 		ids, next, err := tokens.ListUserClients(c.Context(), browser, query.Get("after"))
 		if err != nil {
@@ -60,6 +72,15 @@ func RegisterMCPUserGrantRoutes(app *fiber.App, tokens *mcpauthsvc.TokenService,
 			return mcpOAuthError(c, fiber.StatusForbidden, mcpOAuthInvalidRequest)
 		}
 		form, ok := mcpOAuthForm(c)
+		destination := path
+		if form.Has(httpsecurity.MCPAccountOnlyQuery) {
+			if form.Get(httpsecurity.MCPAccountOnlyQuery) != "1" {
+				return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
+			}
+			browser.Organization = ""
+			form.Del(httpsecurity.MCPAccountOnlyQuery)
+			destination += "?" + url.Values{httpsecurity.MCPAccountOnlyQuery: {"1"}}.Encode()
+		}
 		if !ok || len(form) != 3 || !form.Has("organization") || !form.Has(httpsecurity.CSRFFormField) ||
 			form.Get("client_id") == "" || c.Get(httpsecurity.CSRFHeader) != "" {
 			return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
@@ -77,7 +98,7 @@ func RegisterMCPUserGrantRoutes(app *fiber.App, tokens *mcpauthsvc.TokenService,
 		if err := tokens.DisconnectUserClient(c.Context(), browser, form.Get("client_id")); err != nil {
 			return mapServiceError(err)
 		}
-		return mcpConsentRedirect(c, path)
+		return mcpConsentRedirect(c, destination)
 	})
 	return nil
 }

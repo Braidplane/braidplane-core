@@ -9174,10 +9174,10 @@ type AuthenticatedUser struct {
 	// Email Example: john.doe@example.com
 	Email Email `json:"email"`
 
-	// FullName Human-readable display name
+	// FullName The user's display name, or an empty string when no name is on file.
 	//
-	// Example: Acme Corp
-	FullName Name `json:"full_name"`
+	// Example: Jane Doe
+	FullName string `json:"full_name"`
 
 	// HasLocalPassword Whether this account has a local password that can be changed after current-password verification
 	//
@@ -20348,10 +20348,10 @@ type User struct {
 	// Email Example: john.doe@example.com
 	Email Email `json:"email"`
 
-	// FullName Human-readable display name
+	// FullName The user's display name, or an empty string when no name is on file.
 	//
-	// Example: Acme Corp
-	FullName Name `json:"full_name"`
+	// Example: Jane Doe
+	FullName string `json:"full_name"`
 
 	// HasLocalPassword Whether this account has a local password that can be changed after current-password verification
 	//

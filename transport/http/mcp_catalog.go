@@ -19,6 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -188,7 +189,8 @@ func compileMCPCatalog(definitions []MCPToolRegistration) ([]mcpCatalogEntry, er
 			return nil, xerror.Unexpected().Detailf("invalid or duplicate MCP tool %q", def.Name)
 		}
 		if authorization.DelegationScopeKey(authorization.SourceDelegatedUser, def.PolicyOperation) == "" &&
-			authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, def.PolicyOperation) == "" {
+			authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, def.PolicyOperation) == "" &&
+			authorization.DelegationScopeKey(authorization.SourceDelegatedAccount, def.PolicyOperation) == "" {
 			return nil, xerror.Unexpected().Detailf("MCP tool %q has no delegated policy mapping", def.Name)
 		}
 		names[def.Name] = true
@@ -341,6 +343,9 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 		Resource: invocation.Resource, Target: invocation.Target, CheckPurpose: invocation.CheckPurpose,
 		ProjectDataSourceBindings: invocation.projectDataSourceBindings,
 	}
+	if policyInput.Source == authorization.SourceDelegatedAccount {
+		policyInput.OrgSlug, policyInput.ResourceOwnerSlug = nil, &principal.User
+	}
 	writeAdmission := !invocation.inspectOwnPermissions && (invocation.Action != model.Read || invocation.CheckWriteAdmission)
 	if writeAdmission && s.admissionService == nil {
 		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "This tool is unavailable on this installation")
@@ -414,7 +419,7 @@ func (s *server) executeMCPInvocation(ctx context.Context, policyInput authoriza
 		}
 	}
 	ctx = context.WithValue(ctx, mcpPolicyInputKey{}, policyInput)
-	return invocation.Execute(ctx, *policyInput.OrgSlug)
+	return invocation.Execute(ctx, ptr.Value(policyInput.OrgSlug))
 }
 
 func mcpStructuredResult(output []byte, id jsonrpc.ID, responseLimit int) *mcp.CallToolResult {

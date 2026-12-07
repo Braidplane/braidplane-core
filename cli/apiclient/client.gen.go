@@ -14010,7 +14010,7 @@ type User struct {
 	AvatarUrl             *string   `json:"avatar_url,omitempty"`
 	CreatedAt             Timestamp `json:"created_at"`
 	Email                 Email     `json:"email"`
-	FullName              Name      `json:"full_name"`
+	FullName              string    `json:"full_name"`
 	HasLocalPassword      bool      `json:"has_local_password"`
 	JobTitle              *string   `json:"job_title,omitempty"`
 	Locale                string    `json:"locale"`

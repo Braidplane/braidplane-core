@@ -3682,16 +3682,18 @@
     },
     {
       "id": "getUsersProfile",
-      "status": "pending_policy",
-      "effects": "read",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "reads the consenting user's profile",
+      "acceptance": "account-only consent and self-profile REST parity",
+      "tool": "get_user_profile",
       "policy": {
         "method": "GET",
         "path": "/users/profile",
         "scope": "self",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated account"
         ],
         "permissions": [
           "profile:read"
@@ -4445,16 +4447,18 @@
     },
     {
       "id": "listMyMemberInvitations",
-      "status": "pending_policy",
-      "effects": "read",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "lists pending invitations addressed to the consenting user",
+      "acceptance": "account-only consent, verified recipient and pagination without token material",
+      "tool": "list_my_pending_member_invitations",
       "policy": {
         "method": "GET",
         "path": "/member-invitations",
         "scope": "self",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated account"
         ],
         "permissions": [
           "profile:read"
@@ -19919,6 +19923,496 @@
           {
             "status": "403",
             "description": "Organization membership read permission required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_user_profile",
+      "operation": "getUsersProfile",
+      "successStatus": "200",
+      "effect": "reads the consenting user's profile",
+      "acceptance": "account-only consent and self-profile REST parity",
+      "contract": {
+        "method": "GET",
+        "path": "/users/profile",
+        "description": "Returns the authenticated user's profile information. An account-only MCP grant can read the consenting user's profile.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "Role": {
+              "description": "Global user role. This is distinct from an organization membership role.",
+              "enum": [
+                "user",
+                "super_admin"
+              ],
+              "examples": [
+                "user"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "avatar_url": {
+              "description": "Optional profile picture URL",
+              "examples": [
+                "https://example.com/avatar.jpg"
+              ],
+              "format": "uri",
+              "type": "string"
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "email": {
+              "$ref": "#/$defs/Email"
+            },
+            "full_name": {
+              "description": "The user's display name, or an empty string when no name is on file.",
+              "examples": [
+                "Jane Doe"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            },
+            "has_local_password": {
+              "description": "Whether this account has a local password that can be changed after current-password verification",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "job_title": {
+              "description": "Optional job title",
+              "examples": [
+                "Operations Manager"
+              ],
+              "maxLength": 120,
+              "type": "string"
+            },
+            "locale": {
+              "description": "User's preferred locale (e.g., en-US, pl)",
+              "examples": [
+                "en-US"
+              ],
+              "type": "string"
+            },
+            "mfa_email_enabled": {
+              "description": "Whether email MFA is enabled for email/password sign-in",
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "phone_number": {
+              "description": "Optional phone number in a user-entered international format",
+              "examples": [
+                "+48123123123"
+              ],
+              "maxLength": 32,
+              "type": "string"
+            },
+            "role": {
+              "$ref": "#/$defs/Role"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "timezone": {
+              "description": "Optional IANA timezone",
+              "examples": [
+                "Europe/Warsaw"
+              ],
+              "maxLength": 64,
+              "type": "string"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "full_name",
+            "email",
+            "role",
+            "locale",
+            "mfa_email_enabled",
+            "has_local_password",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Current user profile",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "created_at": "2025-10-04T10:30:00Z",
+              "email": "john.doe@example.com",
+              "full_name": "John Doe",
+              "has_local_password": true,
+              "locale": "pl",
+              "mfa_email_enabled": false,
+              "role": "user",
+              "slug": "johndoe",
+              "updated_at": "2025-10-04T10:30:00Z"
+            }
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized - user not authenticated"
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_my_pending_member_invitations",
+      "operation": "listMyMemberInvitations",
+      "successStatus": "200",
+      "effect": "lists pending invitations addressed to the consenting user",
+      "acceptance": "account-only consent, verified recipient and pagination without token material",
+      "contract": {
+        "method": "GET",
+        "path": "/member-invitations",
+        "description": "Lists pending invitations addressed to the authenticated user's verified email address. An account-only MCP grant can list these invitations.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "invitation_created_at",
+                      "enum": [
+                        "invitation_created_at",
+                        "invitation_updated_at",
+                        "invitation_email",
+                        "invitation_expires_at"
+                      ],
+                      "examples": [
+                        "invitation_created_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Email": {
+              "examples": [
+                "john.doe@example.com"
+              ],
+              "format": "email",
+              "maxLength": 255,
+              "minLength": 3,
+              "type": "string"
+            },
+            "MemberInvitation": {
+              "description": "Organization member invitation. Raw invitation tokens are never included in this response.",
+              "properties": {
+                "accepted_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "accepted_user_slug": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Slug"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "declined_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "email": {
+                  "$ref": "#/$defs/Email"
+                },
+                "expired_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "expires_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "invited_by_user_slug": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Slug"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_sent_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "organization_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "revoked_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "role": {
+                  "$ref": "#/$defs/MemberRole"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "status": {
+                  "$ref": "#/$defs/MemberInvitationStatus"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "slug",
+                "organization_slug",
+                "email",
+                "role",
+                "status",
+                "invited_by_user_slug",
+                "accepted_user_slug",
+                "expires_at",
+                "last_sent_at",
+                "accepted_at",
+                "declined_at",
+                "revoked_at",
+                "expired_at",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "MemberInvitationStatus": {
+              "description": "Lifecycle state for an organization member invitation",
+              "enum": [
+                "pending",
+                "accepted",
+                "declined",
+                "revoked",
+                "expired"
+              ],
+              "examples": [
+                "pending"
+              ],
+              "type": "string"
+            },
+            "MemberRole": {
+              "description": "Slug of the member's role within the organization. Default roles are 'admin' (full access) and 'viewer' (read-only).",
+              "examples": [
+                "viewer"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of member invitations",
+          "properties": {
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "invitations": {
+              "items": {
+                "$ref": "#/$defs/MemberInvitation"
+              },
+              "type": "array"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-02-15T10:30:00Z_abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-02-15T10:10:00Z_xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "invitations",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of pending invitations",
             "mediaTypes": [
               "application/json"
             ]

@@ -270,7 +270,7 @@ paths:
   /users/profile:
     get:
       summary: Get user profile
-      description: Returns the authenticated user's profile information
+      description: Returns the authenticated user's profile information. An account-only MCP grant can read the consenting user's profile.
       operationId: getUsersProfile
       responses:
         '200':
@@ -3732,7 +3732,7 @@ paths:
   /member-invitations:
     get:
       summary: List my pending member invitations
-      description: Lists pending invitations addressed to the authenticated user's verified email address.
+      description: Lists pending invitations addressed to the authenticated user's verified email address. An account-only MCP grant can list these invitations.
       tags:
         - members
       operationId: listMyMemberInvitations
@@ -12641,7 +12641,10 @@ components:
         slug:
           $ref: '#/components/schemas/Slug'
         full_name:
-          $ref: '#/components/schemas/Name'
+          type: string
+          maxLength: 255
+          description: The user's display name, or an empty string when no name is on file.
+          example: Jane Doe
         email:
           $ref: '#/components/schemas/Email'
         role:

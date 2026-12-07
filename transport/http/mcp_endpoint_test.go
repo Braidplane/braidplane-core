@@ -129,6 +129,28 @@ func TestMCPQueryStatementsNormalizeDeclaredIntegers(t *testing.T) {
 	}
 }
 
+func TestMCPAccountCatalogFiltersByGrantAndInstallation(t *testing.T) {
+	s := &server{usersService: &fakeUsersService{}, membersService: &fakeMembersService{}}
+	definitions, err := s.coreMCPTools()
+	require.NoError(t, err)
+	entries, err := compileMCPCatalog(definitions)
+	require.NoError(t, err)
+	principal := authorization.DelegatedPrincipal{User: "member", PrincipalID: "user:1"}
+	ctx := authorization.WithDelegatedPrincipal(t.Context(), principal, authorization.DelegationScopeKeys(principal.Source()),
+		func(context.Context, postgres.DBTX) error { return nil })
+	list, err := listMCPTools(ctx, entries, "", mcpMaxResultBytes)
+	require.NoError(t, err)
+	require.Len(t, list.Tools, 2)
+	require.Equal(t, "get_user_profile", list.Tools[0].Name)
+	require.Equal(t, "list_my_pending_member_invitations", list.Tools[1].Name)
+	require.Empty(t, list.NextCursor)
+	s.membersService = nil
+	list, err = listMCPTools(ctx, entries, "", mcpMaxResultBytes)
+	require.NoError(t, err)
+	require.Len(t, list.Tools, 1)
+	require.Equal(t, "get_user_profile", list.Tools[0].Name)
+}
+
 func TestMCPStreamableHTTP(t *testing.T) {
 	projects := &mcpFixtureProjects{t: t}
 	policy, err := authorization.New(nil, func(_ context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {

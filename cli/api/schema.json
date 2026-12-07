@@ -21042,7 +21042,9 @@
             "$ref": "#/components/schemas/Email"
           },
           "full_name": {
-            "$ref": "#/components/schemas/Name"
+            "description": "",
+            "maxLength": 255,
+            "type": "string"
           },
           "has_local_password": {
             "description": "",

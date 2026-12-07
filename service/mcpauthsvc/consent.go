@@ -57,9 +57,11 @@ func (s *TokenService) BeginUserConsent(ctx context.Context, request Authorizati
 	if err != nil {
 		return model.MCPConsentPrompt{}, err
 	}
-	var scopeKeys []string
-	if browser.Organization != "" {
-		scopeKeys = authorization.DelegationScopeKeys(authorization.SourceDelegatedUser)
+	scopeKeys := authorization.DelegationScopeKeys(authorization.SourceDelegatedUser)
+	readScopeKeys := authorization.ReadOnlyUserDelegationScopeKeys()
+	if browser.Organization == "" {
+		scopeKeys = authorization.DelegationScopeKeys(authorization.SourceDelegatedAccount)
+		readScopeKeys = scopeKeys
 	}
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (model.MCPConsentPrompt, error) {
 		id, err := mcpauth.CreateUserGrant(ctx, tx, s.issuance(binding.clientID),
@@ -72,7 +74,6 @@ func (s *TokenService) BeginUserConsent(ctx context.Context, request Authorizati
 		}, oauthflow.HashState(nonce), oauthflow.HashState(browser.SessionID), consentLifetime); err != nil {
 			return model.MCPConsentPrompt{}, err
 		}
-		readScopeKeys := authorization.ReadOnlyUserDelegationScopeKeys()
 		var reads, changes []string
 		for _, key := range scopeKeys {
 			if slices.Contains(readScopeKeys, key) {
@@ -93,7 +94,7 @@ func (s *TokenService) BeginUserConsent(ctx context.Context, request Authorizati
 // CompleteUserConsent consumes the prompt and issues a code in the same transaction.
 // The browser boundary must validate CSRF before calling it.
 func (s *TokenService) CompleteUserConsent(ctx context.Context, nonce string, browser BrowserIdentity, decision ConsentDecision) (string, error) {
-	if decision != ConsentDeny && decision != ConsentReadOnly && decision != ConsentReadWrite {
+	if decision != ConsentDeny && decision != ConsentReadOnly && (decision != ConsentReadWrite || browser.Organization == "") {
 		return "", ErrInvalidRequest
 	}
 	if !browser.valid() || !validBase64URL32(nonce) {
@@ -109,7 +110,11 @@ func (s *TokenService) CompleteUserConsent(ctx context.Context, nonce string, br
 		response := make(url.Values, 1)
 		if decision != ConsentDeny {
 			if decision == ConsentReadOnly {
-				err := mcpauth.NarrowUserGrantScopes(ctx, tx, pending.GrantID, authorization.ReadOnlyUserDelegationScopeKeys())
+				readScopeKeys := authorization.ReadOnlyUserDelegationScopeKeys()
+				if browser.Organization == "" {
+					readScopeKeys = authorization.DelegationScopeKeys(authorization.SourceDelegatedAccount)
+				}
+				err := mcpauth.NarrowUserGrantScopes(ctx, tx, pending.GrantID, readScopeKeys)
 				if err != nil {
 					return "", invalidGrantIfMissing(err)
 				}
