@@ -2262,7 +2262,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 	})
 	t.Run("queued webhook replay", func(t *testing.T) {
 		scheduler := pipelineschedulesvc.New(txm, pipelinetriggers.NewRepository(), pipelineService, scheduleJobs, nil)
-		checkQueuedWebhookReplay(t, db, webhookService, webhookExecutor, webhookCipher, scheduler, dataSources, sourceStack, request, issueUserToken, machineToken, &executePipelineQuery, &queuedConnectorExecutor)
+		checkQueuedWebhookReplay(t, db, webhookService, webhookExecutor, webhookCipher, scheduler, dataSources, sourceStack, request, issueUserToken, machineToken, &executePipelineQuery, &queuedConnectorExecutor, server, tokens)
 	})
 	t.Run("isolated pipeline sinks", func(t *testing.T) {
 		checkIsolatedPipelineSinks(t, db, pipelineService, sourceStack, dataSources, providerFixtures, request, issueUserToken, &queuedConnectorExecutor, &executePipelineQuery)

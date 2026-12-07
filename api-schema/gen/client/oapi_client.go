@@ -32144,7 +32144,7 @@ type ClientInterface interface {
 
 	// ReplayPipelineWebhookDelivery Replay a retained pipeline webhook delivery
 	//
-	// Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each retry and finalization rechecks the initiating grant, its original access credential, trigger update permission, and pipeline execution permission.
+	// Enqueues another attempt when encrypted execution input is still retained and no linked run requires pipeline run replay. Requires pipeline_triggers:update on the selected delivery and pipelines:execute on its recorded deployed pipeline. Delegated users also need change consent, and registered machines need an active grant. Each delegated retry and finalization rechecks the initiating grant, original access credential, and both permissions.
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries/{delivery_id}/replay (the `ReplayPipelineWebhookDelivery` operationId).
 	ReplayPipelineWebhookDelivery(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, deliveryId PipelineWebhookDeliveryIDParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -37072,7 +37072,7 @@ func (c *Client) GetPipelineWebhookDelivery(ctx context.Context, slug SlugParam,
 
 // ReplayPipelineWebhookDelivery Replay a retained pipeline webhook delivery
 //
-// Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each retry and finalization rechecks the initiating grant, its original access credential, trigger update permission, and pipeline execution permission.
+// Enqueues another attempt when encrypted execution input is still retained and no linked run requires pipeline run replay. Requires pipeline_triggers:update on the selected delivery and pipelines:execute on its recorded deployed pipeline. Delegated users also need change consent, and registered machines need an active grant. Each delegated retry and finalization rechecks the initiating grant, original access credential, and both permissions.
 //
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/deliveries/{delivery_id}/replay (the `ReplayPipelineWebhookDelivery` operationId).
 func (c *Client) ReplayPipelineWebhookDelivery(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, pipelineTriggerSlug PipelineTriggerSlugParam, deliveryId PipelineWebhookDeliveryIDParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57855,7 +57855,7 @@ type ClientWithResponsesInterface interface {
 
 	// ReplayPipelineWebhookDeliveryWithResponse Replay a retained pipeline webhook delivery
 	//
-	// Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each retry and finalization rechecks the initiating grant, its original access credential, trigger update permission, and pipeline execution permission.
+	// Enqueues another attempt when encrypted execution input is still retained and no linked run requires pipeline run replay. Requires pipeline_triggers:update on the selected delivery and pipelines:execute on its recorded deployed pipeline. Delegated users also need change consent, and registered machines need an active grant. Each delegated retry and finalization rechecks the initiating grant, original access credential, and both permissions.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -77870,7 +77870,7 @@ func (c *ClientWithResponses) GetPipelineWebhookDeliveryWithResponse(ctx context
 
 // ReplayPipelineWebhookDeliveryWithResponse Replay a retained pipeline webhook delivery
 //
-// Explicitly enqueues another attempt only when encrypted execution input is retained and no linked run requires the pipeline run replay contract. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each retry and finalization rechecks the initiating grant, its original access credential, trigger update permission, and pipeline execution permission.
+// Enqueues another attempt when encrypted execution input is still retained and no linked run requires pipeline run replay. Requires pipeline_triggers:update on the selected delivery and pipelines:execute on its recorded deployed pipeline. Delegated users also need change consent, and registered machines need an active grant. Each delegated retry and finalization rechecks the initiating grant, original access credential, and both permissions.
 //
 // Returns a wrapper object for the known response body format(s).
 //
