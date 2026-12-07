@@ -39,6 +39,21 @@ func (s *server) prepareMCPStoredDataSourceConnectionTest(raw json.RawMessage) (
 	}, nil
 }
 
+func (s *server) prepareMCPDataSourceProviderGrantRevocation(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
+		skipWriteAdmission: true,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			review, _, err := s.providerGrantRevocationReview(ctx, org, target.Slug)
+			return review, err
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPArchiveDataSource(raw json.RawMessage) (MCPInvocation, error) {
 	target, err := mcpDataSourceTarget(raw)
 	if err != nil {

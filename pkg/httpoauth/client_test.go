@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -83,7 +84,9 @@ func fakeClient(t *testing.T, handler http.HandlerFunc, grant string) *Client {
 	client, err := New(config, "client-secret", "https://braidplane.example/callback", "https://api.example/v1", true)
 	require.NoError(t, err)
 	// Trust only this fake provider's certificate while preserving the production pinned dialer.
-	client.client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: server.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs, MinVersion: tls.VersionTLS12}
+	guard := client.client.Transport.(providercall.HTTPTransport)
+	transport := guard.Base.(*http.Transport)
+	transport.TLSClientConfig = &tls.Config{RootCAs: server.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs, MinVersion: tls.VersionTLS12}
 	return client
 }
 
@@ -124,6 +127,15 @@ func TestTokenExchangeRefreshAndRevocation(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, client.Revoke(context.Background(), tokens.RefreshToken))
 	require.Equal(t, 3, calls)
+}
+
+func TestRevokeChecksAuthorityAtProviderDispatch(t *testing.T) {
+	client := fakeClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("revocation reached the provider after authority loss")
+		w.WriteHeader(http.StatusBadRequest)
+	}, "authorization_code")
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return xerror.Forbidden(xerror.DataSource) })
+	require.ErrorIs(t, client.Revoke(ctx, "synthetic-token"), ErrProvider)
 }
 
 func TestClientCredentialsRenewal(t *testing.T) {

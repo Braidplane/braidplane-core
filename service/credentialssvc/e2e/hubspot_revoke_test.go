@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -29,9 +30,11 @@ func TestHubSpotRevokePersistsProviderConfirmation(t *testing.T) {
 		name           string
 		providerStatus int
 		wantError      error
+		refuseDispatch bool
 	}{
 		{name: "confirmed", providerStatus: http.StatusNoContent},
 		{name: "unconfirmed", providerStatus: http.StatusServiceUnavailable, wantError: credentialssvc.ErrProviderRevokeUnconfirmed},
+		{name: "authority lost before provider dispatch", wantError: credentialssvc.ErrProviderRevokeUnconfirmed, refuseDispatch: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var revokeCalls atomic.Int32
@@ -70,22 +73,49 @@ func TestHubSpotRevokePersistsProviderConfirmation(t *testing.T) {
 				Owner: owner, Provider: "hubspot", Intent: credentialssvc.OAuthInstallIntentRotate,
 			})
 			require.NoError(t, err)
-			_, err = svc.CompleteOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{
+			completed, err := svc.CompleteOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{
 				Provider: "hubspot", State: install.State, Code: "synthetic-code",
 			})
 			require.NoError(t, err)
+			stale := completed.Credential
+			stale.UpdatedAt = stale.UpdatedAt.Add(-time.Second)
+			staleTag := stale.GrantETag(owner)
+			_, err = svc.Revoke(t.Context(), credentialssvc.RevokeParams{Owner: owner, ExpectedETag: &staleTag})
+			require.ErrorIs(t, err, credentialssvc.ErrOAuthGrantConflict)
+			require.Zero(t, revokeCalls.Load())
+			require.Positive(t, storedGrantTokenPayloadLen(t, pool, org, source))
 
-			first, err := svc.Revoke(t.Context(), credentialssvc.RevokeParams{Owner: owner})
+			tag := completed.Credential.GrantETag(owner)
+			ctx := t.Context()
+			var checks atomic.Int32
+			if tc.refuseDispatch {
+				ctx = postgres.WithTransactionChecks(ctx)
+				postgres.AddTransactionCheck(ctx, func(context.Context, postgres.DBTX) error {
+					// The initial read, local revocation, and preflight pass before the provider transport rechecks.
+					if checks.Add(1) >= 4 {
+						return credentialssvc.ErrOAuthIntentConflict
+					}
+					return nil
+				})
+			}
+			first, err := svc.Revoke(ctx, credentialssvc.RevokeParams{Owner: owner, ExpectedETag: &tag})
 			require.ErrorIs(t, err, tc.wantError)
 			require.Equal(t, credentialssvc.CredentialStatusRevoked, first.Status)
 			require.Zero(t, storedGrantTokenPayloadLen(t, pool, org, source))
 			active, _ := storedDataSourceHealth(t, pool, org, source)
 			require.False(t, active)
 
+			_, err = svc.Revoke(t.Context(), credentialssvc.RevokeParams{Owner: owner, ExpectedETag: &tag})
+			require.ErrorIs(t, err, credentialssvc.ErrOAuthGrantConflict)
 			again, err := svc.Revoke(t.Context(), credentialssvc.RevokeParams{Owner: owner})
 			require.ErrorIs(t, err, tc.wantError)
 			require.Equal(t, first.OAuth.FailureCode, again.OAuth.FailureCode)
-			require.EqualValues(t, 1, revokeCalls.Load())
+			if tc.refuseDispatch {
+				require.EqualValues(t, 4, checks.Load())
+				require.Zero(t, revokeCalls.Load())
+			} else {
+				require.EqualValues(t, 1, revokeCalls.Load())
+			}
 		})
 	}
 }
