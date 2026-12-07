@@ -158,6 +158,10 @@ UPDATE pipeline_versions SET spec_jsonb=jsonb_set(spec_jsonb,'{steps}',spec_json
 					case "/v4/spreadsheets/source-book/values:batchGetByDataFilter":
 						sourceValues.Add(1)
 						assertWorksheetValuesFilter(t, r, 4, 2, 2)
+						if !entry.replay && tc.name == "confirmed" {
+							// Cover a successful provider response arriving just beyond the old fixture deadline.
+							time.Sleep(1100 * time.Millisecond)
+						}
 						body := `{"spreadsheetId":"source-book","valueRanges":[{"dataFilters":[{"gridRange":{"sheetId":4,"startRowIndex":0,"endRowIndex":2,"startColumnIndex":0,"endColumnIndex":2}}],"valueRange":{"range":"'Source'!A1:B2","values":[["value","label"],["synthetic","safe"]]}}]}`
 						switch tc.name {
 						case "source-title-reassigned":
@@ -272,8 +276,9 @@ UPDATE pipeline_versions SET spec_jsonb=jsonb_set(spec_jsonb,'{steps}',spec_json
 							FROM execution_pipeline_connector_targets target JOIN execution_requests request ON request.id=target.request_id
 							WHERE target.job_id=$1
 						), '[]'::jsonb)::text FROM pipeline_runs WHERE worker_job_id=$1`, jobID).Scan(&timeline, &deliveries))
-						t.Fatalf("run stopped before handoff %d: %v\nDelivery state: %s\nSource calls: file=%d grid=%d values=%d\n%s",
-							stage+1, err, deliveries, sourceFile.Load(), sourceGrid.Load(), sourceValues.Load(), timeline)
+						code := workspaceFixtureFailureCode(ctx, t, db, fixture.cipher, jobID)
+						t.Fatalf("run stopped before handoff %d: %v\nDelivery state: %s\nBroker error code: %q\nSource calls: file=%d grid=%d values=%d\n%s",
+							stage+1, err, deliveries, code, sourceFile.Load(), sourceGrid.Load(), sourceValues.Load(), timeline)
 					case <-ctx.Done():
 						t.Fatalf("run did not dispatch to stage %d", stage+1)
 					case id := <-fixture.dispatch:
@@ -366,4 +371,28 @@ UPDATE pipeline_versions SET spec_jsonb=jsonb_set(spec_jsonb,'{steps}',spec_json
 			})
 		}
 	}
+}
+
+func workspaceFixtureFailureCode(ctx context.Context, t *testing.T, db *pgxpool.Pool, cipher crypto.AES256, jobID int64) string {
+	t.Helper()
+	var ciphertext []byte
+	err := db.QueryRow(ctx, `SELECT request.result_ciphertext
+FROM execution_pipeline_connector_targets target JOIN execution_requests request ON request.id=target.request_id
+WHERE target.job_id=$1 AND request.state='failed' AND request.result_ciphertext IS NOT NULL
+ORDER BY request.created_at DESC LIMIT 1`, jobID).Scan(&ciphertext)
+	if err != nil {
+		return ""
+	}
+	plaintext, err := cipher.Decrypt(ciphertext)
+	if err != nil {
+		return ""
+	}
+	defer clear(plaintext)
+	var response struct {
+		Code string `json:"error_code"`
+	}
+	if json.Unmarshal(plaintext, &response) != nil {
+		return ""
+	}
+	return response.Code
 }

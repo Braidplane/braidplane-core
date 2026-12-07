@@ -215,6 +215,35 @@ func BindDelegatedFinalization(ctx context.Context, tx postgres.DBTX, receiverID
 	return nil
 }
 
+func LockStandingFinalization(ctx context.Context, tx postgres.DBTX, org slug.Slug, receiverID, deliveryID string, attempt int) (bool, error) {
+	_, err := dbgen.New(tx).LockStandingWebhookFinalization(ctx, dbgen.LockStandingWebhookFinalizationParams{
+		OrgSlug: org, ReceiverID: receiverID, DeliveryID: deliveryID,
+		AttemptNumber: int32(attempt), //nolint:gosec // attempts are bounded to 1..10
+	})
+	if xerror.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, xerror.Unexpected().With(err)
+	}
+	return true, nil
+}
+
+func BindStandingFinalization(ctx context.Context, tx postgres.DBTX, org slug.Slug, receiverID, deliveryID string, attempt int, jobID int64) error {
+	rows, err := dbgen.New(tx).BindStandingWebhookFinalization(ctx, dbgen.BindStandingWebhookFinalizationParams{
+		OrgSlug: org, ReceiverID: receiverID, DeliveryID: deliveryID,
+		AttemptNumber: int32(attempt), //nolint:gosec // attempts are bounded to 1..10
+		JobID:         jobID,
+	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if rows != 1 {
+		return ErrDeliveryNotFound
+	}
+	return nil
+}
+
 func (r *repository) Expire(ctx context.Context, db postgres.DBTX, receiverID, deliveryID string, now time.Time) error {
 	_, err := dbgen.New(db).ExpirePipelineWebhookDelivery(ctx, dbgen.ExpirePipelineWebhookDeliveryParams{
 		ReceiverID: receiverID,

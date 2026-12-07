@@ -155,6 +155,88 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 		require.Empty(t, pendingTarget)
 		require.Empty(t, acceptedTarget)
 	})
+	t.Run("standing completion revisions cannot use native editor authority", func(t *testing.T) {
+		for _, principal := range []struct {
+			name, id string
+			grant    *int64
+			machine  *string
+		}{
+			{name: "user", id: "member:9001", grant: new(int64(9001))},
+			{name: "machine", id: "api_key:9002", machine: new("synthetic-completion-machine")},
+		} {
+			t.Run(principal.name, func(t *testing.T) {
+				exec(`INSERT INTO pipeline_trigger_delegations(
+					pipeline_trigger_id,trigger_revision,operation,operation_scope_key,issuer,audience,user_grant_id,machine_client_id,principal_id)
+					SELECT id,revision+1,'updatePipelineTrigger','fixture-scope','fixture-issuer','fixture-audience',$3,$4,$5
+					FROM pipeline_triggers WHERE project_environment_id=$1 AND slug=$2`,
+					env, trigger.Slug, principal.grant, principal.machine, principal.id)
+				const deleteBinding = `DELETE FROM pipeline_trigger_delegations d USING pipeline_triggers t
+					WHERE d.pipeline_trigger_id=t.id AND t.project_environment_id=$1 AND t.slug=$2`
+				t.Cleanup(func() {
+					_, err := pool.Exec(ctx, deleteBinding, env, trigger.Slug)
+					require.NoError(t, err)
+				})
+
+				existing := closeRoot("native-before-standing-" + principal.name)
+				_, err := svc.CheckCompletionSnapshot(ctx, org, project, environment, existing)
+				require.NoError(t, err, "an unrelated revision does not affect native completion")
+				var standing bool
+				require.NoError(t, pool.QueryRow(ctx, `SELECT trigger_configuration ? 'standing_delegated'
+					FROM pipeline_completion_snapshots WHERE id=$1`, existing).Scan(&standing))
+				require.False(t, standing)
+
+				exec(`UPDATE pipeline_trigger_delegations d SET trigger_revision=t.revision FROM pipeline_triggers t
+					WHERE d.pipeline_trigger_id=t.id AND t.project_environment_id=$1 AND t.slug=$2`, env, trigger.Slug)
+				existingSnapshot, err := svc.CheckCompletionSnapshot(ctx, org, project, environment, existing)
+				require.ErrorContains(t, err, "authority_revoked")
+				require.Equal(t, "refused", existingSnapshot.State)
+
+				newID := closeRoot("closure-with-standing-" + principal.name)
+				newSnapshot, err := pipelinetriggers.NewRepository().LoadCompletionSnapshot(ctx, pool, org, project, environment, newID)
+				require.NoError(t, err)
+				require.Equal(t, "refused", newSnapshot.State)
+				require.Equal(t, "authority_revoked", newSnapshot.DecisionReason)
+				require.False(t, newSnapshot.ClosureAuthority.Valid)
+				require.False(t, newSnapshot.CurrentAuthority.Valid)
+
+				tx, err := pool.Begin(ctx)
+				require.NoError(t, err)
+				defer func() { require.NoError(t, tx.Rollback(ctx)) }()
+				var exactBinding, otherBinding bool
+				const bindingsAtRevision = `SELECT
+					pipeline_completion_has_standing_origin(s.organization_id, s.project_environment_id, s.trigger_id, s.trigger_revision),
+					pipeline_completion_has_standing_origin(s.organization_id, s.project_environment_id, s.trigger_id, s.trigger_revision+1)
+					FROM pipeline_completion_snapshots s WHERE s.id=$1`
+				require.NoError(t, tx.QueryRow(ctx, bindingsAtRevision, newID).Scan(&exactBinding, &otherBinding))
+				require.True(t, exactBinding)
+				require.False(t, otherBinding, "a current standing revision cannot classify a different revision")
+				_, err = tx.Exec(ctx, `UPDATE pipeline_triggers SET revision=revision+1 WHERE project_environment_id=$1 AND slug=$2`, env, trigger.Slug)
+				require.NoError(t, err)
+				require.NoError(t, tx.QueryRow(ctx, bindingsAtRevision, newID).Scan(&exactBinding, &otherBinding))
+				require.True(t, exactBinding, "a historical revision keeps its own binding")
+				require.False(t, otherBinding)
+				_, err = tx.Exec(ctx, `DELETE FROM pipeline_triggers WHERE project_environment_id=$1 AND slug=$2`, env, trigger.Slug)
+				require.NoError(t, err)
+				var liveBinding, wouldUseEditor, usesEditor bool
+				require.NoError(t, tx.QueryRow(ctx, `SELECT
+					s.trigger_configuration @> '{"standing_delegated":true}'::jsonb,
+					pipeline_completion_has_standing_origin(s.organization_id, s.project_environment_id, s.trigger_id, s.trigger_revision),
+					(pipeline_completion_scoped_authority(s.organization_id, s.project_environment_id,
+						s.trigger_configuration - 'standing_delegated', true)->>'valid')::boolean,
+					(pipeline_completion_scoped_authority(s.organization_id, s.project_environment_id,
+						s.trigger_configuration, true)->>'valid')::boolean
+					FROM pipeline_completion_snapshots s WHERE s.id=$1`, newID).Scan(&standing, &liveBinding, &wouldUseEditor, &usesEditor))
+				require.True(t, standing)
+				require.False(t, liveBinding, "the trigger deletion cascades to its binding")
+				require.True(t, wouldUseEditor, "the native editor still has authority")
+				require.False(t, usesEditor, "deleting the trigger must not restore native editor authority")
+
+				_, err = tx.Exec(ctx, `UPDATE pipeline_completion_snapshots
+					SET trigger_configuration=trigger_configuration - 'standing_delegated' WHERE id=$1`, newID)
+				require.ErrorContains(t, err, "completion execution identity is immutable")
+			})
+		}
+	})
 	t.Run("disabled trigger skips the editor role lock", func(t *testing.T) {
 		editor, err := pool.Begin(ctx)
 		require.NoError(t, err)

@@ -103,6 +103,8 @@ func TestPipelineScheduleProducerRoutesFinalizationsToOwnerQueue(t *testing.T) {
 	}{
 		{args: jobs.PipelineScheduleFireExecutionArgs{FinalizeOnly: true}, want: jobs.PipelineScheduleQueue},
 		{args: jobs.PipelineWebhookDeliveryArgs{FinalizeOnly: true}, want: jobs.PipelineScheduleQueue},
+		{args: jobs.PipelineWebhookDeliveryArgs{FinalizeOnly: true, Standing: true}, want: jobs.StandingWebhookDeliveryQueue},
+		{args: jobs.PipelineWebhookDeliveryArgs{FinalizeOnly: true, Delegated: true}, want: jobs.DelegatedWebhookReplayQueue},
 		{args: jobs.PipelineTriggerRetryExecutionArgs{FinalizeOnly: true}, want: jobs.PipelineRetryQueue},
 	} {
 		enqueuer := &recordingEnqueuer{}

@@ -20,6 +20,7 @@ type StandingWebhookTarget struct {
 	DeliveryRecordID       int64
 	Run                    slug.Slug
 	Attempt                int
+	FinalizeOnly           bool
 }
 
 type standingWebhookPublication struct {
@@ -49,7 +50,7 @@ func CheckStandingWebhookRun(ctx context.Context, tx postgres.DBTX, target Stand
 // FindStandingWebhookDeployment resolves the retained plan for a pinned delivery or retry.
 func FindStandingWebhookDeployment(ctx context.Context, tx postgres.DBTX, versionHash string) (StandingScheduleDeployment, error) {
 	standing, ok := ctx.Value(queuedPublicationKey{}).(standingWebhookPublication)
-	if !ok {
+	if !ok || standing.target.FinalizeOnly {
 		return StandingScheduleDeployment{}, ErrQueuedDelegationDenied
 	}
 	_, owner, err := checkStandingWebhookRun(ctx, tx, standing.target, standing.jobID)
@@ -77,7 +78,7 @@ func checkStandingWebhookRun(ctx context.Context, tx postgres.DBTX, target Stand
 		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment, TriggerSlug: target.Trigger,
 		PipelineSlug: target.Pipeline.String(), TriggerRevision: target.Revision, RunSlug: target.Run.String(), JobID: jobID,
 		ReceiverID: target.ReceiverID, DeliveryID: target.DeliveryID,
-		AttemptNumber: int32(target.Attempt), DeliveryRecordID: target.DeliveryRecordID,
+		AttemptNumber: int32(target.Attempt), DeliveryRecordID: target.DeliveryRecordID, FinalizeOnly: target.FinalizeOnly,
 	})
 	if xerror.Is(err, pgx.ErrNoRows) {
 		return DelegatedPrincipal{}, dbgen.FindOwnedStandingWebhookRunRow{}, ErrQueuedDelegationDenied
