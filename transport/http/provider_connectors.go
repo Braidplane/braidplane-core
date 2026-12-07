@@ -22,6 +22,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
@@ -361,32 +362,35 @@ func (s *server) RefreshDataSourceProviderGrant(
 	if err != nil {
 		return err
 	}
-	if _, err := s.datasourcesService.FindBySlug(c.Context(), orgSlug, dsSlug); err != nil {
+	source, err := s.datasourcesService.FindBySlug(c.Context(), orgSlug, dsSlug)
+	if err != nil {
 		return mapServiceError(err)
 	}
 	if err := chargeAuthorizedOrganizationAbuseControl(c, orgSlug.String(), "credential.mutation", true); err != nil {
 		return err
 	}
-	metadata, err := s.credentialsService.Refresh(
-		c.Context(),
-		credentialssvc.RefreshGrantParams{
-			Owner: dataSourceCredentialOwner(orgSlug, dsSlug),
-			Actor: s.eventActor(c),
-		},
-	)
+	metadata, err := s.refreshDataSourceProviderGrant(c.Context(), orgSlug, dsSlug, source, s.eventActor(c))
 	if err != nil {
-		return mapServiceError(err)
+		return mapServiceErrorContext(c.Context(), err)
 	}
-	if err := s.datasourcesService.RecordCredentialLifecycleEvent(
-		c.Context(),
-		orgSlug,
-		dsSlug,
-		s.eventActor(c),
-		model.EventActionRefresh,
-	); err != nil {
-		slog.WarnContext(c.Context(), "failed to record provider grant refresh event", logging.ErrorAttr(err))
+	return c.JSON(metadata)
+}
+
+func (s *server) refreshDataSourceProviderGrant(ctx context.Context, org, ds slug.Slug, source *datasourcessvc.DataSource, actor model.EventActor) (api.CredentialMetadata, error) {
+	if authorization.DelegatedSource(ctx) != "" &&
+		(!s.mcpGitLabGrantRefreshAvailable() || source.Type != model.DataSourceTypeGitlab || source.OrganizationGitLabConnection) {
+		return api.CredentialMetadata{}, connector.ErrConnectorUnavailable.WithPublicDetail("Delegated refresh requires a configured GitLab connector and a data-source-owned grant.")
 	}
-	return c.JSON(credentialMetadataToHTTP(metadata))
+	metadata, err := s.credentialsService.Refresh(ctx, credentialssvc.RefreshGrantParams{
+		Owner: dataSourceCredentialOwner(org, ds), Actor: actor,
+	})
+	if err != nil {
+		return api.CredentialMetadata{}, err
+	}
+	if err := s.datasourcesService.RecordCredentialLifecycleEvent(ctx, org, ds, actor, model.EventActionRefresh); err != nil {
+		slog.WarnContext(ctx, "failed to record provider grant refresh event", logging.ErrorAttr(err))
+	}
+	return credentialMetadataToHTTP(metadata), nil
 }
 
 // RevokeDataSourceProviderGrant revokes a provider grant and returns safe metadata.

@@ -14,10 +14,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	gitlabprovider "github.com/Braidplane/braidplane-core/service/credentialssvc/provider/gitlab"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
 type issuerlessGitLabFixture struct{ *gitlabprovider.Adapter }
@@ -29,7 +31,8 @@ func (p issuerlessGitLabFixture) ExchangeCode(ctx context.Context, params creden
 }
 
 func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials credentialssvc.Service, providers credentialssvc.ProviderRegistry,
-	reader, machine, nativeKey string, request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
+	reader, writer, machine, nativeKey string, request func(*testing.T, string, string, string, string, int) string,
+	modern, legacy mcpFixtureCall, server *transport.Server,
 ) {
 	t.Helper()
 	ctx := t.Context()
@@ -37,8 +40,8 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	const path = "/organizations/first/gitlab-connection/repositories"
 	const access = "synthetic-gitlab-repository-access"
 	const wrongAccess = "synthetic-gitlab-other-account"
-	var pageCalls, accountID, refreshes atomic.Int32
-	var revokeBetweenPages, wrongRenewal, oversizedInventory atomic.Bool
+	var pageCalls, accountCalls, accountID, refreshes atomic.Int32
+	var revokeBetweenPages, revokeDuringRefresh, wrongRenewal, oversizedInventory atomic.Bool
 	accountID.Store(42)
 	origin := ""
 	mock := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -59,12 +62,24 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 			token := access
 			if r.PostForm.Get("grant_type") == "refresh_token" {
 				refreshes.Add(1)
+				if revokeDuringRefresh.Swap(false) {
+					_, err := db.Exec(r.Context(), `
+						UPDATE mcp_oauth_grants SET revoked_at=clock_timestamp()
+						WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$1)`,
+						oauthflow.HashState(writer))
+					if err != nil {
+						t.Errorf("revoke synthetic refresh grant: %v", err)
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+				}
 				if wrongRenewal.Load() {
 					token = wrongAccess
 				}
 			}
 			_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600,"scope":"read_user read_api read_repository"}`, token)
 		case "/api/v4/user":
+			accountCalls.Add(1)
 			account := accountID.Load()
 			if wrongAccountCheck {
 				account = 43
@@ -234,6 +249,72 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	require.Contains(t, rejected, `"isError":true`)
 	require.Equal(t, baseline, pageCalls.Load())
 	providers["gitlab"] = provider
+
+	t.Run("refresh verifies a saved GitLab grant and live delegation", func(t *testing.T) {
+		const refreshTool = "refresh_data_source_provider_grant"
+		const refreshArgs = `{"path":{"ds_slug":"gitlab-refresh-fixture"}}`
+		const refreshPath = "/organizations/first/data-sources/gitlab-refresh-fixture/provider-grant/refresh"
+		ctx := t.Context()
+		setup, err := connector.NewRegistry([]string{"gitlab"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(setup)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
+		_, err = db.Exec(ctx, `
+INSERT INTO credentials (id,organization_id,slug,kind,status,credential_type,encrypted_payload)
+VALUES (3830,10,'gitlab-refresh-placeholder','static_secret','active','connection',decode('66616b65','hex'));
+INSERT INTO data_sources (id,organization_id,credential_id,name,slug,type,config,is_active,read_only)
+VALUES (3830,10,3830,'GitLab refresh fixture','gitlab-refresh-fixture','gitlab','{"repository":{"id":"42","full_name":"sample/repository"}}',true,true);
+INSERT INTO roles (id,organization_id,name,slug) VALUES (3830,10,'GitLab grant refresher','gitlab-grant-refresher');
+INSERT INTO permissions (resource,action) VALUES ('datasources','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 3830,id FROM permissions WHERE (resource,action)=('datasources','update');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,3830,'resource','datasources',3830),(10,NULL,15,3830,'resource','datasources',3830);
+`)
+		require.NoError(t, err)
+		owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindDataSource, OrgSlug: "first", DataSourceSlug: "gitlab-refresh-fixture"}
+		var fixtureGrant string
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM authorization_scoped_grants WHERE role_id=3830;
+DELETE FROM roles WHERE id=3830; DELETE FROM data_sources WHERE id=3830;`)
+			require.NoError(t, err)
+			_, err = db.Exec(context.WithoutCancel(ctx), `DELETE FROM credentials WHERE organization_id=10 AND (slug=$1 OR id=3830)`, fixtureGrant)
+			require.NoError(t, err)
+		})
+		install, err := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentRotate})
+		require.NoError(t, err)
+		completed, err := credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
+		require.NoError(t, err)
+		fixtureGrant = completed.Credential.Slug.String()
+		baseline := refreshes.Load()
+		requireMCPErrorCode(t, modern(reader, refreshTool, refreshArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		require.Equal(t, baseline, refreshes.Load())
+		for _, raw := range []string{
+			request(t, http.MethodPost, refreshPath, writer, "", http.StatusOK),
+			mcpStructuredResult(t, modern(writer, refreshTool, refreshArgs, http.StatusOK)),
+			mcpStructuredResult(t, legacy(machine, refreshTool, refreshArgs, http.StatusOK)),
+		} {
+			require.Contains(t, raw, fixtureGrant)
+			require.NotContains(t, raw, access)
+			require.NotContains(t, raw, "synthetic-renewal")
+		}
+		require.Equal(t, baseline+3, refreshes.Load())
+		var before, after []byte
+		require.NoError(t, db.QueryRow(ctx, readStoredToken, fixtureGrant).Scan(&before))
+		wrongRenewal.Store(true)
+		denied := modern(writer, refreshTool, refreshArgs, http.StatusOK)
+		require.Contains(t, denied, `"isError":true`)
+		require.NoError(t, db.QueryRow(ctx, readStoredToken, fixtureGrant).Scan(&after))
+		require.Equal(t, before, after)
+		wrongRenewal.Store(false)
+
+		accounts := accountCalls.Load()
+		revokeDuringRefresh.Store(true)
+		denied = modern(writer, refreshTool, refreshArgs, http.StatusOK)
+		requireMCPErrorCode(t, denied, "AUTH_FORBIDDEN")
+		require.Equal(t, accounts, accountCalls.Load())
+		require.NoError(t, db.QueryRow(ctx, readStoredToken, fixtureGrant).Scan(&after))
+		require.Equal(t, before, after)
+	})
 
 	revokeBetweenPages.Store(true)
 	rejected = modern(reader, tool, "{}", http.StatusOK)

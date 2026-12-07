@@ -24,6 +24,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	repocredentials "github.com/Braidplane/braidplane-core/postgres/credentials"
 	repoevents "github.com/Braidplane/braidplane-core/postgres/events"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 )
@@ -713,6 +714,9 @@ func (s *service) Refresh(ctx context.Context, params RefreshGrantParams) (Crede
 	}
 	if grant.Owner.Kind != params.Owner.Kind {
 		return CredentialMetadata{}, ErrInvalidInput.Detail("Manage the shared GitLab connection in organization settings.")
+	}
+	if authorization.DelegatedSource(ctx) != "" {
+		return s.refreshDelegatedGitLabGrant(ctx, grant, params.Actor)
 	}
 	refreshed, err := s.refreshGrant(postgres.WithoutTransaction(ctx), grant, s.now(), params.Actor)
 	if err != nil {

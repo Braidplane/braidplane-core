@@ -31253,7 +31253,7 @@ type ClientInterface interface {
 
 	// RefreshDataSourceProviderGrant Refresh data source provider grant
 	//
-	// Forces an OAuth2 provider grant refresh and returns safe credential metadata only.
+	// Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh (the `RefreshDataSourceProviderGrant` operationId).
 	RefreshDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35025,7 +35025,7 @@ func (c *Client) SetDataSourceProofConfiguration(ctx context.Context, slug SlugP
 
 // RefreshDataSourceProviderGrant Refresh data source provider grant
 //
-// Forces an OAuth2 provider grant refresh and returns safe credential metadata only.
+// Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.
 //
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh (the `RefreshDataSourceProviderGrant` operationId).
 func (c *Client) RefreshDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57003,7 +57003,7 @@ type ClientWithResponsesInterface interface {
 
 	// RefreshDataSourceProviderGrantWithResponse Refresh data source provider grant
 	//
-	// Forces an OAuth2 provider grant refresh and returns safe credential metadata only.
+	// Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -76970,7 +76970,7 @@ func (c *ClientWithResponses) SetDataSourceProofConfigurationWithResponse(ctx co
 
 // RefreshDataSourceProviderGrantWithResponse Refresh data source provider grant
 //
-// Forces an OAuth2 provider grant refresh and returns safe credential metadata only.
+// Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.
 //
 // Returns a wrapper object for the known response body format(s).
 //

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -32,6 +33,32 @@ func (s *server) prepareMCPStoredDataSourceConnectionTest(raw json.RawMessage) (
 		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
 			return s.dataSourceConnectionTestReview(ctx, org, target.Slug)
+		},
+	}, nil
+}
+
+func (s *server) mcpGitLabGrantRefreshAvailable() bool {
+	return s.datasourcesService != nil && s.admissionService != nil && s.connectorRegistry != nil &&
+		s.connectorRegistry.Availability(model.DataSourceTypeGitlab, "").Code == connector.Available &&
+		s.mcpGitLabRepositoryDiscoveryAvailable()
+}
+
+func (s *server) prepareMCPRefreshDataSourceProviderGrant(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			source, err := s.datasourcesService.FindBySlug(ctx, org, target.Slug)
+			if err != nil {
+				return nil, err
+			}
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "credential.mutation"); err != nil {
+				return nil, err
+			}
+			return s.refreshDataSourceProviderGrant(ctx, org, target.Slug, source, reqctx.AuditActor(ctx))
 		},
 	}, nil
 }
