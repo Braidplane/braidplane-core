@@ -669,11 +669,17 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkNotificationCatalog(t, db, eventsService, readOnly.AccessToken, userToken, machineToken, nativeKey, request, func(t *testing.T) mcpFixtureCall {
 			return newMCPFixtureCall(t, server, tokens)
+		}, func(t *testing.T) mcpFixtureCall {
+			return newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
 		})
 		require.Empty(t, notificationAuditErrors)
 		require.Equal(t, []lifecycleEvent{
 			{model.UserEventActor("member"), model.EventActionAcknowledge},
 			{model.APIKeyEventActor("worker"), model.EventActionResolve},
+			{model.UserEventActor("member"), model.EventActionDelete},
+			{model.APIKeyEventActor("worker"), model.EventActionDelete},
+			{model.UserEventActor("member"), model.EventActionDelete},
+			{model.APIKeyEventActor("worker"), model.EventActionDelete},
 		}, notificationEvents)
 	})
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {

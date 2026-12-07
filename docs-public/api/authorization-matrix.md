@@ -288,7 +288,7 @@ Editing or deleting a reference uses the reference, and removing a binding
 uses the binding. Protected references and bindings use the same confirmation
 and removal rules as native requests.
 
-## Delegated notifications and alert policy reads
+## Delegated notifications and alert policies
 
 Notifications and alert policies use their respective `notifications:read`
 and `alert_policies:read` permissions. A list requires organization-wide
@@ -301,6 +301,11 @@ destination. Listing destinations and notification connections requires that
 permission organization-wide. Delegated destination reads return the
 documented adapter fields. Connection reads return stored workspace and
 channel metadata without opening the provider connection.
+
+Deleting an alert policy or destination requires `alert_policies:delete` or
+`alert_destinations:delete` on the selected object. Delegated users also
+need change consent. Core removes the routing bindings, retains existing
+notification records, and records the initiating actor in the security audit log.
 
 Testing an enabled alert destination requires `alert_destinations:update` on
 that destination. Delegated users need change consent, and delegated machines

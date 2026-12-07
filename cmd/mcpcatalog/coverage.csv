@@ -70,8 +70,8 @@ createUser,workflow_stage,Core account setup,product state change,first-party si
 declineMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 declineMyMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deleteAPIKey,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-deleteAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-deleteAlertPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+deleteAlertDestination,tool,,,,
+deleteAlertPolicy,tool,,,,
 deleteDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deleteDataSourceBinding,tool,,,,
 deleteDataSourceRef,tool,,,,

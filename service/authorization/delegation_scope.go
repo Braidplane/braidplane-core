@@ -364,6 +364,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List alert destinations and their routing settings"
 		case "getAlertDestination":
 			operation = "View routing settings for the selected alert destination"
+		case "deleteAlertDestination":
+			operation = "Delete an alert destination and remove its policy bindings"
 		case "testAlertDestination":
 			operation = "Send a test notification to the selected alert destination"
 		case "listNotificationConnections":
@@ -378,6 +380,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List organization alert policies"
 		case "getAlertPolicy":
 			operation = "View one alert policy and its routing rules"
+		case "deleteAlertPolicy":
+			operation = "Delete an alert policy and remove its destination bindings"
 		case "listDataSourceRefs":
 			operation = "List project pipeline data source references"
 		case "getDataSourceRef":

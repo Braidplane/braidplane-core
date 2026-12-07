@@ -69,6 +69,12 @@ type mcpAlertTestReceipt struct {
 	DiagnosticsPersisted bool                       `json:"diagnostics_persisted"`
 }
 
+func (s *server) prepareMCPDeleteAlertDestination(raw json.RawMessage) (MCPInvocation, error) {
+	return prepareMCPAlertOperation(raw, model.Delete, model.ResourceAlertDestinations, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, selected slug.Slug, _ struct{}) (struct{}, error) {
+		return struct{}{}, s.notificationsService.DeleteAlertDestination(ctx, principal, org, selected)
+	})
+}
+
 func (s *server) prepareMCPTestAlertDestination(raw json.RawMessage) (MCPInvocation, error) {
 	return prepareMCPAlertOperation(raw, model.Update, model.ResourceAlertDestinations, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, destination slug.Slug, _ struct{}) (mcpAlertTestReceipt, error) {
 		if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "notification.delivery_test"); err != nil {
@@ -102,6 +108,12 @@ func (s *server) prepareMCPListAlertPolicies(raw json.RawMessage) (MCPInvocation
 func (s *server) prepareMCPGetAlertPolicy(raw json.RawMessage) (MCPInvocation, error) {
 	return prepareMCPAlertOperation(raw, model.Read, model.ResourceAlertPolicies, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, policy slug.Slug, _ struct{}) (api.AlertPolicy, error) {
 		return s.getAlertPolicy(ctx, principal, org, policy)
+	})
+}
+
+func (s *server) prepareMCPDeleteAlertPolicy(raw json.RawMessage) (MCPInvocation, error) {
+	return prepareMCPAlertOperation(raw, model.Delete, model.ResourceAlertPolicies, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, selected slug.Slug, _ struct{}) (struct{}, error) {
+		return struct{}{}, s.notificationsService.DeleteAlertPolicy(ctx, principal, org, selected)
 	})
 }
 
