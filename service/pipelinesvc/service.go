@@ -1125,6 +1125,15 @@ func (s *service) RevalidatePipeline(
 	if err := s.requireValidationHistoryPermissions(ctx, orgSlug, "revalidatePipeline", principal, validationHistoryRevalidatePermissions(model.AuthorizationTarget{Kind: "deployment_targets", ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug, Slug: pipelineSlug})...); err != nil {
 		return nil, err
 	}
+	if authorization.DelegatedSource(ctx) != "" {
+		if err := s.requireValidationHistoryPermissions(ctx, orgSlug, "revalidatePipeline", principal, validationHistoryPermission{
+			action: model.Read, resource: model.ResourcePipelines,
+			target: model.AuthorizationTarget{Kind: "pipelines", ProjectSlug: projectSlug, Slug: pipelineSlug},
+		}); err != nil {
+			return nil, err
+		}
+		ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "revalidatePipeline")
+	}
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*PipelineValidationResultRecord, error) {
 		spec, err := s.pipelineStore.FindSpecForUpdate(ctx, orgSlug, projectSlug, pipelineSlug)
 		if err != nil {

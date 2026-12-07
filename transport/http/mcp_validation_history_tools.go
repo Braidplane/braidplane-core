@@ -97,6 +97,26 @@ func (s *server) prepareMCPListPipelineValidationResults(raw json.RawMessage) (M
 	return invocation, nil
 }
 
+func (s *server) prepareMCPRevalidatePipeline(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourcePipelines,
+		Target:           model.AuthorizationTarget{Kind: "deployment_targets", Slug: path.Pipeline, ProjectSlug: path.Project, EnvironmentSlug: path.Environment},
+		AdditionalChecks: []MCPAdditionalCheck{{Action: model.Read, Resource: model.ResourceDataSources}},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			principal, err := mcpValidationPrincipal(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return s.revalidatePipeline(ctx, path.executionScope(org), principal)
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPGetPipelineValidationResult(raw json.RawMessage) (MCPInvocation, error) {
 	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
 	if err != nil {

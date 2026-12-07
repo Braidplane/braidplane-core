@@ -395,6 +395,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View status and severity for one retained drift or impact report"
 		case "listPipelineValidationResults":
 			operation = "List saved validation status in a project environment"
+		case "revalidatePipeline":
+			operation = "Revalidate the saved pipeline for an environment and record the outcome"
 		case "validatePipeline":
 			operation = "Validate a submitted pipeline against authorized inputs"
 		case OperationRecordPipelineValidation:

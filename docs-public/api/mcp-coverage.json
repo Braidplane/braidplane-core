@@ -5935,28 +5935,39 @@
     },
     {
       "id": "revalidatePipeline",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "revalidates the saved pipeline and records diagnostics for the selected environment",
+      "acceptance": "exact deployment target, saved input authorization, retained validation record and no run or delivery",
+      "pendingVariant": "Automatic validation notification delivery requires retained delegated authority.",
+      "tool": "revalidate_pipeline",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:revalidate",
         "scope": "tenant",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated user"
         ],
         "permissions": [
           "pipelines:update",
+          "pipelines:read",
           "datasources:read",
-          "projects:read"
+          "projects:read",
+          "environments:read",
+          "queries:read"
         ],
         "selectors": [
           "pipelines:update=deployment_targets",
-          "datasources:read=organization",
-          "projects:read=projects"
+          "pipelines:read=pipelines",
+          "pipelines:read@baseline=pipelines",
+          "datasources:read=organization|binding.data_source_bindings|datasources",
+          "projects:read=projects|contracts",
+          "environments:read=project_environments",
+          "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
+          "queries:read=queries"
         ],
-        "conditions": "pipelines:update datasources:read projects:read (when resolving a contract)"
+        "conditions": "Delegated revalidation checks authored pipeline and saved inputs and writes the validation record without sending notifications"
       }
     },
     {
@@ -13410,6 +13421,363 @@
           {
             "status": "404",
             "description": "Pipeline not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "revalidate_pipeline",
+      "operation": "revalidatePipeline",
+      "successStatus": "200",
+      "effect": "revalidates the saved pipeline and records diagnostics for the selected environment",
+      "acceptance": "exact deployment target, saved input authorization, retained validation record and no run or delivery",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:revalidate",
+        "description": "Revalidates the current canonical pipeline against one project runtime target and stores a validation history record. Delegated users require Read and change consent, update access to the selected deployment target, and read access to the current authored pipeline, data sources, and the saved inputs used in validation. Delegated revalidation stores diagnostics and returns the verdict and validation record identifier without starting a run or sending validation notifications. With separate permission to record validation impact, the request can update saved contract impact reports. View diagnostic details in the signed-in Core validation history.\n",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PipelineValidationDiagnostic": {
+              "description": "One validation finding for a submitted pipeline spec. ODCS conversion failures use ODCS-prefixed converter codes, identify the affected contract-reference port in field and step_slug, and include the safe revision structural path and corrective instruction in message. No authored values are returned.",
+              "properties": {
+                "code": {
+                  "description": "Stable machine-readable diagnostic code.",
+                  "examples": [
+                    "PIPELINE_INVALID_INPUT"
+                  ],
+                  "type": "string"
+                },
+                "data_source_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NullableSlug"
+                    }
+                  ],
+                  "description": "Logical data-source reference value from the submitted pipeline spec."
+                },
+                "data_source_ref_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NullableSlug"
+                    }
+                  ],
+                  "description": "Logical data-source ref slug involved in the diagnostic, when resolution reached a ref record."
+                },
+                "data_source_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/DataSourceType"
+                    }
+                  ],
+                  "description": "Actual connector type involved in the diagnostic, when known."
+                },
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NullableSlug"
+                    }
+                  ],
+                  "description": "Project environment used for logical data-source ref resolution."
+                },
+                "expected_data_source_type": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/DataSourceType"
+                    }
+                  ],
+                  "description": "Expected connector type declared by the logical data-source ref, when known."
+                },
+                "field": {
+                  "description": "Best-effort canonical field path for the issue.",
+                  "examples": [
+                    "steps[0].query"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "description": "Safe validation message suitable for UI and CLI output.",
+                  "examples": [
+                    "query target must set exactly one of operation_ref or operation_inline"
+                  ],
+                  "type": "string"
+                },
+                "required_capability": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/DataSourceRefCapability"
+                    }
+                  ],
+                  "description": "Required data-source capability involved in the diagnostic, when known."
+                },
+                "resolved_data_source_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NullableSlug"
+                    }
+                  ],
+                  "description": "Concrete data-source slug selected by the environment binding, when resolution succeeded before a later validation failure."
+                },
+                "severity": {
+                  "description": "Severity of the validation diagnostic.",
+                  "enum": [
+                    "error",
+                    "warning"
+                  ],
+                  "examples": [
+                    "error"
+                  ],
+                  "type": "string"
+                },
+                "step_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                }
+              },
+              "required": [
+                "severity",
+                "code",
+                "field",
+                "message"
+              ],
+              "type": "object"
+            },
+            "PipelineValidationResultSource": {
+              "description": "Product boundary that recorded the validation result.",
+              "enum": [
+                "unknown",
+                "api",
+                "execute",
+                "revalidate"
+              ],
+              "examples": [
+                "revalidate"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Durable validation evidence for one pipeline and runtime target. This is not a run record.",
+          "properties": {
+            "created_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "diagnostics": {
+              "description": "Diagnostics returned by the canonical validation path.",
+              "items": {
+                "$ref": "#/$defs/PipelineValidationDiagnostic"
+              },
+              "type": "array"
+            },
+            "environment_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "impact_report_slug": {
+              "$ref": "#/$defs/NullableSlug"
+            },
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "source": {
+              "$ref": "#/$defs/PipelineValidationResultSource"
+            },
+            "spec_hash": {
+              "anyOf": [
+                {
+                  "description": "Hash of the validated canonical spec when available.",
+                  "examples": [
+                    "6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "updated_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "valid": {
+              "description": "Whether the validation attempt passed.",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "validation_slug": {
+              "$ref": "#/$defs/Slug"
+            }
+          },
+          "required": [
+            "validation_slug",
+            "project_slug",
+            "environment_slug",
+            "pipeline_slug",
+            "source",
+            "valid",
+            "spec_hash",
+            "diagnostics",
+            "impact_report_slug",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Pipeline validation result",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "A user principal is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline or runtime target not found",
             "mediaTypes": [
               "application/json"
             ]

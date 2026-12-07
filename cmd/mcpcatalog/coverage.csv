@@ -245,7 +245,7 @@ resolveNotification,tool,,,,
 restoreDataSource,tool,,,,
 restoreQuery,tool,,,,
 restoreRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
-revalidatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+revalidatePipeline,partial_tool,,revalidates a saved pipeline and records diagnostics,,Automatic validation notification delivery requires retained delegated authority.
 revokeDataSourceProviderGrant,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 revokeMemberInvitation,tool,,product state change,,
 revokeRoleGrant,tool,,,audited revocation of one existing role grant,

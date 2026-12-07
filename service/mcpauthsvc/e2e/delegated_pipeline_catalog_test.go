@@ -198,6 +198,72 @@ DELETE FROM authorization_scoped_grants WHERE role_id=72;
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environment','environments',71);
 `)
+	t.Run("saved pipeline revalidation respects exact runtime target and input checks", func(t *testing.T) {
+		const tool = "revalidate_pipeline"
+		const path = deploymentTarget + ":revalidate"
+		const invalidSpec = `{"metadata":{"slug":"catalog","name":"Synthetic invalid stored pipeline"},"steps":[]}`
+		calls := []mcpFixtureCall{newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")}
+		exec(t, `INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,129,'organization','organizations',10)`)
+		t.Cleanup(func() {
+			ctx := context.WithoutCancel(t.Context())
+			_, err := db.Exec(ctx, `UPDATE pipeline_specs SET spec_jsonb=$1 WHERE id=71`, spec)
+			require.NoError(t, err)
+			_, err = db.Exec(ctx, `DELETE FROM authorization_scoped_grants WHERE role_id=129 AND member_id=19;
+DELETE FROM authorization_scoped_grants WHERE role_id=72 AND member_id=19 AND target_kind='pipelines' AND target_id=71;
+DELETE FROM pipeline_validation_results WHERE project_id=11 AND pipeline_slug='catalog' AND validation_slug<>'local-validation'`)
+			require.NoError(t, err)
+		})
+		count := func() (int, int) {
+			t.Helper()
+			var records, runs int
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT
+ (SELECT count(*) FROM pipeline_validation_results WHERE project_id=11 AND pipeline_slug='catalog'),
+ (SELECT count(*) FROM pipeline_runs WHERE project_id=11 AND pipeline_slug='catalog')`).Scan(&records, &runs))
+			return records, runs
+		}
+		beforeRecords, beforeRuns := count()
+		for _, call := range calls {
+			requireMCPErrorCode(t, call(writer, tool, deploymentArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			requireMCPErrorCode(t, call(user, tool, deploymentArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			requireMCPErrorCode(t, call(machine, tool, deploymentArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			requireMCPErrorCode(t, call(writer, tool, strings.Replace(deploymentArgs, "catalog-qa", "catalog-staging", 1), http.StatusOK), "AUTH_FORBIDDEN")
+		}
+		request(t, http.MethodPost, path, writer, "", http.StatusForbidden)
+		exec(t, `INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,72,'resource','pipelines',71)`)
+		for _, call := range calls {
+			requireMCPErrorCode(t, call(writer, tool, deploymentArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		}
+		restDenied := request(t, http.MethodPost, path, writer, "", http.StatusForbidden)
+		require.Contains(t, restDenied, "PIPELINE_INPUT_FORBIDDEN")
+		records, runs := count()
+		require.Equal(t, beforeRecords, records)
+		require.Equal(t, beforeRuns, runs)
+		exec(t, `UPDATE pipeline_specs SET spec_jsonb=$1 WHERE id=71`, invalidSpec)
+		checkStatus := func(raw string) {
+			t.Helper()
+			var result api.PipelineValidationResultRecord
+			require.NoError(t, json.Unmarshal([]byte(raw), &result))
+			require.NotEmpty(t, result.ValidationSlug)
+			require.Equal(t, "catalog", result.PipelineSlug)
+			require.Equal(t, "catalog-qa", result.EnvironmentSlug)
+			require.Equal(t, "revalidate", string(result.Source))
+			require.False(t, result.Valid)
+			require.Empty(t, result.Diagnostics)
+		}
+		for _, call := range calls {
+			checkStatus(mcpStructuredResult(t, call(writer, tool, deploymentArgs, http.StatusOK)))
+		}
+		checkStatus(request(t, http.MethodPost, path, writer, "", http.StatusOK))
+		records, runs = count()
+		require.Equal(t, beforeRecords+3, records)
+		require.Equal(t, beforeRuns, runs)
+		var detailed int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_validation_results
+WHERE project_id=11 AND pipeline_slug='catalog' AND validation_slug<>'local-validation' AND jsonb_array_length(diagnostics)>0`).Scan(&detailed))
+		require.Equal(t, 3, detailed)
+	})
 	t.Run("recency expectation writes retain deployment scope and revision", func(t *testing.T) {
 		const tool = "update_successful_run_recency"
 		const path = deploymentTarget + "/successful-run-recency"

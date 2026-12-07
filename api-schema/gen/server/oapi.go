@@ -52622,6 +52622,15 @@ func (response RevalidatePipeline400JSONResponse) VisitRevalidatePipelineRespons
 	return ctx.JSON(&response)
 }
 
+type RevalidatePipeline401JSONResponse ErrorResponse
+
+func (response RevalidatePipeline401JSONResponse) VisitRevalidatePipelineResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type RevalidatePipeline403JSONResponse ErrorResponse
 
 func (response RevalidatePipeline403JSONResponse) VisitRevalidatePipelineResponse(ctx fiber.Ctx) error {
