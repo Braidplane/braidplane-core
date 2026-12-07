@@ -89349,7 +89349,7 @@
                   "type": "integer"
                 },
                 "preview_digest": {
-                  "description": "Optional target guard from deployment preview. Requires the revision returned by preview.",
+                  "description": "Required digest returned by deployment preview. Include the revision returned by preview, including revision 0 for a first deployment.",
                   "pattern": "^sha256:[0-9a-f]{64}$",
                   "type": "string"
                 },

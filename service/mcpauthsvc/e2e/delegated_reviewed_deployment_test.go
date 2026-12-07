@@ -15,7 +15,7 @@ import (
 )
 
 func checkReviewedDeployment(t *testing.T, db *pgxpool.Pool, readOnly, writer, machine, hash string,
-	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
+	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall, admission *observedAdmission,
 ) {
 	t.Helper()
 	const (
@@ -86,6 +86,19 @@ DELETE FROM roles WHERE id=2150;
 	exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,203,'resource','queries',104)`)
 	checkRevision(0)
+
+	// Revoke only update after the request checks it. An in-transaction check must still reject the deployment.
+	admission.afterWriteCheck = func(ctx context.Context) error {
+		_, err := db.Exec(ctx, `DELETE FROM role_permissions rp USING permissions p
+WHERE rp.role_id IN (72, 2150) AND rp.permission_id=p.id AND (p.resource,p.action)=('pipelines','update')`)
+		return err
+	}
+	t.Cleanup(func() { admission.afterWriteCheck = nil })
+	requireMCPErrorCode(t, modern(writer, tool, args(changes), http.StatusOK), "AUTH_FORBIDDEN")
+	admission.afterWriteCheck = nil
+	checkRevision(0)
+	exec(`INSERT INTO role_permissions (role_id,permission_id) SELECT r.id,p.id FROM roles r CROSS JOIN permissions p
+WHERE r.id IN (72, 2150) AND (p.resource,p.action)=('pipelines','update')`)
 
 	var deployment api.PipelineDeployment
 	require.NoError(t, json.Unmarshal([]byte(mcpStructuredResult(t, modern(writer, tool, args(changes), http.StatusOK))), &deployment))

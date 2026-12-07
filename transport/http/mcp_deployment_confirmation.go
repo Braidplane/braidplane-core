@@ -8,13 +8,22 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 func reviewedDeploymentToolSchema(raw json.RawMessage) (json.RawMessage, error) {
-	var schema map[string]json.RawMessage
+	var schema map[string]any
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		return nil, err
 	}
+	definitions, _ := schema["$defs"].(map[string]any)
+	body, _ := definitions["PipelineDeploymentRequest"].(map[string]any)
+	bodyFields, _ := body["properties"].(map[string]any)
+	digest, _ := bodyFields["preview_digest"].(map[string]any)
+	if digest == nil {
+		return nil, xerror.Unexpected().Detail("MCP deployment schema is missing the preview digest")
+	}
+	digest["description"] = "Required digest returned by deployment preview. Include the revision returned by preview, including revision 0 for a first deployment."
 	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{"required":["preview_digest","expected_revision"]}}}]`)
 	return json.Marshal(schema)
 }
