@@ -334,7 +334,8 @@ WHERE credential_hash = ANY($1)`, []string{
 	require.NoError(t, err)
 	creations, err := pipelinesvc.NewCreationService(txm, pipelinecreations.New(), projectService, pipelineStore, policy, gitJobs, audit)
 	require.NoError(t, err)
-	proofObservationService, proofReceiptService, observationAudit := newProofObservationCatalog(t, txm, postgres.NewSessionLocker(db), bindingService, environmentService, eventrecorder.New(eventsService))
+	retentionLocks := &proofRetentionLocker{SessionLocker: postgres.NewSessionLocker(db)}
+	proofObservationService, proofReceiptService, observationAudit := newProofObservationCatalog(t, txm, retentionLocks, bindingService, environmentService, eventrecorder.New(eventsService))
 	webhookSecrets, ok := sourceStack.Credentials.(credentialssvc.PipelineWebhookSecretLifecycleService)
 	require.True(t, ok)
 	triggerService := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), pipelineService, eventtest.NewProducer(eventsService), webhookSecrets)
@@ -847,7 +848,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	})
 	t.Run("operational Proof compilation authorizes retained evidence and saved inputs", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
-		checkOperationalProofReceipt(t, db, bindingService, observationAudit, userToken, readOnly, machineToken, request,
+		checkOperationalProofReceipt(t, db, bindingService, observationAudit, retentionLocks, userToken, readOnly, machineToken, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("Proof receipts require live authority on the recorded repository source", func(t *testing.T) {

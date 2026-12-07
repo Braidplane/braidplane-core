@@ -21,13 +21,28 @@ import (
 	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
 	"github.com/Braidplane/braidplane-core/pkg/proofidentity"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 )
 
-func checkOperationalProofReceipt(t *testing.T, db *pgxpool.Pool, bindings proofreceiptsvc.BindingResolver, audit *proofReadAudit, user, readOnly, machine string,
+type proofRetentionLocker struct {
+	postgres.SessionLocker
+	failRelease bool
+}
+
+func (l *proofRetentionLocker) WithLock(ctx context.Context, key string, execute func(context.Context) error) (bool, error) {
+	acquired, err := l.SessionLocker.WithLock(ctx, key, execute)
+	if acquired && err == nil && l.failRelease {
+		return true, xerror.Unexpected().Detail("synthetic retention lock cleanup error")
+	}
+	return acquired, err
+}
+
+func checkOperationalProofReceipt(t *testing.T, db *pgxpool.Pool, bindings proofreceiptsvc.BindingResolver, audit *proofReadAudit, locks *proofRetentionLocker, user, readOnly, machine string,
 	request func(*testing.T, string, string, string, string, int) string, call, legacyCall mcpFixtureCall,
 ) {
 	t.Helper()
@@ -97,7 +112,22 @@ VALUES (10,19,3763,'resource','queries',3760)`)
 	audit.unavailable = false
 	count(0)
 
+	auditCounts := func() (int, int) {
+		t.Helper()
+		var accepted, rejected int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE metadata->>'accepted'='true'),
+    count(*) FILTER (WHERE metadata->>'accepted'='false') FROM events
+WHERE organization_id=10 AND entity_slug='proof-preview-qa' AND action='create' AND metadata->>'policy_version'=$1`,
+			proofreceiptsvc.OperationalPolicyVersion).Scan(&accepted, &rejected))
+		return accepted, rejected
+	}
+	accepted, rejected := auditCounts()
+	locks.failRelease = true
 	result := mcpStructuredResult(t, call(user, tool, args, http.StatusOK))
+	locks.failRelease = false
+	afterAccepted, afterRejected := auditCounts()
+	require.Equal(t, accepted+1, afterAccepted)
+	require.Equal(t, rejected, afterRejected)
 	require.JSONEq(t, result, request(t, http.MethodPost, path, user, body, http.StatusOK))
 	decimal := strings.Replace(args, `"attempt":1`, `"attempt":1.0`, 1)
 	require.NotEqual(t, args, decimal)

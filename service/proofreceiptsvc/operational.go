@@ -9,6 +9,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/logging"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
 	"github.com/Braidplane/braidplane-core/pkg/proofevidence"
@@ -173,7 +174,12 @@ func (s *OperationalCompiler) CompileOperational(ctx context.Context, scope Obse
 		return compileErr
 	})
 	if err != nil {
-		return nil, err
+		if out == nil {
+			return nil, err
+		}
+		// InTx returns no receipt on commit failure. The locker discarded the connection.
+		logging.LogError(ctx, "release operational Proof retention lock after commit", err)
+		return out, nil
 	}
 	if !acquired {
 		return nil, ErrOperationalRetentionBusy
