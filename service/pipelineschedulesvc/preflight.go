@@ -112,6 +112,21 @@ func (s *Service) ExecuteSchedulePreflight(ctx context.Context, args jobs.Pipeli
 		OrgSlug: args.OrganizationSlug, ProjectSlug: args.ProjectSlug, EnvironmentSlug: args.EnvironmentSlug,
 		TriggerSlug: args.TriggerSlug, TriggerRevision: args.TriggerRevision, ScheduledFireAt: args.ScheduledFireAt,
 	}
+	waiting, err := s.executeSchedulePreflight(ctx, ref, nil)
+	// Close terminal refusals only after the child admission transaction has rolled back.
+	switch {
+	case xerror.Is(err, datasourcessvc.ErrStandingSchemaImportInProgress):
+		return true, nil
+	case xerror.Is(err, authorization.ErrQueuedAuthorityLost):
+		return s.executeSchedulePreflight(ctx, ref, authorization.ErrQueuedAuthorityLost)
+	case xerror.Is(err, datasourcessvc.ErrDelegatedSchemaUnavailable):
+		return s.executeSchedulePreflight(ctx, ref, errStandingScheduleUnavailable)
+	default:
+		return waiting, err
+	}
+}
+
+func (s *Service) executeSchedulePreflight(ctx context.Context, ref ScheduleFireExecutionRef, refusal *xerror.Error) (bool, error) {
 	var waiting bool
 	err := s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 		pending, err := s.repo.LoadPendingSchedulePreflight(ctx, tx, ref, authorization.QueuedJobID(ctx))
@@ -131,12 +146,15 @@ func (s *Service) ExecuteSchedulePreflight(ctx context.Context, args jobs.Pipeli
 				Trigger: ref.TriggerSlug, Revision: ref.TriggerRevision, Pipeline: pending.PipelineSlug,
 			}
 			standing = &authorization.StandingPreflightWorker{Target: target, ScheduledFireAt: ref.ScheduledFireAt, JobID: authorization.QueuedJobID(ctx)}
-			_, err := authorization.CheckStandingTriggerDelegation(ctx, tx, target)
-			if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+			if refusal != nil {
+				progress.Diagnostics = standingPreflightRefusal(refusal)
+			} else if _, err := authorization.CheckStandingTriggerDelegation(ctx, tx, target); xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
 				progress.Diagnostics = standingPreflightRefusal(authorization.ErrQueuedAuthorityLost)
 			} else if err != nil {
 				return err
 			}
+		} else if refusal != nil {
+			return refusal
 		}
 		if len(progress.Diagnostics) == 0 {
 			if !s.clock.Now().Before(ref.ScheduledFireAt) {
@@ -249,7 +267,7 @@ func (s *Service) checkSchedulePreflight(ctx context.Context, ref ScheduleFireEx
 			}
 			if result.StartedAt == nil {
 				if standing != nil {
-					return false, errStandingScheduleUnavailable
+					return false, datasourcessvc.ErrDelegatedSchemaUnavailable
 				}
 				progress.Diagnostics = append(progress.Diagnostics, schemaRefreshFailure(source, result.Diagnostic))
 				continue
