@@ -262,9 +262,9 @@ func (s *service) DeleteEnvironment(
 	}
 
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		environment, findErr := s.environments.FindBySlug(ctx, tx, orgSlug, environmentSlug)
+		environment, findErr := s.environments.LockForSecretMutation(ctx, tx, orgSlug, environmentSlug)
 		if findErr != nil {
-			return xerror.Wrapf("find environment before delete: %w", findErr)
+			return xerror.Wrapf("lock environment before delete: %w", findErr)
 		}
 		if err := protectedenv.ConfirmEnvironment(toEnvironment(environment), deleted.ProtectedEnvironmentConfirmation); err != nil {
 			return err

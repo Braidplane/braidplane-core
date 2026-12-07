@@ -36,7 +36,7 @@ func (s *service) UpsertEnvironmentSecret(
 
 	var ret *model.EnvironmentSecret
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		environment, protectionErr := s.environments.FindBySlug(ctx, tx, orgSlug, environmentSlug)
+		environment, protectionErr := s.environments.LockForSecretMutation(ctx, tx, orgSlug, environmentSlug)
 		if protectionErr != nil {
 			return xerror.Wrapf("check environment protection: %w", protectionErr)
 		}
@@ -165,7 +165,7 @@ func (s *service) DeleteEnvironmentSecret(
 	}
 
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		environment, protectionErr := s.environments.FindBySlug(ctx, tx, orgSlug, environmentSlug)
+		environment, protectionErr := s.environments.LockForSecretMutation(ctx, tx, orgSlug, environmentSlug)
 		if protectionErr != nil {
 			return xerror.Wrapf("check environment protection: %w", protectionErr)
 		}

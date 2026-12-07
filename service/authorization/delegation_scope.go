@@ -62,6 +62,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		OperationGetEffectivePermissions,
 		"listAPIKeys", "getAPIKey",
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
+		"getSnowflakeOnboarding",
 		"getCachedDataSourceSchemaPage",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
 		"getOrganizationGitHubAppConnection", "getOrganizationGitLabConnection",
@@ -148,8 +149,12 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List organization API key metadata"
 		case "getAPIKey":
 			operation = "View metadata for an organization API key"
+		case "deleteAPIKey":
+			operation = "Revoke organization API keys"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "getSnowflakeOnboarding":
+			operation = "View a saved Snowflake identity and its setup instructions"
 		case "updateDataSource":
 			operation = "Rename data sources or make eligible sources read-only"
 		case "deleteDataSource":
@@ -198,6 +203,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create environments"
 		case "updateEnvironment":
 			operation = "Edit environment metadata while preserving protection"
+		case "deleteEnvironment":
+			operation = "Delete environments and revoke their stored secret credentials"
 		case "listProjectEnvironments":
 			operation = "List environments enabled for a project"
 		case "enableProjectEnvironment":
@@ -392,6 +399,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List delivery status for one notification"
 		case "listAlertDestinations":
 			operation = "List alert destinations and their routing settings"
+		case "createAlertDestination":
+			operation = "Create an email or Slack alert destination"
+		case "updateAlertDestination":
+			operation = "Change the selected alert destination and its routing settings"
 		case "getAlertDestination":
 			operation = "View routing settings for the selected alert destination"
 		case "deleteAlertDestination":

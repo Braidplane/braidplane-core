@@ -1433,7 +1433,8 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				cfg.Auth.SelfServiceRegistrationEnabled,
 				accountPolicy.RegistrationEnabled,
 				extension,
-			).WithInventoryService(inventorysvc.New(txm)).WithConnectorRegistry(connectorRegistry)
+			).WithInventoryService(inventorysvc.New(txm)).WithConnectorRegistry(connectorRegistry).
+				WithSnowflakeWorkloadIdentity(datasourceConfig.SnowflakeWIFIssuer != "")
 
 			swagger, err := extension.Document()
 			if err != nil {

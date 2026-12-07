@@ -2083,7 +2083,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete an environment
-      description: Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects.
+      description: >-
+        Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects.
+        Revokes stored secret credentials for the environment. Protected environments require the
+        environment slug as confirmation.
       tags:
         - environments
       operationId: deleteEnvironment
@@ -2107,8 +2110,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Environment deletion is forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or environment not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The environment or its secrets changed concurrently. Retry the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /organizations/{slug}/projects:
     post:
       summary: Create a project
@@ -3014,6 +3039,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The environment or its secrets changed concurrently. Retry the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete an environment secret
       description: Removes one environment secret metadata row and revokes its encrypted credential payload.
@@ -3036,6 +3067,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, environment, or environment secret not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The environment or its secrets changed concurrently. Retry the request.
           content:
             application/json:
               schema:
@@ -4296,7 +4333,9 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Revoke an API key
-      description: Revokes the API key so its bearer token can no longer authenticate. A management-enabled API key may revoke only keys with its own role.
+      description: >-
+        Revokes the selected API key and ends authentication using that key.
+        Native and delegated machines need key management enabled and may revoke only a key with their current role.
       tags:
         - api-keys
       operationId: deleteAPIKey
@@ -4635,7 +4674,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding:
     get:
       summary: Get Snowflake workload identity onboarding
-      description: Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.
+      description: Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
       tags: [data-sources]
       operationId: getSnowflakeOnboarding
       parameters:
@@ -4654,8 +4693,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: The credentials do not authorize access to this organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Read permission is required on the selected data source
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Data source not found or customer workload identity is not enabled for this connection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The saved data source changed during inspection. Retry with the updated configuration.
           content:
             application/json:
               schema:
@@ -9974,7 +10031,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       summary: Create an alert destination
-      description: Creates an alert destination from non-secret destination configuration.
+      description: Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
       tags:
         - notifications
       operationId: createAlertDestination
@@ -10002,6 +10059,18 @@ paths:
                 $ref: '#/components/schemas/AlertDestination'
         '400':
           description: Invalid alert destination request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the operation or selected connection
           content:
             application/json:
               schema:
@@ -10038,7 +10107,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Update an alert destination
-      description: Replaces mutable alert destination fields. Secret material remains outside this resource.
+      description: Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
       tags:
         - notifications
       operationId: updateAlertDestination
@@ -10060,6 +10129,18 @@ paths:
                 $ref: '#/components/schemas/AlertDestination'
         '400':
           description: Invalid alert destination update
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the operation or selected connection
           content:
             application/json:
               schema:

@@ -61,6 +61,51 @@ REST responses
 - `200` Paginated list of alert destinations
 - `400` Bad request
 
+## `create_alert_destination`
+
+Creates an alert destination from non-secret destination configuration. MCP callers need organization create permission and read permission on a selected Slack connection.
+
+OpenAPI operation `createAlertDestination` uses `POST /organizations/{slug}/alert-destinations`.
+
+REST responses
+
+- `201` Alert destination created
+- `400` Invalid alert destination request
+- `401` Authentication is required
+- `403` Insufficient permission for the operation or selected connection
+- `409` Alert destination slug already exists in organization
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "name": "Operations Email",
+    "non_secret_config": {
+      "recipients": [
+        "ops@example.com"
+      ]
+    },
+    "slug": "ops-email",
+    "type": "email"
+  }
+}
+```
+
+## `update_alert_destination`
+
+Replaces mutable, non-secret alert destination fields. MCP callers need update permission on the selected destination and read permission on a selected Slack connection.
+
+OpenAPI operation `updateAlertDestination` uses `PUT /organizations/{slug}/alert-destinations/{alert_destination_slug}`.
+
+REST responses
+
+- `200` Alert destination updated
+- `400` Invalid alert destination update
+- `401` Authentication is required
+- `403` Insufficient permission for the operation or selected connection
+- `404` Organization or alert destination not found
+
 ## `get_alert_destination`
 
 Returns one tenant-scoped alert destination without secret material.
@@ -683,6 +728,25 @@ REST responses
 - `200` List of API keys
 - `401` Unauthorized
 - `403` The authenticated principal cannot list API keys
+
+## `revoke_api_key`
+
+Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.
+
+OpenAPI operation `deleteAPIKey` uses `DELETE /organizations/{slug}/api-keys/{api_key_slug}`.
+
+REST responses
+
+- `204` API key revoked
+- `401` Unauthorized
+- `403` The authenticated principal cannot revoke this API key
+- `404` API key not found
+
+**MCP structured result**
+
+```json
+{}
+```
 
 ## `get_api_key`
 
@@ -1362,6 +1426,27 @@ REST responses
 }
 ```
 
+## `delete_environment`
+
+Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
+
+OpenAPI operation `deleteEnvironment` uses `DELETE /organizations/{slug}/environments/{environment_slug}`.
+
+REST responses
+
+- `204` Environment deleted
+- `400` Invalid delete request or protected environment confirmation
+- `401` Missing or invalid authentication
+- `403` Environment deletion is forbidden
+- `404` Organization or environment not found
+- `409` The environment or its secrets changed concurrently. Retry the request.
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `delete_environment_runtime_variable`
 
 Removes one runtime variable from an organization runtime environment.
@@ -1704,6 +1789,21 @@ REST responses
   "updated_at": "2025-10-04T10:30:00Z"
 }
 ```
+
+## `get_snowflake_onboarding`
+
+Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
+
+OpenAPI operation `getSnowflakeOnboarding` uses `GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding`.
+
+REST responses
+
+- `200` Snowflake onboarding instructions
+- `400` Connection lacks valid onboarding settings or selected objects
+- `401` The credentials do not authorize access to this organization
+- `403` Read permission is required on the selected data source
+- `404` Data source not found or customer workload identity is not enabled for this connection
+- `409` The saved data source changed during inspection. Retry with the updated configuration.
 
 ## `get_environment`
 

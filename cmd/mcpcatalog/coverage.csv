@@ -48,7 +48,7 @@ completeProjectRepositoryGitHubAuthorization,workflow_stage,Provider authorizati
 connectDataSourceHTTPOAuth,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 connectNotificationConnection,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 createAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
-createAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+createAlertDestination,tool,,,,
 createAlertPolicy,tool,,,,
 createDataSource,workflow_stage,Data source setup,creates a source from its configuration and credentials,prepare_data_source_setup opens the Core form,Verify organization create permission and deny direct delegated credential submission
 createDataSourceRef,tool,,,,
@@ -71,13 +71,13 @@ createSession,workflow_stage,Core account setup,product state change,first-party
 createUser,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 declineMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 declineMyMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-deleteAPIKey,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+deleteAPIKey,tool,,revokes the selected API key without deleting metadata,,
 deleteAlertDestination,tool,,,,
 deleteAlertPolicy,tool,,,,
 deleteDataSource,tool,,,,exact data source scope write consent and audit actor parity
 deleteDataSourceBinding,tool,,,,
 deleteDataSourceRef,tool,,,,
-deleteEnvironment,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+deleteEnvironment,tool,,,,
 deleteEnvironmentRuntimeVariable,tool,,,,
 deleteEnvironmentSecret,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 deleteOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
@@ -153,7 +153,7 @@ getQuery,tool,,,authorized saved statement,
 getQueryExecution,tool,,,delegated retained result,
 getQueryExecutionSummary,tool,,,retained execution identity only,
 getRole,tool,,read,,
-getSnowflakeOnboarding,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
+getSnowflakeOnboarding,tool,,,,
 getSuccessfulRunRecency,tool,,,,
 getUsersProfile,pending_policy,,read,,Map delegated principals and targets and verify REST parity
 handleGoogleCallback,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
@@ -267,7 +267,7 @@ testAlertDestination,tool,,,,
 testDataSourceConnection,workflow_stage,Data source setup,tests draft connection settings without creating a source,prepare_data_source_setup opens the Core form,Verify a draft test keeps credentials in the authorized setup path and creates no source
 testStoredDataSourceConnection,workflow_stage,Stored data source connection test,tests the saved connection and records its outcome,prepare_stored_data_source_connection_test opens Core review,Verify exact native authority and deny delegated provider contact
 updateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
-updateAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+updateAlertDestination,tool,,,,
 updateAlertPolicy,tool,,,,
 updateDataSource,partial_tool,,,updates the display name or makes a non-Git data source read-only with a durable audit and no provider call,Git write-mode changes need serialization with project backend attachment. Configuration and activation changes and restoration of write access require live provider authorization.
 updateDataSourceCredentials,workflow_stage,Data source credential replacement,stores replacement credentials for the selected source,Core credential form,Verify exact source update permission and deny direct delegated credential submission

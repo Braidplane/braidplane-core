@@ -45018,6 +45018,24 @@ func (response CreateAlertDestination400JSONResponse) VisitCreateAlertDestinatio
 	return ctx.JSON(&response)
 }
 
+type CreateAlertDestination401JSONResponse ErrorResponse
+
+func (response CreateAlertDestination401JSONResponse) VisitCreateAlertDestinationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type CreateAlertDestination403JSONResponse ErrorResponse
+
+func (response CreateAlertDestination403JSONResponse) VisitCreateAlertDestinationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type CreateAlertDestination409JSONResponse ErrorResponse
 
 func (response CreateAlertDestination409JSONResponse) VisitCreateAlertDestinationResponse(ctx fiber.Ctx) error {
@@ -45122,6 +45140,24 @@ type UpdateAlertDestination400JSONResponse ErrorResponse
 func (response UpdateAlertDestination400JSONResponse) VisitUpdateAlertDestinationResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateAlertDestination401JSONResponse ErrorResponse
+
+func (response UpdateAlertDestination401JSONResponse) VisitUpdateAlertDestinationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateAlertDestination403JSONResponse ErrorResponse
+
+func (response UpdateAlertDestination403JSONResponse) VisitUpdateAlertDestinationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -47938,11 +47974,38 @@ func (response GetSnowflakeOnboarding400JSONResponse) VisitGetSnowflakeOnboardin
 	return ctx.JSON(&response)
 }
 
+type GetSnowflakeOnboarding401JSONResponse ErrorResponse
+
+func (response GetSnowflakeOnboarding401JSONResponse) VisitGetSnowflakeOnboardingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetSnowflakeOnboarding403JSONResponse ErrorResponse
+
+func (response GetSnowflakeOnboarding403JSONResponse) VisitGetSnowflakeOnboardingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type GetSnowflakeOnboarding404JSONResponse ErrorResponse
 
 func (response GetSnowflakeOnboarding404JSONResponse) VisitGetSnowflakeOnboardingResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type GetSnowflakeOnboarding409JSONResponse ErrorResponse
+
+func (response GetSnowflakeOnboarding409JSONResponse) VisitGetSnowflakeOnboardingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
 
 	return ctx.JSON(&response)
 }
@@ -48144,12 +48207,40 @@ func (response DeleteEnvironment400JSONResponse) VisitDeleteEnvironmentResponse(
 	return ctx.JSON(&response)
 }
 
-type DeleteEnvironment404Response struct {
+type DeleteEnvironment401JSONResponse ErrorResponse
+
+func (response DeleteEnvironment401JSONResponse) VisitDeleteEnvironmentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
 }
 
-func (response DeleteEnvironment404Response) VisitDeleteEnvironmentResponse(ctx fiber.Ctx) error {
+type DeleteEnvironment403JSONResponse ErrorResponse
+
+func (response DeleteEnvironment403JSONResponse) VisitDeleteEnvironmentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteEnvironment404JSONResponse ErrorResponse
+
+func (response DeleteEnvironment404JSONResponse) VisitDeleteEnvironmentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
-	return nil
+
+	return ctx.JSON(&response)
+}
+
+type DeleteEnvironment409JSONResponse ErrorResponse
+
+func (response DeleteEnvironment409JSONResponse) VisitDeleteEnvironmentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
 }
 
 type GetEnvironmentRequestObject struct {
@@ -48421,6 +48512,15 @@ func (response DeleteEnvironmentSecret404JSONResponse) VisitDeleteEnvironmentSec
 	return ctx.JSON(&response)
 }
 
+type DeleteEnvironmentSecret409JSONResponse ErrorResponse
+
+func (response DeleteEnvironmentSecret409JSONResponse) VisitDeleteEnvironmentSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
 type GetEnvironmentSecretRequestObject struct {
 	Slug                 SlugParam                 `json:"slug"`
 	EnvironmentSlug      EnvironmentSlugParam      `json:"environment_slug"`
@@ -48483,6 +48583,15 @@ type UpsertEnvironmentSecret404JSONResponse ErrorResponse
 func (response UpsertEnvironmentSecret404JSONResponse) VisitUpsertEnvironmentSecretResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type UpsertEnvironmentSecret409JSONResponse ErrorResponse
+
+func (response UpsertEnvironmentSecret409JSONResponse) VisitUpsertEnvironmentSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
 
 	return ctx.JSON(&response)
 }

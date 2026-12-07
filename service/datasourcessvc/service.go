@@ -801,7 +801,7 @@ func (s *service) TestConnection(
 
 // TestExistingConnection verifies the persisted data source configuration and stored credentials.
 func (s *service) TestExistingConnection(ctx context.Context, orgSlug, dsSlug slug.Slug) error {
-	repoDS, credentialsJSON, err := s.snapshotDataSourceAndCredentials(ctx, orgSlug, dsSlug, true)
+	repoDS, credentialsJSON, err := s.snapshotDataSourceAndCredentials(ctx, orgSlug, dsSlug, snapshotRequireAvailable)
 	if err != nil {
 		err = xerror.Wrapf("prepare data source connection test: %w", err)
 		// Revocation already updates the source and advances its test revision.
@@ -3009,11 +3009,23 @@ func (s *service) resolveRuntimeConnectorPayload(
 	return runtimeDS.Config, runtimeCredentials, credentialReference, installationToken, nil
 }
 
+type sourceSnapshotMode int
+
+const (
+	snapshotDefault sourceSnapshotMode = iota
+	snapshotRequireAvailable
+	snapshotSnowflakeOnboarding
+)
+
 func (s *service) snapshotDataSourceAndCredentials(
 	ctx context.Context,
 	orgSlug, dsSlug slug.Slug,
-	requireAvailable ...bool,
+	modes ...sourceSnapshotMode,
 ) (*repods.DataSource, []byte, error) {
+	mode := snapshotDefault
+	if len(modes) != 0 {
+		mode = modes[0]
+	}
 	readDataSource := func() (*repods.DataSource, error) {
 		return postgres.InRead(
 			postgres.WithoutTransaction(ctx),
@@ -3029,7 +3041,10 @@ func (s *service) snapshotDataSourceAndCredentials(
 		if err != nil {
 			return nil, nil, err
 		}
-		if len(requireAvailable) != 0 && requireAvailable[0] {
+		if mode == snapshotSnowflakeOnboarding && before.Type != model.DataSourceTypeSnowflake {
+			return nil, nil, ErrDataSourceNotFound
+		}
+		if mode == snapshotRequireAvailable {
 			if err := s.connectorRegistry.Require(before.Type, storedConnectorMethod(before.Type, before.Credential)); err != nil {
 				return nil, nil, err
 			}
@@ -3042,19 +3057,34 @@ func (s *service) snapshotDataSourceAndCredentials(
 			}
 			return nil, nil, ErrInvalidInput.WithPublicDetail(detail).Detail(detail)
 		}
-		credentialsJSON, _, err := s.resolveCredentialPayload(
-			postgres.WithoutTransaction(ctx),
-			orgSlug,
-			before,
-		)
+		var credentialsJSON []byte
+		if mode == snapshotSnowflakeOnboarding {
+			staticType := credentialssvc.StaticCredentialTypeSnowflake
+			credential, resolveErr := s.credentials.ResolveRuntimeCredential(postgres.WithoutTransaction(ctx), credentialssvc.ResolveRuntimeCredentialParams{
+				Owner:              credentialssvc.CredentialOwner{OrgSlug: orgSlug, DataSourceSlug: before.Slug},
+				RequiredStaticType: &staticType,
+			})
+			if xerror.Is(resolveErr, credentialssvc.ErrCredentialNotFound) {
+				resolveErr = ErrDataSourceNotFound
+			}
+			credentialsJSON, err = credential.PlaintextJSON, resolveErr
+		} else {
+			credentialsJSON, _, err = s.resolveCredentialPayload(postgres.WithoutTransaction(ctx), orgSlug, before)
+		}
 		if err != nil {
 			return before, nil, err
 		}
 		after, err := readDataSource()
 		if err != nil {
+			if mode == snapshotSnowflakeOnboarding {
+				clear(credentialsJSON)
+			}
 			return nil, nil, err
 		}
 		if before.ConnectionTestRevision == after.ConnectionTestRevision {
+			if mode == snapshotSnowflakeOnboarding {
+				return after, credentialsJSON, nil
+			}
 			credentialsJSON, _, err = s.resolveManagedProviderGitConfig(ctx, orgSlug, after, credentialsJSON)
 			if err != nil {
 				if xerror.Is(err, credentialssvc.ErrCredentialAuditUnavailable) {
@@ -3066,6 +3096,9 @@ func (s *service) snapshotDataSourceAndCredentials(
 				return nil, nil, err
 			}
 			return after, credentialsJSON, nil
+		}
+		if mode == snapshotSnowflakeOnboarding {
+			clear(credentialsJSON)
 		}
 	}
 

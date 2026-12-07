@@ -336,12 +336,22 @@ func (s *server) CreateAlertDestination(c fiber.Ctx, slugParam api.SlugParam) er
 	if err != nil {
 		return err
 	}
-	destination, err := s.notificationsService.CreateAlertDestination(c.Context(), principal, params)
-	if err != nil {
-		return mapServiceError(err)
+	if err := s.authorizeAlertDestinationConnection(c, orgSlug, params.Type, params.NonSecretConfig); err != nil {
+		return err
 	}
+	response, err := s.createAlertDestination(c.Context(), principal, params)
+	if err != nil {
+		return err
+	}
+	return c.Status(fiber.StatusCreated).JSON(response)
+}
 
-	return c.Status(fiber.StatusCreated).JSON(toAPIAlertDestination(destination))
+func (s *server) createAlertDestination(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, params notificationsvc.CreateAlertDestinationParams) (api.AlertDestination, error) {
+	destination, err := s.notificationsService.CreateAlertDestination(ctx, principal, params)
+	if err != nil {
+		return api.AlertDestination{}, mapServiceErrorContext(ctx, err)
+	}
+	return alertDestinationReadResponse(ctx, destination)
 }
 
 // GetAlertDestination returns one tenant-scoped alert destination.
@@ -406,12 +416,42 @@ func (s *server) UpdateAlertDestination(
 	if err != nil {
 		return err
 	}
-	destination, err := s.notificationsService.UpdateAlertDestination(c.Context(), principal, params)
-	if err != nil {
-		return mapServiceError(err)
+	if err := s.authorizeAlertDestinationConnection(c, orgSlug, params.Type, params.NonSecretConfig); err != nil {
+		return err
 	}
+	response, err := s.updateAlertDestination(c.Context(), principal, params)
+	if err != nil {
+		return err
+	}
+	return c.JSON(response)
+}
 
-	return c.JSON(toAPIAlertDestination(destination))
+func (s *server) updateAlertDestination(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, params notificationsvc.UpdateAlertDestinationParams) (api.AlertDestination, error) {
+	destination, err := s.notificationsService.UpdateAlertDestination(ctx, principal, params)
+	if err != nil {
+		return api.AlertDestination{}, mapServiceErrorContext(ctx, err)
+	}
+	return alertDestinationReadResponse(ctx, destination)
+}
+
+func (s *server) authorizeAlertDestinationConnection(c fiber.Ctx, org slug.Slug, destinationType model.AlertDestinationType, config map[string]any) error {
+	if authorization.DelegatedSource(c.Context()) == "" || destinationType != model.AlertDestinationTypeSlack {
+		return nil
+	}
+	target, err := alertDestinationConnectionTarget(config)
+	if err != nil {
+		return err
+	}
+	return s.authorizeOrgTarget(c, org, model.Read, model.ResourceAlertDestinations, target, false)
+}
+
+func alertDestinationConnectionTarget(config map[string]any) (model.AuthorizationTarget, error) {
+	raw, _ := config["connection_slug"].(string)
+	connection, err := slug.New(raw)
+	if err != nil {
+		return model.AuthorizationTarget{}, apierror.ValidationFailed("Slack connection_slug is invalid")
+	}
+	return model.AuthorizationTarget{Kind: "notification_connections", Slug: connection}, nil
 }
 
 // DeleteAlertDestination removes one tenant-scoped alert destination.
