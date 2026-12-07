@@ -17,9 +17,11 @@ func bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, e
 	}
 	switch trigger.Type {
 	case model.PipelineTriggerTypeSchedule:
-		// shortcut: accept preflight once its worker binds the originating authority
-		if trigger.ScheduleConfig == nil || trigger.ScheduleConfig.PreflightLeadTime != 0 {
-			return ErrDelegatedTriggerActivation.WithPublicDetail("Enable a schedule without preflight when using delegated authorization.")
+		if trigger.ScheduleConfig == nil {
+			return ErrDelegatedTriggerActivation
+		}
+		if trigger.ScheduleConfig.PreflightLeadTime != 0 && !authorization.DelegatedOperationInScope(ctx, "refreshDataSourceSchema") {
+			return ErrDelegatedTriggerActivation.WithPublicDetail("Schedule preflight requires delegated data source schema refresh consent.")
 		}
 	case model.PipelineTriggerTypeWebhook:
 		if operation != "updatePipelineTrigger" || trigger.WebhookConfig == nil || len(trigger.WebhookConfig.EnabledKeyVersions) == 0 {

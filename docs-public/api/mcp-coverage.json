@@ -983,9 +983,10 @@
     },
     {
       "id": "createAlertPolicy",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "sets up alert routing for an authorized scope",
+      "acceptance": "exact policy parent and destination bindings with audited actor",
+      "tool": "create_alert_policy",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/alert-policies",
@@ -993,7 +994,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "alert_policies:create",
@@ -1274,7 +1277,7 @@
       "status": "partial_tool",
       "effects": "creates a schedule or disabled completion trigger",
       "acceptance": "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
-      "pendingVariant": "Schedule preflight needs exact standing worker binding. Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.",
+      "pendingVariant": "Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.",
       "tool": "create_pipeline_trigger",
       "policy": {
         "method": "POST",
@@ -1527,9 +1530,10 @@
     },
     {
       "id": "deleteAlertDestination",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "deletes an alert destination and removes its policy bindings",
+      "acceptance": "exact target, change consent and required security audit",
+      "tool": "delete_alert_destination",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}",
@@ -1537,7 +1541,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "alert_destinations:delete"
@@ -1549,9 +1555,10 @@
     },
     {
       "id": "deleteAlertPolicy",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "deletes an alert policy and its routing bindings",
+      "acceptance": "exact target, change consent and required security audit",
+      "tool": "delete_alert_policy",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/alert-policies/{alert_policy_slug}",
@@ -1559,7 +1566,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "alert_policies:delete"
@@ -5331,9 +5340,10 @@
     },
     {
       "id": "purgeQuery",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "permanently deletes a soft-deleted query and its execution history",
+      "acceptance": "exact query purge scope, write consent, soft-deleted state and actor attribution",
+      "tool": "purge_query",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/purge",
@@ -5341,7 +5351,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "queries:purge"
@@ -5688,9 +5700,10 @@
     },
     {
       "id": "restoreDataSource",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "restores a soft-deleted data source",
+      "acceptance": "exact archived source scope, admission, and audit actor parity",
+      "tool": "restore_data_source",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/restore",
@@ -5698,7 +5711,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:restore"
@@ -6308,9 +6323,10 @@
     },
     {
       "id": "updateAlertPolicy",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "changes alert routing and its destination bindings",
+      "acceptance": "exact existing policy, new parent on moves, and destination checks",
+      "tool": "update_alert_policy",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/alert-policies/{alert_policy_slug}",
@@ -6318,7 +6334,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "alert_policies:update",
@@ -6579,7 +6597,7 @@
       "status": "partial_tool",
       "effects": "replaces a trigger definition and can enable a schedule or an existing webhook under the calling grant",
       "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules and webhooks",
-      "pendingVariant": "Schedule preflight needs exact standing worker binding. Completion activation needs future worker reauthorization.",
+      "pendingVariant": "Completion activation needs future worker reauthorization.",
       "tool": "update_pipeline_trigger",
       "policy": {
         "method": "PUT",
@@ -6682,9 +6700,10 @@
     },
     {
       "id": "updateSuccessfulRunRecency",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "sets or disables recency for the selected deployed pipeline",
+      "acceptance": "exact deployed scope, expected revision, and REST parity",
+      "tool": "update_successful_run_recency",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/successful-run-recency",
@@ -6692,7 +6711,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "pipelines:update"
@@ -7405,6 +7426,90 @@
           {
             "status": "200",
             "description": "Alert destination details",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or alert destination not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_alert_destination",
+      "operation": "deleteAlertDestination",
+      "successStatus": "204",
+      "effect": "deletes an alert destination and removes its policy bindings",
+      "acceptance": "exact target, change consent and required security audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}",
+        "description": "Deletes an alert destination and removes policy bindings to it. Existing notification records remain unchanged.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "alert_destination_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the alert destination"
+                }
+              },
+              "required": [
+                "alert_destination_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Alert destination deleted"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or organization access unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected alert destination",
             "mediaTypes": [
               "application/json"
             ]
@@ -8481,6 +8586,1877 @@
           {
             "status": "200",
             "description": "Alert policy details",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or alert policy not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "update_alert_policy",
+      "operation": "updateAlertPolicy",
+      "successStatus": "200",
+      "effect": "changes alert routing and its destination bindings",
+      "acceptance": "exact existing policy, new parent on moves, and destination checks",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/alert-policies/{alert_policy_slug}",
+        "description": "Replaces mutable alert policy fields and destination bindings.",
+        "inputSchema": {
+          "$defs": {
+            "AlertPolicyLifecycleState": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationLifecycleState"
+                    }
+                  ],
+                  "description": "Optional lifecycle selector. Null or omitted matches any lifecycle state.",
+                  "examples": [
+                    "open"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicyNotificationType": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationType"
+                    }
+                  ],
+                  "description": "Optional notification type selector. Null or omitted matches any notification type.",
+                  "examples": [
+                    "pipeline.retry_exhausted"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicyOrganizationScopeWithEnvironment": {
+              "description": "Validation-only shape rejected because organization-scoped alert policies must not include environment_slug.",
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "organization"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "environment_slug"
+              ],
+              "type": "object"
+            },
+            "AlertPolicyOrganizationScopeWithProject": {
+              "description": "Validation-only shape rejected because organization-scoped alert policies must not include project_slug.",
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "organization"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "project_slug"
+              ],
+              "type": "object"
+            },
+            "AlertPolicyProjectEnvironmentScopeWithoutEnvironment": {
+              "description": "Validation-only shape rejected because project-environment alert policies require environment_slug.",
+              "not": {
+                "required": [
+                  "environment_slug"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "project_environment"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "type": "object"
+            },
+            "AlertPolicyProjectEnvironmentScopeWithoutProject": {
+              "description": "Validation-only shape rejected because project-environment alert policies require project_slug.",
+              "not": {
+                "required": [
+                  "project_slug"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "project_environment"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "type": "object"
+            },
+            "AlertPolicyProjectScopeWithEnvironment": {
+              "description": "Validation-only shape rejected because project-scoped alert policies must not include environment_slug.",
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "project"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "environment_slug"
+              ],
+              "type": "object"
+            },
+            "AlertPolicyProjectScopeWithoutProject": {
+              "description": "Validation-only shape rejected because project-scoped alert policies require project_slug.",
+              "not": {
+                "required": [
+                  "project_slug"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "project"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "type": "object"
+            },
+            "AlertPolicyScope": {
+              "description": "Scope where an alert policy selects notifications",
+              "enum": [
+                "unknown",
+                "organization",
+                "project",
+                "project_environment"
+              ],
+              "examples": [
+                "project_environment"
+              ],
+              "type": "string"
+            },
+            "AlertPolicySeverity": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationSeverity"
+                    }
+                  ],
+                  "description": "Optional severity selector. Null or omitted matches any severity.",
+                  "examples": [
+                    "critical"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceAction": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventAction"
+                    }
+                  ],
+                  "description": "Optional notification source action selector. Null or omitted matches any source action.",
+                  "examples": [
+                    "execute"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceKind": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventEntityType"
+                    }
+                  ],
+                  "description": "Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.",
+                  "examples": [
+                    "pipeline_run"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceRef": {
+              "anyOf": [
+                {
+                  "description": "Optional selector for the selected source entity/action. Null or omitted matches any source ref.",
+                  "examples": [
+                    "daily-ledger"
+                  ],
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NotificationLifecycleState": {
+              "description": "Notification lifecycle state",
+              "enum": [
+                "unknown",
+                "open",
+                "acknowledged",
+                "resolved"
+              ],
+              "examples": [
+                "open"
+              ],
+              "type": "string"
+            },
+            "NotificationSeverity": {
+              "description": "Operator-facing notification severity",
+              "enum": [
+                "unknown",
+                "info",
+                "warning",
+                "critical"
+              ],
+              "examples": [
+                "critical"
+              ],
+              "type": "string"
+            },
+            "NotificationType": {
+              "description": "Generic notification type",
+              "enum": [
+                "unknown",
+                "pipeline.run_failed",
+                "pipeline.retry_exhausted",
+                "pipeline.scheduled_run_delayed",
+                "pipeline.scheduled_run_missing",
+                "pipeline.freshness_sla_breached",
+                "pipeline.contract_failure",
+                "pipeline.run_succeeded",
+                "pipeline.scheduled_preflight_failed"
+              ],
+              "examples": [
+                "pipeline.retry_exhausted"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "UpdateAlertPolicy": {
+              "additionalProperties": false,
+              "description": "Full replacement of mutable alert policy fields and destination bindings.",
+              "not": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/AlertPolicyOrganizationScopeWithProject"
+                  },
+                  {
+                    "$ref": "#/$defs/AlertPolicyOrganizationScopeWithEnvironment"
+                  },
+                  {
+                    "$ref": "#/$defs/AlertPolicyProjectScopeWithoutProject"
+                  },
+                  {
+                    "$ref": "#/$defs/AlertPolicyProjectScopeWithEnvironment"
+                  },
+                  {
+                    "$ref": "#/$defs/AlertPolicyProjectEnvironmentScopeWithoutProject"
+                  },
+                  {
+                    "$ref": "#/$defs/AlertPolicyProjectEnvironmentScopeWithoutEnvironment"
+                  }
+                ]
+              },
+              "properties": {
+                "destination_slugs": {
+                  "items": {
+                    "$ref": "#/$defs/Slug"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "enabled": {
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "lifecycle_state": {
+                  "$ref": "#/$defs/AlertPolicyLifecycleState"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "notification_type": {
+                  "$ref": "#/$defs/AlertPolicyNotificationType"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "scope": {
+                  "$ref": "#/$defs/AlertPolicyScope"
+                },
+                "severity": {
+                  "$ref": "#/$defs/AlertPolicySeverity"
+                },
+                "source_action": {
+                  "$ref": "#/$defs/AlertPolicySourceAction"
+                },
+                "source_kind": {
+                  "$ref": "#/$defs/AlertPolicySourceKind"
+                },
+                "source_ref": {
+                  "$ref": "#/$defs/AlertPolicySourceRef"
+                }
+              },
+              "required": [
+                "name",
+                "scope",
+                "destination_slugs",
+                "enabled"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpdateAlertPolicy"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "alert_policy_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the alert policy"
+                }
+              },
+              "required": [
+                "alert_policy_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "AlertPolicyLifecycleState": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationLifecycleState"
+                    }
+                  ],
+                  "description": "Optional lifecycle selector. Null or omitted matches any lifecycle state.",
+                  "examples": [
+                    "open"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicyNotificationType": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationType"
+                    }
+                  ],
+                  "description": "Optional notification type selector. Null or omitted matches any notification type.",
+                  "examples": [
+                    "pipeline.retry_exhausted"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicyScope": {
+              "description": "Scope where an alert policy selects notifications",
+              "enum": [
+                "unknown",
+                "organization",
+                "project",
+                "project_environment"
+              ],
+              "examples": [
+                "project_environment"
+              ],
+              "type": "string"
+            },
+            "AlertPolicySeverity": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationSeverity"
+                    }
+                  ],
+                  "description": "Optional severity selector. Null or omitted matches any severity.",
+                  "examples": [
+                    "critical"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceAction": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventAction"
+                    }
+                  ],
+                  "description": "Optional notification source action selector. Null or omitted matches any source action.",
+                  "examples": [
+                    "execute"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceKind": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventEntityType"
+                    }
+                  ],
+                  "description": "Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.",
+                  "examples": [
+                    "pipeline_run"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceRef": {
+              "anyOf": [
+                {
+                  "description": "Optional selector for the selected source entity/action. Null or omitted matches any source ref.",
+                  "examples": [
+                    "daily-ledger"
+                  ],
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NotificationLifecycleState": {
+              "description": "Notification lifecycle state",
+              "enum": [
+                "unknown",
+                "open",
+                "acknowledged",
+                "resolved"
+              ],
+              "examples": [
+                "open"
+              ],
+              "type": "string"
+            },
+            "NotificationSeverity": {
+              "description": "Operator-facing notification severity",
+              "enum": [
+                "unknown",
+                "info",
+                "warning",
+                "critical"
+              ],
+              "examples": [
+                "critical"
+              ],
+              "type": "string"
+            },
+            "NotificationType": {
+              "description": "Generic notification type",
+              "enum": [
+                "unknown",
+                "pipeline.run_failed",
+                "pipeline.retry_exhausted",
+                "pipeline.scheduled_run_delayed",
+                "pipeline.scheduled_run_missing",
+                "pipeline.freshness_sla_breached",
+                "pipeline.contract_failure",
+                "pipeline.run_succeeded",
+                "pipeline.scheduled_preflight_failed"
+              ],
+              "examples": [
+                "pipeline.retry_exhausted"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Alert policy that selects notification records and binds delivery destinations.",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "destination_slugs": {
+              "description": "The remaining destinations. This list can be empty after a destination is deleted.",
+              "items": {
+                "$ref": "#/$defs/Slug"
+              },
+              "type": "array"
+            },
+            "enabled": {
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "environment_slug": {
+              "$ref": "#/$defs/NullableSlug"
+            },
+            "lifecycle_state": {
+              "$ref": "#/$defs/AlertPolicyLifecycleState"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "notification_type": {
+              "$ref": "#/$defs/AlertPolicyNotificationType"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/NullableSlug"
+            },
+            "scope": {
+              "$ref": "#/$defs/AlertPolicyScope"
+            },
+            "severity": {
+              "$ref": "#/$defs/AlertPolicySeverity"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "source_action": {
+              "$ref": "#/$defs/AlertPolicySourceAction"
+            },
+            "source_kind": {
+              "$ref": "#/$defs/AlertPolicySourceKind"
+            },
+            "source_ref": {
+              "$ref": "#/$defs/AlertPolicySourceRef"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "scope",
+            "project_slug",
+            "environment_slug",
+            "notification_type",
+            "severity",
+            "lifecycle_state",
+            "source_kind",
+            "source_action",
+            "source_ref",
+            "destination_slugs",
+            "enabled",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Alert policy updated",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid alert policy update",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or organization access unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Missing alert_policies:update on the selected policy and any new parent scope or alert_destinations:read on a destination",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, environment, destination, or alert policy not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "create_alert_policy",
+      "operation": "createAlertPolicy",
+      "successStatus": "201",
+      "effect": "sets up alert routing for an authorized scope",
+      "acceptance": "exact policy parent and destination bindings with audited actor",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/alert-policies",
+        "description": "Creates a policy that selects notification records and binds delivery destinations.",
+        "inputSchema": {
+          "$defs": {
+            "AlertPolicyLifecycleState": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationLifecycleState"
+                    }
+                  ],
+                  "description": "Optional lifecycle selector. Null or omitted matches any lifecycle state.",
+                  "examples": [
+                    "open"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicyNotificationType": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationType"
+                    }
+                  ],
+                  "description": "Optional notification type selector. Null or omitted matches any notification type.",
+                  "examples": [
+                    "pipeline.retry_exhausted"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicyOrganizationScopeWithEnvironment": {
+              "description": "Validation-only shape rejected because organization-scoped alert policies must not include environment_slug.",
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "organization"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "environment_slug"
+              ],
+              "type": "object"
+            },
+            "AlertPolicyOrganizationScopeWithProject": {
+              "description": "Validation-only shape rejected because organization-scoped alert policies must not include project_slug.",
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "organization"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "project_slug"
+              ],
+              "type": "object"
+            },
+            "AlertPolicyProjectEnvironmentScopeWithoutEnvironment": {
+              "description": "Validation-only shape rejected because project-environment alert policies require environment_slug.",
+              "not": {
+                "required": [
+                  "environment_slug"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "project_environment"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "type": "object"
+            },
+            "AlertPolicyProjectEnvironmentScopeWithoutProject": {
+              "description": "Validation-only shape rejected because project-environment alert policies require project_slug.",
+              "not": {
+                "required": [
+                  "project_slug"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "project_environment"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "type": "object"
+            },
+            "AlertPolicyProjectScopeWithEnvironment": {
+              "description": "Validation-only shape rejected because project-scoped alert policies must not include environment_slug.",
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "project"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "environment_slug"
+              ],
+              "type": "object"
+            },
+            "AlertPolicyProjectScopeWithoutProject": {
+              "description": "Validation-only shape rejected because project-scoped alert policies require project_slug.",
+              "not": {
+                "required": [
+                  "project_slug"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "scope": {
+                  "enum": [
+                    "project"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "type": "object"
+            },
+            "AlertPolicyScope": {
+              "description": "Scope where an alert policy selects notifications",
+              "enum": [
+                "unknown",
+                "organization",
+                "project",
+                "project_environment"
+              ],
+              "examples": [
+                "project_environment"
+              ],
+              "type": "string"
+            },
+            "AlertPolicySeverity": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationSeverity"
+                    }
+                  ],
+                  "description": "Optional severity selector. Null or omitted matches any severity.",
+                  "examples": [
+                    "critical"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceAction": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventAction"
+                    }
+                  ],
+                  "description": "Optional notification source action selector. Null or omitted matches any source action.",
+                  "examples": [
+                    "execute"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceKind": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventEntityType"
+                    }
+                  ],
+                  "description": "Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.",
+                  "examples": [
+                    "pipeline_run"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceRef": {
+              "anyOf": [
+                {
+                  "description": "Optional selector for the selected source entity/action. Null or omitted matches any source ref.",
+                  "examples": [
+                    "daily-ledger"
+                  ],
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NewAlertPolicy": {
+              "additionalProperties": false,
+              "description": "Request to create an alert policy and destination bindings.",
+              "not": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/AlertPolicyOrganizationScopeWithProject"
+                  },
+                  {
+                    "$ref": "#/$defs/AlertPolicyOrganizationScopeWithEnvironment"
+                  },
+                  {
+                    "$ref": "#/$defs/AlertPolicyProjectScopeWithoutProject"
+                  },
+                  {
+                    "$ref": "#/$defs/AlertPolicyProjectScopeWithEnvironment"
+                  },
+                  {
+                    "$ref": "#/$defs/AlertPolicyProjectEnvironmentScopeWithoutProject"
+                  },
+                  {
+                    "$ref": "#/$defs/AlertPolicyProjectEnvironmentScopeWithoutEnvironment"
+                  }
+                ]
+              },
+              "properties": {
+                "destination_slugs": {
+                  "items": {
+                    "$ref": "#/$defs/Slug"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "lifecycle_state": {
+                  "$ref": "#/$defs/AlertPolicyLifecycleState"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "notification_type": {
+                  "$ref": "#/$defs/AlertPolicyNotificationType"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "scope": {
+                  "$ref": "#/$defs/AlertPolicyScope"
+                },
+                "severity": {
+                  "$ref": "#/$defs/AlertPolicySeverity"
+                },
+                "slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Optional slug; auto-generated from name when omitted."
+                },
+                "source_action": {
+                  "$ref": "#/$defs/AlertPolicySourceAction"
+                },
+                "source_kind": {
+                  "$ref": "#/$defs/AlertPolicySourceKind"
+                },
+                "source_ref": {
+                  "$ref": "#/$defs/AlertPolicySourceRef"
+                }
+              },
+              "required": [
+                "name",
+                "scope",
+                "destination_slugs"
+              ],
+              "type": "object"
+            },
+            "NotificationLifecycleState": {
+              "description": "Notification lifecycle state",
+              "enum": [
+                "unknown",
+                "open",
+                "acknowledged",
+                "resolved"
+              ],
+              "examples": [
+                "open"
+              ],
+              "type": "string"
+            },
+            "NotificationSeverity": {
+              "description": "Operator-facing notification severity",
+              "enum": [
+                "unknown",
+                "info",
+                "warning",
+                "critical"
+              ],
+              "examples": [
+                "critical"
+              ],
+              "type": "string"
+            },
+            "NotificationType": {
+              "description": "Generic notification type",
+              "enum": [
+                "unknown",
+                "pipeline.run_failed",
+                "pipeline.retry_exhausted",
+                "pipeline.scheduled_run_delayed",
+                "pipeline.scheduled_run_missing",
+                "pipeline.freshness_sla_breached",
+                "pipeline.contract_failure",
+                "pipeline.run_succeeded",
+                "pipeline.scheduled_preflight_failed"
+              ],
+              "examples": [
+                "pipeline.retry_exhausted"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/NewAlertPolicy"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "AlertPolicyLifecycleState": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationLifecycleState"
+                    }
+                  ],
+                  "description": "Optional lifecycle selector. Null or omitted matches any lifecycle state.",
+                  "examples": [
+                    "open"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicyNotificationType": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationType"
+                    }
+                  ],
+                  "description": "Optional notification type selector. Null or omitted matches any notification type.",
+                  "examples": [
+                    "pipeline.retry_exhausted"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicyScope": {
+              "description": "Scope where an alert policy selects notifications",
+              "enum": [
+                "unknown",
+                "organization",
+                "project",
+                "project_environment"
+              ],
+              "examples": [
+                "project_environment"
+              ],
+              "type": "string"
+            },
+            "AlertPolicySeverity": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NotificationSeverity"
+                    }
+                  ],
+                  "description": "Optional severity selector. Null or omitted matches any severity.",
+                  "examples": [
+                    "critical"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceAction": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventAction"
+                    }
+                  ],
+                  "description": "Optional notification source action selector. Null or omitted matches any source action.",
+                  "examples": [
+                    "execute"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceKind": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/EventEntityType"
+                    }
+                  ],
+                  "description": "Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.",
+                  "examples": [
+                    "pipeline_run"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "AlertPolicySourceRef": {
+              "anyOf": [
+                {
+                  "description": "Optional selector for the selected source entity/action. Null or omitted matches any source ref.",
+                  "examples": [
+                    "daily-ledger"
+                  ],
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "EventAction": {
+              "enum": [
+                "unknown",
+                "create",
+                "update",
+                "delete",
+                "restore",
+                "purge",
+                "execute",
+                "refresh",
+                "test_connection",
+                "rotate",
+                "revoke",
+                "reconcile",
+                "deploy",
+                "publish",
+                "enable",
+                "disable",
+                "accept",
+                "decline",
+                "expire",
+                "auto_accept",
+                "acknowledge",
+                "resolve",
+                "read",
+                "validate"
+              ],
+              "examples": [
+                "update"
+              ],
+              "type": "string"
+            },
+            "EventEntityType": {
+              "enum": [
+                "unknown",
+                "organization",
+                "member",
+                "member_invitation",
+                "role",
+                "api_key",
+                "data_source",
+                "data_source_ref",
+                "data_source_binding",
+                "project",
+                "environment",
+                "project_environment",
+                "query",
+                "query_execution",
+                "pipeline",
+                "pipeline_deployment",
+                "pipeline_version",
+                "pipeline_run",
+                "pipeline_checkpoint",
+                "pipeline_trigger",
+                "notification"
+              ],
+              "examples": [
+                "pipeline"
+              ],
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NotificationLifecycleState": {
+              "description": "Notification lifecycle state",
+              "enum": [
+                "unknown",
+                "open",
+                "acknowledged",
+                "resolved"
+              ],
+              "examples": [
+                "open"
+              ],
+              "type": "string"
+            },
+            "NotificationSeverity": {
+              "description": "Operator-facing notification severity",
+              "enum": [
+                "unknown",
+                "info",
+                "warning",
+                "critical"
+              ],
+              "examples": [
+                "critical"
+              ],
+              "type": "string"
+            },
+            "NotificationType": {
+              "description": "Generic notification type",
+              "enum": [
+                "unknown",
+                "pipeline.run_failed",
+                "pipeline.retry_exhausted",
+                "pipeline.scheduled_run_delayed",
+                "pipeline.scheduled_run_missing",
+                "pipeline.freshness_sla_breached",
+                "pipeline.contract_failure",
+                "pipeline.run_succeeded",
+                "pipeline.scheduled_preflight_failed"
+              ],
+              "examples": [
+                "pipeline.retry_exhausted"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Alert policy that selects notification records and binds delivery destinations.",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "destination_slugs": {
+              "description": "The remaining destinations. This list can be empty after a destination is deleted.",
+              "items": {
+                "$ref": "#/$defs/Slug"
+              },
+              "type": "array"
+            },
+            "enabled": {
+              "examples": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "environment_slug": {
+              "$ref": "#/$defs/NullableSlug"
+            },
+            "lifecycle_state": {
+              "$ref": "#/$defs/AlertPolicyLifecycleState"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "notification_type": {
+              "$ref": "#/$defs/AlertPolicyNotificationType"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/NullableSlug"
+            },
+            "scope": {
+              "$ref": "#/$defs/AlertPolicyScope"
+            },
+            "severity": {
+              "$ref": "#/$defs/AlertPolicySeverity"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "source_action": {
+              "$ref": "#/$defs/AlertPolicySourceAction"
+            },
+            "source_kind": {
+              "$ref": "#/$defs/AlertPolicySourceKind"
+            },
+            "source_ref": {
+              "$ref": "#/$defs/AlertPolicySourceRef"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "scope",
+            "project_slug",
+            "environment_slug",
+            "notification_type",
+            "severity",
+            "lifecycle_state",
+            "source_kind",
+            "source_action",
+            "source_ref",
+            "destination_slugs",
+            "enabled",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "destination_slugs": [
+            "ops-email"
+          ],
+          "environment_slug": "production",
+          "lifecycle_state": "open",
+          "name": "Critical pipeline failures",
+          "notification_type": "pipeline.retry_exhausted",
+          "project_slug": "operations",
+          "scope": "project_environment",
+          "severity": "critical",
+          "slug": "pipeline-critical-email",
+          "source_kind": "pipeline_run",
+          "source_ref": "daily-ledger"
+        },
+        "responses": [
+          {
+            "status": "201",
+            "description": "Alert policy created",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid alert policy request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or organization access unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Missing alert_policies:create on the organization, project, or project environment or alert_destinations:read on a destination",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, project, environment, or destination not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Alert policy slug already exists in organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_alert_policy",
+      "operation": "deleteAlertPolicy",
+      "successStatus": "204",
+      "effect": "deletes an alert policy and its routing bindings",
+      "acceptance": "exact target, change consent and required security audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/alert-policies/{alert_policy_slug}",
+        "description": "Deletes an alert policy. Notification records selected by previous policy evaluations remain durable records.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "alert_policy_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the alert policy"
+                }
+              },
+              "required": [
+                "alert_policy_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Alert policy deleted"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or organization access unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the selected alert policy",
             "mediaTypes": [
               "application/json"
             ]
@@ -27009,7 +28985,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
-        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight for this form of activation. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.",
+        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -28442,7 +30418,7 @@
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}",
-        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight for this form of activation. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.",
+        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -43010,6 +44986,487 @@
       }
     },
     {
+      "name": "update_successful_run_recency",
+      "operation": "updateSuccessfulRunRecency",
+      "successStatus": "200",
+      "effect": "sets or disables recency for the selected deployed pipeline",
+      "acceptance": "exact deployed scope, expected revision, and REST parity",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/successful-run-recency",
+        "description": "Create, replace or disable an opt-in expectation for this exact deployed target. Use expected_revision zero to create; reload on conflict. No schedule is created.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "SuccessfulRunRecencyUpdate": {
+              "additionalProperties": false,
+              "description": "Whole-second window, optimistic concurrency revision and enabled state.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "expected_revision": {
+                  "format": "int64",
+                  "maximum": 9223372036854775806,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maximum_age_seconds": {
+                  "format": "int64",
+                  "maximum": 9223372036,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "expected_revision",
+                "maximum_age_seconds",
+                "enabled"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/SuccessfulRunRecencyUpdate"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "SuccessfulRunRecencyEpisode": {
+              "additionalProperties": false,
+              "description": "Immutable recorded episode. Resolution can retire an expectation without proving recovery; only qualifying_success identifies recovery.",
+              "properties": {
+                "breached_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "deadline_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "deployed_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "deployment_revision": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "enabled_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "expectation_revision": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "last_success_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_success_run_slug": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maximum_age_seconds": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "notification_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "recovery_run_slug": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "recovery_succeeded_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "resolution_digest": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "resolution_reason": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "resolved_at": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/Timestamp"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "version_spec_hash": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "notification_slug",
+                "expectation_revision",
+                "maximum_age_seconds",
+                "enabled_at",
+                "deployment_revision",
+                "version_spec_hash",
+                "resolution_digest",
+                "deployed_at",
+                "deadline_at",
+                "breached_at",
+                "last_success_run_slug",
+                "last_success_at",
+                "resolved_at",
+                "resolution_reason",
+                "recovery_run_slug",
+                "recovery_succeeded_at"
+              ],
+              "type": "object"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "State calculated at evaluated_at from retained exact-deployment success evidence; this read does not create notifications.",
+          "properties": {
+            "capability_enabled": {
+              "description": "Server support for successful-run recency, separate from the expectation's enabled state.",
+              "type": "boolean"
+            },
+            "configured": {
+              "type": "boolean"
+            },
+            "deadline_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deployed_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deployment_revision": {
+              "anyOf": [
+                {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "enabled_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "episodes": {
+              "items": {
+                "$ref": "#/$defs/SuccessfulRunRecencyEpisode"
+              },
+              "type": "array"
+            },
+            "evaluated_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "has_more_episodes": {
+              "type": "boolean"
+            },
+            "maximum_age_seconds": {
+              "anyOf": [
+                {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "outcome": {
+              "enum": [
+                "grace",
+                "healthy",
+                "breached",
+                "unavailable"
+              ],
+              "type": "string"
+            },
+            "resolution_digest": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "revision": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "succeeded_at": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "success_run_slug": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "unavailable_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "version_spec_hash": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "capability_enabled",
+            "configured",
+            "enabled",
+            "revision",
+            "maximum_age_seconds",
+            "enabled_at",
+            "deployment_revision",
+            "version_spec_hash",
+            "resolution_digest",
+            "deployed_at",
+            "success_run_slug",
+            "succeeded_at",
+            "deadline_at",
+            "evaluated_at",
+            "outcome",
+            "unavailable_reason",
+            "episodes",
+            "has_more_episodes"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Successful-run recency inspection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Target unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Expectation revision changed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "save_pipeline_draft",
       "operation": "savePipelineDraft",
       "successStatus": "200",
@@ -48790,6 +51247,90 @@
           {
             "status": "503",
             "description": "The installation cannot provide first-party connection test review",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "restore_data_source",
+      "operation": "restoreDataSource",
+      "successStatus": "204",
+      "effect": "restores a soft-deleted data source",
+      "acceptance": "exact archived source scope, admission, and audit actor parity",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/restore",
+        "description": "Restores a soft-deleted data source. Retained schema metadata, queries, and query executions become visible again through normal paths unless they have their own tombstone.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Data source restored successfully"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
             "mediaTypes": [
               "application/json"
             ]
@@ -59359,6 +61900,113 @@
           {
             "status": "404",
             "description": "Query not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "purge_query",
+      "operation": "purgeQuery",
+      "successStatus": "204",
+      "effect": "permanently deletes a soft-deleted query and its execution history",
+      "acceptance": "exact query purge scope, write consent, soft-deleted state and actor attribution",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/purge",
+        "description": "Permanently deletes a soft-deleted query and its execution history. Active queries must be soft-deleted before purge.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                },
+                "query_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the query"
+                }
+              },
+              "required": [
+                "ds_slug",
+                "query_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Query purged successfully"
+          },
+          {
+            "status": "400",
+            "description": "Bad request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or organization access unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Insufficient permission for the saved query",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Query not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Query must be soft-deleted before purge",
             "mediaTypes": [
               "application/json"
             ]

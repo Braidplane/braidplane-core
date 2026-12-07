@@ -47,7 +47,7 @@ connectDataSourceHTTPOAuth,workflow_stage,Provider authorization,product state c
 connectNotificationConnection,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 createAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-createAlertPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+createAlertPolicy,tool,,,,
 createDataSource,workflow_stage,Data source setup,creates a source from its configuration and credentials,prepare_data_source_setup opens the Core form,Verify organization create permission and deny direct delegated credential submission
 createDataSourceRef,tool,,,,
 createEnvironment,tool,,,,
@@ -59,7 +59,7 @@ createODCSRevision,tool,,,,
 createOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,tool,,,,
-createPipelineTrigger,partial_tool,,creates a schedule or disabled completion definition; an enabled schedule and its retries retain their originating authorization,,Schedule preflight needs exact standing worker binding. Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
+createPipelineTrigger,partial_tool,,creates a schedule or disabled completion definition; an enabled schedule and its preflight and retries retain their originating authorization,,Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
 createProject,tool,,,project admission and actor attribution,
 createProjectRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 createQuery,tool,,,,
@@ -70,8 +70,8 @@ createUser,workflow_stage,Core account setup,product state change,first-party si
 declineMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 declineMyMemberInvitation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deleteAPIKey,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-deleteAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-deleteAlertPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+deleteAlertDestination,tool,,,,
+deleteAlertPolicy,tool,,,,
 deleteDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deleteDataSourceBinding,tool,,,,
 deleteDataSourceRef,tool,,,,
@@ -223,7 +223,7 @@ prepareStoredDataSourceConnectionTest,tool,,,,
 previewODCSRevisionImpact,tool,,,,
 previewPipelineDeployment,tool,,,,
 publishPipelineDraft,tool,,,,
-purgeQuery,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+purgeQuery,tool,,,,
 receivePipelineWebhook,workflow_stage,Pipeline trigger delivery,product state change,signed provider ingress,Verify receiver proof and queued authority
 reconcilePipelines,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 recoverPipelineRun,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
@@ -239,7 +239,7 @@ resendMemberInvitation,credential_boundary,Invitation management,rotates the pen
 resendVerificationEmail,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 resetPassword,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 resolveNotification,tool,,,,
-restoreDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+restoreDataSource,tool,,,,
 restoreQuery,tool,,,,
 restoreRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 revalidatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
@@ -265,7 +265,7 @@ testDataSourceConnection,workflow_stage,Data source setup,tests draft connection
 testStoredDataSourceConnection,workflow_stage,Stored data source connection test,tests the saved connection and records its outcome,prepare_stored_data_source_connection_test opens Core review,Verify exact native authority and deny delegated provider contact
 updateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateAlertDestination,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-updateAlertPolicy,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+updateAlertPolicy,tool,,,,
 updateDataSource,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 updateDataSourceCredentials,workflow_stage,Data source credential replacement,stores replacement credentials for the selected source,Core credential form,Verify exact source update permission and deny direct delegated credential submission
 updateDataSourceRef,tool,,,,
@@ -276,11 +276,11 @@ updateOrganization,tool,,,,
 updateOrganizationRetentionPolicy,tool,,updates retained policy for scheduled maintenance,,
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds an enabled schedule or existing webhook revision and its retries to their originating authorization,,Schedule preflight needs exact standing worker binding. Completion activation needs future worker reauthorization.
+updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds enabled schedules with preflight and existing keyed webhooks to their originating authorization for later runs and retries,,Completion activation needs future worker reauthorization.
 updateProject,tool,,,exact project metadata update,
 updateQuery,tool,,,,
 updateRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
-updateSuccessfulRunRecency,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+updateSuccessfulRunRecency,tool,,,,
 updateUserPassword,credential_boundary,Account security,changes the password and invalidates prior sessions,authenticated Core session and current password,Verify a delegated credential cannot change the password
 upsertDataSourceBinding,tool,,,,
 upsertEnvironmentRuntimeVariable,tool,,,,

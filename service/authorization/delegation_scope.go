@@ -140,6 +140,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create projects and enable their default environment"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "restoreDataSource":
+			operation = "Restore an archived data source"
 		case "prepareStoredDataSourceConnectionTest":
 			operation = "Open browser review for testing an authorized saved connection"
 		case "introspectDataSourceSchema":
@@ -282,6 +284,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Pause new execution attempts for a deployed pipeline"
 		case "getSuccessfulRunRecency":
 			operation = "View successful run recency for a deployed pipeline"
+		case "updateSuccessfulRunRecency":
+			operation = "Set the successful-run recency expectation for a deployed pipeline"
 		case "getDataSourceProofConfiguration":
 			operation = "View Proof settings and assessment targets for a repository source"
 		case "listProofConfigurations":
@@ -348,6 +352,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Change saved query definitions"
 		case "deleteQuery":
 			operation = "Archive saved query definitions"
+		case "purgeQuery":
+			operation = "Permanently delete an archived query and its execution history"
 		case "restoreQuery":
 			operation = "Restore archived query definitions"
 		case "listNotifications":
@@ -362,6 +368,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List alert destinations and their routing settings"
 		case "getAlertDestination":
 			operation = "View routing settings for the selected alert destination"
+		case "deleteAlertDestination":
+			operation = "Delete an alert destination and remove its policy bindings"
 		case "testAlertDestination":
 			operation = "Send a test notification to the selected alert destination"
 		case "listNotificationConnections":
@@ -376,6 +384,12 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List organization alert policies"
 		case "getAlertPolicy":
 			operation = "View one alert policy and its routing rules"
+		case "createAlertPolicy":
+			operation = "Create an alert policy and bind its destinations"
+		case "updateAlertPolicy":
+			operation = "Change an alert policy and its destination bindings"
+		case "deleteAlertPolicy":
+			operation = "Delete an alert policy and remove its destination bindings"
 		case "listDataSourceRefs":
 			operation = "List project pipeline data source references"
 		case "getDataSourceRef":

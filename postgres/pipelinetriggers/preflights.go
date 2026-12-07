@@ -58,12 +58,13 @@ func (r *repository) LoadPendingSchedulePreflight(ctx context.Context, tx postgr
 		return nil, xerror.Unexpected().With(err)
 	}
 	pending := &PendingSchedulePreflight{
-		PipelineSlug:      slug.FromString(row.PipelineSlug),
-		StandingDelegated: row.StandingDelegated,
-		WorkerBound:       !row.WorkerBound.Valid || row.WorkerBound.Bool,
-		OwnedWorker:       row.OwnedWorker,
-		VersionPolicy:     model.PipelineTriggerVersionPolicy{Mode: mode, PinnedVersionHash: optionalTextString(row.PinnedVersionHash)},
-		VersionHash:       optionalTextString(row.PipelineVersionHash), ResolutionDigest: optionalTextString(row.ResolutionDigest),
+		PipelineSlug:                   slug.FromString(row.PipelineSlug),
+		StandingDelegated:              !row.StandingDelegated.Valid || row.StandingDelegated.Bool,
+		StandingPinnedResolutionDigest: optionalTextString(row.StandingPinnedResolutionDigest),
+		WorkerBound:                    !row.WorkerBound.Valid || row.WorkerBound.Bool,
+		OwnedWorker:                    row.OwnedWorker,
+		VersionPolicy:                  model.PipelineTriggerVersionPolicy{Mode: mode, PinnedVersionHash: optionalTextString(row.PinnedVersionHash)},
+		VersionHash:                    optionalTextString(row.PipelineVersionHash), ResolutionDigest: optionalTextString(row.ResolutionDigest),
 	}
 	if len(row.SchemaRefreshes) > 0 {
 		if err := json.Unmarshal(row.SchemaRefreshes, &pending.SchemaRefreshes); err != nil {

@@ -117,9 +117,13 @@ tab or use `pipeline trigger fire list` to see upcoming preflights and
 diagnostics for previous fires. The result includes the version checked.
 For `latest_deployed`, the check uses the version deployed when preflight
 starts, and the run uses the deployment current when execution starts. Preflight
-never executes the pipeline or blocks its scheduled run.
+never executes the pipeline or blocks its scheduled run. Delegated preflight
+uses the originating user grant or machine registration. Schema refreshes
+require consent and current permission for each selected source. Delegated
+preflight failures appear in schedule history.
 
-To send failed preflights to email or Slack, create an alert policy, select
+For schedules created with native authority, to send failed preflights to email
+or Slack, create an alert policy, select
 **Scheduled preflight failed**, and attach the destination. The policy must
 explicitly select this notification type. Each failed occurrence can produce
 one warning, including when a schema refresh fails or the check times out.

@@ -12,7 +12,10 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 )
 
-var ErrExpectationNotFound = xerror.NotFound(xerror.Pipeline).Detail("run recency expectation not found")
+var (
+	ErrExpectationNotFound = xerror.NotFound(xerror.Pipeline).Detail("run recency expectation not found")
+	ErrRevisionConflict    = xerror.New(xerror.KindAlreadyExists, "RUN_RECENCY_EXPECTATION_CONFLICT", "recency expectation revision changed; reload before updating")
+)
 
 type Repository struct{}
 
@@ -97,6 +100,9 @@ func (*Repository) CreateExpectation(ctx context.Context, tx postgres.DBTX, e Ex
 	r, err := dbgen.New(tx).CreateRunRecencyExpectation(ctx, dbgen.CreateRunRecencyExpectationParams{OrgSlug: e.Org, ProjectSlug: e.Project, EnvironmentSlug: e.Environment, PipelineSlug: e.Pipeline.String(), Revision: e.Revision, MaximumAgeSeconds: int64(e.MaximumAge / time.Second), Enabled: e.Enabled, EnabledAt: postgres.ToTimestamptz(e.EnabledAt)})
 	if xerror.Is(err, pgx.ErrNoRows) {
 		return nil, xerror.NotFound(xerror.Pipeline).With(err).Detail("deployed pipeline not found in recency scope")
+	}
+	if postgres.IsUniqueViolation(err, "pipeline_run_recency_expectat_project_environment_id_pipeli_key") {
+		return nil, ErrRevisionConflict.With(err)
 	}
 	if err != nil {
 		return nil, xerror.Wrapf("create recency expectation: %w", xerror.Unexpected().With(err))
