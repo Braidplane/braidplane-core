@@ -273,6 +273,7 @@ WHERE credential_hash = ANY($1)`, []string{
 		EventProducer:        sourceUpdateAudit,
 		SchemaImportProducer: schemaJobs,
 		GitHubApps:           githubApps,
+		SnowflakeWIFIssuer:   "https://snowflake-issuer.example.test",
 		ConnectorFactory: func(ctx context.Context, dsType model.DataSourceType, config, credential []byte) (connector.Connector, error) {
 			if dsType == model.DataSourceTypePostgres && strings.Contains(string(config), "queued-schema.example.test") {
 				synthetic := testutil.NewFakeSQLConnector()
@@ -366,7 +367,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, apiKeyService, nil, sourceStack.Credentials, dataSources,
 		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofReceiptService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
-		"https://api.example.test", "", false, false, nil)
+		"https://api.example.test", "", false, false, nil).WithSnowflakeWorkloadIdentity(true)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
@@ -747,6 +748,11 @@ VALUES (10,19,NULL,6202,'organization','organizations',10),(10,NULL,15,6202,'org
 			}
 			return modern(token, name, args, status)
 		})
+	})
+	t.Run("Snowflake onboarding reads the selected saved identity without provider contact", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkSnowflakeOnboarding(t, db, server, dataSources, readOnly, machineToken, nativeKey, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("organization event history requires organization authority and returns bounded fields", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken

@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	repowif "github.com/Braidplane/braidplane-core/postgres/snowflakewif"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/snowflakewifsvc"
 )
 
@@ -96,10 +97,14 @@ type SnowflakeOnboarding struct {
 }
 
 func (s *service) GetSnowflakeOnboarding(ctx context.Context, org, dsSlug slug.Slug) (*SnowflakeOnboarding, error) {
-	ds, credentials, err := s.snapshotDataSourceAndCredentials(ctx, org, dsSlug)
+	if s.snowflakeWIFIssuer == "" {
+		return nil, ErrDataSourceNotFound.Detail("Customer Snowflake workload identity onboarding is not available for this connection.")
+	}
+	ds, credentials, err := s.snapshotDataSourceAndCredentials(ctx, org, dsSlug, snapshotSnowflakeOnboarding)
 	if err != nil {
 		return nil, err
 	}
+	defer clear(credentials)
 	account, enabled, err := s.snowflakeWIFSettings(ds, credentials)
 	if err != nil {
 		return nil, err
@@ -140,7 +145,10 @@ func (s *service) GetSnowflakeOnboarding(ctx context.Context, org, dsSlug slug.S
 	if active {
 		diagnostic = "Identity and Snowflake verification passed."
 	} else if state == "ready" && ds.TestError != nil {
-		diagnostic = *ds.TestError
+		diagnostic = "Snowflake connection verification failed. Review the saved connection and verify again."
+		if authorization.DelegatedSource(ctx) == "" {
+			diagnostic = *ds.TestError
+		}
 	}
 	return &SnowflakeOnboarding{IdentityState: state, Active: active, Issuer: identity.Issuer, Subject: identity.Subject.String(), Audience: identity.Audience, SQL: script, Diagnostic: diagnostic}, nil
 }

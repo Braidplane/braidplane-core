@@ -10,6 +10,19 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
+func (s *server) prepareMCPGetSnowflakeOnboarding(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceDataSources, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.getSnowflakeOnboarding(ctx, org, target.Slug)
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPStoredDataSourceConnectionTest(raw json.RawMessage) (MCPInvocation, error) {
 	target, err := mcpDataSourceTarget(raw)
 	if err != nil {

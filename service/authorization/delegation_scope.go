@@ -62,6 +62,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 		OperationGetEffectivePermissions,
 		"listAPIKeys", "getAPIKey",
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
+		"getSnowflakeOnboarding",
 		"getCachedDataSourceSchemaPage",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
 		"getOrganizationGitHubAppConnection", "getOrganizationGitLabConnection",
@@ -150,6 +151,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View metadata for an organization API key"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "getSnowflakeOnboarding":
+			operation = "View a saved Snowflake identity and its setup instructions"
 		case "updateDataSource":
 			operation = "Rename data sources or make eligible sources read-only"
 		case "deleteDataSource":

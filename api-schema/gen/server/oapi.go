@@ -47879,11 +47879,38 @@ func (response GetSnowflakeOnboarding400JSONResponse) VisitGetSnowflakeOnboardin
 	return ctx.JSON(&response)
 }
 
+type GetSnowflakeOnboarding401JSONResponse ErrorResponse
+
+func (response GetSnowflakeOnboarding401JSONResponse) VisitGetSnowflakeOnboardingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type GetSnowflakeOnboarding403JSONResponse ErrorResponse
+
+func (response GetSnowflakeOnboarding403JSONResponse) VisitGetSnowflakeOnboardingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type GetSnowflakeOnboarding404JSONResponse ErrorResponse
 
 func (response GetSnowflakeOnboarding404JSONResponse) VisitGetSnowflakeOnboardingResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type GetSnowflakeOnboarding409JSONResponse ErrorResponse
+
+func (response GetSnowflakeOnboarding409JSONResponse) VisitGetSnowflakeOnboardingResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
 
 	return ctx.JSON(&response)
 }
