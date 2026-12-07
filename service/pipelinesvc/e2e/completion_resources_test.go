@@ -552,10 +552,10 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 				assertStandingCompletionConnectorClaim(ctx, t, pool, org, env, jobID, fixture.scope, fixture.client != nil)
 				if fixture.client != nil {
 					for _, action := range []string{"create", "update"} {
+						liveDenied := closeRoot("standing-environment-" + action + "-live-denial")
 						exec(t, `DELETE FROM role_permissions rp USING roles r,organizations o,permissions p
 							WHERE rp.role_id=r.id AND r.organization_id=o.id AND rp.permission_id=p.id
 							AND o.slug=$1 AND r.slug='standing-completion-machine' AND (p.resource,p.action)=('pipeline_triggers',$2)`, org, action)
-						liveDenied := closeRoot("standing-environment-" + action + "-live-denial")
 						_, err := svc.CheckCompletionSnapshot(ctx, org, project, environment, liveDenied)
 						require.ErrorContains(t, err, "authority_revoked", "live authority needs both environment permissions")
 						atClosure := closeRoot("standing-environment-" + action + "-missing-at-closure")
@@ -566,10 +566,10 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 						require.ErrorContains(t, err, "authority_revoked", "restoring environment permission must not create authority at closure")
 						require.Equal(t, "refused", denied.State)
 					}
+					unreadable := closeRoot("standing-pipeline-read-lost")
 					exec(t, `DELETE FROM role_permissions rp USING roles r,organizations o,permissions p
 						WHERE rp.role_id=r.id AND r.organization_id=o.id AND rp.permission_id=p.id
 						AND o.slug=$1 AND r.slug='standing-completion-machine' AND (p.resource,p.action)=('pipelines','read')`, org)
-					unreadable := closeRoot("standing-pipeline-read-lost")
 					denied, err := svc.CheckCompletionSnapshot(ctx, org, project, environment, unreadable)
 					require.ErrorContains(t, err, "authority_revoked")
 					require.Equal(t, "refused", denied.State)
