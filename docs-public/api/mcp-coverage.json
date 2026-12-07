@@ -4451,15 +4451,17 @@
     },
     {
       "id": "listInventoryOrganizations",
-      "status": "pending_policy",
-      "effects": "read",
-      "acceptance": "Define and verify separate instance authority",
+      "status": "tool",
+      "effects": "reads the instance organization inventory",
+      "acceptance": "separate browser-approved read grant and live super-admin role",
+      "tool": "list_instance_organizations",
       "policy": {
         "method": "GET",
         "path": "/admin/inventory/organizations",
         "scope": "global",
         "principals": [
-          "PAT"
+          "PAT",
+          "delegated instance operator"
         ],
         "permissions": [
           "instance_inventory:read"
@@ -4467,7 +4469,7 @@
         "selectors": [
           "instance_inventory:read=none"
         ],
-        "conditions": "current super_admin"
+        "conditions": "current super_admin and explicit read-only consent"
       }
     },
     {
@@ -90424,6 +90426,104 @@
           {
             "status": "409",
             "description": "Organization slug conflict",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_instance_organizations",
+      "operation": "listInventoryOrganizations",
+      "successStatus": "200",
+      "effect": "reads the instance organization inventory",
+      "acceptance": "separate browser-approved read grant and live super-admin role",
+      "contract": {
+        "method": "GET",
+        "path": "/admin/inventory/organizations",
+        "description": "List organizations across the installation. Requires current super-admin authority and separate browser approval for read-only instance inventory.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "maxLength": 302,
+                      "type": "string"
+                    }
+                  ],
+                  "description": "The next_cursor from the previous page of the same inventory query."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "InventoryOrganization": {
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "created_at"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/InventoryOrganization"
+              },
+              "type": "array"
+            },
+            "next_cursor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Instance organization page",
             "mediaTypes": [
               "application/json"
             ]

@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"html"
 	"io"
@@ -68,7 +69,7 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 	app.Post("/synthetic-select-second", func(c fiber.Ctx) error { return reqctx.SetActiveOrganizationSlug(c, store, "second") })
 	app.Post("/synthetic-select-stale", func(c fiber.Ctx) error { return reqctx.SetActiveOrganizationSlug(c, store, "stale") })
 	authorize, err := transport.NewMCPOAuthConsentHandler(service, store, func(c fiber.Ctx, prompt model.MCPConsentPrompt, action, csrf string) error {
-		return views.MCPConsentPage(prompt, action, csrf, "", "").Render(c.Context(), c.Response().BodyWriter())
+		return views.MCPConsentPage(prompt, action, csrf, "", "", "").Render(c.Context(), c.Response().BodyWriter())
 	}, func(c fiber.Ctx, callback string) error {
 		return views.MCPConsentContinuation(callback).Render(c.Context(), c.Response().BodyWriter())
 	})
@@ -286,6 +287,60 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 		disconnect.Set(httpsecurity.MCPAccountOnlyQuery, "1")
 		removed := browser(t, http.MethodPost, "/oauth/grants", cookie, disconnect, http.StatusSeeOther)
 		require.Equal(t, "/oauth/grants?account_only=1", removed.header.Get("Location"))
+		_, _, err = service.AuthenticateResourceRequest(t.Context(), token.AccessToken, resource)
+		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidAccessToken)
+	})
+
+	t.Run("instance inventory browser approval and disconnect keep exact scope", func(t *testing.T) {
+		const scope = httpsecurity.MCPInstanceInventoryQuery
+		cookie := login(t)
+		path := promptPath + "&" + scope + "=1"
+		browser(t, http.MethodGet, path, cookie, nil, http.StatusBadRequest)
+		_, err := db.Exec(t.Context(), "UPDATE users SET role='super_admin' WHERE slug='member'")
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), "UPDATE users SET role='user' WHERE slug='member'")
+			require.NoError(t, err)
+		})
+		browser(t, http.MethodGet, path+"&account_only=1", cookie, nil, http.StatusBadRequest)
+		prompt := browser(t, http.MethodGet, path, cookie, nil, http.StatusOK)
+		require.Contains(t, prompt.body, `name="instance_inventory" value="1"`)
+		require.Contains(t, prompt.body, "Instance inventory across all organizations")
+		require.NotContains(t, prompt.body, "Read and make changes")
+		form := url.Values{"decision": {"approve"}, "access": {"read_only"}}
+		for _, name := range []string{httpsecurity.CSRFFormField, "consent_id"} {
+			match := regexp.MustCompile(`name="` + name + `" value="([A-Za-z0-9_-]+)"`).FindStringSubmatch(prompt.body)
+			require.Len(t, match, 2)
+			form.Set(name, match[1])
+		}
+		form.Set(httpsecurity.MCPAccountOnlyQuery, "1")
+		browser(t, http.MethodPost, authorizePath, cookie, form, http.StatusBadRequest)
+		form.Del(httpsecurity.MCPAccountOnlyQuery)
+		form.Set(scope, "1")
+		code := callback(t, browser(t, http.MethodPost, authorizePath, cookie, form, http.StatusOK)).Get("code")
+		require.NotEmpty(t, code)
+		token := post(t, tokenPath, url.Values{
+			"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {code},
+			"redirect_uri": {redirect}, "code_verifier": {verifier}, resourceForm: {resource},
+		}, nil, http.StatusOK)
+		ctx, principal, err := service.AuthenticateResourceRequest(t.Context(), token.AccessToken, resource)
+		require.NoError(t, err)
+		require.Equal(t, authorization.SourceDelegatedInstance, principal.Source())
+		require.True(t, authorization.DelegatedOperationInScope(ctx, "listInventoryOrganizations"))
+		require.False(t, authorization.DelegatedOperationInScope(ctx, "listOrganizations"))
+		grants := browser(t, http.MethodGet, "/oauth/grants?"+scope+"=1", cookie, nil, http.StatusOK)
+		var view model.MCPUserGrantsView
+		require.NoError(t, json.Unmarshal([]byte(grants.body), &view))
+		require.True(t, view.InstanceInventory)
+		require.Equal(t, []string{clientID}, view.ClientIDs)
+		disconnect := url.Values{httpsecurity.CSRFFormField: {view.CSRF}, "client_id": {clientID}, "organization": {""}}
+		disconnect.Set(httpsecurity.MCPAccountOnlyQuery, "1")
+		browser(t, http.MethodPost, "/oauth/grants", cookie, disconnect, http.StatusSeeOther)
+		_, _, err = service.AuthenticateResourceRequest(t.Context(), token.AccessToken, resource)
+		require.NoError(t, err)
+		disconnect.Del(httpsecurity.MCPAccountOnlyQuery)
+		disconnect.Set(scope, "1")
+		browser(t, http.MethodPost, "/oauth/grants", cookie, disconnect, http.StatusSeeOther)
 		_, _, err = service.AuthenticateResourceRequest(t.Context(), token.AccessToken, resource)
 		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidAccessToken)
 	})

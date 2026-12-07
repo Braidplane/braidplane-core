@@ -20,10 +20,11 @@ func CreatePendingConsent(ctx context.Context, tx postgres.DBTX, pending Pending
 	}))
 }
 
-func ConsumePendingConsent(ctx context.Context, tx postgres.DBTX, issuance Issuance, nonceHash, sessionHash string, user, org slug.Slug, authVersion int64) (PendingConsent, error) {
+func ConsumePendingConsent(ctx context.Context, tx postgres.DBTX, issuance Issuance, nonceHash, sessionHash string, user slug.Slug, scope UserGrantScope, authVersion int64) (PendingConsent, error) {
 	row, err := dbgen.New(tx).ConsumeMCPOAuthPendingConsent(ctx, dbgen.ConsumeMCPOAuthPendingConsentParams{
 		NonceHash: nonceHash, SessionHash: sessionHash, Issuer: issuance.Issuer, Audience: issuance.Audience,
-		UserSlug: user.String(), OrganizationSlug: org.String(), AuthenticationVersion: authVersion,
+		UserSlug: user.String(), OrganizationSlug: scope.Organization.String(), AuthenticationVersion: authVersion,
+		InstanceInventory: scope.InstanceInventory,
 	})
 	return PendingConsent{GrantID: row.GrantID, RedirectURI: row.RedirectUri, Challenge: row.Challenge, ClientState: row.ClientState}, mapError(err)
 }

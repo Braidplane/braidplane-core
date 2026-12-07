@@ -192,7 +192,8 @@ func compileMCPCatalog(definitions []MCPToolRegistration) ([]mcpCatalogEntry, er
 		}
 		if authorization.DelegationScopeKey(authorization.SourceDelegatedUser, def.PolicyOperation) == "" &&
 			authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, def.PolicyOperation) == "" &&
-			authorization.DelegationScopeKey(authorization.SourceDelegatedAccount, def.PolicyOperation) == "" {
+			authorization.DelegationScopeKey(authorization.SourceDelegatedAccount, def.PolicyOperation) == "" &&
+			authorization.DelegationScopeKey(authorization.SourceDelegatedInstance, def.PolicyOperation) == "" {
 			return nil, xerror.Unexpected().Detailf("MCP tool %q has no delegated policy mapping", def.Name)
 		}
 		names[def.Name] = true
@@ -347,6 +348,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	}
 	if policyInput.Source == authorization.SourceDelegatedAccount {
 		policyInput.OrgSlug, policyInput.ResourceOwnerSlug = nil, &principal.User
+	} else if policyInput.Source == authorization.SourceDelegatedInstance {
+		policyInput.OrgSlug = nil
 	}
 	writeAdmission := !invocation.inspectOwnPermissions && (invocation.CheckWriteAdmission ||
 		invocation.Action != model.Read && !invocation.skipWriteAdmission)

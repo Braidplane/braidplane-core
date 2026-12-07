@@ -71,6 +71,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/githubappsvc"
+	"github.com/Braidplane/braidplane-core/service/inventorysvc"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/memberssvc"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
@@ -393,7 +394,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	server := transport.NewServer(usersService, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, apiKeyService, personalTokens, sourceStack.Credentials, dataSources,
 		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofReceiptService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
-		"https://api.example.test", "", false, false, nil).WithSnowflakeWorkloadIdentity(true)
+		"https://api.example.test", "", false, false, nil).WithSnowflakeWorkloadIdentity(true).WithInventoryService(inventorysvc.New(txm))
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
@@ -456,6 +457,92 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 		}
 		return string(data)
 	}
+	t.Run("instance organization inventory uses explicit read-only consent and live role", func(t *testing.T) {
+		ctx := t.Context()
+		browser := mcpauthsvc.BrowserIdentity{User: "member", InstanceInventory: true, SessionID: "synthetic-session", AuthenticationVersion: 1}
+		allowed, err := tokens.CanSelectInstanceInventory(ctx, browser)
+		require.NoError(t, err)
+		require.True(t, allowed)
+		authorizationRequest := mcpauthsvc.AuthorizationRequest{
+			ClientID: clientID, RedirectURI: redirect, Resource: resource, ResponseType: "code",
+			Challenge: oauthflow.S256Challenge(verifier), ChallengeMethod: oauthflow.PKCES256,
+		}
+		prompt, err := tokens.BeginUserConsent(ctx, authorizationRequest, "", browser)
+		require.NoError(t, err)
+		require.True(t, prompt.InstanceInventory)
+		require.Equal(t, []string{"List organizations across the installation"}, prompt.ReadOperations)
+		require.Empty(t, prompt.ChangeOperations)
+		_, err = tokens.CompleteUserConsent(ctx, prompt.ID, browser, mcpauthsvc.ConsentReadWrite)
+		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidGrant)
+		account := browser
+		account.InstanceInventory = false
+		_, err = tokens.CompleteUserConsent(ctx, prompt.ID, account, mcpauthsvc.ConsentReadOnly)
+		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidGrant)
+		callback, err := tokens.CompleteUserConsent(ctx, prompt.ID, browser, mcpauthsvc.ConsentReadOnly)
+		require.NoError(t, err)
+		uri, err := url.Parse(callback)
+		require.NoError(t, err)
+		pair, err := tokens.RedeemUserCode(ctx, mcpauthsvc.CodeRedemption{
+			Code: uri.Query().Get("code"), ClientID: clientID, RedirectURI: redirect, Resource: resource, Verifier: verifier,
+		})
+		require.NoError(t, err)
+		_, _, err = tokens.AuthenticateDelegatedRequest(ctx, pair.AccessToken, resource, "first")
+		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidAccessToken)
+		_, err = tokens.AuthenticateUserAccessToken(ctx, pair.AccessToken, resource, "")
+		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidAccessToken)
+
+		const tool = "list_instance_organizations"
+		ordinaryAccount := issueUserToken(t, "", mcpauthsvc.ConsentReadOnly).AccessToken
+		for _, version := range []string{"2026-07-28", "2025-11-25"} {
+			app := newMCPDiscoveryApp(t, server, tokens)
+			list := func(token string) []string {
+				session := openMCPDiscoverySession(t, app, version, token)
+				var names []string
+				for entry, err := range session.Tools(t.Context(), nil) {
+					require.NoError(t, err)
+					names = append(names, entry.Name)
+				}
+				return names
+			}
+			call := newMCPFixtureCallForVersion(t, server, tokens, version)
+			require.Equal(t, []string{tool}, list(pair.AccessToken))
+			for _, other := range []string{ordinaryAccount, userToken, machineToken} {
+				require.NotContains(t, list(other), tool)
+				requireMCPErrorCode(t, call(other, tool, `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+			}
+			const route = "/admin/inventory/organizations"
+			body := mcpStructuredResult(t, call(pair.AccessToken, tool, `{"query":{"limit":1}}`, http.StatusOK))
+			require.JSONEq(t, request(t, http.MethodGet, route+"?limit=1", nativeProofPreviewToken, "", http.StatusOK), body)
+			require.Contains(t, body, `"next_cursor":"first"`)
+			body = mcpStructuredResult(t, call(pair.AccessToken, tool, `{"query":{"limit":1,"cursor":"first"}}`, http.StatusOK))
+			require.JSONEq(t, request(t, http.MethodGet, route+"?limit=1&cursor=first", nativeProofPreviewToken, "", http.StatusOK), body)
+			require.Contains(t, body, `"slug":"second"`)
+			requireMCPErrorCode(t, call(pair.AccessToken, tool, `{"query":{"limit":101}}`, http.StatusOK), "VALIDATION_FAILED")
+			for _, barred := range []string{"list_my_organizations", "list_projects"} {
+				requireMCPErrorCode(t, call(pair.AccessToken, barred, `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+			}
+		}
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), "UPDATE users SET role='super_admin' WHERE slug='member'")
+			require.NoError(t, err)
+		})
+		_, err = db.Exec(ctx, "UPDATE users SET role='user' WHERE slug='member'")
+		require.NoError(t, err)
+		allowed, err = tokens.CanSelectInstanceInventory(ctx, browser)
+		require.NoError(t, err)
+		require.False(t, allowed)
+		_, err = tokens.BeginUserConsent(ctx, authorizationRequest, "", browser)
+		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidGrant)
+		_, _, err = tokens.AuthenticateResourceRequest(ctx, pair.AccessToken, resource)
+		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidAccessToken)
+		_, _, err = tokens.AuthenticateResourceRequest(ctx, ordinaryAccount, resource)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, "UPDATE users SET role='super_admin' WHERE slug='member'")
+		require.NoError(t, err)
+		_, err = tokens.RotateUserRefreshToken(ctx, pair.RefreshToken, clientID, resource)
+		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidGrant)
+	})
+
 	t.Run("project deletion uses exact authority and leaves remote cleanup to native REST", func(t *testing.T) {
 		_, err := db.Exec(t.Context(), `
 INSERT INTO projects (id,organization_id,name,slug)

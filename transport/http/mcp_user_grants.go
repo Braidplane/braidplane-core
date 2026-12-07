@@ -36,13 +36,13 @@ func RegisterMCPUserGrantRoutes(app *fiber.App, tokens *mcpauthsvc.TokenService,
 		}
 		destination := path
 		browser := mcpBrowserIdentity(c, store)
-		if query.Has(httpsecurity.MCPAccountOnlyQuery) {
-			if query.Get(httpsecurity.MCPAccountOnlyQuery) != "1" {
-				return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
-			}
-			browser.Organization = ""
-			query.Del(httpsecurity.MCPAccountOnlyQuery)
-			destination += "?" + url.Values{httpsecurity.MCPAccountOnlyQuery: {"1"}}.Encode()
+		scope, validScope := applyMCPBrowserScope(query, &browser)
+		if !validScope {
+			return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
+		}
+		if scope != "" {
+			query.Del(scope)
+			destination += "?" + url.Values{scope: {"1"}}.Encode()
 		}
 		if len(query) != 0 && (len(query) != 1 || !query.Has("after")) {
 			return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
@@ -61,8 +61,13 @@ func RegisterMCPUserGrantRoutes(app *fiber.App, tokens *mcpauthsvc.TokenService,
 		if err != nil {
 			return mapServiceError(err)
 		}
+		canSelectInventory, err := tokens.CanSelectInstanceInventory(c.Context(), browser)
+		if err != nil {
+			return mapServiceError(err)
+		}
 		return c.JSON(model.MCPUserGrantsView{
 			Organization: browser.Organization, ClientIDs: ids, NextCursor: next, CSRF: csrf,
+			InstanceInventory: browser.InstanceInventory, CanSelectInstanceInventory: canSelectInventory,
 		}, model.MCPUserGrantsViewMediaType)
 	})
 	app.Post(path, func(c fiber.Ctx) error {
@@ -73,13 +78,13 @@ func RegisterMCPUserGrantRoutes(app *fiber.App, tokens *mcpauthsvc.TokenService,
 		}
 		form, ok := mcpOAuthForm(c)
 		destination := path
-		if form.Has(httpsecurity.MCPAccountOnlyQuery) {
-			if form.Get(httpsecurity.MCPAccountOnlyQuery) != "1" {
-				return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
-			}
-			browser.Organization = ""
-			form.Del(httpsecurity.MCPAccountOnlyQuery)
-			destination += "?" + url.Values{httpsecurity.MCPAccountOnlyQuery: {"1"}}.Encode()
+		scope, validScope := applyMCPBrowserScope(form, &browser)
+		if !validScope {
+			return mcpOAuthError(c, fiber.StatusBadRequest, mcpOAuthInvalidRequest)
+		}
+		if scope != "" {
+			form.Del(scope)
+			destination += "?" + url.Values{scope: {"1"}}.Encode()
 		}
 		if !ok || len(form) != 3 || !form.Has("organization") || !form.Has(httpsecurity.CSRFFormField) ||
 			form.Get("client_id") == "" || c.Get(httpsecurity.CSRFHeader) != "" {

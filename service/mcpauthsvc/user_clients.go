@@ -20,7 +20,7 @@ func (s *TokenService) ListUserClients(ctx context.Context, browser BrowserIdent
 	var clientIDs []string
 	err := s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
 		var err error
-		clientIDs, err = mcpauth.ListUserClients(ctx, db, s.issuance(""), browser.User, browser.Organization,
+		clientIDs, err = mcpauth.ListUserClients(ctx, db, s.issuance(""), browser.User, browser.grantScope(),
 			browser.AuthenticationVersion, after, userClientPageSize+1)
 		return err
 	})
@@ -46,7 +46,7 @@ func (s *TokenService) DisconnectUserClient(ctx context.Context, browser Browser
 		if err != nil {
 			return err
 		}
-		return mcpauth.DisconnectUserClient(ctx, tx, s.issuance(clientID), browser.User, browser.Organization)
+		return mcpauth.DisconnectUserClient(ctx, tx, s.issuance(clientID), browser.User, browser.grantScope())
 	})
 }
 

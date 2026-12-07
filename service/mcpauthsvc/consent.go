@@ -31,10 +31,26 @@ type BrowserIdentity struct {
 	SessionID             string
 	AuthenticationVersion int64
 	AuthenticatedAt       time.Time
+	InstanceInventory     bool
+}
+
+func (identity BrowserIdentity) grantScope() mcpauth.UserGrantScope {
+	return mcpauth.UserGrantScope{Organization: identity.Organization, InstanceInventory: identity.InstanceInventory}
+}
+
+func (identity BrowserIdentity) readScopes() []string {
+	if identity.InstanceInventory {
+		return authorization.DelegationScopeKeys(authorization.SourceDelegatedInstance)
+	}
+	if identity.Organization == "" {
+		return authorization.ReadOnlyAccountDelegationScopeKeys()
+	}
+	return authorization.ReadOnlyUserDelegationScopeKeys()
 }
 
 func (identity BrowserIdentity) valid() bool {
-	return identity.User != "" && identity.SessionID != "" && identity.AuthenticationVersion > 0
+	return identity.User != "" && identity.SessionID != "" && identity.AuthenticationVersion > 0 &&
+		(!identity.InstanceInventory || identity.Organization == "")
 }
 
 // BeginUserConsent pins the verified identity before returning a one-use browser prompt.
@@ -58,14 +74,18 @@ func (s *TokenService) BeginUserConsent(ctx context.Context, request Authorizati
 		return model.MCPConsentPrompt{}, err
 	}
 	scopeKeys := authorization.DelegationScopeKeys(authorization.SourceDelegatedUser)
-	readScopeKeys := authorization.ReadOnlyUserDelegationScopeKeys()
-	if browser.Organization == "" {
+	if browser.InstanceInventory {
+		scopeKeys = browser.readScopes()
+		if len(scopeKeys) == 0 {
+			return model.MCPConsentPrompt{}, ErrInvalidGrant
+		}
+	} else if browser.Organization == "" {
 		scopeKeys = authorization.DelegationScopeKeys(authorization.SourceDelegatedAccount)
-		readScopeKeys = authorization.ReadOnlyAccountDelegationScopeKeys()
 	}
+	readScopeKeys := browser.readScopes()
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (model.MCPConsentPrompt, error) {
 		id, err := mcpauth.CreateUserGrant(ctx, tx, s.issuance(binding.clientID),
-			browser.User, browser.Organization, browser.AuthenticationVersion, grantLifetime, scopeKeys)
+			browser.User, browser.grantScope(), browser.AuthenticationVersion, grantLifetime, scopeKeys)
 		if err != nil {
 			return model.MCPConsentPrompt{}, invalidGrantIfMissing(err)
 		}
@@ -84,7 +104,7 @@ func (s *TokenService) BeginUserConsent(ctx context.Context, request Authorizati
 		}
 		return model.MCPConsentPrompt{
 			ID: nonce, ClientID: client.ID, ClientName: client.Name, RedirectOrigin: redirect.Scheme + "://" + redirect.Host,
-			Resource: binding.resource, User: browser.User, Organization: browser.Organization,
+			Resource: binding.resource, User: browser.User, Organization: browser.Organization, InstanceInventory: browser.InstanceInventory,
 			ReadOperations:   authorization.DelegationScopeDescriptions(reads),
 			ChangeOperations: authorization.DelegationScopeDescriptions(changes),
 		}, nil
@@ -97,24 +117,20 @@ func (s *TokenService) CompleteUserConsent(ctx context.Context, nonce string, br
 	if decision != ConsentDeny && decision != ConsentReadOnly && decision != ConsentReadWrite {
 		return "", ErrInvalidRequest
 	}
-	if !browser.valid() || !validBase64URL32(nonce) {
+	if !browser.valid() || !validBase64URL32(nonce) || (browser.InstanceInventory && decision == ConsentReadWrite) {
 		return "", ErrInvalidGrant
 	}
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (string, error) {
 		issuance := s.issuance("")
 		pending, err := mcpauth.ConsumePendingConsent(ctx, tx, issuance, oauthflow.HashState(nonce), oauthflow.HashState(browser.SessionID),
-			browser.User, browser.Organization, browser.AuthenticationVersion)
+			browser.User, browser.grantScope(), browser.AuthenticationVersion)
 		if err != nil {
 			return "", invalidGrantIfMissing(err)
 		}
 		response := make(url.Values, 1)
 		if decision != ConsentDeny {
 			if decision == ConsentReadOnly {
-				readScopeKeys := authorization.ReadOnlyUserDelegationScopeKeys()
-				if browser.Organization == "" {
-					readScopeKeys = authorization.ReadOnlyAccountDelegationScopeKeys()
-				}
-				err := mcpauth.NarrowUserGrantScopes(ctx, tx, pending.GrantID, readScopeKeys)
+				err := mcpauth.NarrowUserGrantScopes(ctx, tx, pending.GrantID, browser.readScopes())
 				if err != nil {
 					return "", invalidGrantIfMissing(err)
 				}
@@ -131,6 +147,16 @@ func (s *TokenService) CompleteUserConsent(ctx context.Context, nonce string, br
 			response.Set("error", "access_denied")
 		}
 		return consentCallback(pending.RedirectURI, pending.ClientState, issuance.Issuer, response)
+	})
+}
+
+// CanSelectInstanceInventory reports whether the browser can request the separate read-only grant.
+func (s *TokenService) CanSelectInstanceInventory(ctx context.Context, browser BrowserIdentity) (bool, error) {
+	if !browser.valid() || len(authorization.DelegationScopeKeys(authorization.SourceDelegatedInstance)) == 0 {
+		return false, nil
+	}
+	return postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (bool, error) {
+		return mcpauth.CanSelectInstanceInventory(ctx, db, browser.User, browser.AuthenticationVersion)
 	})
 }
 

@@ -5,6 +5,8 @@ import "github.com/Braidplane/braidplane-core/pkg/slug"
 type MCPConsentPrompt struct {
 	ID, ClientID, ClientName, RedirectOrigin, Resource string
 	User, Organization                                 slug.Slug
+	InstanceInventory                                  bool `json:"instance_inventory,omitempty"`
+	CanSelectInstanceInventory                         bool `json:"can_select_instance_inventory,omitempty"`
 	ReadOperations, ChangeOperations                   []string
 }
 

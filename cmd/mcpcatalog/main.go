@@ -264,10 +264,15 @@ func classify(policy map[string]binding, rows [][]string, tools []corehttp.MCPPu
 		if account && (delegated || !accountScope || authorization.DelegationScopeKey(authorization.SourceDelegatedAccount, id) == "") {
 			return nil, xerror.Unexpected().Detailf("invalid delegated account policy for %s", id)
 		}
-		if status == "credential_boundary" && (delegated || account) {
+		instance := slices.Contains(mapping.Principals, string(authorization.SourceDelegatedInstance))
+		if instance && (delegated || account || mapping.Scope != "global" ||
+			authorization.DelegationScopeKey(authorization.SourceDelegatedInstance, id) == "") {
+			return nil, xerror.Unexpected().Detailf("invalid delegated instance policy for %s", id)
+		}
+		if status == "credential_boundary" && (delegated || account || instance) {
 			return nil, xerror.Unexpected().Detailf("credential boundary has delegated policy for %s", id)
 		}
-		if (isTool || status == "pending_adapter") && !account {
+		if (isTool || status == "pending_adapter") && !account && !instance {
 			if !delegated {
 				return nil, xerror.Unexpected().Detailf("missing delegated policy for %s", id)
 			}

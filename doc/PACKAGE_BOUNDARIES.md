@@ -149,10 +149,11 @@ the OAuth error.
 
 The optional operation adapter uses the existing HTTP handlers. The
 [authorization matrix](../docs-public/api/authorization-matrix.md) records the
-delegated principal and target for each mapped operation. Scope issuance requires
-a tenant route with an explicit authorization selector. Authorization checks
-the grant's frozen operation scope, the tenant and stable principal, and the
-current resource-level OPA decision. The protected database transaction repeats
+delegated principal and target for each mapped operation. Tenant scope issuance
+requires an explicit authorization selector. Account and instance scope
+issuance use separate reviewed operation mappings. Authorization checks the
+grant's frozen operation scope, the stable principal and applicable tenant,
+and the current resource-level OPA decision. The protected database transaction repeats
 the token and policy checks. New mappings need fresh consent or a new machine
 registration.
 

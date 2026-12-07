@@ -3329,6 +3329,16 @@ REST responses
 }
 ```
 
+## `list_instance_organizations`
+
+List organizations across the installation. Requires current super-admin authority and separate browser approval for read-only instance inventory.
+
+OpenAPI operation `listInventoryOrganizations` uses `GET /admin/inventory/organizations`.
+
+REST responses
+
+- `200` Instance organization page
+
 ## `list_my_organizations`
 
 Lists the authenticated user's current organization memberships. An account-only MCP grant can list the consenting user's memberships.

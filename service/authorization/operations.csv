@@ -1,6 +1,6 @@
 operation,method,route,class,principal,permissions,conditions,selectors
 listInventoryUsers,GET,/admin/inventory/users,global,PAT,instance_inventory:read,current super_admin,instance_inventory:read=none
-listInventoryOrganizations,GET,/admin/inventory/organizations,global,PAT,instance_inventory:read,current super_admin,instance_inventory:read=none
+listInventoryOrganizations,GET,/admin/inventory/organizations,global,"PAT, delegated instance operator",instance_inventory:read,current super_admin and explicit read-only consent,instance_inventory:read=none
 listInventoryProjects,GET,/admin/inventory/organizations/:organization_slug/projects,global,PAT,instance_inventory:read,current super_admin,instance_inventory:read=none
 listInventoryDataSources,GET,/admin/inventory/organizations/:organization_slug/data-sources,global,PAT,instance_inventory:read,current super_admin,instance_inventory:read=none
 listInventoryPipelines,GET,/admin/inventory/organizations/:organization_slug/pipelines,global,PAT,instance_inventory:read,current super_admin,instance_inventory:read=none

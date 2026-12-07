@@ -15232,11 +15232,12 @@ WHERE o.id = g.organization_id AND o.slug = sqlc.arg('org_slug') AND g.slug = sq
 RETURNING r.slug AS role_slug;
 
 -- name: CreateMCPOAuthUserGrant :one
-INSERT INTO mcp_oauth_grants (issuer, audience, client_id, user_id, member_id, authentication_version, expires_at, operation_scope_keys)
+INSERT INTO mcp_oauth_grants (issuer, audience, client_id, user_id, member_id, authentication_version, expires_at,
+    operation_scope_keys, instance_inventory)
 SELECT sqlc.arg('issuer'), sqlc.arg('audience'), sqlc.arg('client_id'),
     CASE WHEN m.id IS NULL THEN u.id END, m.id, u.authentication_version,
     clock_timestamp() + sqlc.arg('lifetime_seconds')::integer * interval '1 second',
-    COALESCE(sqlc.arg('operation_scope_keys')::text[], '{}')
+    COALESCE(sqlc.arg('operation_scope_keys')::text[], '{}'), sqlc.arg('instance_inventory')::boolean
 FROM users u
 LEFT JOIN organizations o ON o.slug = sqlc.arg('organization_slug')::text
 LEFT JOIN organization_members m ON m.user_id = u.id AND m.organization_id = o.id
@@ -15244,6 +15245,9 @@ WHERE u.slug = sqlc.arg('user_slug')::text
     AND u.verified_at IS NOT NULL AND u.deleted_at IS NULL
     AND u.authentication_version = sqlc.arg('authentication_version')::bigint
     AND (sqlc.arg('organization_slug')::text = '' OR m.id IS NOT NULL)
+    AND (NOT sqlc.arg('instance_inventory')::boolean OR
+         (sqlc.arg('organization_slug')::text = '' AND u.role = 'super_admin'))
+FOR SHARE OF u
 RETURNING grant_id;
 
 -- name: CreateMCPOAuthCredential :one
@@ -15371,12 +15375,20 @@ SELECT public.claimed_proposal_refresh_authorization(
     sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid, sqlc.arg('operation_scope')::text
 )::jsonb AS facts;
 
+-- name: CanSelectMCPOAuthInstanceInventory :one
+SELECT EXISTS (
+    SELECT 1 FROM users u
+    WHERE u.slug = sqlc.arg('user_slug') AND u.authentication_version = sqlc.arg('authentication_version')::bigint
+        AND u.role = 'super_admin' AND u.verified_at IS NOT NULL AND u.deleted_at IS NULL
+) AS allowed;
+
 -- name: ListMCPOAuthUserClients :many
 SELECT DISTINCT a.client_id COLLATE "C" AS client_id
 FROM active_mcp_oauth_user_grants a
 JOIN mcp_oauth_grants g ON g.grant_id = a.grant_id
 WHERE a.issuer = sqlc.arg('issuer') AND a.audience = sqlc.arg('audience')
     AND a.user_slug = sqlc.arg('user_slug') AND a.organization_slug = sqlc.arg('organization_slug')
+    AND a.instance_inventory = sqlc.arg('instance_inventory')::boolean
     AND g.authentication_version = sqlc.arg('authentication_version')::bigint
     AND a.client_id COLLATE "C" > sqlc.arg('after_client_id')::text COLLATE "C"
     AND EXISTS (
@@ -15398,7 +15410,8 @@ UPDATE mcp_oauth_grants g SET revoked_at = clock_timestamp()
 FROM active_mcp_oauth_user_grants a
 WHERE g.grant_id = a.grant_id AND g.revoked_at IS NULL
     AND a.issuer = sqlc.arg('issuer') AND a.audience = sqlc.arg('audience') AND a.client_id = sqlc.arg('client_id')
-    AND a.user_slug = sqlc.arg('user_slug') AND a.organization_slug = sqlc.arg('organization_slug');
+    AND a.user_slug = sqlc.arg('user_slug') AND a.organization_slug = sqlc.arg('organization_slug')
+    AND a.instance_inventory = sqlc.arg('instance_inventory')::boolean;
 
 -- name: RegisterMCPOAuthMachineClient :one
 INSERT INTO mcp_oauth_machine_clients (issuer, audience, client_id, client_secret_hash, api_key_id, api_key_token_hash, expires_at, operation_scope_keys)
@@ -15471,6 +15484,7 @@ WITH eligible AS MATERIALIZED (
         AND p.expires_at > clock_timestamp()
         AND a.issuer = sqlc.arg('issuer') AND a.audience = sqlc.arg('audience')
         AND a.user_slug = sqlc.arg('user_slug') AND a.organization_slug = sqlc.arg('organization_slug')
+        AND a.instance_inventory = sqlc.arg('instance_inventory')::boolean
         AND g.authentication_version = sqlc.arg('authentication_version')::bigint
         AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp()
     FOR UPDATE OF g

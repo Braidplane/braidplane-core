@@ -43,11 +43,15 @@ func (s *TokenService) authenticateDelegated(ctx context.Context, token, resourc
 		if err == nil {
 			var principalID string
 			switch {
-			case validOrg(user.Organization) && user.MemberID > 0:
+			case !user.InstanceInventory && validOrg(user.Organization) && user.MemberID > 0:
 				principalID = "member:" + strconv.FormatInt(int64(user.MemberID), 10)
 			case org == "" && user.Organization == "" && user.MemberID == 0 && user.UserID > 0:
-				accountScopes := authorization.DelegationScopeKeys(authorization.SourceDelegatedAccount)
-				if !slices.ContainsFunc(user.ScopeKeys, func(key string) bool { return slices.Contains(accountScopes, key) }) {
+				source := authorization.SourceDelegatedAccount
+				if user.InstanceInventory {
+					source = authorization.SourceDelegatedInstance
+				}
+				scopeKeys := authorization.DelegationScopeKeys(source)
+				if !slices.ContainsFunc(user.ScopeKeys, func(key string) bool { return slices.Contains(scopeKeys, key) }) {
 					return authenticated{}, ErrInvalidAccessToken
 				}
 				principalID = "user:" + strconv.FormatInt(int64(user.UserID), 10)
@@ -55,7 +59,7 @@ func (s *TokenService) authenticateDelegated(ctx context.Context, token, resourc
 				return authenticated{}, ErrInvalidAccessToken
 			}
 			return authenticated{
-				principal: authorization.DelegatedPrincipal{Organization: user.Organization, User: user.User, PrincipalID: principalID},
+				principal: authorization.DelegatedPrincipal{Organization: user.Organization, User: user.User, PrincipalID: principalID, InstanceInventory: user.InstanceInventory},
 				scopeKeys: user.ScopeKeys,
 				grantID:   user.GrantID,
 			}, nil

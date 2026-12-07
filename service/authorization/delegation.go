@@ -17,10 +17,16 @@ var ErrDelegatedAuthorizationChanged = xerror.New(xerror.KindForbidden, "MCP_DEL
 type DelegatedPrincipal struct {
 	Organization, User, APIKey slug.Slug
 	PrincipalID                string
+	InstanceInventory          bool
 }
 
 func (p DelegatedPrincipal) Source() Source {
 	switch {
+	case p.InstanceInventory:
+		if p.Organization == "" && p.User != "" && p.APIKey == "" && strings.HasPrefix(p.PrincipalID, "user:") {
+			return SourceDelegatedInstance
+		}
+		return ""
 	case p.Organization == "" && p.User != "" && p.APIKey == "" && strings.HasPrefix(p.PrincipalID, "user:"):
 		return SourceDelegatedAccount
 	case p.User != "" && p.APIKey == "":
@@ -96,7 +102,7 @@ func PipelineUpdateStageScopes(source Source, operation string) []string {
 }
 
 func (source Source) delegated() bool {
-	return source == SourceDelegatedUser || source == SourceDelegatedMachine || source == SourceDelegatedAccount
+	return source == SourceDelegatedUser || source == SourceDelegatedMachine || source == SourceDelegatedAccount || source == SourceDelegatedInstance
 }
 
 func delegationMatchesInput(ctx context.Context, input Input) (DelegatedPrincipal, bool) {
@@ -108,6 +114,9 @@ func delegationMatchesInput(ctx context.Context, input Input) (DelegatedPrincipa
 	if !identity.permitsOperation(input.Operation) || principal.Source() != input.Source || principal.PrincipalID == "" ||
 		principal.User != input.UserSlug || principal.APIKey != input.APIKeySlug {
 		return principal, false
+	}
+	if input.Source == SourceDelegatedInstance {
+		return principal, input.OrgSlug == nil && input.ResourceOwnerSlug == nil
 	}
 	if input.Source == SourceDelegatedAccount {
 		return principal, input.OrgSlug == nil && input.ResourceOwnerSlug != nil && *input.ResourceOwnerSlug == principal.User

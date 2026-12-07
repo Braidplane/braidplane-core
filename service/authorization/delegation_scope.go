@@ -10,7 +10,7 @@ import (
 
 var delegatedScopeKeys = func() map[Source]map[string]string {
 	scopes := make(map[Source]map[string]string)
-	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine, SourceDelegatedAccount} {
+	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine, SourceDelegatedAccount, SourceDelegatedInstance} {
 		scopes[source] = make(map[string]string)
 		for id, op := range operationRules {
 			if !slices.Contains(op.sources, string(source)) {
@@ -31,6 +31,11 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 				patRevoke := id == "deletePersonalAccessToken" && op.class == "self" &&
 					op.route == "DELETE /users/profile/personal-access-tokens/:pat_slug" && slices.Equal(op.selectors["profile:update"], []string{"none"})
 				if !profileUpdate && (len(op.selectors) != 1 || (!profileRead && !accountOrganizations && !invitationDecline && !patRevoke)) {
+					continue
+				}
+			} else if source == SourceDelegatedInstance {
+				if id != "listInventoryOrganizations" || op.class != "global" || op.route != "GET /admin/inventory/organizations" ||
+					len(op.selectors) != 1 || !slices.Equal(op.selectors["instance_inventory:read"], []string{"none"}) {
 					continue
 				}
 			} else if !op.hasDelegatedTarget() {
@@ -168,6 +173,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List pending invitations addressed to your verified email"
 		case "declineMyMemberInvitation":
 			operation = "Decline pending invitations addressed to your verified email"
+		case "listInventoryOrganizations":
+			operation = "List organizations across the installation"
 		case "listOrganizations":
 			operation = "List the organizations you belong to"
 		case "createOrganization":

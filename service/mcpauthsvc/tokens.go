@@ -154,7 +154,7 @@ func (s *TokenService) AuthenticateUserAccessToken(ctx context.Context, raw, res
 	principal, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (mcpauth.UserPrincipal, error) {
 		return mcpauth.AuthenticateAccessToken(ctx, db, issuance.Issuer, issuance.Audience, hash)
 	})
-	if xerror.Is(err, mcpauth.ErrNotFound) || (err == nil && principal.Organization != organization) {
+	if xerror.Is(err, mcpauth.ErrNotFound) || (err == nil && (principal.InstanceInventory || principal.Organization != organization)) {
 		return mcpauth.UserPrincipal{}, ErrInvalidAccessToken
 	}
 	return principal, err
