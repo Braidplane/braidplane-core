@@ -29,6 +29,11 @@ type preflightSourceService interface {
 	FindBySlug(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.DataSource, error)
 }
 
+type standingPreflightSourceService interface {
+	RefreshStandingPreflightSchema(context.Context, authorization.StandingPreflightWorker, slug.Slug) (*datasourcessvc.SchemaImportResult, error)
+	ReadStandingPreflightSchema(context.Context, authorization.StandingPreflightWorker, slug.Slug) (*datasourcessvc.DataSource, error)
+}
+
 func WithPreflightServices(pipelines preflightPipelineService, sources preflightSourceService) Option {
 	return func(s *Service) {
 		s.preflightPipelines, s.preflightSources = pipelines, sources
@@ -39,7 +44,7 @@ func (s *Service) dispatchSchedulePreflights(ctx context.Context, now time.Time,
 	var enqueued int
 	for _, trigger := range triggers {
 		lead := trigger.ScheduleConfig.PreflightLeadTime
-		if !trigger.Enabled || trigger.StandingDelegated || !pipelineschedule.ValidPreflightLeadTime(lead) {
+		if !trigger.Enabled || !pipelineschedule.ValidPreflightLeadTime(lead) {
 			continue
 		}
 		location, err := time.LoadLocation(trigger.ScheduleConfig.Timezone)
@@ -119,33 +124,30 @@ func (s *Service) ExecuteSchedulePreflight(ctx context.Context, args jobs.Pipeli
 		progress := pipelinetriggers.SchedulePreflightProgress{
 			VersionHash: pending.VersionHash, ResolutionDigest: pending.ResolutionDigest, SchemaRefreshes: pending.SchemaRefreshes,
 		}
+		var standing *authorization.StandingPreflightWorker
 		if pending.StandingDelegated {
 			target := authorization.StandingTriggerTarget{
 				Org: ref.OrgSlug, Project: ref.ProjectSlug, Environment: ref.EnvironmentSlug,
 				Trigger: ref.TriggerSlug, Revision: ref.TriggerRevision, Pipeline: pending.PipelineSlug,
 			}
-			refusal := errStandingScheduleUnavailable
-			if _, err := authorization.CheckStandingTriggerDelegation(ctx, tx, target); err != nil {
-				if !xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+			standing = &authorization.StandingPreflightWorker{Target: target, ScheduledFireAt: ref.ScheduledFireAt, JobID: authorization.QueuedJobID(ctx)}
+			_, err := authorization.CheckStandingTriggerDelegation(ctx, tx, target)
+			if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+				progress.Diagnostics = standingPreflightRefusal(authorization.ErrQueuedAuthorityLost)
+			} else if err != nil {
+				return err
+			}
+		}
+		if len(progress.Diagnostics) == 0 {
+			if !s.clock.Now().Before(ref.ScheduledFireAt) {
+				progress.Diagnostics = []model.PipelineSchedulePreflightDiagnostic{{
+					Code: "PREFLIGHT_TIMED_OUT", Message: "Preflight did not finish before the scheduled run. Check worker availability and source schema refresh status.",
+				}}
+			} else {
+				waiting, err = s.checkSchedulePreflight(ctx, ref, pending, &progress, standing)
+				if err != nil {
 					return err
 				}
-				refusal = authorization.ErrQueuedAuthorityLost
-			}
-			completed := s.clock.Now().UTC()
-			progress.CompletedAt, progress.SchemaRefreshes = &completed, nil
-			progress.Diagnostics = []model.PipelineSchedulePreflightDiagnostic{{
-				Code: refusal.Code(), Message: refusal.Message(),
-			}}
-			return s.repo.SaveSchedulePreflight(ctx, tx, ref, progress)
-		}
-		if !s.clock.Now().Before(ref.ScheduledFireAt) {
-			progress.Diagnostics = []model.PipelineSchedulePreflightDiagnostic{{
-				Code: "PREFLIGHT_TIMED_OUT", Message: "Preflight did not finish before the scheduled run. Check worker availability and source schema refresh status.",
-			}}
-		} else {
-			waiting, err = s.checkSchedulePreflight(ctx, ref, pending, &progress)
-			if err != nil {
-				return err
 			}
 		}
 		if waiting && pending.SchemaRefreshes != nil {
@@ -155,7 +157,7 @@ func (s *Service) ExecuteSchedulePreflight(ctx context.Context, args jobs.Pipeli
 			completed := s.clock.Now().UTC()
 			progress.CompletedAt = &completed
 			progress.SchemaRefreshes = nil
-			if s.notifier != nil && len(progress.Diagnostics) > 0 {
+			if standing == nil && s.notifier != nil && len(progress.Diagnostics) > 0 {
 				candidate := preflightFailureNotificationCandidate(ref, pending.PipelineSlug, completed, progress.Diagnostics[0].Code)
 				if err := s.notifier.EnqueueCandidate(ctx, tx, candidate); err != nil {
 					return err
@@ -167,9 +169,36 @@ func (s *Service) ExecuteSchedulePreflight(ctx context.Context, args jobs.Pipeli
 	return waiting && err == nil, err
 }
 
-func (s *Service) checkSchedulePreflight(ctx context.Context, ref ScheduleFireExecutionRef, pending *pipelinetriggers.PendingSchedulePreflight, progress *pipelinetriggers.SchedulePreflightProgress) (bool, error) {
+func (s *Service) checkSchedulePreflight(ctx context.Context, ref ScheduleFireExecutionRef, pending *pipelinetriggers.PendingSchedulePreflight, progress *pipelinetriggers.SchedulePreflightProgress, standing *authorization.StandingPreflightWorker) (bool, error) {
+	read := func(ctx context.Context, source slug.Slug) (*datasourcessvc.DataSource, error) {
+		return s.preflightSources.FindBySlug(ctx, ref.OrgSlug, source)
+	}
+	refresh := func(ctx context.Context, source slug.Slug) (*datasourcessvc.SchemaImportResult, error) {
+		return s.preflightSources.RefreshSchema(ctx, ref.OrgSlug, source, model.SystemEventActor())
+	}
+	version, resolution := pending.VersionHash, pending.ResolutionDigest
+	if standing != nil {
+		sources, ok := s.preflightSources.(standingPreflightSourceService)
+		if !ok {
+			progress.Diagnostics = standingPreflightRefusal(errStandingScheduleUnavailable)
+			return false, nil
+		}
+		read = func(ctx context.Context, source slug.Slug) (*datasourcessvc.DataSource, error) {
+			return sources.ReadStandingPreflightSchema(ctx, *standing, source)
+		}
+		refresh = func(ctx context.Context, source slug.Slug) (*datasourcessvc.SchemaImportResult, error) {
+			return sources.RefreshStandingPreflightSchema(ctx, *standing, source)
+		}
+		if pending.VersionPolicy.Mode == model.PipelineTriggerVersionPolicyModePinned {
+			version, resolution = pending.VersionPolicy.PinnedVersionHash, pending.StandingPinnedResolutionDigest
+			if version == nil || resolution == nil {
+				progress.Diagnostics = standingPreflightRefusal(errStandingScheduleUnavailable)
+				return false, nil
+			}
+		}
+	}
 	if pending.SchemaRefreshes != nil {
-		waiting, diagnostics, err := s.checkSchemaRefreshes(ctx, ref.OrgSlug, pending.SchemaRefreshes)
+		waiting, diagnostics, err := checkSchemaRefreshes(ctx, pending.SchemaRefreshes, read, standing != nil)
 		if err != nil {
 			return false, err
 		}
@@ -182,7 +211,7 @@ func (s *Service) checkSchedulePreflight(ctx context.Context, ref ScheduleFireEx
 		}
 	}
 
-	target, err := s.preflightPipelines.ResolveScheduledPreflight(ctx, ref.OrgSlug, ref.ProjectSlug, ref.EnvironmentSlug, pending.PipelineSlug, pending.VersionPolicy, pending.VersionHash, pending.ResolutionDigest)
+	target, err := s.preflightPipelines.ResolveScheduledPreflight(ctx, ref.OrgSlug, ref.ProjectSlug, ref.EnvironmentSlug, pending.PipelineSlug, pending.VersionPolicy, version, resolution)
 	if target != nil {
 		progress.VersionHash, progress.ResolutionDigest = &target.VersionHash, target.ResolutionDigest
 	}
@@ -197,6 +226,10 @@ func (s *Service) checkSchedulePreflight(ctx context.Context, ref ScheduleFireEx
 		return false, nil
 	}
 
+	if standing != nil && target.ResolutionDigest == nil {
+		progress.Diagnostics = standingPreflightRefusal(errStandingScheduleUnavailable)
+		return false, nil
+	}
 	sources := make(map[slug.Slug]struct{})
 	for _, step := range target.Pipeline.Steps {
 		if step.Query != nil && step.Query.DataSourceSlug != "" {
@@ -206,19 +239,22 @@ func (s *Service) checkSchedulePreflight(ctx context.Context, ref ScheduleFireEx
 	if pending.SchemaRefreshes == nil && len(sources) > 0 {
 		progress.SchemaRefreshes = make(map[slug.Slug]time.Time, len(sources))
 		for _, source := range slices.Sorted(maps.Keys(sources)) {
-			refresh, err := s.preflightSources.RefreshSchema(ctx, ref.OrgSlug, source, model.SystemEventActor())
-			if xerror.Is(err, datasourcessvc.ErrDataSourceNotFound) {
+			result, err := refresh(ctx, source)
+			if standing == nil && xerror.Is(err, datasourcessvc.ErrDataSourceNotFound) {
 				progress.Diagnostics = append(progress.Diagnostics, schemaRefreshFailure(source, nil))
 				continue
 			}
 			if err != nil {
 				return false, err
 			}
-			if refresh.StartedAt == nil {
-				progress.Diagnostics = append(progress.Diagnostics, schemaRefreshFailure(source, refresh.Diagnostic))
+			if result.StartedAt == nil {
+				if standing != nil {
+					return false, errStandingScheduleUnavailable
+				}
+				progress.Diagnostics = append(progress.Diagnostics, schemaRefreshFailure(source, result.Diagnostic))
 				continue
 			}
-			progress.SchemaRefreshes[source] = *refresh.StartedAt
+			progress.SchemaRefreshes[source] = *result.StartedAt
 		}
 		return len(progress.Diagnostics) == 0, nil
 	}
@@ -235,11 +271,14 @@ func (s *Service) checkSchedulePreflight(ctx context.Context, ref ScheduleFireEx
 	return false, err
 }
 
-func (s *Service) checkSchemaRefreshes(ctx context.Context, org slug.Slug, refreshes map[slug.Slug]time.Time) (bool, []model.PipelineSchedulePreflightDiagnostic, error) {
+func checkSchemaRefreshes(ctx context.Context, refreshes map[slug.Slug]time.Time, read func(context.Context, slug.Slug) (*datasourcessvc.DataSource, error), exact bool) (bool, []model.PipelineSchedulePreflightDiagnostic, error) {
 	var waiting bool
 	var diagnostics []model.PipelineSchedulePreflightDiagnostic
 	for _, source := range slices.Sorted(maps.Keys(refreshes)) {
-		dataSource, err := s.preflightSources.FindBySlug(ctx, org, source)
+		dataSource, err := read(ctx, source)
+		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+			return false, standingPreflightRefusal(authorization.ErrQueuedAuthorityLost), nil
+		}
 		if xerror.Is(err, datasourcessvc.ErrDataSourceNotFound) {
 			diagnostics = append(diagnostics, schemaRefreshFailure(source, nil))
 			continue
@@ -247,7 +286,8 @@ func (s *Service) checkSchemaRefreshes(ctx context.Context, org slug.Slug, refre
 		if err != nil {
 			return false, nil, err
 		}
-		if dataSource.SchemaImportStartedAt == nil || dataSource.SchemaImportStartedAt.Before(refreshes[source]) {
+		started := dataSource.SchemaImportStartedAt
+		if started == nil || started.Before(refreshes[source]) || (exact && !started.Equal(refreshes[source])) {
 			diagnostics = append(diagnostics, schemaRefreshFailure(source, nil))
 			continue
 		}
@@ -263,6 +303,10 @@ func (s *Service) checkSchemaRefreshes(ctx context.Context, org slug.Slug, refre
 		}
 	}
 	return waiting, diagnostics, nil
+}
+
+func standingPreflightRefusal(refusal *xerror.Error) []model.PipelineSchedulePreflightDiagnostic {
+	return []model.PipelineSchedulePreflightDiagnostic{{Code: refusal.Code(), Message: refusal.Message()}}
 }
 
 func schemaRefreshFailure(source slug.Slug, diagnostic *datasourcessvc.SchemaImportDiagnostic) model.PipelineSchedulePreflightDiagnostic {

@@ -19,12 +19,16 @@ func TestDispatchSchedulePreflightsUsesOccurrenceLeadTime(t *testing.T) {
 
 	location, err := time.LoadLocation("Europe/Warsaw")
 	require.NoError(t, err)
-	for _, lead := range []time.Duration{time.Hour, 6 * time.Hour} {
-		t.Run(fmt.Sprint(lead), func(t *testing.T) {
+	for _, tc := range []struct {
+		lead     time.Duration
+		standing bool
+	}{{time.Hour, false}, {6 * time.Hour, false}, {time.Hour, true}} {
+		t.Run(fmt.Sprintf("%s/standing=%t", tc.lead, tc.standing), func(t *testing.T) {
 			fire := time.Date(2026, time.June, 9, 9, 0, 0, 0, location)
 			previous := fire.AddDate(0, 0, -1)
 			trigger := newDueScheduleTrigger("acme", "prod", "daily-users", "sync-users", true, "0 9 * * *", "Europe/Warsaw", &previous)
-			trigger.ScheduleConfig.PreflightLeadTime = lead
+			trigger.ScheduleConfig.PreflightLeadTime = tc.lead
+			trigger.StandingDelegated = tc.standing
 			repo := &recordingScheduleRepository{
 				triggers:        []DueScheduleTrigger{trigger},
 				preflightClaims: map[ScheduleFireExecutionRef]time.Time{},
@@ -33,7 +37,7 @@ func TestDispatchSchedulePreflightsUsesOccurrenceLeadTime(t *testing.T) {
 			producer := &recordingScheduleFireProducer{}
 			svc := New(testutil.FakeTransactionManager{}, repo, &recordingPipelineExecutor{}, producer, nil)
 
-			due := fire.Add(-lead)
+			due := fire.Add(-tc.lead)
 			before, err := svc.DispatchDueSchedules(t.Context(), due.Add(-time.Second))
 			require.NoError(t, err)
 			require.Zero(t, before.PreflightsEnqueued)
