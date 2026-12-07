@@ -84,6 +84,12 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
   SELECT 10,19,8202,'resource','data_source_bindings',id FROM data_source_bindings WHERE data_source_ref_id=8203;
 INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+  VALUES (10,19,8203,'resource','queries',8203);
+`)
+	requireMCPErrorCode(t, modern(user, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+	exec(`
+DELETE FROM authorization_scoped_grants WHERE role_id=8203;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
   SELECT 10,19,8202,'resource','datasources',id FROM data_sources WHERE organization_id=10 AND slug='checkpoint-bootstrap-source';
 `)
 	requireMCPErrorCode(t, modern(user, tool, `{`+path+`,"body":{"request_slug":"missing-confirmation",`+seed+`}}`, http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")

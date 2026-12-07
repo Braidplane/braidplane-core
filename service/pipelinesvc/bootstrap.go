@@ -47,11 +47,14 @@ func (s *service) BootstrapCheckpoints(ctx context.Context, org, project, enviro
 	if err != nil {
 		return err
 	}
-	pipeline, _, err := s.executionPipeline(ctx, org, project, environment, version, deployment.CurrentResolutionDigest, func(ctx context.Context, source, _ slug.Slug, _ bool) error {
+	checkSource := func(ctx context.Context, source slug.Slug) error {
 		return authorization.CheckPipelineInputRead(ctx, org, authorization.Input{
 			Resource: model.ResourceDataSources,
 			Target:   model.AuthorizationTarget{Kind: "datasources", Slug: source},
 		})
+	}
+	pipeline, _, err := s.executionPipeline(ctx, org, project, environment, version, deployment.CurrentResolutionDigest, func(ctx context.Context, source, _ slug.Slug, _ bool) error {
+		return checkSource(ctx, source)
 	})
 	if err != nil {
 		return err
@@ -74,6 +77,9 @@ func (s *service) BootstrapCheckpoints(ctx context.Context, org, project, enviro
 	}
 	sort.Slice(lookups, func(i, j int) bool { return lookups[i].SourceStepSlug < lookups[j].SourceStepSlug })
 	for _, lookup := range lookups {
+		if err := checkSource(ctx, lookup.DataSourceSlug); err != nil {
+			return err
+		}
 		if lookup.OperationRef != "" {
 			if err := authorization.CheckPipelineInputRead(ctx, org, authorization.Input{
 				Resource: model.ResourceQueries,

@@ -32307,7 +32307,7 @@ type ClientInterface interface {
 
 	// BootstrapPipelineCheckpointsWithBody Bootstrap initial incremental checkpoints
 	//
-	// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Users need change consent, and registered machines need an active grant.
+	// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32316,7 +32316,7 @@ type ClientInterface interface {
 
 	// BootstrapPipelineCheckpoints Bootstrap initial incremental checkpoints
 	//
-	// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Users need change consent, and registered machines need an active grant.
+	// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -37436,7 +37436,7 @@ func (c *Client) UpdateSuccessfulRunRecency(ctx context.Context, slug SlugParam,
 
 // BootstrapPipelineCheckpointsWithBody Bootstrap initial incremental checkpoints
 //
-// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Users need change consent, and registered machines need an active grant.
+// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37455,7 +37455,7 @@ func (c *Client) BootstrapPipelineCheckpointsWithBody(ctx context.Context, slug 
 
 // BootstrapPipelineCheckpoints Bootstrap initial incremental checkpoints
 //
-// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Users need change consent, and registered machines need an active grant.
+// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58109,7 +58109,7 @@ type ClientWithResponsesInterface interface {
 
 	// BootstrapPipelineCheckpointsWithBodyWithResponse Bootstrap initial incremental checkpoints
 	//
-	// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Users need change consent, and registered machines need an active grant.
+	// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58118,7 +58118,7 @@ type ClientWithResponsesInterface interface {
 
 	// BootstrapPipelineCheckpointsWithResponse Bootstrap initial incremental checkpoints
 	//
-	// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Users need change consent, and registered machines need an active grant.
+	// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -78565,7 +78565,7 @@ func (c *ClientWithResponses) UpdateSuccessfulRunRecencyWithResponse(ctx context
 
 // BootstrapPipelineCheckpointsWithBodyWithResponse Bootstrap initial incremental checkpoints
 //
-// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Users need change consent, and registered machines need an active grant.
+// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78580,7 +78580,7 @@ func (c *ClientWithResponses) BootstrapPipelineCheckpointsWithBodyWithResponse(c
 
 // BootstrapPipelineCheckpointsWithResponse Bootstrap initial incremental checkpoints
 //
-// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Users need change consent, and registered machines need an active grant.
+// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
