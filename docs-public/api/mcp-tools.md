@@ -672,6 +672,31 @@ REST responses
 - `400` Invalid pagination parameters, cursor, or subject filter
 - `403` Organization role read permission required
 
+## `list_api_keys`
+
+Lists API key metadata for an organization with api_keys:read permission. Native API keys and delegated machine callers need key management enabled and receive only keys with their own role. Results omit raw tokens and token hashes.
+
+OpenAPI operation `listAPIKeys` uses `GET /organizations/{slug}/api-keys`.
+
+REST responses
+
+- `200` List of API keys
+- `401` Unauthorized
+- `403` The authenticated principal cannot list API keys
+
+## `get_api_key`
+
+Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.
+
+OpenAPI operation `getAPIKey` uses `GET /organizations/{slug}/api-keys/{api_key_slug}`.
+
+REST responses
+
+- `200` API key details
+- `401` Unauthorized
+- `403` The authenticated principal cannot read this API key
+- `404` API key not found
+
 ## `get_role`
 
 Returns the role identified by its slug.

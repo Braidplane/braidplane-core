@@ -60,6 +60,7 @@ func ReadOnlyUserDelegationScopeKeys() []string {
 	var keys []string
 	for _, operationID := range []string{
 		OperationGetEffectivePermissions,
+		"listAPIKeys", "getAPIKey",
 		"getOrganization", "getProject", "listProjects", "getDataSource", "listDataSources", "listConnectorDescriptors", "introspectDataSourceSchema",
 		"getCachedDataSourceSchemaPage",
 		"getProjectRepositorySetup", "getProjectRepositorySetupAttempt",
@@ -143,6 +144,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Rename projects"
 		case "createProject":
 			operation = "Create projects and enable their default environment"
+		case "listAPIKeys":
+			operation = "List organization API key metadata"
+		case "getAPIKey":
+			operation = "View metadata for an organization API key"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
 		case "deleteDataSource":

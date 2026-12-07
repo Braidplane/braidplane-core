@@ -2218,24 +2218,27 @@
     },
     {
       "id": "getAPIKey",
-      "status": "pending_policy",
-      "effects": "read",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "reads metadata for one API key",
+      "acceptance": "exact tenant and key scope with opted-in machine role parity",
+      "tool": "get_api_key",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/api-keys/{api_key_slug}",
         "scope": "tenant",
         "principals": [
           "session",
-          "key-management-enabled API key"
+          "key-management-enabled API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "api_keys:read"
         ],
         "selectors": [
           "api_keys:read=api_keys"
-        ]
+        ],
+        "conditions": "Delegated machines need key management enabled and the same role as the selected key"
       }
     },
     {
@@ -3813,24 +3816,27 @@
     },
     {
       "id": "listAPIKeys",
-      "status": "pending_policy",
-      "effects": "read",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "lists redacted API key metadata",
+      "acceptance": "organization scope and the opted-in machine’s current role",
+      "tool": "list_api_keys",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/api-keys",
         "scope": "tenant",
         "principals": [
           "session",
-          "key-management-enabled API key"
+          "key-management-enabled API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "api_keys:read"
         ],
         "selectors": [
           "api_keys:read=organization"
-        ]
+        ],
+        "conditions": "Delegated machines need key management enabled and list only keys with their current role"
       }
     },
     {
@@ -22861,6 +22867,514 @@
           {
             "status": "403",
             "description": "Organization role read permission required"
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_api_keys",
+      "operation": "listAPIKeys",
+      "successStatus": "200",
+      "effect": "lists redacted API key metadata",
+      "acceptance": "organization scope and the opted-in machine’s current role",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/api-keys",
+        "description": "Lists API key metadata for an organization with api_keys:read permission. Native API keys and delegated machine callers need key management enabled and receive only keys with their own role. Results omit raw tokens and token hashes.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "api_key_created_at",
+                      "enum": [
+                        "api_key_created_at",
+                        "api_key_updated_at",
+                        "api_key_name"
+                      ],
+                      "examples": [
+                        "api_key_created_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "APIKey": {
+              "properties": {
+                "can_manage_api_keys": {
+                  "description": "Whether this key may manage organization API keys when its role grants the requested action.",
+                  "type": "boolean"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "created_by_user_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "description": {
+                  "examples": [
+                    "Used by the nightly workflow sync"
+                  ],
+                  "type": "string"
+                },
+                "expires_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "last_used_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "revoked_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "role": {
+                  "$ref": "#/$defs/MemberRole"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "token_prefix": {
+                  "description": "Safe token prefix for identifying the key without exposing the secret.",
+                  "examples": [
+                    "xto_12345678"
+                  ],
+                  "type": "string"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "token_prefix",
+                "role",
+                "can_manage_api_keys",
+                "expires_at",
+                "revoked_at",
+                "last_used_at",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "MemberRole": {
+              "description": "Slug of the member's role within the organization. Default roles are 'admin' (full access) and 'viewer' (read-only).",
+              "examples": [
+                "viewer"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of API keys",
+          "properties": {
+            "api_keys": {
+              "items": {
+                "$ref": "#/$defs/APIKey"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-02-15T10:30:00Z_abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-02-15T10:10:00Z_xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "api_keys",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of API keys",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The authenticated principal cannot list API keys",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_api_key",
+      "operation": "getAPIKey",
+      "successStatus": "200",
+      "effect": "reads metadata for one API key",
+      "acceptance": "exact tenant and key scope with opted-in machine role parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/api-keys/{api_key_slug}",
+        "description": "Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "api_key_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the API key"
+                }
+              },
+              "required": [
+                "api_key_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "MemberRole": {
+              "description": "Slug of the member's role within the organization. Default roles are 'admin' (full access) and 'viewer' (read-only).",
+              "examples": [
+                "viewer"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "can_manage_api_keys": {
+              "description": "Whether this key may manage organization API keys when its role grants the requested action.",
+              "type": "boolean"
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "created_by_user_slug": {
+              "$ref": "#/$defs/NullableSlug"
+            },
+            "description": {
+              "examples": [
+                "Used by the nightly workflow sync"
+              ],
+              "type": "string"
+            },
+            "expires_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "last_used_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "revoked_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "role": {
+              "$ref": "#/$defs/MemberRole"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "token_prefix": {
+              "description": "Safe token prefix for identifying the key without exposing the secret.",
+              "examples": [
+                "xto_12345678"
+              ],
+              "type": "string"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "token_prefix",
+            "role",
+            "can_manage_api_keys",
+            "expires_at",
+            "revoked_at",
+            "last_used_at",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "API key details",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The authenticated principal cannot read this API key",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "API key not found",
+            "mediaTypes": [
+              "application/json"
+            ]
           }
         ]
       }

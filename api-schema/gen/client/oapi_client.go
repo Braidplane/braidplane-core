@@ -30922,7 +30922,7 @@ type ClientInterface interface {
 
 	// ListAPIKeys List API keys
 	//
-	// Lists API keys for an organization. An API key principal must have management enabled and api_keys:read permission, and receives only keys with its own role. Raw tokens and token hashes are never returned.
+	// Lists API key metadata for an organization with api_keys:read permission. Native API keys and delegated machine callers need key management enabled and receive only keys with their own role. Results omit raw tokens and token hashes.
 	//
 	// Corresponds with GET /organizations/{slug}/api-keys (the `ListAPIKeys` operationId).
 	ListAPIKeys(ctx context.Context, slug SlugParam, params *ListAPIKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -30954,7 +30954,7 @@ type ClientInterface interface {
 
 	// GetAPIKey Get an API key
 	//
-	// Returns safe API key metadata. A management-enabled API key may read only keys with its own role. Raw tokens and token hashes are never returned.
+	// Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.
 	//
 	// Corresponds with GET /organizations/{slug}/api-keys/{api_key_slug} (the `GetAPIKey` operationId).
 	GetAPIKey(ctx context.Context, slug SlugParam, apiKeySlug APIKeySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34271,7 +34271,7 @@ func (c *Client) ListAlertPolicySourceMetadata(ctx context.Context, slug SlugPar
 
 // ListAPIKeys List API keys
 //
-// Lists API keys for an organization. An API key principal must have management enabled and api_keys:read permission, and receives only keys with its own role. Raw tokens and token hashes are never returned.
+// Lists API key metadata for an organization with api_keys:read permission. Native API keys and delegated machine callers need key management enabled and receive only keys with their own role. Results omit raw tokens and token hashes.
 //
 // Corresponds with GET /organizations/{slug}/api-keys (the `ListAPIKeys` operationId).
 func (c *Client) ListAPIKeys(ctx context.Context, slug SlugParam, params *ListAPIKeysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -34343,7 +34343,7 @@ func (c *Client) DeleteAPIKey(ctx context.Context, slug SlugParam, apiKeySlug AP
 
 // GetAPIKey Get an API key
 //
-// Returns safe API key metadata. A management-enabled API key may read only keys with its own role. Raw tokens and token hashes are never returned.
+// Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.
 //
 // Corresponds with GET /organizations/{slug}/api-keys/{api_key_slug} (the `GetAPIKey` operationId).
 func (c *Client) GetAPIKey(ctx context.Context, slug SlugParam, apiKeySlug APIKeySlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56524,7 +56524,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListAPIKeysWithResponse List API keys
 	//
-	// Lists API keys for an organization. An API key principal must have management enabled and api_keys:read permission, and receives only keys with its own role. Raw tokens and token hashes are never returned.
+	// Lists API key metadata for an organization with api_keys:read permission. Native API keys and delegated machine callers need key management enabled and receive only keys with their own role. Results omit raw tokens and token hashes.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -56560,7 +56560,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetAPIKeyWithResponse Get an API key
 	//
-	// Returns safe API key metadata. A management-enabled API key may read only keys with its own role. Raw tokens and token hashes are never returned.
+	// Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -75884,7 +75884,7 @@ func (c *ClientWithResponses) ListAlertPolicySourceMetadataWithResponse(ctx cont
 
 // ListAPIKeysWithResponse List API keys
 //
-// Lists API keys for an organization. An API key principal must have management enabled and api_keys:read permission, and receives only keys with its own role. Raw tokens and token hashes are never returned.
+// Lists API key metadata for an organization with api_keys:read permission. Native API keys and delegated machine callers need key management enabled and receive only keys with their own role. Results omit raw tokens and token hashes.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -75944,7 +75944,7 @@ func (c *ClientWithResponses) DeleteAPIKeyWithResponse(ctx context.Context, slug
 
 // GetAPIKeyWithResponse Get an API key
 //
-// Returns safe API key metadata. A management-enabled API key may read only keys with its own role. Raw tokens and token hashes are never returned.
+// Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.
 //
 // Returns a wrapper object for the known response body format(s).
 //

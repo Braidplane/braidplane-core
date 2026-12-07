@@ -35,6 +35,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/apikeys"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
@@ -58,6 +59,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/roles"
 	"github.com/Braidplane/braidplane-core/postgres/runrecency"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
+	"github.com/Braidplane/braidplane-core/service/apikeyssvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/contractplansvc"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -228,7 +230,7 @@ WHERE credential_hash = ANY($1)`, []string{
 	})
 	require.NoError(t, err)
 	require.EqualValues(t, 3, updated.RowsAffected())
-	var beforeResolve func(context.Context, model.AuthorizationTarget) error
+	var beforeResolve, afterResolve func(context.Context, model.AuthorizationTarget) error
 	policy, err := authorization.New(nil, func(ctx context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
 		if target.Slug == "policy-unavailable" {
 			return model.AuthorizationFacts{}, xerror.Unexpected().Detail("synthetic policy facts error")
@@ -238,9 +240,13 @@ WHERE credential_hash = ANY($1)`, []string{
 				return model.AuthorizationFacts{}, err
 			}
 		}
-		return postgres.InRead(ctx, txm, func(ctx context.Context, db postgres.DBTX) (model.AuthorizationFacts, error) {
+		facts, err := postgres.InRead(ctx, txm, func(ctx context.Context, db postgres.DBTX) (model.AuthorizationFacts, error) {
 			return authstore.Resolve(ctx, db, org, user, key, target)
 		})
+		if err == nil && afterResolve != nil {
+			err = afterResolve(ctx, target)
+		}
+		return facts, err
 	})
 	require.NoError(t, err)
 	orgRepo, projectRepo := organizations.NewRepository(), projects.NewRepository()
@@ -304,6 +310,8 @@ WHERE credential_hash = ANY($1)`, []string{
 	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
 	environmentService := environmentssvc.New(txm, environmentRepo, audit, environmentssvc.WithCredentialService(sourceStack.Credentials))
 	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), nil)
+	apiKeyRepository := &observedAPIKeyMetadata{Repository: apikeys.NewRepository()}
+	apiKeyService := apikeyssvc.New(txm, apiKeyRepository, roleService, eventtest.NewProducer(eventsService))
 	invitationAudit := &projectAudit{}
 	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, nil, nil, invitationAudit, "", nil)
 	retentionService := retentionsvc.New(txm, retention.New(), nil)
@@ -355,7 +363,7 @@ WHERE credential_hash = ANY($1)`, []string{
 		new(pipelinegit.ManagedRepositoryBootstrapper), new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
 	require.NoError(t, err)
 	server := transport.NewServer(nil, nil, nil, nil, policy, orgService, admission, projectService,
-		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, nil, nil, sourceStack.Credentials, dataSources,
+		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, apiKeyService, nil, sourceStack.Credentials, dataSources,
 		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofReceiptService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
 		"https://api.example.test", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
@@ -837,6 +845,11 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 			return modern(token, name, args, status)
 		})
 		require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker")}, setupAudit.actors)
+	})
+	t.Run("API key metadata follows management opt-in and exact role", func(t *testing.T) {
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		checkAPIKeyMetadata(t, db, reader, userToken, machineToken, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"), &afterResolve, apiKeyRepository)
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)

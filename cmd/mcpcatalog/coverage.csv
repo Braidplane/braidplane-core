@@ -98,7 +98,7 @@ executePipeline,tool,,,,
 executeQuery,tool,,,,
 exportSecurityAuditEvents,tool,,,,
 formatPipelineSpec,tool,,,submitted spec only,
-getAPIKey,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
+getAPIKey,tool,,reads safe metadata for the selected API key,,
 getAlertDestination,tool,,,,
 getAlertPolicy,tool,,,,
 getAuthenticationMethods,workflow_stage,Core account setup,read,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
@@ -161,7 +161,7 @@ initiateGoogleAuth,workflow_stage,Provider authorization,read,OAuth issuer or fi
 inspectODCSRevision,tool,,,,
 getCachedDataSourceSchemaPage,tool,,read,,Verify bounded reconstruction and exact target authorization across pages
 introspectDataSourceSchema,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
-listAPIKeys,pending_policy,,read,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
+listAPIKeys,tool,,lists a page of safe API key metadata,,
 listAlertDeliveryAttempts,tool,,,,
 listAlertDestinations,tool,,,,
 listAlertPolicies,tool,,,,

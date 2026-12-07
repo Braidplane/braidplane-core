@@ -4111,7 +4111,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     get:
       summary: List API keys
-      description: Lists API keys for an organization. An API key principal must have management enabled and api_keys:read permission, and receives only keys with its own role. Raw tokens and token hashes are never returned.
+      description: >-
+        Lists API key metadata for an organization with api_keys:read permission.
+        Native API keys and delegated machine callers need key management enabled and receive only
+        keys with their own role. Results omit raw tokens and token hashes.
       tags:
         - api-keys
       operationId: listAPIKeys
@@ -4145,7 +4148,10 @@ paths:
   /organizations/{slug}/api-keys/{api_key_slug}:
     get:
       summary: Get an API key
-      description: Returns safe API key metadata. A management-enabled API key may read only keys with its own role. Raw tokens and token hashes are never returned.
+      description: >-
+        Returns metadata for one API key with api_keys:read permission on that key.
+        Native API keys and delegated machine callers need key management enabled and the same role
+        as the selected key. Results omit raw tokens and token hashes.
       tags:
         - api-keys
       operationId: getAPIKey
