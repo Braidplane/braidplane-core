@@ -171,6 +171,30 @@ func (s *server) prepareMCPEnvironmentSecretReview(raw json.RawMessage) (MCPInvo
 	}, nil
 }
 
+func (s *server) prepareMCPDeleteEnvironmentSecret(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path  mcpEnvironmentKeyPath             `json:"path"`
+		Query api.DeleteEnvironmentSecretParams `json:"query"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	target, err := mcpEnvironmentKeyTarget(args.Path.Environment, args.Path.Secret, "environment_secrets")
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	var confirmation *slug.Slug
+	if err := protectedConfirmationFromParam(args.Query.ProtectedEnvironmentConfirmation, &confirmation); err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Delete, Resource: model.ResourceEnvironments, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return struct{}{}, s.deleteEnvironmentSecret(ctx, org, target.EnvironmentSlug, args.Path.Secret, confirmation)
+		},
+	}, nil
+}
+
 func mcpEnvironmentKeyTarget(rawEnv, key, kind string) (model.AuthorizationTarget, error) {
 	env, err := slug.New(rawEnv)
 	if err != nil {
