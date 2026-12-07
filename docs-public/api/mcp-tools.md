@@ -2249,13 +2249,13 @@ OpenAPI operation `selectDataSourceProviderRepository` uses `PUT /organizations/
 REST responses
 
 - `200` Provider repository selected and connection tested
-- `400` Invalid or inaccessible repository selection
+- `400` Invalid or inaccessible repository selection, or unavailable provider configuration
 - `401` Authentication required
 - `403` Repository selection is outside the caller's current data-source authority
 - `404` Data source or repository not found
 - `409` The source or credential changed while verifying the selection
+- `422` An execution dependency could not complete the guarded repository test
 - `429` Connection test limit exceeded
-- `503` The configured repository provider or isolated worker is unavailable
 
 ## `list_data_source_branches`
 

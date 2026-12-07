@@ -47639,20 +47639,20 @@ func (response SelectDataSourceProviderRepository409JSONResponse) VisitSelectDat
 	return ctx.JSON(&response)
 }
 
+type SelectDataSourceProviderRepository422JSONResponse ErrorResponse
+
+func (response SelectDataSourceProviderRepository422JSONResponse) VisitSelectDataSourceProviderRepositoryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
 type SelectDataSourceProviderRepository429JSONResponse ErrorResponse
 
 func (response SelectDataSourceProviderRepository429JSONResponse) VisitSelectDataSourceProviderRepositoryResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(429)
-
-	return ctx.JSON(&response)
-}
-
-type SelectDataSourceProviderRepository503JSONResponse ErrorResponse
-
-func (response SelectDataSourceProviderRepository503JSONResponse) VisitSelectDataSourceProviderRepositoryResponse(ctx fiber.Ctx) error {
-	ctx.Response().Header.Set("Content-Type", "application/json")
-	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }

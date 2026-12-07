@@ -725,11 +725,15 @@ WHERE run.worker_job_id=j.id AND run.project_environment_id=9722 AND run.run_slu
 		t.Cleanup(func() { *branchExecutor = nil })
 		user, machine := issueToken(t, false), issueToken(t, true)
 		var contacts, probes atomic.Int32
-		var revokeAfterProject, wrongClone atomic.Bool
+		var revokeAfterProject, wrongClone, changeDuringAccount atomic.Bool
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/gitlab/api/v4/user":
 				assert.Equal(t, "Bearer "+initialAccess, r.Header.Get("Authorization"))
+				if changeDuringAccount.CompareAndSwap(true, false) {
+					_, err := db.Exec(r.Context(), "UPDATE data_sources SET connection_test_revision=connection_test_revision+1 WHERE organization_id=10 AND slug='gitlab-schema-fixture'")
+					assert.NoError(t, err)
+				}
 				_, _ = fmt.Fprint(w, `{"id":36,"name":"Fixture Account","username":"fixture"}`)
 			case "/gitlab/api/v4/projects/42":
 				assert.Equal(t, "Bearer "+initialAccess, r.Header.Get("Authorization"))
@@ -784,6 +788,11 @@ WHERE run.worker_job_id=j.id AND run.project_environment_id=9722 AND run.run_slu
 		}
 		require.EqualValues(t, 9, contacts.Load())
 		require.GreaterOrEqual(t, probes.Load(), int32(4))
+		changeDuringAccount.Store(true)
+		denied = modern(user, tool, args, http.StatusOK)
+		require.Contains(t, denied, "AUTH_FORBIDDEN")
+		require.EqualValues(t, 9, contacts.Load())
+		require.Empty(t, dispatch)
 		var revision int64
 		require.NoError(t, db.QueryRow(ctx, "SELECT connection_test_revision FROM data_sources WHERE organization_id=10 AND slug='gitlab-schema-fixture'").Scan(&revision))
 		before := probes.Load()

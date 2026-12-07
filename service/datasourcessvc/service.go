@@ -401,7 +401,11 @@ func (s *service) SelectProviderRepository(
 		repository, err = s.githubRepository(ctx, orgSlug, params.RepositoryID)
 	} else {
 		var resolved credentialssvc.ProviderRepository
-		resolved, err = s.credentials.ResolveProviderRepository(ctx, credentialssvc.ResolveProviderRepositoryParams{
+		providerCtx := ctx
+		if delegated {
+			providerCtx = s.guardRepositorySource(ctx, orgSlug, current, input, authority)
+		}
+		resolved, err = s.credentials.ResolveProviderRepository(providerCtx, credentialssvc.ResolveProviderRepositoryParams{
 			Owner:           dataSourceCredentialOwner(orgSlug, dsSlug),
 			Provider:        current.Type.String(),
 			RepositoryID:    params.RepositoryID,

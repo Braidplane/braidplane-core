@@ -5223,7 +5223,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/DataSource'
         '400':
-          description: Invalid or inaccessible repository selection
+          description: Invalid or inaccessible repository selection, or unavailable provider configuration
           content:
             application/json:
               schema:
@@ -5258,8 +5258,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-        '503':
-          description: The configured repository provider or isolated worker is unavailable
+        '422':
+          description: An execution dependency could not complete the guarded repository test
           content:
             application/json:
               schema:

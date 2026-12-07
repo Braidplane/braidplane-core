@@ -64966,7 +64966,7 @@
           },
           {
             "status": "400",
-            "description": "Invalid or inaccessible repository selection",
+            "description": "Invalid or inaccessible repository selection, or unavailable provider configuration",
             "mediaTypes": [
               "application/json"
             ]
@@ -65000,15 +65000,15 @@
             ]
           },
           {
-            "status": "429",
-            "description": "Connection test limit exceeded",
+            "status": "422",
+            "description": "An execution dependency could not complete the guarded repository test",
             "mediaTypes": [
               "application/json"
             ]
           },
           {
-            "status": "503",
-            "description": "The configured repository provider or isolated worker is unavailable",
+            "status": "429",
+            "description": "Connection test limit exceeded",
             "mediaTypes": [
               "application/json"
             ]

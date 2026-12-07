@@ -181,6 +181,30 @@ func repositorySelectionBinding(ctx context.Context, tx postgres.DBTX, input aut
 	return authorization.DelegatedProviderBinding(ctx, tx, input)
 }
 
+func (s *service) guardRepositorySource(ctx context.Context, org slug.Slug, source *repods.DataSource, input authorization.Input, authority mcpauth.QueuedAuthorization) context.Context {
+	callerCtx := ctx
+	digest := model.GitConfigurationHash(source.Config)
+	return providercall.WithCheck(callerCtx, func(ctx context.Context) error {
+		if err := providercall.Check(callerCtx); err != nil {
+			return err
+		}
+		return s.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+			if err := verifyRepositorySelectionBinding(ctx, tx, input, authority); err != nil {
+				return err
+			}
+			current, err := s.repo.FindBySlug(ctx, tx, org, source.Slug)
+			if err != nil {
+				return err
+			}
+			if current.Type != source.Type || current.ConnectionTestRevision != source.ConnectionTestRevision ||
+				current.ReadOnly != source.ReadOnly || model.GitConfigurationHash(current.Config) != digest {
+				return authorization.ErrQueuedAuthorityLost
+			}
+			return nil
+		})
+	})
+}
+
 func verifyRepositorySelectionBinding(ctx context.Context, tx postgres.DBTX, input authorization.Input, admitted mcpauth.QueuedAuthorization) error {
 	current, err := repositorySelectionBinding(ctx, tx, input)
 	if err != nil {
