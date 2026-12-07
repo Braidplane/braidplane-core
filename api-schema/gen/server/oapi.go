@@ -48112,12 +48112,40 @@ func (response DeleteEnvironment400JSONResponse) VisitDeleteEnvironmentResponse(
 	return ctx.JSON(&response)
 }
 
-type DeleteEnvironment404Response struct {
+type DeleteEnvironment401JSONResponse ErrorResponse
+
+func (response DeleteEnvironment401JSONResponse) VisitDeleteEnvironmentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
 }
 
-func (response DeleteEnvironment404Response) VisitDeleteEnvironmentResponse(ctx fiber.Ctx) error {
+type DeleteEnvironment403JSONResponse ErrorResponse
+
+func (response DeleteEnvironment403JSONResponse) VisitDeleteEnvironmentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteEnvironment404JSONResponse ErrorResponse
+
+func (response DeleteEnvironment404JSONResponse) VisitDeleteEnvironmentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
-	return nil
+
+	return ctx.JSON(&response)
+}
+
+type DeleteEnvironment409JSONResponse ErrorResponse
+
+func (response DeleteEnvironment409JSONResponse) VisitDeleteEnvironmentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
 }
 
 type GetEnvironmentRequestObject struct {
@@ -48389,6 +48417,15 @@ func (response DeleteEnvironmentSecret404JSONResponse) VisitDeleteEnvironmentSec
 	return ctx.JSON(&response)
 }
 
+type DeleteEnvironmentSecret409JSONResponse ErrorResponse
+
+func (response DeleteEnvironmentSecret409JSONResponse) VisitDeleteEnvironmentSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
 type GetEnvironmentSecretRequestObject struct {
 	Slug                 SlugParam                 `json:"slug"`
 	EnvironmentSlug      EnvironmentSlugParam      `json:"environment_slug"`
@@ -48451,6 +48488,15 @@ type UpsertEnvironmentSecret404JSONResponse ErrorResponse
 func (response UpsertEnvironmentSecret404JSONResponse) VisitUpsertEnvironmentSecretResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type UpsertEnvironmentSecret409JSONResponse ErrorResponse
+
+func (response UpsertEnvironmentSecret409JSONResponse) VisitUpsertEnvironmentSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
 
 	return ctx.JSON(&response)
 }

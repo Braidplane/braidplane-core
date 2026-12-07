@@ -221,25 +221,27 @@ func (s *server) DeleteEnvironment(
 	if err := s.canOrg(c, orgSlug, model.Delete, model.ResourceEnvironments); err != nil {
 		return err
 	}
-	var confirmation *slug.Slug
-	if err := protectedConfirmationFromParam(params.ProtectedEnvironmentConfirmation, &confirmation); err != nil {
-		return apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
+	input, err := deleteEnvironmentFromHTTP(params)
+	if err != nil {
+		return err
 	}
-
-	if err := s.environmentsService.DeleteEnvironment(
-		c.Context(),
-		orgSlug,
-		environmentSlug,
-		model.DeleteEnvironment{
-			Reason:                           params.DeleteReason,
-			ProtectedEnvironmentConfirmation: confirmation,
-		},
-		s.eventActor(c),
-	); err != nil {
+	ctx := c.Context()
+	if err := s.environmentsService.DeleteEnvironment(ctx, orgSlug, environmentSlug, input, reqctx.AuditActor(ctx)); err != nil {
 		return mapServiceError(err)
 	}
 
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func deleteEnvironmentFromHTTP(params api.DeleteEnvironmentParams) (model.DeleteEnvironment, error) {
+	var confirmation *slug.Slug
+	if err := protectedConfirmationFromParam(params.ProtectedEnvironmentConfirmation, &confirmation); err != nil {
+		return model.DeleteEnvironment{}, apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
+	}
+	return model.DeleteEnvironment{
+		Reason:                           params.DeleteReason,
+		ProtectedEnvironmentConfirmation: confirmation,
+	}, nil
 }
 
 func (s *server) ListProjectEnvironments(

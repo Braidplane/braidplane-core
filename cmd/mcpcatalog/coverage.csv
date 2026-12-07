@@ -75,7 +75,7 @@ deleteAlertPolicy,tool,,,,
 deleteDataSource,tool,,,,exact data source scope write consent and audit actor parity
 deleteDataSourceBinding,tool,,,,
 deleteDataSourceRef,tool,,,,
-deleteEnvironment,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+deleteEnvironment,tool,,,,
 deleteEnvironmentRuntimeVariable,tool,,,,
 deleteEnvironmentSecret,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 deleteOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity

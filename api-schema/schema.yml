@@ -2083,7 +2083,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete an environment
-      description: Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects.
+      description: >-
+        Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects.
+        Revokes stored secret credentials for the environment. Protected environments require the
+        environment slug as confirmation.
       tags:
         - environments
       operationId: deleteEnvironment
@@ -2107,8 +2110,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Environment deletion is forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or environment not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The environment or its secrets changed concurrently. Retry the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /organizations/{slug}/projects:
     post:
       summary: Create a project
@@ -3014,6 +3039,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The environment or its secrets changed concurrently. Retry the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete an environment secret
       description: Removes one environment secret metadata row and revokes its encrypted credential payload.
@@ -3036,6 +3067,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, environment, or environment secret not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The environment or its secrets changed concurrently. Retry the request.
           content:
             application/json:
               schema:

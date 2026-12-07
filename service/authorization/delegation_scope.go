@@ -203,6 +203,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create environments"
 		case "updateEnvironment":
 			operation = "Edit environment metadata while preserving protection"
+		case "deleteEnvironment":
+			operation = "Delete environments and revoke their stored secret credentials"
 		case "listProjectEnvironments":
 			operation = "List environments enabled for a project"
 		case "enableProjectEnvironment":
