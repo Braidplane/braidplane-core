@@ -13,6 +13,7 @@ import (
 const (
 	DataSourceSchemaImportQueue          = "data_source_schema_import"
 	DelegatedDataSourceSchemaImportQueue = "data_source_schema_import_delegated_v2"
+	StandingDataSourceSchemaImportQueue  = "data_source_schema_import_standing_v1"
 
 	LegacyDelegatedSchemaImportQueue = "data_source_schema_import_delegated"
 )
@@ -21,13 +22,14 @@ const (
 // Its unique args make enqueueing the same attempt idempotent; cross-request
 // coalescing for a data source is handled before enqueue by StartImportByDataSourceSlug.
 type DataSourceSchemaImportArgs struct {
-	Delegated        bool                  `json:"delegated,omitempty"`
-	OrganizationSlug slug.Slug             `json:"organization_slug" river:"unique"`
-	DataSourceSlug   slug.Slug             `json:"data_source_slug" river:"unique"`
-	AttemptID        string                `json:"attempt_id" river:"unique"`
-	RequestedAt      time.Time             `json:"requested_at"`
-	Actor            model.EventActor      `json:"actor"`
-	Provider         *SchemaImportProvider `json:"provider,omitempty"`
+	Delegated         bool                  `json:"delegated,omitempty"`
+	StandingPreflight bool                  `json:"standing_preflight,omitempty"`
+	OrganizationSlug  slug.Slug             `json:"organization_slug" river:"unique"`
+	DataSourceSlug    slug.Slug             `json:"data_source_slug" river:"unique"`
+	AttemptID         string                `json:"attempt_id" river:"unique"`
+	RequestedAt       time.Time             `json:"requested_at"`
+	Actor             model.EventActor      `json:"actor"`
+	Provider          *SchemaImportProvider `json:"provider,omitempty"`
 }
 
 // SchemaImportProvider pins the configuration and credential seen at admission.

@@ -15500,10 +15500,31 @@ WHERE org.slug = sqlc.arg('org_slug') AND project.slug = sqlc.arg('project_slug'
         THEN (parent.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
     AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
     AND NOT (child.metadata ? 'cancel_attempted_at')
-    AND child.args = sqlc.arg('request')::jsonb AND child.args->>'delegated' = 'true'
+    AND child.args = sqlc.arg('request')::jsonb AND child.args->>'delegated' = 'true' AND child.args->>'standing_preflight' = 'true'
     AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
     AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = child.args->>'attempt_id'
 ON CONFLICT DO NOTHING;
+
+-- name: HasStandingPreflightSchemaJob :one
+SELECT EXISTS (SELECT 1 FROM standing_preflight_schema_jobs WHERE job_id = sqlc.arg('job_id')::bigint);
+
+-- name: HasCurrentStandingPreflightSchemaAttempt :one
+SELECT EXISTS (
+    SELECT 1
+    FROM standing_preflight_schema_jobs bound
+    JOIN river_job child ON child.id = bound.job_id
+    JOIN data_sources ds ON ds.id = bound.data_source_id
+    JOIN organizations org ON org.id = ds.organization_id
+    WHERE bound.job_id = sqlc.arg('job_id')::bigint
+        AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
+        AND child.state = 'running'
+        AND child.args = sqlc.arg('request')::jsonb AND child.args->>'delegated' = 'true'
+        AND child.args->>'standing_preflight' = 'true'
+        AND sha256(convert_to(child.args::text, 'UTF8')) = bound.request_digest
+        AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
+        AND ds.deleted_at IS NULL AND ds.schema_import_status = 'importing'
+        AND ds.schema_import_attempt_id = child.args->>'attempt_id'
+);
 
 -- name: LookupOwnedStandingPreflightSchemaJob :one
 SELECT org.slug AS org_slug, project.slug AS project_slug, env.slug AS environment_slug,
@@ -15524,7 +15545,7 @@ JOIN data_sources ds ON (ds.id, ds.organization_id) = (bound.data_source_id, org
 WHERE bound.job_id = sqlc.arg('job_id')::bigint AND child.state = 'running'
     AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
     AND NOT (child.metadata ? 'cancel_attempted_at')
-    AND child.args = sqlc.arg('request')::jsonb AND child.args->>'delegated' = 'true'
+    AND child.args = sqlc.arg('request')::jsonb AND child.args->>'delegated' = 'true' AND child.args->>'standing_preflight' = 'true'
     AND sha256(convert_to(child.args::text, 'UTF8')) = bound.request_digest
     AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
     AND ds.deleted_at IS NULL AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = child.args->>'attempt_id'

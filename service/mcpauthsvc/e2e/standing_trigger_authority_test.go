@@ -364,7 +364,7 @@ INSERT INTO role_permissions (role_id,permission_id) SELECT 81200,id FROM permis
 			require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 		}
 		request := jobs.DataSourceSchemaImportArgs{
-			Delegated: true, OrganizationSlug: machineTarget.Org, DataSourceSlug: source,
+			Delegated: true, StandingPreflight: true, OrganizationSlug: machineTarget.Org, DataSourceSlug: source,
 			AttemptID: "test-standing-attempt", RequestedAt: now, Actor: machinePrincipal.EventActor(),
 		}
 		raw, err := json.Marshal(request)
@@ -397,6 +397,8 @@ RETURNING id`, raw).Scan(&childID))
 		require.ErrorIs(t, authorization.BindStandingPreflightSchemaJob(ctx, tx, worker, childID, source, 81200, raw), authorization.ErrQueuedDelegationDenied)
 		execArgs("UPDATE river_job SET metadata=metadata-'cancel_attempted_at' WHERE id=$1", parentID)
 		require.NoError(t, authorization.BindStandingPreflightSchemaJob(ctx, tx, worker, childID, source, 81200, raw))
+		require.ErrorIs(t, authorization.RefuseStandingSchemaJobAsNative(ctx, tx, childID), authorization.ErrQueuedDelegationDenied)
+		require.NoError(t, authorization.RefuseStandingSchemaJobAsNative(ctx, tx, parentID))
 		_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
 		require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
 
@@ -410,21 +412,30 @@ RETURNING id`, raw).Scan(&childID))
 		for _, id := range []int64{parentID, childID} {
 			execArgs("UPDATE river_job SET metadata=metadata || jsonb_build_object('cancel_attempted_at',now()) WHERE id=$1", id)
 			_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
-			require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+			require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 			execArgs("UPDATE river_job SET metadata=metadata-'cancel_attempted_at' WHERE id=$1", id)
 		}
 		execArgs("UPDATE river_job SET state='cancelled', finalized_at=now() WHERE id=$1", parentID)
 		_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
-		require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+		require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 		execArgs("UPDATE river_job SET state='scheduled', finalized_at=NULL WHERE id=$1", parentID)
 		execArgs("UPDATE river_job SET args=args || jsonb_build_object('scheduled_fire_at','invalid') WHERE id=$1", parentID)
 		_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
-		require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+		require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
 		execArgs("UPDATE river_job SET args=args || jsonb_build_object('scheduled_fire_at',$2::text) WHERE id=$1", parentID, when.Format(time.RFC3339Nano))
 		execArgs("UPDATE river_job SET args=args || jsonb_build_object('attempt_id','wrong-attempt') WHERE id=$1", childID)
 		_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
 		require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
 		execArgs("UPDATE river_job SET args=$1::jsonb WHERE id=$2", raw, childID)
+
+		exec("SAVEPOINT remove_standing_parent")
+		exec("DELETE FROM pipeline_triggers WHERE id=81201")
+		_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
+		require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+		require.ErrorIs(t, authorization.RefuseStandingSchemaJobAsNative(ctx, tx, childID), authorization.ErrQueuedDelegationDenied)
+		execArgs("DELETE FROM river_job WHERE id=$1", childID)
+		require.NoError(t, authorization.RefuseStandingSchemaJobAsNative(ctx, tx, childID))
+		exec("ROLLBACK TO SAVEPOINT remove_standing_parent")
 
 		exec(`
 DELETE FROM role_permissions rp USING permissions p

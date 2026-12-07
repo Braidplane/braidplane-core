@@ -2220,8 +2220,7 @@ func (s *service) ExecuteQueuedSchemaImport(
 	var previous SchemaResult
 	var hasPrevious bool
 	jobID := authorization.QueuedJobID(ctx)
-	input := schemaImportAuthorization(args)
-	err := authorization.RunQueuedOperation(ctx, s.txm, jobID, args.Delegated, input, args, func(ctx context.Context) error {
+	err := s.runAuthorizedSchemaImport(ctx, args, func(ctx context.Context) error {
 		if args.Delegated {
 			err := s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
 				_, err := s.schemaRepo.FindCurrentImportAttemptByDataSourceSlug(ctx, db, args.OrganizationSlug, args.DataSourceSlug, args.AttemptID)
@@ -2263,7 +2262,7 @@ func (s *service) ExecuteQueuedSchemaImport(
 		schema, providerErr = s.introspectSchema(ctx, args.OrganizationSlug, ds)
 	}
 	var result *SchemaImportResult
-	err = authorization.RunQueuedOperation(ctx, s.txm, jobID, args.Delegated, input, args, func(ctx context.Context) error {
+	err = s.runAuthorizedSchemaImport(ctx, args, func(ctx context.Context) error {
 		if args.Delegated {
 			live := args.IsDelegatedGitLab() || args.IsDelegatedWorkspace() || args.IsDelegatedBigQuery() && args.Provider.BigQueryAccountID != ""
 			if err := s.verifySchemaProvider(ctx, args, version, live && providerErr == nil); err != nil {

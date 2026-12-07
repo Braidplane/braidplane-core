@@ -23,24 +23,28 @@ import (
 func TestDataSourceSchemaImportWorkerChecksVersionedDelegatedQueue(t *testing.T) {
 	pin := &jobs.SchemaImportProvider{MySQL: true}
 	for _, tc := range []struct {
-		name, queue string
-		delegated   bool
-		provider    *jobs.SchemaImportProvider
-		refused     bool
+		name, queue         string
+		delegated, standing bool
+		provider            *jobs.SchemaImportProvider
+		refused             bool
 	}{
-		{"delegated provider", jobs.DelegatedDataSourceSchemaImportQueue, true, pin, false},
-		{"delegated on native queue", jobs.DataSourceSchemaImportQueue, true, pin, true},
-		{"native on delegated queue", jobs.DelegatedDataSourceSchemaImportQueue, false, nil, true},
-		{"legacy attempt can retire", jobs.LegacyDelegatedSchemaImportQueue, true, nil, false},
-		{"legacy queue refuses pinned work", jobs.LegacyDelegatedSchemaImportQueue, true, pin, true},
-		{"legacy queue refuses native work", jobs.LegacyDelegatedSchemaImportQueue, false, nil, true},
+		{"delegated provider", jobs.DelegatedDataSourceSchemaImportQueue, true, false, pin, false},
+		{"delegated on native queue", jobs.DataSourceSchemaImportQueue, true, false, pin, true},
+		{"native on delegated queue", jobs.DelegatedDataSourceSchemaImportQueue, false, false, nil, true},
+		{"legacy attempt can retire", jobs.LegacyDelegatedSchemaImportQueue, true, false, nil, false},
+		{"legacy queue refuses pinned work", jobs.LegacyDelegatedSchemaImportQueue, true, false, pin, true},
+		{"standing provider", jobs.StandingDataSourceSchemaImportQueue, true, true, pin, false},
+		{"standing queue rejects token authorization", jobs.StandingDataSourceSchemaImportQueue, true, false, pin, true},
+		{"token queue rejects standing authorization", jobs.DelegatedDataSourceSchemaImportQueue, true, true, pin, true},
+		{"standing queue rejects an unpinned provider", jobs.StandingDataSourceSchemaImportQueue, true, true, nil, true},
+		{"legacy queue refuses native work", jobs.LegacyDelegatedSchemaImportQueue, false, false, nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reached := xerror.Unexpected().Detail("reached schema import executor")
 			worker := NewDataSourceSchemaImportWorker(&schemaImportExecutorStub{err: reached}, slog.New(slog.DiscardHandler))
 			err := worker.Work(t.Context(), &river.Job[jobs.DataSourceSchemaImportArgs]{
 				JobRow: &rivertype.JobRow{ID: 1, Queue: tc.queue},
-				Args:   jobs.DataSourceSchemaImportArgs{Delegated: tc.delegated, Provider: tc.provider},
+				Args:   jobs.DataSourceSchemaImportArgs{Delegated: tc.delegated, StandingPreflight: tc.standing, Provider: tc.provider},
 			})
 			if tc.refused {
 				require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
