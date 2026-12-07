@@ -687,9 +687,10 @@
     },
     {
       "id": "bootstrapPipelineCheckpoints",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "initializes incremental source checkpoints without starting a run",
+      "acceptance": "exact deployed pipeline, protected environment and initial-only commit",
+      "tool": "bootstrap_pipeline_checkpoints",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:bootstrap-checkpoints",
@@ -697,14 +698,26 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
-          "pipelines:update"
+          "pipelines:update",
+          "environments:read",
+          "datasources:read",
+          "projects:read",
+          "queries:read"
         ],
         "selectors": [
-          "pipelines:update=deployed_pipelines"
-        ]
+          "pipelines:update=deployed_pipelines",
+          "environments:read=project_environments",
+          "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
+          "datasources:read=binding.data_source_bindings|datasources",
+          "projects:read=contracts",
+          "queries:read=queries"
+        ],
+        "conditions": "Delegated callers need deployment update and read permission on resolved inputs"
       }
     },
     {
@@ -89381,6 +89394,179 @@
           {
             "status": "404",
             "description": "Pipeline, version, or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "bootstrap_pipeline_checkpoints",
+      "operation": "bootstrapPipelineCheckpoints",
+      "successStatus": "204",
+      "effect": "initializes incremental source checkpoints without starting a run",
+      "acceptance": "exact deployed pipeline, protected environment and initial-only commit",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:bootstrap-checkpoints",
+        "description": "Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.\n",
+        "inputSchema": {
+          "$defs": {
+            "BootstrapPipelineCheckpointsRequest": {
+              "additionalProperties": false,
+              "description": "Environment-specific initial checkpoint envelopes; never stored in the authored pipeline. Use value for watermarks and cursor for opaque cursor sources.",
+              "properties": {
+                "input": {
+                  "additionalProperties": true,
+                  "description": "Non-secret runtime inputs used to resolve the deployed source identity, as for normal execution.",
+                  "type": "object"
+                },
+                "protected_environment_confirmation": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "request_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "source_seeds": {
+                  "additionalProperties": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "minProperties": 1,
+                  "type": "object"
+                }
+              },
+              "required": [
+                "request_slug",
+                "source_seeds"
+              ],
+              "type": "object"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/BootstrapPipelineCheckpointsRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "bodyExample": {
+          "protected_environment_confirmation": "stg",
+          "request_slug": "users-initial-checkpoint",
+          "source_seeds": {
+            "fetch-users": {
+              "value": "2026-05-01T00:00:00Z"
+            }
+          }
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Initial checkpoints committed"
+          },
+          {
+            "status": "400",
+            "description": "Invalid source seeds or environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Deployment or source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "The checkpoint is already initialized, or the deployment or its source binding changed. Check the current deployment and binding before retrying.",
             "mediaTypes": [
               "application/json"
             ]

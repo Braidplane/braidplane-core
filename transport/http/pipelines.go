@@ -3324,6 +3324,11 @@ func optionalSinkDeliveryOutcome(value string) *api.PipelineRunStepInputSnapshot
 	return &converted
 }
 
+type bootstrapPipelineCheckpointsBody struct {
+	api.BootstrapPipelineCheckpointsRequest
+	Input pipelineruntimevars.Input `json:"input"`
+}
+
 // BootstrapPipelineCheckpoints seeds initial runtime progress without executing a pipeline.
 func (s *server) BootstrapPipelineCheckpoints(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, environmentParam api.EnvironmentSlugParam, pipelineParam api.PipelineSlugParam) error {
 	org, project, environment, pipeline, err := parseDeploymentSlugs(orgParam, projectParam, environmentParam, pipelineParam)
@@ -3333,13 +3338,23 @@ func (s *server) BootstrapPipelineCheckpoints(c fiber.Ctx, orgParam api.SlugPara
 	if err := s.canOrg(c, org, model.Update, model.ResourcePipelines); err != nil {
 		return err
 	}
-	var req struct {
-		api.BootstrapPipelineCheckpointsRequest
-		Input pipelineruntimevars.Input `json:"input"`
-	}
+	var req bootstrapPipelineCheckpointsBody
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
+	if err := s.bootstrapPipelineCheckpoints(c.Context(), pipelinesvc.ExecutionScope{
+		Org: org, Project: project, Environment: environment, Pipeline: pipeline,
+	}, req); err != nil {
+		var apiErr *apierror.Error
+		if xerror.As(err, &apiErr) {
+			return err
+		}
+		return mapServiceErrorContext(c.Context(), err)
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (s *server) bootstrapPipelineCheckpoints(ctx context.Context, scope pipelinesvc.ExecutionScope, req bootstrapPipelineCheckpointsBody) error {
 	request, err := slug.New(req.RequestSlug)
 	if err != nil {
 		return apierror.ValidationFailed("Invalid bootstrap request slug")
@@ -3356,10 +3371,8 @@ func (s *server) BootstrapPipelineCheckpoints(c fiber.Ctx, orgParam api.SlugPara
 		}
 		seeds[step] = seed
 	}
-	if err := s.pipelinesService.BootstrapCheckpoints(c.Context(), org, project, environment, pipeline, request, confirmation, s.eventActor(c), req.Input, seeds); err != nil {
-		return mapServiceError(err)
-	}
-	return c.SendStatus(fiber.StatusNoContent)
+	ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "bootstrapPipelineCheckpoints")
+	return s.pipelinesService.BootstrapCheckpoints(ctx, scope.Org, scope.Project, scope.Environment, scope.Pipeline, request, confirmation, reqctx.AuditActor(ctx), req.Input, seeds)
 }
 
 func optionalCheckRevision(revision int64) *int64 {

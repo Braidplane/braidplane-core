@@ -56,3 +56,18 @@ func (s *server) prepareMCPExecutePipeline(raw json.RawMessage) (MCPInvocation, 
 		},
 	}, nil
 }
+
+func (s *server) prepareMCPBootstrapPipelineCheckpoints(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[bootstrapPipelineCheckpointsBody, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourcePipelines,
+		Target: model.AuthorizationTarget{Kind: "deployed_pipelines", ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: path.Pipeline},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return struct{}{}, s.bootstrapPipelineCheckpoints(ctx, path.executionScope(org), args.Body)
+		},
+	}, nil
+}

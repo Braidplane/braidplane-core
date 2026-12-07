@@ -52388,6 +52388,15 @@ func (response BootstrapPipelineCheckpoints400JSONResponse) VisitBootstrapPipeli
 	return ctx.JSON(&response)
 }
 
+type BootstrapPipelineCheckpoints401JSONResponse ErrorResponse
+
+func (response BootstrapPipelineCheckpoints401JSONResponse) VisitBootstrapPipelineCheckpointsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type BootstrapPipelineCheckpoints403JSONResponse ErrorResponse
 
 func (response BootstrapPipelineCheckpoints403JSONResponse) VisitBootstrapPipelineCheckpointsResponse(ctx fiber.Ctx) error {

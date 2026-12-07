@@ -294,7 +294,7 @@ func (s *service) deploymentPreviewTarget(ctx context.Context, db postgres.DBTX,
 		if err != nil {
 			return deploymentPreviewState{}, err
 		}
-		if locked != binding.DataSource {
+		if locked.Slug != binding.DataSource {
 			return deploymentPreviewState{}, ErrDeploymentPreviewStale
 		}
 	}

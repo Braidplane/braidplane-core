@@ -409,6 +409,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
 		[]apischema.MCPFieldOmission{{Component: "PipelineDeploymentPreviewRequest", Property: "resolution_digest", FromInput: true}},
 	},
+	{"bootstrap_pipeline_checkpoints", "bootstrapPipelineCheckpoints", "204", "initializes incremental source checkpoints without starting a run", "exact deployed pipeline, protected environment and initial-only commit", nil},
 	{"execute_pipeline", "executePipeline", "202", "queues a manual run or backfill for the selected deployed pipeline", "exact deployed pipeline, protected environment and original worker authority", nil},
 	{
 		"read_run_progress", "getPipelineRunProgress", "200", "reads a retained page of attempt progress", "bounded polling for one authorized attempt",
@@ -589,6 +590,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listProjects":                      {s.prepareMCPListProjects, func() bool { return s.projectsService != nil }},
 		"previewPipelineDeployment":         {s.prepareMCPPreviewDeployment, func() bool { return s.pipelinesService != nil }},
 		"getPipelineRunProgress":            {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
+		"bootstrapPipelineCheckpoints":      {s.prepareMCPBootstrapPipelineCheckpoints, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"executePipeline":                   {s.prepareMCPExecutePipeline, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"getProofObservationPolicy":         {s.prepareMCPGetProofObservationPolicy, proofObservationsAvailable},
 		"setProofObservationPolicy":         {s.prepareMCPSetProofObservationPolicy, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},

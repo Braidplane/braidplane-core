@@ -2535,6 +2535,33 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 			})
 	})
+	t.Run("checkpoint bootstrap checks production source resolution", func(t *testing.T) {
+		// Use principals that cannot inherit organization-wide reads from earlier fixtures.
+		_, err := db.Exec(t.Context(), `
+INSERT INTO roles (id,organization_id,name,slug) VALUES (8204,10,'Checkpoint fixture role','checkpoint-fixture-role');
+INSERT INTO users (id,slug,email,role,verified_at) VALUES (8204,'checkpoint-member','checkpoint-member@example.test','user',now());
+INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (8204,10,8204,8204);
+INSERT INTO api_keys (id,organization_id,slug,name,token_hash,token_prefix,role_id)
+VALUES (8204,10,'checkpoint-worker','Checkpoint worker','synthetic-checkpoint-worker','synthetic',8204);
+`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `
+DELETE FROM authorization_scoped_grants WHERE member_id=8204 OR api_key_id=8204;
+DELETE FROM api_keys WHERE id=8204;
+DELETE FROM users WHERE id=8204;
+DELETE FROM roles WHERE id BETWEEN 8201 AND 8204;
+`)
+			require.NoError(t, err)
+		})
+		readOnly := issueBrowserToken(t, "checkpoint-member", "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueBrowserToken(t, "checkpoint-member", "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		registration, err := tokens.RegisterMachineClient(t.Context(), "first", "checkpoint-worker")
+		require.NoError(t, err)
+		machine, err := tokens.IssueMachineTokens(t.Context(), registration.MachineClientCredentials, resource)
+		require.NoError(t, err)
+		checkCheckpointBootstrap(t, db, dataSources, server, tokens, writer, machine.AccessToken, readOnly, request, &afterResolve)
+	})
 	t.Run("Proof disablement requires source and organization pipeline updates", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken

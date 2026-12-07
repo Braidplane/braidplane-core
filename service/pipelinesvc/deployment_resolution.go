@@ -262,7 +262,7 @@ func (s *service) reloadCompiledPlan(ctx context.Context, db postgres.DBTX, org,
 	return stored.Materialization, nil
 }
 
-func (s *service) executionResolution(ctx context.Context, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, id string) ([]byte, error) {
+func (s *service) executionResolution(ctx context.Context, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, id string, access DeploymentPreviewAccess) ([]byte, error) {
 	var raw []byte
 	err := s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, db postgres.DBTX) error {
 		var err error
@@ -273,7 +273,7 @@ func (s *service) executionResolution(ctx context.Context, org, project, environ
 		// Revalidation must produce the same target identity. It cannot repair
 		// missing history from current bindings, operations or catalog content.
 		revision := int64(0)
-		_, err = s.resolveDeployment(ctx, db, org, project, environment, version, DeployPipelineRequest{ResolutionDigest: &id, ExpectedRevision: &revision}, true)
+		_, err = s.resolveDeployment(ctx, db, org, project, environment, version, DeployPipelineRequest{ResolutionDigest: &id, ExpectedRevision: &revision, PreviewAccess: access}, true)
 		return err
 	})
 	return raw, err
@@ -311,7 +311,7 @@ func sameExecutableResolution(old, current *deploymentplan.Plan) bool {
 
 func (s *service) queuedPipelineAtAdmission(ctx context.Context, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, resolutionDigest *string) (*pipelinespec.Pipeline, error) {
 	if authorization.DelegatedSource(ctx) == "" || resolutionDigest == nil {
-		pipeline, _, err := s.executionPipeline(ctx, org, project, environment, version, resolutionDigest)
+		pipeline, _, err := s.executionPipeline(ctx, org, project, environment, version, resolutionDigest, nil)
 		return pipeline, err
 	}
 	// The claimed run revalidates the selected plan before resolving provider credentials.
@@ -332,9 +332,9 @@ func (s *service) queuedPipelineAtAdmission(ctx context.Context, org, project, e
 }
 
 // Selected resolutions own executable pins; flat snapshots are only for unselected legacy versions.
-func (s *service) executionPipeline(ctx context.Context, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, resolutionDigest *string) (*pipelinespec.Pipeline, []byte, error) {
+func (s *service) executionPipeline(ctx context.Context, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, resolutionDigest *string, access DeploymentPreviewAccess) (*pipelinespec.Pipeline, []byte, error) {
 	if resolutionDigest != nil {
-		raw, err := s.executionResolution(ctx, org, project, environment, version, *resolutionDigest)
+		raw, err := s.executionResolution(ctx, org, project, environment, version, *resolutionDigest, access)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -364,7 +364,7 @@ func (s *service) ValidateCompletionExecutionContext(ctx context.Context, org, p
 		}
 		return err
 	}
-	raw, err := s.executionResolution(ctx, org, project, environment, version, snapshot.ResolutionDigest)
+	raw, err := s.executionResolution(ctx, org, project, environment, version, snapshot.ResolutionDigest, nil)
 	if err != nil {
 		return err
 	}

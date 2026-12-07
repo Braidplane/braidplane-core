@@ -32327,7 +32327,7 @@ type ClientInterface interface {
 
 	// BootstrapPipelineCheckpointsWithBody Bootstrap initial incremental checkpoints
 	//
-	// Atomically seeds initial committed source progress without executing the pipeline. Existing committed progress is never reset; repeated requests return a conflict. Requires pipeline update permission and protected-environment confirmation.
+	// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32336,7 +32336,7 @@ type ClientInterface interface {
 
 	// BootstrapPipelineCheckpoints Bootstrap initial incremental checkpoints
 	//
-	// Atomically seeds initial committed source progress without executing the pipeline. Existing committed progress is never reset; repeated requests return a conflict. Requires pipeline update permission and protected-environment confirmation.
+	// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -37477,7 +37477,7 @@ func (c *Client) UpdateSuccessfulRunRecency(ctx context.Context, slug SlugParam,
 
 // BootstrapPipelineCheckpointsWithBody Bootstrap initial incremental checkpoints
 //
-// Atomically seeds initial committed source progress without executing the pipeline. Existing committed progress is never reset; repeated requests return a conflict. Requires pipeline update permission and protected-environment confirmation.
+// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37496,7 +37496,7 @@ func (c *Client) BootstrapPipelineCheckpointsWithBody(ctx context.Context, slug 
 
 // BootstrapPipelineCheckpoints Bootstrap initial incremental checkpoints
 //
-// Atomically seeds initial committed source progress without executing the pipeline. Existing committed progress is never reset; repeated requests return a conflict. Requires pipeline update permission and protected-environment confirmation.
+// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58211,7 +58211,7 @@ type ClientWithResponsesInterface interface {
 
 	// BootstrapPipelineCheckpointsWithBodyWithResponse Bootstrap initial incremental checkpoints
 	//
-	// Atomically seeds initial committed source progress without executing the pipeline. Existing committed progress is never reset; repeated requests return a conflict. Requires pipeline update permission and protected-environment confirmation.
+	// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58220,7 +58220,7 @@ type ClientWithResponsesInterface interface {
 
 	// BootstrapPipelineCheckpointsWithResponse Bootstrap initial incremental checkpoints
 	//
-	// Atomically seeds initial committed source progress without executing the pipeline. Existing committed progress is never reset; repeated requests return a conflict. Requires pipeline update permission and protected-environment confirmation.
+	// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -70000,6 +70000,8 @@ type BootstrapPipelineCheckpointsResponse struct {
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -70011,6 +70013,11 @@ type BootstrapPipelineCheckpointsResponse struct {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r BootstrapPipelineCheckpointsResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r BootstrapPipelineCheckpointsResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -78881,7 +78888,7 @@ func (c *ClientWithResponses) UpdateSuccessfulRunRecencyWithResponse(ctx context
 
 // BootstrapPipelineCheckpointsWithBodyWithResponse Bootstrap initial incremental checkpoints
 //
-// Atomically seeds initial committed source progress without executing the pipeline. Existing committed progress is never reset; repeated requests return a conflict. Requires pipeline update permission and protected-environment confirmation.
+// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78896,7 +78903,7 @@ func (c *ClientWithResponses) BootstrapPipelineCheckpointsWithBodyWithResponse(c
 
 // BootstrapPipelineCheckpointsWithResponse Bootstrap initial incremental checkpoints
 //
-// Atomically seeds initial committed source progress without executing the pipeline. Existing committed progress is never reset; repeated requests return a conflict. Requires pipeline update permission and protected-environment confirmation.
+// Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -88851,6 +88858,13 @@ func ParseBootstrapPipelineCheckpointsResponse(rsp *http.Response) (*BootstrapPi
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse

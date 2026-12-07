@@ -131,7 +131,27 @@ func TestMCPQueryStatementsNormalizeDeclaredIntegers(t *testing.T) {
 
 func TestMCPStreamableHTTP(t *testing.T) {
 	projects := &mcpFixtureProjects{t: t}
+	bootstrapCalls := 0
+	pipelines := &fakePipelinesService{BootstrapCheckpointsFn: func(ctx context.Context, org, project, environment, pipeline, request slug.Slug, confirmation *slug.Slug, actor model.EventActor, input map[string]any, seeds map[slug.Slug]json.RawMessage) error {
+		bootstrapCalls++
+		assert.Equal(t, []slug.Slug{"first", "visible", "prod", "users-sync", "bootstrap-001"}, []slug.Slug{org, project, environment, pipeline, request})
+		if assert.NotNil(t, confirmation) {
+			assert.Equal(t, "prod", confirmation.String())
+		}
+		assert.Equal(t, exactRuntimeInputFixture(), input["items"])
+		assert.Equal(t, `{"value":9007199254740993}`, string(seeds["source"]))
+		assert.Equal(t, model.UserEventActor("member"), actor)
+		assert.NotEmpty(t, reqctx.AuditOperation(ctx))
+		return nil
+	}}
 	policy, err := authorization.New(nil, func(_ context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
+		if target.Kind == "deployed_pipelines" {
+			return model.AuthorizationFacts{
+				Valid:          org == "first" && user == "member" && key == "" && target.ProjectSlug == "visible" && target.EnvironmentSlug == "prod" && target.Slug == "users-sync",
+				OrganizationID: "1", PrincipalID: "member:1", TargetID: "pipelines:3",
+				Bindings: []model.AuthorizationBinding{{Scope: "resource", ScopeID: "pipelines:3", Permissions: []string{"pipelines:update"}}},
+			}, nil
+		}
 		if target.Slug == "policy-unavailable" {
 			return model.AuthorizationFacts{}, xerror.Unexpected().Detail("synthetic-secret-provider-detail")
 		}
@@ -142,18 +162,22 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		}, nil
 	})
 	require.NoError(t, err)
-	s := &server{projectsService: projects, authorizationService: policy}
+	s := &server{projectsService: projects, pipelinesService: pipelines, authorizationService: policy, admissionService: &testfakes.AdmissionService{}}
 	catalog, err := s.newMCPCatalog(nil)
 	require.NoError(t, err)
 	cfg := mcpEndpointConfig{
 		authenticate: func(ctx context.Context, token, resource string) (context.Context, authorization.DelegatedPrincipal, error) {
 			assert.Equal(t, "https://core.example.test/api/mcp", resource)
-			if token != "fixture" {
+			if token != "fixture" && token != "fixture-read-only" {
 				return ctx, authorization.DelegatedPrincipal{}, mcpauthsvc.ErrInvalidAccessToken
 			}
 			projects.deadline, _ = ctx.Deadline()
 			principal := authorization.DelegatedPrincipal{Organization: "first", User: "member", PrincipalID: "member:1"}
-			ctx = authorization.WithDelegatedPrincipal(ctx, principal, authorization.DelegationScopeKeys(principal.Source()),
+			scopes := authorization.DelegationScopeKeys(principal.Source())
+			if token == "fixture-read-only" {
+				scopes = authorization.ReadOnlyUserDelegationScopeKeys()
+			}
+			ctx = authorization.WithDelegatedPrincipal(ctx, principal, scopes,
 				func(context.Context, postgres.DBTX) error { return nil })
 			return ctx, principal, nil
 		},
@@ -174,16 +198,20 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		}
 		return `{"jsonrpc":"2.0","id":9,"method":"` + method + `","params":{"name":"` + name + `","arguments":{"path":{"project_slug":"` + project + `"}}` + meta + `}}`
 	}
+	const bootstrapTool = "bootstrap_pipeline_checkpoints"
+	const bootstrapArgs = `"arguments":{"path":{"project_slug":"visible","environment_slug":"prod","pipeline_slug":"users-sync"},"body":{"request_slug":"bootstrap-001","protected_environment_confirmation":"prod","input":{"items":[9007199254740993,{"values":[1.234567890123456789,1.25e-3,"9007199254740993",null]}]},"source_seeds":{"source":{"value":9007199254740993}}}}`
+	const legacyBootstrap = `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"` + bootstrapTool + `",` + bootstrapArgs + `}}`
+	const modernBootstrap = `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"` + bootstrapTool + `",` + bootstrapArgs + `,` + mcpFixtureMeta + `}}`
 	const initialize = `{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}`
 	const discover = `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{` + mcpFixtureMeta + `}}`
 	const list = `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{` + mcpFixtureMeta + `}}`
 	for _, tc := range []struct {
 		name, protocol, method, mirror, body, token, origin, contains string
 		status                                                        int
-		queries                                                       int
+		queries, bootstraps                                           int
 	}{
 		{name: "modern discovery", protocol: mcpModern, method: "server/discover", body: discover, token: "fixture", status: 200, contains: `"supportedVersions":["2026-07-28","2025-11-25"]`},
-		{name: "modern list", protocol: mcpModern, method: "tools/list", body: list, token: "fixture", status: 200, contains: `"name":"get_project"`},
+		{name: "modern list", protocol: mcpModern, method: "tools/list", body: list, token: "fixture", status: 200, contains: `"name":"bootstrap_pipeline_checkpoints"`},
 		{name: "modern typed read", protocol: mcpModern, method: "tools/call", mirror: "get_project", body: call("tools/call", "get_project", "visible", true), token: "fixture", status: 200, contains: `"resultType":"complete"`, queries: 1},
 		{name: "modern typed read with encoded name", protocol: mcpModern, method: "tools/call", mirror: "=?base64?Z2V0X3Byb2plY3Q=?=", body: call("tools/call", "get_project", "visible", true), token: "fixture", status: 200, contains: "Visible project", queries: 1},
 		{name: "modern typed read requires a name mirror", protocol: mcpModern, method: "tools/call", body: call("tools/call", "get_project", "visible", true), token: "fixture", status: 400, contains: `-32020`},
@@ -193,6 +221,10 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		{name: "modern cancellation with mismatched method header", protocol: mcpModern, method: "notifications/initialized", body: `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`, token: "fixture", status: 400, contains: `-32020`},
 		{name: "legacy initialized", protocol: mcpLegacy, body: `{"jsonrpc":"2.0","method":"notifications/initialized"}`, token: "fixture", status: 202},
 		{name: "legacy typed read", protocol: mcpLegacy, body: call("tools/call", "get_project", "visible", false), token: "fixture", status: 200, contains: `"structuredContent":`, queries: 1},
+		{name: "modern checkpoint bootstrap", protocol: mcpModern, method: "tools/call", mirror: bootstrapTool, body: modernBootstrap, token: "fixture", status: 200, contains: `"structuredContent":{}`, bootstraps: 1},
+		{name: "legacy checkpoint bootstrap", protocol: mcpLegacy, body: legacyBootstrap, token: "fixture", status: 200, contains: `"structuredContent":{}`, bootstraps: 1},
+		{name: "deny bootstrap without change consent", protocol: mcpModern, method: "tools/call", mirror: bootstrapTool, body: modernBootstrap, token: "fixture-read-only", status: 200, contains: "AUTH_FORBIDDEN"},
+		{name: "deny bootstrap of sibling deployment", protocol: mcpModern, method: "tools/call", mirror: bootstrapTool, body: strings.Replace(modernBootstrap, "users-sync", "other-sync", 1), token: "fixture", status: 200, contains: "AUTH_FORBIDDEN"},
 		{name: "legacy without version", body: call("tools/call", "get_project", "visible", false), token: "fixture", status: 400, contains: `-32020`},
 		{name: "unsupported revision", protocol: "2025-03-26", body: initialize, token: "fixture", status: 400, contains: `-32022`},
 		{name: "malformed", protocol: mcpModern, method: "tools/list", body: `{"jsonrpc":`, token: "fixture", status: 400, contains: `-32700`},
@@ -237,6 +269,7 @@ func TestMCPStreamableHTTP(t *testing.T) {
 				req.Header.Set("Authorization", "Bearer "+tc.token)
 			}
 			n := projects.calls
+			beforeBootstrap := bootstrapCalls
 			res, err := app.Test(req)
 			require.NoError(t, err)
 			body, err := io.ReadAll(res.Body)
@@ -253,6 +286,7 @@ func TestMCPStreamableHTTP(t *testing.T) {
 				require.Equal(t, "private, no-store", res.Header.Get("Cache-Control"))
 			}
 			require.Equal(t, tc.queries, projects.calls-n)
+			require.Equal(t, tc.bootstraps, bootstrapCalls-beforeBootstrap)
 		})
 	}
 	t.Run("REST and MCP share the authorized organization budget", func(t *testing.T) {

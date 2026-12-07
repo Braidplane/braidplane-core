@@ -29682,6 +29682,57 @@ func (q *Queries) LockBindingEnvironmentProtection(ctx context.Context, arg Lock
 	return i, err
 }
 
+const lockCheckpointBootstrapDeployment = `-- name: LockCheckpointBootstrapDeployment :one
+SELECT pd.id, pd.revision, pd.current_version_id, pd.current_resolution_digest, e.protected
+FROM pipeline_deployments pd
+JOIN project_environments pe ON pe.id = pd.project_environment_id
+JOIN projects p ON p.id = pe.project_id
+JOIN organizations o ON o.id = p.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+JOIN pipeline_specs ps ON ps.project_id = p.id AND ps.slug = pd.pipeline_slug
+WHERE o.slug = $1
+    AND p.slug = $2
+    AND e.slug = $3
+    AND pd.pipeline_slug = $4
+    AND ps.deleted_at IS NULL
+    AND e.deleted_at IS NULL
+    AND pe.deleted_at IS NULL
+FOR SHARE OF pd, pe, e, ps
+`
+
+type LockCheckpointBootstrapDeploymentParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	PipelineSlug    string
+}
+
+type LockCheckpointBootstrapDeploymentRow struct {
+	ID                      int
+	Revision                int64
+	CurrentVersionID        int64
+	CurrentResolutionDigest pgtype.Text
+	Protected               bool
+}
+
+func (q *Queries) LockCheckpointBootstrapDeployment(ctx context.Context, arg LockCheckpointBootstrapDeploymentParams) (LockCheckpointBootstrapDeploymentRow, error) {
+	row := q.db.QueryRow(ctx, lockCheckpointBootstrapDeployment,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.PipelineSlug,
+	)
+	var i LockCheckpointBootstrapDeploymentRow
+	err := row.Scan(
+		&i.ID,
+		&i.Revision,
+		&i.CurrentVersionID,
+		&i.CurrentResolutionDigest,
+		&i.Protected,
+	)
+	return i, err
+}
+
 const lockDataSourceForUpdate = `-- name: LockDataSourceForUpdate :one
 SELECT ds.id
 FROM
@@ -29772,7 +29823,7 @@ WITH locked_ref AS MATERIALIZED (
         AND ps.slug = $4 AND ref.slug = $5
     FOR NO KEY UPDATE OF ref NOWAIT
 )
-SELECT ds.slug
+SELECT ds.slug, b.updated_at
 FROM locked_ref ref
 JOIN data_source_bindings b ON b.data_source_ref_id = ref.id AND b.pipeline_spec_id = ref.pipeline_spec_id
     AND b.project_id = ref.project_id AND b.organization_id = ref.organization_id
@@ -29792,7 +29843,12 @@ type LockDeploymentPreviewBindingParams struct {
 	ReferenceSlug   slug.Slug
 }
 
-func (q *Queries) LockDeploymentPreviewBinding(ctx context.Context, arg LockDeploymentPreviewBindingParams) (slug.Slug, error) {
+type LockDeploymentPreviewBindingRow struct {
+	Slug      slug.Slug
+	UpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) LockDeploymentPreviewBinding(ctx context.Context, arg LockDeploymentPreviewBindingParams) (LockDeploymentPreviewBindingRow, error) {
 	row := q.db.QueryRow(ctx, lockDeploymentPreviewBinding,
 		arg.EnvironmentSlug,
 		arg.OrgSlug,
@@ -29800,9 +29856,9 @@ func (q *Queries) LockDeploymentPreviewBinding(ctx context.Context, arg LockDepl
 		arg.PipelineSlug,
 		arg.ReferenceSlug,
 	)
-	var slug slug.Slug
-	err := row.Scan(&slug)
-	return slug, err
+	var i LockDeploymentPreviewBindingRow
+	err := row.Scan(&i.Slug, &i.UpdatedAt)
+	return i, err
 }
 
 const lockDeploymentPreviewOperation = `-- name: LockDeploymentPreviewOperation :one

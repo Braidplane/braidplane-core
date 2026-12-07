@@ -48,7 +48,7 @@ func (s *service) ResolveScheduledPreflight(
 	if err != nil {
 		return target, err
 	}
-	pipeline, _, err := s.executionPipeline(ctx, org, project, environment, version, resolutionDigest)
+	pipeline, _, err := s.executionPipeline(ctx, org, project, environment, version, resolutionDigest, nil)
 	if err != nil {
 		return target, err
 	}
