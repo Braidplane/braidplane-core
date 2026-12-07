@@ -31,6 +31,7 @@ type standingWebhookExecutor struct {
 	begin  func() error
 	run    func(context.Context, model.EventActor, pipelinerun.RunSourceSummary, json.RawMessage) (*pipelinesvc.PipelineRunDetail, error)
 	cancel func(int64, error) error
+	get    func(context.Context, string) (*pipelinesvc.PipelineRunDetail, error)
 }
 
 func (e standingWebhookExecutor) StartQueuedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, time.Time) error {
@@ -43,6 +44,10 @@ func (e standingWebhookExecutor) ExecuteVerifiedEvent(ctx context.Context, _, _,
 
 func (e standingWebhookExecutor) CancelRefusedReplayRun(_ context.Context, _, _, _, _ slug.Slug, jobID int64, cause error) error {
 	return e.cancel(jobID, cause)
+}
+
+func (e standingWebhookExecutor) GetRun(ctx context.Context, _, _, _ slug.Slug, run string) (*pipelinesvc.PipelineRunDetail, error) {
+	return e.get(ctx, run)
 }
 
 type unusedStandingWebhookProducer struct{ pipelinewebhooksvc.Producer }
