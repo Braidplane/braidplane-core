@@ -74,6 +74,16 @@ func (s *service) BootstrapCheckpoints(ctx context.Context, org, project, enviro
 	}
 	sort.Slice(lookups, func(i, j int) bool { return lookups[i].SourceStepSlug < lookups[j].SourceStepSlug })
 	for _, lookup := range lookups {
+		if lookup.OperationRef != "" {
+			if err := authorization.CheckPipelineInputRead(ctx, org, authorization.Input{
+				Resource: model.ResourceQueries,
+				Target: model.AuthorizationTarget{
+					Kind: "queries", Slug: lookup.OperationRef, DataSourceSlug: lookup.DataSourceSlug,
+				},
+			}); err != nil {
+				return err
+			}
+		}
 		if _, err := checkpointBoundValue(seeds[lookup.SourceStepSlug], lookup.CheckpointKind, lookup.OperationType); err != nil {
 			return err
 		}

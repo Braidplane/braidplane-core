@@ -48,11 +48,16 @@ INSERT INTO data_source_refs (id,slug,name,data_source_type,required_capabilitie
   VALUES (8203,'warehouse','Warehouse','postgres',ARRAY['pipeline_source'],8202);
 INSERT INTO data_source_bindings (project_environment_id,data_source_ref_id,data_source_id,organization_id,project_id,pipeline_spec_id)
   SELECT 8201,8203,id,10,11,8202 FROM data_sources WHERE slug='checkpoint-bootstrap-source' AND organization_id=10;
+INSERT INTO queries (id,data_source_id,slug,name,data)
+  SELECT 8203,id,'fetch-rows','Checkpoint fixture operation',jsonb_build_object('statement',$statement${"type":"postgres","sql":"SELECT 1"}$statement$)
+  FROM data_sources WHERE slug='checkpoint-bootstrap-source' AND organization_id=10;
 INSERT INTO roles (id,organization_id,name,slug) VALUES
-  (8201,10,'Checkpoint initializer','checkpoint-initializer'),(8202,10,'Checkpoint resolver','checkpoint-resolver');
-INSERT INTO permissions (resource,action) VALUES ('pipelines','update'),('environments','read'),('datasources','read') ON CONFLICT DO NOTHING;
+  (8201,10,'Checkpoint initializer','checkpoint-initializer'),(8202,10,'Checkpoint resolver','checkpoint-resolver'),
+  (8203,10,'Checkpoint query reader','checkpoint-query-reader');
+INSERT INTO permissions (resource,action) VALUES ('pipelines','update'),('environments','read'),('datasources','read'),('queries','read') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id) SELECT 8201,id FROM permissions WHERE resource='pipelines' AND action='update';
 INSERT INTO role_permissions (role_id,permission_id) SELECT 8202,id FROM permissions WHERE resource IN ('environments','datasources') AND action='read';
+INSERT INTO role_permissions (role_id,permission_id) SELECT 8203,id FROM permissions WHERE resource='queries' AND action='read';
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
   VALUES (10,19,NULL,8201,'resource','pipelines',8202),(10,NULL,15,8201,'resource','pipelines',8202);
 `)
@@ -82,10 +87,19 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope
   SELECT 10,19,8202,'resource','datasources',id FROM data_sources WHERE organization_id=10 AND slug='checkpoint-bootstrap-source';
 `)
 	requireMCPErrorCode(t, modern(user, tool, `{`+path+`,"body":{"request_slug":"missing-confirmation",`+seed+`}}`, http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+	requireMCPErrorCode(t, modern(user, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+	require.Contains(t, rest(t, http.MethodPost, route, user, body, http.StatusForbidden), "PIPELINE_INPUT_FORBIDDEN")
+	var committed int
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_incremental_checkpoints
+WHERE pipeline_slug='checkpoint-fixture' AND commit_status='committed'`).Scan(&committed))
+	require.Zero(t, committed)
+	exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+  VALUES (10,19,8203,'resource','queries',8203);
+`)
 	require.JSONEq(t, `{}`, mcpStructuredResult(t, modern(user, tool, args, http.StatusOK)))
 	rest(t, http.MethodPost, route, user, body, http.StatusConflict)
 	requireMCPErrorCode(t, legacy(machine, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
-	var committed int
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_incremental_checkpoints
 WHERE pipeline_slug='checkpoint-fixture' AND commit_status='committed' AND observed_upper_bound->>'value'='9007199254740993'`).Scan(&committed))
 	require.Equal(t, 1, committed)

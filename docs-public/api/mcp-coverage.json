@@ -670,14 +670,16 @@
           "pipelines:update",
           "environments:read",
           "datasources:read",
-          "projects:read"
+          "projects:read",
+          "queries:read"
         ],
         "selectors": [
           "pipelines:update=deployed_pipelines",
           "environments:read=project_environments",
           "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
           "datasources:read=binding.data_source_bindings|datasources",
-          "projects:read=contracts"
+          "projects:read=contracts",
+          "queries:read=queries"
         ],
         "conditions": "Delegated callers need deployment update and read permission on resolved inputs"
       }
