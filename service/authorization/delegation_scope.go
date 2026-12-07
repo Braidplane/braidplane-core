@@ -131,6 +131,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Rename the organization"
 		case "getOrganizationGitHubAppConnection":
 			operation = "View the organization's saved GitHub App connection"
+		case "disconnectOrganizationGitHubAppConnection":
+			operation = "Disconnect the organization's saved GitHub App connection"
 		case "getOrganizationGitLabConnection":
 			operation = "View the organization's saved GitLab connection"
 		case "revokeMemberInvitation":
@@ -229,6 +231,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List environment secret names and descriptions"
 		case "getEnvironmentSecret":
 			operation = "View the name and description of an environment secret"
+		case "deleteEnvironmentSecret":
+			operation = "Delete environment secrets and revoke their stored credentials"
 		case "listMembers":
 			operation = "List organization members, including their email addresses"
 		case "listMemberInvitations":
@@ -315,6 +319,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Set the successful-run recency expectation for a deployed pipeline"
 		case "getDataSourceProofConfiguration":
 			operation = "View Proof settings and assessment targets for a repository source"
+		case "setDataSourceProofConfiguration":
+			operation = "Disable Proof assessments and check publication for a repository source"
 		case "listProofConfigurations":
 			operation = "List repository Proof settings across the organization"
 		case "getProofObservationPolicy":

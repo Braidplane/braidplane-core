@@ -89,6 +89,7 @@ type DataSourceCreateFormData struct {
 	GitToken                    string
 	GitRepoURL                  string
 	GitBasePath                 string
+	FTPBasePath                 string
 	GitBranch                   string
 	GitPrivateKey               string
 	GitKnownHosts               string
@@ -934,6 +935,7 @@ type DataSourceUpdateFormData struct {
 	GitUsername                 string
 	GitRepoURL                  string
 	GitBasePath                 string
+	FTPBasePath                 string
 	GitBranch                   string
 	GitPrivateKey               string
 	GitKnownHosts               string

@@ -287,6 +287,34 @@ REST responses
 - `429` Organization credential mutation rate limit exceeded
 - `503` Credential storage or notification provider is unavailable
 
+## `disable_data_source_proof`
+
+Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use get_data_source_proof_configuration to inspect the retained configuration with read permission.
+
+OpenAPI operation `setDataSourceProofConfiguration` uses `PUT /organizations/{slug}/data-sources/{ds_slug}/proof`.
+
+**Not covered:** Enablement and changes to enabled settings require delegated provider repository and webhook authorization
+
+REST responses
+
+- `200` Saved settings
+- `400` Invalid request or stale repository/target configuration
+- `401` Authentication required
+- `403` Required organization or data-source permissions missing
+- `404` Organization, source, or connection not found
+- `409` Configuration changed concurrently; reload and retry
+- `default` Request failed
+
+**MCP structured result**
+
+```json
+{
+  "data_source_slug": "orders-repo",
+  "enabled": false,
+  "publish_checks": false
+}
+```
+
 ## `get_data_source_proof_configuration`
 
 Requires `datasources:read` on the selected data source and separate organization-wide `pipelines:read`.
@@ -1447,6 +1475,27 @@ REST responses
 {}
 ```
 
+## `delete_environment_secret`
+
+Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.
+
+OpenAPI operation `deleteEnvironmentSecret` uses `DELETE /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}`.
+
+REST responses
+
+- `204` Environment secret deleted
+- `400` Invalid delete request or protected environment confirmation
+- `401` Missing or invalid authentication
+- `403` The caller cannot delete the selected environment secret
+- `404` Organization, environment, or environment secret not found
+- `409` The environment or its secrets changed concurrently. Retry the request.
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `delete_environment_runtime_variable`
 
 Removes one runtime variable from an organization runtime environment.
@@ -1837,6 +1886,25 @@ REST responses
 
 - `200` Environment secret metadata
 - `404` Organization, environment, or environment secret not found
+
+## `disconnect_organization_github_app_connection`
+
+Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
+
+OpenAPI operation `disconnectOrganizationGitHubAppConnection` uses `DELETE /organizations/{slug}/github-app-connection`.
+
+REST responses
+
+- `204` Connection revoked in Braidplane
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization or active GitHub App connection not found
+
+**MCP structured result**
+
+```json
+{}
+```
 
 ## `get_organization_github_app_connection`
 

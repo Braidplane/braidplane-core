@@ -187,6 +187,7 @@ templ DataSourcesPageContent(dataSources []api.DataSource, summaryDataSources []
 
 
 templ DataSourceCreateForm(orgSlug string, activeEnvironmentSlug string, formData DataSourceCreateFormData) {
+	{{ choices := formData.ConnectorChoices(); selected := formData.selectedConnector(choices) }}
 	<form
 		class="mt-6 rounded-xl border border-base-300 bg-base-100 p-5 scroll-mt-6"
 		id="create-data-source"
@@ -204,53 +205,55 @@ templ DataSourceCreateForm(orgSlug string, activeEnvironmentSlug string, formDat
 		hx-target="#create-data-source"
 		hx-select="#create-data-source"
 		hx-swap="outerHTML"
+		hx-disabled-elt="#data-source-change-connector, #data-source-uri-parse-btn"
 	>
 		<input type="hidden" name="environment_slug" value={ activeEnvironmentSlug }/>
-		<p class="text-sm font-semibold text-base-content">Create data source</p>
-		<p class="mt-1 text-xs text-base-content/70">Choose the connector type first, then provide the matching connection fields.</p>
-		<button class="link link-primary mt-2 text-xs" type="button" id="data-source-uri-toggle-btn">Got a URI? Click here</button>
-		<div class="mt-3 rounded-lg border border-base-300 bg-base-200/40 p-3 hidden" id="data-source-uri-panel">
-			<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Parse Connection URI</p>
-			<p class="mt-1 text-xs text-base-content/70">Paste a URI to auto-fill host, port, database and credentials.</p>
-			<div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
-				<input class="input input-bordered input-sm w-full font-mono" type="text" name="uri" id="data-source-uri" placeholder="postgres://user:pass@host:5432/db" autocomplete="off"/>
-				<button class="btn btn-outline btn-sm" type="button" id="data-source-uri-parse-btn">Parse URI</button>
-			</div>
-			<p class="mt-2 text-xs text-base-content/70 hidden" id="data-source-uri-parse-message"></p>
+		@connectorPicker(orgSlug, formData, choices, selected)
+		<div class="flex flex-wrap items-start justify-between gap-2" data-ds-setup-header hidden?={ selected == nil }>
+			<h2 id="data-source-connector-setup-heading" class="min-w-0 break-words text-base font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-ds-setup-heading>
+				if selected != nil {
+					Set up { selected.Name }
+				}
+			</h2>
+			<button class="btn btn-ghost btn-sm" type="button" id="data-source-change-connector" aria-controls="data-source-connector-picker" data-ds-change>Change connector</button>
 		</div>
-		<div class="mt-4 rounded-lg border border-base-300 bg-base-200/40 p-4">
-			<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Identity</p>
-			<div class="mt-2 grid gap-3 md:grid-cols-3">
-				<label class="form-control w-full">
-					<div class="label py-1">
-						<span class="label-text text-xs">Type</span>
-					</div>
-					<select class="select select-bordered select-sm w-full" id="data-source-type" name="type" required data-ds-type-select { FormFieldError(formData.InvalidField == "type", "data-source-create-feedback")... }>
-						<option value="" selected?={ formData.Type == "" }>Select a type</option>
-						for _, choice := range formData.ConnectorChoices() {
-							<option value={ choice.ID } selected?={ formData.Type == choice.ID }>{ choice.Name }</option>
-						}
-					</select>
+		<div data-ds-uri-tools>
+			<button class="link link-primary mt-3 text-xs" type="button" id="data-source-uri-toggle-btn" aria-controls="data-source-uri-panel" aria-expanded="false">Fill from a connection URI</button>
+			<div class="mt-3 rounded-lg border border-base-300 bg-base-200/40 p-3 hidden" id="data-source-uri-panel">
+				<label class="form-control">
+					<span class="label-text text-xs">Connection URI</span>
+					<input class="input input-bordered input-sm mt-1 w-full font-mono" type="password" id="data-source-uri" placeholder="postgres://user:password@host:5432/db" autocomplete="off"/>
 				</label>
-				<label class="form-control w-full">
-					<div class="label py-1">
-						<span class="label-text text-xs">Name</span>
-					</div>
-					<input
-						class="input input-bordered input-sm w-full"
-						type="text"
-						name="name"
-						value={ formData.Name }
-						required
-						{ FormFieldError(formData.InvalidField == "name", "data-source-create-feedback")... }
-					/>
-				</label>
-				@CustomizeIdentifierWithError(formData.Slug, formData.InvalidField == "slug", "data-source-create-feedback")
+				<button class="btn btn-outline btn-sm mt-2" type="button" id="data-source-uri-parse-btn">Parse URI</button>
+				<p class="mt-2 text-xs text-base-content/70 hidden" id="data-source-uri-parse-message" role="status"></p>
 			</div>
-			if formData.ConnectorError != "" {
-				<p class="mt-2 text-sm text-error" role="status">{ formData.ConnectorError }</p>
+		</div>
+		@dataSourceConnectorSetup(orgSlug, activeEnvironmentSlug, formData, choices, selected != nil)
+		<div data-ds-feedback>
+			if formData.TestSuccess && formData.TestMessage != "" {
+				<div class="alert alert-success mt-3 py-2 text-sm" role="status" tabindex="-1" autofocus data-form-feedback-focus>
+					<span>{ formData.TestMessage }</span>
+				</div>
 			}
-			@unavailableConnectorChoices(formData)
+			if !formData.TestSuccess {
+				@FormError("data-source-create-feedback", formData.TestMessage, formData.InvalidField == "" || (selected == nil && formData.InvalidField != "type") || (selected != nil && formData.InvalidField == "type"))
+			}
+			@FormRequestError()
+		</div>
+		if formData.SetupOnly {
+			<input type="hidden" name="setup_only" value="true"/>
+		}
+	</form>
+}
+
+templ dataSourceConnectorSetup(orgSlug string, activeEnvironmentSlug string, formData DataSourceCreateFormData, choices []ConnectorChoice, active bool) {
+	<fieldset class="min-w-0" id="data-source-connector-setup" data-ds-setup aria-labelledby="data-source-connector-setup-heading" hidden?={ !active } disabled?={ !active }>
+		<div class="mt-3 grid gap-3 md:grid-cols-2">
+			<label class="form-control w-full">
+				<div class="label py-1"><span class="label-text text-xs">Name</span></div>
+				<input class="input input-bordered input-sm w-full" type="text" name="name" value={ formData.Name } required { FormFieldError(formData.InvalidField == "name", "data-source-create-feedback")... }/>
+			</label>
+			@CustomizeIdentifierWithError(formData.Slug, formData.InvalidField == "slug", "data-source-create-feedback")
 		</div>
 		<div
 			class={ "mt-4 rounded-lg border border-base-300 bg-base-200/40 p-4" + func() string {
@@ -261,12 +264,13 @@ return ""
 }() }
 			data-ds-requires-type
 		>
-			<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Connection Parameters</p>
+			<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Connection settings</p>
+			@connectorSetupUnavailableMethods(formData, choices)
 			<div class="mt-2 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
 				for _, descriptor := range formData.Connectors {
 					if descriptor.Operations != nil && ConnectorAvailable(descriptor.Availability) {
 						<div class={ "contents", templ.KV("hidden", formData.Type != descriptor.Id) } data-ds-fields={ descriptor.Id }>
-							@RegisteredConnectorFields("registered_config_", descriptor.Config, formData.RegisteredValues, descriptor.Id, false)
+							@RegisteredConnectorFields("registered_config_", descriptor.Config, formData.registeredValuesFor(descriptor.Id), descriptor.Id, false)
 							for _, method := range descriptor.Methods {
 								if ConnectorAvailable(method.Availability) {
 									@RegisteredConnectorFields("registered_secret_", method.Secrets, nil, descriptor.Id, true)
@@ -293,7 +297,9 @@ return ""
 				<label class="form-control w-full" data-ds-fields="stripe">
 					<span class="label-text text-xs">Authentication</span>
 					<select class="select select-bordered select-sm w-full" name="stripe_auth_type" data-provider-auth-select="stripe">
-						<option value="restricted_key" selected?={ formData.StripeAuthType != "oauth2" }>Restricted API key</option>
+						if formData.MethodAvailable("stripe", "credentials") {
+							<option value="restricted_key" selected?={ formData.StripeAuthType != "oauth2" }>Restricted API key</option>
+						}
 						if formData.MethodAvailable("stripe", "oauth") {
 							<option value="oauth2" selected?={ formData.StripeAuthType == "oauth2" }>Connect with Stripe (OAuth)</option>
 						}
@@ -510,6 +516,18 @@ return ""
 					<p class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Private app token</p>
 					<p class="mt-1 text-xs text-base-content/70">Use an existing HubSpot private app token with the read or write permissions required by the selected access mode.</p>
 				</div>
+				<div class="contents" data-ds-fields="ftp">
+					<p class="text-xs text-base-content/70 md:col-span-2 xl:col-span-3">Use explicit FTPS. Plain FTP requires a local deployment that allows it.</p>
+					@ftpConnectionFields(formData.Host, formData.Port, formData.FTPBasePath, formData.ConnectTimeout, formData.AllowPrivateDataSourceHosts, formData.DatabaseAllowPrivateHosts)
+					<label class="form-control w-full">
+						<div class="label py-1"><span class="label-text text-xs">Username</span></div>
+						<input class="input input-bordered input-sm w-full" type="text" id="data-source-create-ftp-username" name="username" autocomplete="off" hx-preserve data-required-for="ftp"/>
+					</label>
+					<label class="form-control w-full">
+						<div class="label py-1"><span class="label-text text-xs">Password</span></div>
+						<input class="input input-bordered input-sm w-full" type="password" id="data-source-create-ftp-password" name="password" autocomplete="new-password" hx-preserve data-required-for="ftp"/>
+					</label>
+				</div>
 				<div class="contents" data-ds-fields="s3">
 					<label class="form-control w-full">
 						<div class="label py-1"><span class="label-text text-xs">Endpoint (optional)</span></div>
@@ -584,12 +602,6 @@ return ""
 							<option value="write" selected?={ !formData.GitHubReadOnly }>Write-enabled repository</option>
 						</select>
 					</label>
-				} else {
-					<div class="rounded-lg border border-warning/30 bg-warning/5 p-3 md:col-span-2 xl:col-span-3" data-ds-fields="github">
-						<p class="text-xs font-semibold uppercase tracking-wide text-warning">GitHub connection required</p>
-						<p class="mt-1 text-xs text-base-content/70">Connect the organization GitHub App before creating a managed GitHub data source.</p>
-						<a class="btn btn-outline btn-sm mt-3" href={ templ.URL("/organizations/" + orgSlug + "/github") }>Manage GitHub connection</a>
-					</div>
 				}
 				if formData.GitLabConnectionAvailable {
 					<label class="form-control w-full md:col-span-2 xl:col-span-3" data-ds-fields="gitlab">
@@ -608,16 +620,6 @@ return ""
 							<option value="write" selected?={ !formData.GitLabReadOnly }>Write-enabled repository</option>
 						</select>
 					</label>
-				} else {
-					<div class="rounded-lg border border-warning/30 bg-warning/5 p-3 md:col-span-2 xl:col-span-3" data-ds-fields="gitlab">
-						if formData.GitLabRepositoryError != "" {
-							<p class="text-sm" role="alert">{ formData.GitLabRepositoryError }</p>
-						} else {
-							<p class="text-xs font-semibold uppercase tracking-wide text-warning">GitLab connection required</p>
-							<p class="mt-1 text-xs text-base-content/70">Connect GitLab in organization settings before selecting a managed repository. Use Generic Git for manual credentials.</p>
-						}
-						<a class="btn btn-outline btn-sm mt-3" href={ templ.URL("/organizations/" + orgSlug + "/connections") }>Manage provider connections</a>
-					</div>
 				}
 				<div class="contents" data-ds-fields="git">
 					<label class="form-control w-full">
@@ -674,11 +676,6 @@ return ""
 				</div>
 			</div>
 		</div>
-		if formData.TestSuccess && formData.TestMessage != "" {
-			<div class="alert alert-success mt-3 py-2 text-sm" role="status" tabindex="-1" autofocus data-form-feedback-focus>
-				<span>{ formData.TestMessage }</span>
-			</div>
-		}
 		<div
 			class={ "mt-4 flex flex-col gap-2 sm:flex-row sm:items-center" + func() string {
 			if formData.Type == "" || formData.Type == "bigquery" || (formData.Type == "stripe" && formData.StripeAuthType == "oauth2") || (formData.Type == "github" && !formData.GitHubConnectionAvailable) || (formData.Type == "hubspot" && formData.HubSpotAuthType != "private_app") || (formData.Type == "gitlab" && !formData.GitLabConnectionAvailable) {
@@ -691,9 +688,6 @@ return ""
 		>
 			<button class="btn btn-outline btn-sm" type="submit" data-ds-fields={ formData.TestConnectorTypes() } formaction={ templ.URL(DataSourceCreateTestHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceCreateTestHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Test connection</button>
 			<button class="btn btn-primary btn-sm" type="submit" hx-post={ DataSourceCreateHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Create data source</button>
-			if !formData.SetupOnly {
-				<span class="text-xs text-base-content/70">Creation saves the source; HTTP OAuth apps must then be connected from Settings.</span>
-			}
 		</div>
 		<div
 			class={ "mt-4 flex flex-col gap-2 sm:flex-row sm:items-center" + func() string {
@@ -722,14 +716,7 @@ return ""
 			<button class="btn btn-primary btn-sm w-full sm:w-auto" type="submit" formnovalidate formaction={ templ.URL(DataSourceBigQueryOAuthHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceBigQueryOAuthHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Connect with Google</button>
 			<span class="text-xs text-base-content/70">Review access in Google. No client secret or JSON key is needed.</span>
 		</div>
-		if !formData.TestSuccess {
-			@FormError("data-source-create-feedback", formData.TestMessage, formData.InvalidField == "")
-		}
-		@FormRequestError()
-		if formData.SetupOnly {
-			<input type="hidden" name="setup_only" value="true"/>
-		}
-	</form>
+	</fieldset>
 }
 
 templ DataSourceSetupPage(shellData AuthenticatedShellData, orgSlug string, formData DataSourceCreateFormData) {

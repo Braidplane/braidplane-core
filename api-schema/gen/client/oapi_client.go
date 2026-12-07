@@ -31218,6 +31218,7 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
+	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31230,6 +31231,7 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
+	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -31539,7 +31541,7 @@ type ClientInterface interface {
 
 	// DeleteEnvironmentSecret Delete an environment secret
 	//
-	// Removes one environment secret metadata row and revokes its encrypted credential payload.
+	// Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.
 	//
 	// Corresponds with DELETE /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key} (the `DeleteEnvironmentSecret` operationId).
 	DeleteEnvironmentSecret(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam, params *DeleteEnvironmentSecretParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -31577,6 +31579,8 @@ type ClientInterface interface {
 	ListEvents(ctx context.Context, slug SlugParam, params *ListEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DisconnectOrganizationGitHubAppConnection Disconnect the managed GitHub App installation
+	//
+	// Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
 	//
 	// Corresponds with DELETE /organizations/{slug}/github-app-connection (the `DisconnectOrganizationGitHubAppConnection` operationId).
 	DisconnectOrganizationGitHubAppConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34947,6 +34951,7 @@ func (c *Client) GetDataSourceProofConfiguration(ctx context.Context, slug SlugP
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
+// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34969,6 +34974,7 @@ func (c *Client) SetDataSourceProofConfigurationWithBody(ctx context.Context, sl
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
+// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -35678,7 +35684,7 @@ func (c *Client) ListEnvironmentSecrets(ctx context.Context, slug SlugParam, env
 
 // DeleteEnvironmentSecret Delete an environment secret
 //
-// Removes one environment secret metadata row and revokes its encrypted credential payload.
+// Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.
 //
 // Corresponds with DELETE /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key} (the `DeleteEnvironmentSecret` operationId).
 func (c *Client) DeleteEnvironmentSecret(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam, params *DeleteEnvironmentSecretParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -35766,6 +35772,8 @@ func (c *Client) ListEvents(ctx context.Context, slug SlugParam, params *ListEve
 }
 
 // DisconnectOrganizationGitHubAppConnection Disconnect the managed GitHub App installation
+//
+// Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
 //
 // Corresponds with DELETE /organizations/{slug}/github-app-connection (the `DisconnectOrganizationGitHubAppConnection` operationId).
 func (c *Client) DisconnectOrganizationGitHubAppConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56864,6 +56872,7 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
+	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56876,6 +56885,7 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
+	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57235,7 +57245,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteEnvironmentSecretWithResponse Delete an environment secret
 	//
-	// Removes one environment secret metadata row and revokes its encrypted credential payload.
+	// Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -57279,6 +57289,8 @@ type ClientWithResponsesInterface interface {
 	ListEventsWithResponse(ctx context.Context, slug SlugParam, params *ListEventsParams, reqEditors ...RequestEditorFn) (*ListEventsResponse, error)
 
 	// DisconnectOrganizationGitHubAppConnectionWithResponse Disconnect the managed GitHub App installation
+	//
+	// Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -64935,6 +64947,10 @@ type DeleteEnvironmentSecretResponse struct {
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
@@ -64944,6 +64960,16 @@ type DeleteEnvironmentSecretResponse struct {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r DeleteEnvironmentSecretResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteEnvironmentSecretResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteEnvironmentSecretResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -76585,6 +76611,7 @@ func (c *ClientWithResponses) GetDataSourceProofConfigurationWithResponse(ctx co
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
+// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76603,6 +76630,7 @@ func (c *ClientWithResponses) SetDataSourceProofConfigurationWithBodyWithRespons
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
+// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77202,7 +77230,7 @@ func (c *ClientWithResponses) ListEnvironmentSecretsWithResponse(ctx context.Con
 
 // DeleteEnvironmentSecretWithResponse Delete an environment secret
 //
-// Removes one environment secret metadata row and revokes its encrypted credential payload.
+// Removes one environment secret metadata row and revokes its encrypted credential payload. A protected environment requires confirmation using the exact environment slug.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -77276,6 +77304,8 @@ func (c *ClientWithResponses) ListEventsWithResponse(ctx context.Context, slug S
 }
 
 // DisconnectOrganizationGitHubAppConnectionWithResponse Disconnect the managed GitHub App installation
+//
+// Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -84805,6 +84835,20 @@ func ParseDeleteEnvironmentSecretResponse(rsp *http.Response) (*DeleteEnvironmen
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse

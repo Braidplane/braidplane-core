@@ -1394,6 +1394,7 @@ paths:
         Enabling requires explicit project, environment, ref and pipeline paths.
         Disabling preserves targets and immutable history without disabling Git operations.
         Check publication is separate from assessment and environment observation policy.
+        The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
       operationId: setDataSourceProofConfiguration
       tags: [proof]
       requestBody:
@@ -1483,6 +1484,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Disconnect the managed GitHub App installation
+      description: Disconnects the saved organization connection in Braidplane without contacting GitHub. Requires organization update access. REST uses a signed-in session. MCP uses a delegated user grant with change consent.
       tags: [organizations]
       operationId: disconnectOrganizationGitHubAppConnection
       security:
@@ -1505,7 +1507,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
-          description: Organization not found
+          description: Organization or active GitHub App connection not found
           content:
             application/json:
               schema:
@@ -3047,7 +3049,9 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete an environment secret
-      description: Removes one environment secret metadata row and revokes its encrypted credential payload.
+      description: >-
+        Removes one environment secret metadata row and revokes its encrypted credential payload.
+        A protected environment requires confirmation using the exact environment slug.
       tags:
         - environments
       operationId: deleteEnvironmentSecret
@@ -3061,6 +3065,18 @@ paths:
           description: Environment secret deleted
         '400':
           description: Invalid delete request or protected environment confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller cannot delete the selected environment secret
           content:
             application/json:
               schema:
@@ -19681,6 +19697,20 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/ProofAssessmentTarget'
+    ProofDisableMCPReceipt:
+      type: object
+      description: Identifies the source whose Proof controls were disabled.
+      additionalProperties: false
+      required: [data_source_slug, enabled, publish_checks]
+      properties:
+        data_source_slug:
+          $ref: '#/components/schemas/Slug'
+        enabled:
+          type: boolean
+          enum: [false]
+        publish_checks:
+          type: boolean
+          enum: [false]
     DataSourceProofConfiguration:
       type: object
       required: [data_source_slug, name, provider, repository_id, enabled, publish_checks, webhook_setup_required, status, targets, available_targets]

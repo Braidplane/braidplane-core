@@ -167,7 +167,24 @@ func (s *Service) Set(ctx context.Context, org, ds slug.Slug, actor model.EventA
 			return nil, ErrConfiguration.Detail("Restore provider access to the selected repository.")
 		}
 	}
-	err = s.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
+	if err := s.save(ctx, org, ds, actor, settings, targets, current.Source.ConnectionID); err != nil {
+		return nil, err
+	}
+	if settings.Enabled && current.Source.Provider == "gitlab" {
+		if err := s.sources.EnsureProofWebhook(ctx, org, ds); err != nil {
+			return nil, xerror.Wrapf("Proof settings saved; retry GitLab webhook setup: %w", err)
+		}
+	}
+	return s.Get(ctx, org, ds)
+}
+
+// Disable commits disabled controls and the required audit without reading configuration details after the write.
+func (s *Service) Disable(ctx context.Context, org, ds slug.Slug, actor model.EventActor) error {
+	return s.save(ctx, org, ds, actor, Settings{}, nil, "")
+}
+
+func (s *Service) save(ctx context.Context, org, ds slug.Slug, actor model.EventActor, settings Settings, targets []proofconfig.Target, expectedConnection string) error {
+	err := s.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
 		if err := s.repo.Lock(ctx, db, org, ds); err != nil {
 			return err
 		}
@@ -180,7 +197,7 @@ func (s *Service) Set(ctx context.Context, org, ds slug.Slug, actor model.EventA
 		}
 		source := sources[0]
 		if settings.Enabled {
-			if source.RepositoryID != settings.ExpectedRepositoryID || source.ConnectionID != current.Source.ConnectionID {
+			if source.RepositoryID != settings.ExpectedRepositoryID || source.ConnectionID != expectedConnection {
 				const message = "Repository connection changed. Reload and confirm the configuration."
 				return ErrConfiguration.Detail(message).WithPublicDetail(message)
 			}
@@ -216,14 +233,9 @@ func (s *Service) Set(ctx context.Context, org, ds slug.Slug, actor model.EventA
 		return err
 	})
 	if err != nil {
-		return nil, xerror.Wrapf("save Proof configuration: %w", err)
+		return xerror.Wrapf("save Proof configuration: %w", err)
 	}
-	if settings.Enabled && current.Source.Provider == "gitlab" {
-		if err := s.sources.EnsureProofWebhook(ctx, org, ds); err != nil {
-			return nil, xerror.Wrapf("Proof settings saved; retry GitLab webhook setup: %w", err)
-		}
-	}
-	return s.Get(ctx, org, ds)
+	return nil
 }
 
 func validateTargets(targets []proofconfig.Target, contexts []proofconfig.TargetContext) error {

@@ -2046,6 +2046,22 @@ func buildCreateDataSourcePayloadWithPrivateHosts(
 			return api.CreateDataSourceRequest{}, "Validation: invalid S3 data source payload."
 		}
 		return payload, ""
+	case api.DataSourceTypeFtp:
+		config, message := parseFTPConfigForm(c, allowPrivateDataSourceHosts)
+		if message != "" {
+			return api.CreateDataSourceRequest{}, message
+		}
+		credentials, message := parseFTPCredentialsForm(c)
+		if message != "" {
+			return api.CreateDataSourceRequest{}, message
+		}
+		var payload api.CreateDataSourceRequest
+		if err := payload.FromCreateFTPDataSourceRequest(api.CreateFTPDataSourceRequest{
+			Name: name, Slug: apiSlugValue, Config: config, Credentials: credentials,
+		}); err != nil {
+			return api.CreateDataSourceRequest{}, "Validation: invalid FTP data source payload."
+		}
+		return payload, ""
 	case api.DataSourceTypeBigquery:
 		return api.CreateDataSourceRequest{}, "BigQuery data sources must use Google OAuth."
 	case api.DataSourceTypeSnowflake:
@@ -2307,6 +2323,15 @@ func buildUpdateDataSourcePayloadWithPrivateHosts(
 		if err := payload.Config.FromMongoDBConfig(cfg); err != nil {
 			return api.UpdateDataSourceJSONRequestBody{}, "Validation: invalid mongodb configuration."
 		}
+	case api.DataSourceTypeFtp:
+		cfg, message := parseFTPConfigForm(c, allowPrivateDataSourceHosts)
+		if message != "" {
+			return api.UpdateDataSourceJSONRequestBody{}, message
+		}
+		payload.Config = &api.DataSourceConfig{}
+		if err := payload.Config.FromFTPConfig(cfg); err != nil {
+			return api.UpdateDataSourceJSONRequestBody{}, "Validation: invalid FTP configuration."
+		}
 	case api.DataSourceTypeBigquery:
 		cfg, errMsg := parseBigQueryConfigForm(c)
 		if errMsg != "" {
@@ -2426,6 +2451,14 @@ func buildUpdateDataSourceCredentialsPayloadForType(
 		}
 		if err := payload.Credentials.FromMongoDBCredentials(creds); err != nil {
 			return api.UpdateDataSourceCredentialsJSONRequestBody{}, "Validation: invalid mongodb credentials."
+		}
+	case api.DataSourceTypeFtp:
+		credentials, message := parseFTPCredentialsForm(c)
+		if message != "" {
+			return api.UpdateDataSourceCredentialsJSONRequestBody{}, message
+		}
+		if err := payload.Credentials.FromFTPCredentials(credentials); err != nil {
+			return api.UpdateDataSourceCredentialsJSONRequestBody{}, "Validation: invalid FTP credentials."
 		}
 	case api.DataSourceTypeBigquery:
 		return api.UpdateDataSourceCredentialsJSONRequestBody{}, "BigQuery credentials are managed through Google OAuth."
@@ -2750,6 +2783,38 @@ func parseBigQueryConfigForm(c fiber.Ctx) (api.BigQueryConfig, string) {
 		config.DefaultDataset = &defaultDataset
 	}
 	return config, ""
+}
+
+func parseFTPConfigForm(c fiber.Ctx, allowPrivateDataSourceHosts bool) (api.FTPConfig, string) {
+	host := strings.TrimSpace(c.FormValue("host"))
+	if host == "" {
+		return api.FTPConfig{}, "Validation: host is required for FTP."
+	}
+	port, message := parseOptionalInt(c.FormValue("port"), 21)
+	if message != "" || port < 1 || port > 65535 {
+		return api.FTPConfig{}, "Validation: FTP port must be between 1 and 65535."
+	}
+	timeout, message := parseOptionalPositiveIntPointer(c.FormValue("connect_timeout"))
+	if message != "" || (timeout != nil && *timeout > 300) {
+		return api.FTPConfig{}, "Validation: FTP connect timeout must be between 1 and 300 seconds."
+	}
+	config := api.FTPConfig{
+		Host: host, Port: port, ConnectTimeout: timeout,
+		AllowPrivateHosts: privateHostsFormPointer(c, databaseAllowPrivateHostsField, allowPrivateDataSourceHosts),
+	}
+	if basePath := strings.TrimSpace(c.FormValue("ftp_base_path")); basePath != "" {
+		config.BasePath = &basePath
+	}
+	return config, ""
+}
+
+func parseFTPCredentialsForm(c fiber.Ctx) (api.FTPCredentials, string) {
+	username, hasUsername := formCredentialValue(c, "username")
+	password, hasPassword := formCredentialValue(c, "password")
+	if !hasUsername || !hasPassword {
+		return api.FTPCredentials{}, validationCredentialsRequiredMessage
+	}
+	return api.FTPCredentials{Username: username, Password: password}, ""
 }
 
 func parseSnowflakeConfigForm(c fiber.Ctx) (api.SnowflakeConfig, string) {
@@ -3134,8 +3199,14 @@ func dataSourceUpdateFormDataFromDataSource(ds *api.DataSource) views.DataSource
 		}
 		form.Host = cfg.Host
 		form.Port = strconv.Itoa(cfg.Port)
+		if cfg.BasePath != nil {
+			form.FTPBasePath = *cfg.BasePath
+		}
 		if cfg.ConnectTimeout != nil {
 			form.ConnectTimeout = strconv.Itoa(*cfg.ConnectTimeout)
+		}
+		if cfg.AllowPrivateHosts != nil {
+			form.DatabaseAllowPrivateHosts = *cfg.AllowPrivateHosts
 		}
 	case api.DataSourceTypeGit, api.DataSourceTypeGithub, api.DataSourceTypeGitlab:
 		if ds.Type != api.DataSourceTypeGit {
@@ -4122,6 +4193,10 @@ func (r *Router) applyPrivateHostPolicyToFormFields(fields *views.DataSourceForm
 
 func dataSourceCreateFormDataFromRequest(c fiber.Ctx) views.DataSourceCreateFormData {
 	typeInput := strings.TrimSpace(c.FormValue("type"))
+	username := ""
+	if typeInput != string(api.DataSourceTypeFtp) {
+		username = strings.TrimSpace(c.FormValue("username"))
+	}
 
 	gitAuthType := strings.TrimSpace(c.FormValue("git_auth_type"))
 	if gitAuthType == "" {
@@ -4168,10 +4243,11 @@ func dataSourceCreateFormDataFromRequest(c fiber.Ctx) views.DataSourceCreateForm
 		Location:                  strings.TrimSpace(c.FormValue("location")),
 		DefaultDataset:            strings.TrimSpace(c.FormValue("default_dataset")),
 		MaximumBytesBilled:        strings.TrimSpace(c.FormValue("maximum_bytes_billed")),
-		Username:                  strings.TrimSpace(c.FormValue("username")),
+		Username:                  username,
 		GitUsername:               strings.TrimSpace(c.FormValue("git_username")),
 		GitRepoURL:                strings.TrimSpace(c.FormValue("git_repo_url")),
 		GitBasePath:               strings.TrimSpace(c.FormValue("git_base_path")),
+		FTPBasePath:               strings.TrimSpace(c.FormValue("ftp_base_path")),
 		GitBranch:                 strings.TrimSpace(c.FormValue("git_default_branch")),
 		GitKnownHosts:             strings.TrimSpace(c.FormValue("git_ssh_known_hosts")),
 		GitAllowPrivateHosts:      parseCheckbox(c.FormValue("git_allow_private_hosts")),
@@ -4400,6 +4476,7 @@ func normalizeDataSourceType(t string) (api.DataSourceType, bool) {
 	switch api.DataSourceType(t) {
 	case api.DataSourceTypeS3, api.DataSourceTypeSnowflake, api.DataSourceTypePostgres,
 		api.DataSourceTypeMysql,
+		api.DataSourceTypeFtp,
 		api.DataSourceTypeBigquery,
 		api.DataSourceTypeMongodb,
 		api.DataSourceTypeHttp,

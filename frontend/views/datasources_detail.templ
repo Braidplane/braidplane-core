@@ -375,6 +375,8 @@ templ DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string,
 									<div class="label py-1"><span class="label-text text-xs">Timeout (sec)</span></div>
 									<input class="input input-bordered input-sm w-full" type="number" min="1" name="timeout_seconds" value={ updateFormData.TimeoutSeconds }/>
 								</label>
+							} else if updateFormData.Type == "ftp" {
+								@ftpConnectionFields(updateFormData.Host, updateFormData.Port, updateFormData.FTPBasePath, updateFormData.ConnectTimeout, updateFormData.AllowPrivateDataSourceHosts, updateFormData.DatabaseAllowPrivateHosts)
 							} else if updateFormData.Type == "s3" {
 								<label class="form-control w-full xl:col-span-2">
 									<div class="label py-1"><span class="label-text text-xs">Endpoint URL</span></div>
