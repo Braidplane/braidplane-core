@@ -54,6 +54,15 @@ func CheckStandingPreflightSchemaJob(ctx context.Context, tx postgres.DBTX, jobI
 		JobID: jobID, Request: request,
 	})
 	if xerror.Is(err, pgx.ErrNoRows) {
+		current, err := dbgen.New(tx).HasCurrentStandingPreflightSchemaAttempt(ctx, dbgen.HasCurrentStandingPreflightSchemaAttemptParams{
+			JobID: jobID, Request: request,
+		})
+		if err != nil {
+			return DelegatedPrincipal{}, xerror.Unexpected().With(err)
+		}
+		if current {
+			return DelegatedPrincipal{}, ErrQueuedAuthorityLost
+		}
 		return DelegatedPrincipal{}, ErrQueuedDelegationDenied
 	}
 	if err != nil {
@@ -71,6 +80,18 @@ func CheckStandingPreflightSchemaJob(ctx context.Context, tx postgres.DBTX, jobI
 		return DelegatedPrincipal{}, ErrQueuedDelegationDenied
 	}
 	return principal, nil
+}
+
+// RefuseStandingSchemaJobAsNative prevents an altered job from using native schema authority.
+func RefuseStandingSchemaJobAsNative(ctx context.Context, tx postgres.DBTX, jobID int64) error {
+	found, err := dbgen.New(tx).HasStandingPreflightSchemaJob(ctx, jobID)
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if found {
+		return ErrQueuedDelegationDenied
+	}
+	return nil
 }
 
 func standingSchemaActorMatches(request json.RawMessage, expected model.EventActor) bool {

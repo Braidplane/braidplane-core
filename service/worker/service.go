@@ -324,6 +324,7 @@ func (s *Service) Queues() map[string]river.QueueConfig {
 		jobs.DataSourceSchemaImportQueue:          {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
 		jobs.DelegatedDataSourceSchemaImportQueue: {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
 		jobs.LegacyDelegatedSchemaImportQueue:     {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
+		jobs.StandingDataSourceSchemaImportQueue:  {MaxWorkers: s.queueConcurrency.DataSourceSchemaImport},
 	}
 	if _, ok := s.notificationDelivery.(consumer.DelegatedAlertTester); ok {
 		queues[jobs.DelegatedAlertTestQueue] = river.QueueConfig{MaxWorkers: s.queueConcurrency.NotificationDelivery}

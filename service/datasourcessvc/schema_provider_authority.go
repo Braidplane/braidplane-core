@@ -175,6 +175,35 @@ func (s *service) verifySchemaProvider(ctx context.Context, args jobs.DataSource
 	})
 }
 
+func (s *service) runAuthorizedSchemaImport(ctx context.Context, args jobs.DataSourceSchemaImportArgs, run func(context.Context) error) error {
+	jobID := authorization.QueuedJobID(ctx)
+	if args.StandingPreflight {
+		if !args.Delegated || args.Provider == nil || jobID <= 0 {
+			return authorization.ErrQueuedDelegationDenied
+		}
+		request, err := json.Marshal(args)
+		if err != nil {
+			return xerror.Unexpected().With(err)
+		}
+		return s.txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+			if _, err := authorization.CheckStandingPreflightSchemaJob(ctx, tx, jobID, request); err != nil {
+				return err
+			}
+			return run(ctx)
+		})
+	}
+	return authorization.RunQueuedOperation(ctx, s.txm, jobID, args.Delegated, schemaImportAuthorization(args), args, func(ctx context.Context) error {
+		if !args.Delegated && jobID > 0 {
+			if err := s.txm.RunRead(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+				return authorization.RefuseStandingSchemaJobAsNative(ctx, tx, jobID)
+			}); err != nil {
+				return err
+			}
+		}
+		return run(ctx)
+	})
+}
+
 func (s *service) introspectDelegatedSchema(
 	ctx context.Context,
 	jobID int64,
@@ -190,7 +219,7 @@ func (s *service) introspectDelegatedSchema(
 			return authorization.ErrQueuedAuthorityLost
 		}
 		ctx = postgres.WithoutTransaction(ctx)
-		return authorization.RunQueuedOperation(ctx, s.txm, jobID, true, schemaImportAuthorization(args), args, func(ctx context.Context) error {
+		return s.runAuthorizedSchemaImport(ctx, args, func(ctx context.Context) error {
 			return s.verifySchemaProvider(ctx, args, version, requireLiveToken)
 		})
 	}

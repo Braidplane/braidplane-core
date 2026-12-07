@@ -2080,7 +2080,7 @@ WHERE org.slug = $3 AND project.slug = $4
         THEN (parent.args->>'scheduled_fire_at')::timestamptz = pf.scheduled_fire_at ELSE false END
     AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
     AND NOT (child.metadata ? 'cancel_attempted_at')
-    AND child.args = $11::jsonb AND child.args->>'delegated' = 'true'
+    AND child.args = $11::jsonb AND child.args->>'delegated' = 'true' AND child.args->>'standing_preflight' = 'true'
     AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
     AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = child.args->>'attempt_id'
 ON CONFLICT DO NOTHING
@@ -18760,6 +18760,37 @@ func (q *Queries) HardDeleteAccount(ctx context.Context, arg HardDeleteAccountPa
 	return result.RowsAffected(), nil
 }
 
+const hasCurrentStandingPreflightSchemaAttempt = `-- name: HasCurrentStandingPreflightSchemaAttempt :one
+SELECT EXISTS (
+    SELECT 1
+    FROM standing_preflight_schema_jobs bound
+    JOIN river_job child ON child.id = bound.job_id
+    JOIN data_sources ds ON ds.id = bound.data_source_id
+    JOIN organizations org ON org.id = ds.organization_id
+    WHERE bound.job_id = $1::bigint
+        AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
+        AND child.state = 'running'
+        AND child.args = $2::jsonb AND child.args->>'delegated' = 'true'
+        AND child.args->>'standing_preflight' = 'true'
+        AND sha256(convert_to(child.args::text, 'UTF8')) = bound.request_digest
+        AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
+        AND ds.deleted_at IS NULL AND ds.schema_import_status = 'importing'
+        AND ds.schema_import_attempt_id = child.args->>'attempt_id'
+)
+`
+
+type HasCurrentStandingPreflightSchemaAttemptParams struct {
+	JobID   int64
+	Request []byte
+}
+
+func (q *Queries) HasCurrentStandingPreflightSchemaAttempt(ctx context.Context, arg HasCurrentStandingPreflightSchemaAttemptParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasCurrentStandingPreflightSchemaAttempt, arg.JobID, arg.Request)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasOtherAccountDeletionAdmin = `-- name: HasOtherAccountDeletionAdmin :one
 SELECT EXISTS (
     SELECT 1 FROM organization_members m
@@ -18867,6 +18898,17 @@ type HasPendingInvitationForSignupParams struct {
 
 func (q *Queries) HasPendingInvitationForSignup(ctx context.Context, arg HasPendingInvitationForSignupParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasPendingInvitationForSignup, arg.Email, arg.TokenHash)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasStandingPreflightSchemaJob = `-- name: HasStandingPreflightSchemaJob :one
+SELECT EXISTS (SELECT 1 FROM standing_preflight_schema_jobs WHERE job_id = $1::bigint)
+`
+
+func (q *Queries) HasStandingPreflightSchemaJob(ctx context.Context, jobID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, hasStandingPreflightSchemaJob, jobID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -30073,7 +30115,7 @@ JOIN data_sources ds ON (ds.id, ds.organization_id) = (bound.data_source_id, org
 WHERE bound.job_id = $1::bigint AND child.state = 'running'
     AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
     AND NOT (child.metadata ? 'cancel_attempted_at')
-    AND child.args = $2::jsonb AND child.args->>'delegated' = 'true'
+    AND child.args = $2::jsonb AND child.args->>'delegated' = 'true' AND child.args->>'standing_preflight' = 'true'
     AND sha256(convert_to(child.args::text, 'UTF8')) = bound.request_digest
     AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
     AND ds.deleted_at IS NULL AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = child.args->>'attempt_id'

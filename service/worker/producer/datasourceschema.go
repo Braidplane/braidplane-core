@@ -52,7 +52,13 @@ func (p *dataSourceSchemaImportProducer) EnqueueDataSourceSchemaImport(
 	args jobs.DataSourceSchemaImportArgs,
 ) (queue.QueuedJob, error) {
 	queueName := p.queue
-	if args.Delegated {
+	switch {
+	case args.StandingPreflight:
+		if !args.Delegated || args.Provider == nil {
+			return queue.QueuedJob{}, xerror.Unexpected().Detail("standing schema import requires a delegated provider")
+		}
+		queueName = jobs.StandingDataSourceSchemaImportQueue
+	case args.Delegated:
 		queueName = jobs.DelegatedDataSourceSchemaImportQueue
 	}
 	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
