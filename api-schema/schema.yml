@@ -6142,7 +6142,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/execute:
     post:
       summary: Execute a query
-      description: Execute a query with provided parameters and return results
+      description: Run the selected saved query with the supplied parameters and return its result. Delegated credentials can run supported read-only operations when the current query, connector, and provider authorization permit it. A successfully recorded execution is available to callers with separate query history read permission.
       tags:
         - queries
       operationId: executeQuery
@@ -6187,6 +6187,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or tenant mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Query execution or current delegated provider authority denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Query not found
           content:
@@ -6201,6 +6213,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
           description: Query execution failed, a dependency is unavailable, or HTTP_ACKNOWLEDGEMENT_UNCERTAIN. Missing or malformed acknowledgement evidence never confirms a write; verify remote state before retrying.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Query execution rate limit reached
           content:
             application/json:
               schema:

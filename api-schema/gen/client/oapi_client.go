@@ -31335,7 +31335,7 @@ type ClientInterface interface {
 
 	// ExecuteQueryWithBody Execute a query
 	//
-	// Execute a query with provided parameters and return results.
+	// Run the selected saved query with the supplied parameters and return its result. Delegated credentials can run supported read-only operations when the current query, connector, and provider authorization permit it. A successfully recorded execution is available to callers with separate query history read permission.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31344,7 +31344,7 @@ type ClientInterface interface {
 
 	// ExecuteQuery Execute a query
 	//
-	// Execute a query with provided parameters and return results.
+	// Run the selected saved query with the supplied parameters and return its result. Delegated credentials can run supported read-only operations when the current query, connector, and provider authorization permit it. A successfully recorded execution is available to callers with separate query history read permission.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -35203,7 +35203,7 @@ func (c *Client) UpdateQuery(ctx context.Context, slug SlugParam, dsSlug DataSou
 
 // ExecuteQueryWithBody Execute a query
 //
-// Execute a query with provided parameters and return results.
+// Run the selected saved query with the supplied parameters and return its result. Delegated credentials can run supported read-only operations when the current query, connector, and provider authorization permit it. A successfully recorded execution is available to callers with separate query history read permission.
 //
 // Takes any type of body and a specified content type.
 //
@@ -35222,7 +35222,7 @@ func (c *Client) ExecuteQueryWithBody(ctx context.Context, slug SlugParam, dsSlu
 
 // ExecuteQuery Execute a query
 //
-// Execute a query with provided parameters and return results.
+// Run the selected saved query with the supplied parameters and return its result. Delegated credentials can run supported read-only operations when the current query, connector, and provider authorization permit it. A successfully recorded execution is available to callers with separate query history read permission.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56922,7 +56922,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExecuteQueryWithBodyWithResponse Execute a query
 	//
-	// Execute a query with provided parameters and return results.
+	// Run the selected saved query with the supplied parameters and return its result. Delegated credentials can run supported read-only operations when the current query, connector, and provider authorization permit it. A successfully recorded execution is available to callers with separate query history read permission.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56931,7 +56931,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExecuteQueryWithResponse Execute a query
 	//
-	// Execute a query with provided parameters and return results.
+	// Run the selected saved query with the supplied parameters and return its result. Delegated credentials can run supported read-only operations when the current query, connector, and provider authorization permit it. A successfully recorded execution is available to callers with separate query history read permission.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -63341,12 +63341,18 @@ type ExecuteQueryResponse struct {
 	JSON200 *QueryExecutionResult
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 	// JSON408 the response for an HTTP 408 `application/json` response
 	JSON408 *ErrorResponse
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *ErrorResponse
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -63357,6 +63363,16 @@ func (r ExecuteQueryResponse) GetJSON200() *QueryExecutionResult {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ExecuteQueryResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ExecuteQueryResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ExecuteQueryResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -63372,6 +63388,11 @@ func (r ExecuteQueryResponse) GetJSON408() *ErrorResponse {
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
 func (r ExecuteQueryResponse) GetJSON422() *ErrorResponse {
 	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ExecuteQueryResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
 }
 
 // GetBody returns the raw response body bytes
@@ -76301,7 +76322,7 @@ func (c *ClientWithResponses) UpdateQueryWithResponse(ctx context.Context, slug 
 
 // ExecuteQueryWithBodyWithResponse Execute a query
 //
-// Execute a query with provided parameters and return results.
+// Run the selected saved query with the supplied parameters and return its result. Delegated credentials can run supported read-only operations when the current query, connector, and provider authorization permit it. A successfully recorded execution is available to callers with separate query history read permission.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -76316,7 +76337,7 @@ func (c *ClientWithResponses) ExecuteQueryWithBodyWithResponse(ctx context.Conte
 
 // ExecuteQueryWithResponse Execute a query
 //
-// Execute a query with provided parameters and return results.
+// Run the selected saved query with the supplied parameters and return its result. Delegated credentials can run supported read-only operations when the current query, connector, and provider authorization permit it. A successfully recorded execution is available to callers with separate query history read permission.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -83088,6 +83109,20 @@ func ParseExecuteQueryResponse(rsp *http.Response) (*ExecuteQueryResponse, error
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -83108,6 +83143,13 @@ func ParseExecuteQueryResponse(rsp *http.Response) (*ExecuteQueryResponse, error
 			return nil, err
 		}
 		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
 
 	}
 

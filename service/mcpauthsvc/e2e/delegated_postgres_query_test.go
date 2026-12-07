@@ -30,9 +30,11 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
+	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinewebhooksvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
 type observedPostgres struct {
@@ -53,7 +55,8 @@ func (c observedPostgres) Execute(ctx context.Context, data json.RawMessage, par
 func checkDelegatedPostgresSavedQuery(t *testing.T, db *pgxpool.Pool, stack *datasourcee2e.Stack,
 	queries queriessvc.Service, queryExecutor *queriessvc.ConnectorExecutor,
 	queuedExecutor *queriessvc.ConnectorExecutor, pipelines pipelinesvc.Service, webhooks *pipelinewebhooksvc.Service, webhookCipher crypto.CredentialCipher,
-	request func(*testing.T, string, string, string, string, int) string, issueToken func(*testing.T, bool) string,
+	request func(*testing.T, string, string, string, string, int) string,
+	server *transport.Server, tokens *mcpauthsvc.TokenService, issueToken func(*testing.T, bool) string,
 ) {
 	t.Helper()
 	ctx := t.Context()
@@ -130,7 +133,10 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 	require.NoError(t, err)
 	*queryExecutor = broker
 	t.Cleanup(func() { *queryExecutor = nil })
-	request(t, http.MethodPost, path+"write/execute", issueToken(t, false), "{}", http.StatusForbidden)
+	writer := issueToken(t, false)
+	request(t, http.MethodPost, path+"write/execute", writer, "{}", http.StatusForbidden)
+	call := newMCPFixtureCall(t, server, tokens)
+	requireMCPErrorCode(t, call(writer, "execute_query", `{"path":{"ds_slug":"postgres-provider","query_slug":"write"},"body":{"parameters":{}}}`, http.StatusOK), "AUTH_FORBIDDEN")
 
 	executorDB := proposalExecutorPool(t, db)
 	history := func(t *testing.T) int {
@@ -142,11 +148,14 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		return count
 	}
 	for _, tc := range []struct {
-		name                    string
+		name, version           string
 		machine, revoke, revise bool
 	}{
 		{name: "user read"},
 		{name: "machine read", machine: true},
+		{name: "modern MCP user read", version: "2026-07-28"},
+		{name: "legacy MCP machine read", version: "2025-11-25", machine: true},
+		{name: "modern MCP grant loss after transaction begins", version: "2026-07-28", revoke: true},
 		{name: "grant expires after transaction begins", revoke: true},
 		{name: "saved query revised after handoff", machine: true, revise: true},
 	} {
@@ -209,7 +218,18 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 			if tc.revoke || tc.revise {
 				status = http.StatusForbidden
 			}
-			body := request(t, http.MethodPost, path+"read/execute", token, "{}", status)
+			var body string
+			if tc.version == "" {
+				body = request(t, http.MethodPost, path+"read/execute", token, "{}", status)
+			} else {
+				call := newMCPFixtureCallForVersion(t, server, tokens, tc.version)
+				body = call(token, "execute_query", `{"path":{"ds_slug":"postgres-provider","query_slug":"read"},"body":{"parameters":{}}}`, http.StatusOK)
+				if status == http.StatusOK {
+					body = mcpStructuredResult(t, body)
+				} else {
+					requireMCPErrorCode(t, body, "AUTH_FORBIDDEN")
+				}
+			}
 			require.NoError(t, <-done)
 			if status == http.StatusOK {
 				require.Contains(t, body, marker)

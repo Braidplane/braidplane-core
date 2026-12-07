@@ -58,6 +58,9 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 				return nil, err
 			}
 		}
+		if tool.Operation == "executeQuery" {
+			contract.Description += " The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit."
+		}
 		if tool.Operation == "refreshDataSourceSchema" {
 			contract.Description += " Use get_data_source to check import status and get_cached_data_source_schema or get_cached_data_source_schema_page to read the cached data."
 		}
@@ -234,6 +237,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_query_execution", "getQueryExecution", "200", "reads a retained execution using delegated result redaction", "exact execution scope and result parity", nil},
 	{"get_query_execution_summary", "getQueryExecutionSummary", "200", "reads the latest successful saved-query execution identity", "organization scope and identity parity", nil},
 	{"get_query", "getQuery", "200", "reads a stored query definition", "exact query scope and definition parity", nil},
+	{"execute_query", "executeQuery", "200", "runs a supported saved read through its configured provider", "exact query execution, shared organization rate limit and live provider authorization", nil},
 	{"archive_query", "deleteQuery", "204", "archives a saved query using Core soft deletion", "exact query scope, write consent and actor attribution", nil},
 	{"restore_query", "restoreQuery", "204", "restores a saved query and retains its execution history", "exact query scope, write consent and execution history", nil},
 	{"get_proof_observation_policy", "getProofObservationPolicy", "200", "reads the observation policy for one project environment", "audited delegated user with exact environment scope", nil},
@@ -367,6 +371,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getQueryExecution":                   {s.prepareMCPGetQueryExecution, queriesAvailable},
 		"getQueryExecutionSummary":            {s.prepareMCPQueryExecutionSummary, queriesAvailable},
 		"getQuery":                            {s.prepareMCPGetQuery, queriesAvailable},
+		"executeQuery":                        {s.prepareMCPExecuteQuery, queryWritesAvailable},
 		"deleteQuery":                         {s.prepareMCPArchiveQuery, queryWritesAvailable},
 		"restoreQuery":                        {s.prepareMCPRestoreQuery, queryWritesAvailable},
 		"createQuery":                         {s.prepareMCPCreateQuery, queryWritesAvailable},

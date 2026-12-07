@@ -1953,7 +1953,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 	})
 	t.Run("isolated PostgreSQL saved query authority", func(t *testing.T) {
 		checkDelegatedPostgresSavedQuery(t, db, sourceStack, queryService, &delegatedQueryExecutor, &queuedConnectorExecutor,
-			pipelineService, webhookService, webhookCipher, request, func(t *testing.T, machineActor bool) string {
+			pipelineService, webhookService, webhookCipher, request, server, tokens, func(t *testing.T, machineActor bool) string {
 				if machineActor {
 					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
 					require.NoError(t, err)
