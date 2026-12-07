@@ -296,6 +296,8 @@ type ResolveRuntimeCredentialParams struct {
 	Actor           model.EventActor
 	Owner           CredentialOwner `validate:"required"`
 	ExpectedVersion string
+	// RequiredStaticType bypasses OAuth resolution and refresh.
+	RequiredStaticType *StaticCredentialType
 }
 
 type ProviderRepository struct {

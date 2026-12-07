@@ -1289,9 +1289,9 @@
     {
       "id": "createPipelineTrigger",
       "status": "partial_tool",
-      "effects": "creates a schedule or disabled completion trigger",
-      "acceptance": "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
-      "pendingVariant": "Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.",
+      "effects": "creates a schedule or ordinary completion trigger",
+      "acceptance": "exact environment and pipeline authority and a rechecked originating grant for enabled triggers",
+      "pendingVariant": "Webhook creation needs first-party delivery of its one-time secret. Artifact handoff completion needs its own authorized execution path.",
       "tool": "create_pipeline_trigger",
       "policy": {
         "method": "POST",
@@ -1316,7 +1316,7 @@
           "pipeline_triggers:update=project_environments",
           "pipelines:read=pipelines"
         ],
-        "conditions": "Delegated creation binds enabled schedule revisions to their OAuth origin and admits disabled completion definitions without issuing credentials"
+        "conditions": "Delegated creation binds enabled schedule or ordinary completion revisions to their origin. Enabled completion creation also requires read on both pipelines."
       }
     },
     {
@@ -1523,23 +1523,27 @@
     },
     {
       "id": "deleteAPIKey",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "revokes one API key and ends its authentication",
+      "acceptance": "exact tenant and key scope, opted-in same-role machines, and audit attribution",
+      "tool": "revoke_api_key",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/api-keys/{api_key_slug}",
         "scope": "tenant",
         "principals": [
           "session",
-          "key-management-enabled API key"
+          "key-management-enabled API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "api_keys:delete"
         ],
         "selectors": [
           "api_keys:delete=api_keys"
-        ]
+        ],
+        "conditions": "Delegated machines need key management enabled and the same role as the selected key"
       }
     },
     {
@@ -1929,9 +1933,11 @@
     },
     {
       "id": "deleteRole",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "archives a custom role so its permissions no longer apply",
+      "sensitiveChannel": "audited archival of one custom role",
+      "acceptance": "exact role scope with default role protection and a durable audit",
+      "tool": "archive_role",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/roles/{role_slug}",
@@ -1939,14 +1945,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "roles:delete"
         ],
         "selectors": [
           "roles:delete=roles"
-        ]
+        ],
+        "conditions": "Archive the selected custom role with a durable audit"
       }
     },
     {
@@ -2223,24 +2232,27 @@
     },
     {
       "id": "getAPIKey",
-      "status": "pending_policy",
-      "effects": "read",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "reads metadata for one API key",
+      "acceptance": "exact tenant and key scope with opted-in machine role parity",
+      "tool": "get_api_key",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/api-keys/{api_key_slug}",
         "scope": "tenant",
         "principals": [
           "session",
-          "key-management-enabled API key"
+          "key-management-enabled API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "api_keys:read"
         ],
         "selectors": [
           "api_keys:read=api_keys"
-        ]
+        ],
+        "conditions": "Delegated machines need key management enabled and the same role as the selected key"
       }
     },
     {
@@ -3610,10 +3622,10 @@
     },
     {
       "id": "getSnowflakeOnboarding",
-      "status": "pending_policy",
-      "effects": "read",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "reads saved Snowflake identity status and SQL for customer administrator review",
+      "acceptance": "exact data source scope and configured workload identity without provider contact",
+      "tool": "get_snowflake_onboarding",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding",
@@ -3621,14 +3633,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:read"
         ],
         "selectors": [
           "datasources:read=datasources"
-        ]
+        ],
+        "conditions": "Delegated onboarding reads only the stored Snowflake identity and reports bounded diagnostics"
       }
     },
     {
@@ -3818,24 +3833,27 @@
     },
     {
       "id": "listAPIKeys",
-      "status": "pending_policy",
-      "effects": "read",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "lists redacted API key metadata",
+      "acceptance": "organization scope and the opted-in machine’s current role",
+      "tool": "list_api_keys",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/api-keys",
         "scope": "tenant",
         "principals": [
           "session",
-          "key-management-enabled API key"
+          "key-management-enabled API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "api_keys:read"
         ],
         "selectors": [
           "api_keys:read=organization"
-        ]
+        ],
+        "conditions": "Delegated machines need key management enabled and list only keys with their current role"
       }
     },
     {
@@ -5883,23 +5901,27 @@
     },
     {
       "id": "revokeRoleGrant",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "revokes one existing role grant",
+      "sensitiveChannel": "audited revocation of one existing role grant",
+      "acceptance": "delegated user with organization role authority and a durable audit",
+      "tool": "revoke_role_grant",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/authorization/grants/{grant_slug}",
         "scope": "tenant",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated user"
         ],
         "permissions": [
           "roles:update"
         ],
         "selectors": [
           "roles:update=organization"
-        ]
+        ],
+        "conditions": "Revoke the selected grant in this organization with a durable audit"
       }
     },
     {
@@ -6120,23 +6142,27 @@
     },
     {
       "id": "setProofObservationPolicy",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "replaces the observation policy and cancels obsolete observations",
+      "sensitiveChannel": "audited replacement of observation limits in one project environment",
+      "acceptance": "audited delegated user with update authority on the selected project environment",
+      "tool": "set_proof_observation_policy",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy",
         "scope": "tenant",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated user"
         ],
         "permissions": [
           "environments:update"
         ],
         "selectors": [
           "environments:update=project_environments"
-        ]
+        ],
+        "conditions": "Audit user-controlled observation bounds in the selected environment"
       }
     },
     {
@@ -6386,9 +6412,12 @@
     },
     {
       "id": "updateDataSource",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "renames a data source or makes a non-Git source read-only without a connection test",
+      "sensitiveChannel": "updates the display name or makes a non-Git data source read-only with a durable audit and no provider call",
+      "acceptance": "exact source read and update permissions with durable audit",
+      "pendingVariant": "Git write-mode changes need serialization with project backend attachment. Configuration and activation changes and restoration of write access require live provider authorization.",
+      "tool": "update_data_source",
       "policy": {
         "method": "PATCH",
         "path": "/organizations/{slug}/data-sources/{ds_slug}",
@@ -6396,14 +6425,19 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
-          "datasources:update"
+          "datasources:update",
+          "datasources:read"
         ],
         "selectors": [
-          "datasources:update=datasources"
-        ]
+          "datasources:update=datasources",
+          "datasources:read=datasources"
+        ],
+        "conditions": "Delegated callers need read and update on this source and may rename it or make a non-Git source read-only"
       }
     },
     {
@@ -6629,9 +6663,9 @@
     {
       "id": "updatePipelineTrigger",
       "status": "partial_tool",
-      "effects": "replaces a trigger definition and can enable a schedule or an existing webhook under the calling grant",
-      "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules and webhooks",
-      "pendingVariant": "Completion activation needs future worker reauthorization.",
+      "effects": "replaces a trigger definition and can enable a schedule, existing webhook, or ordinary completion trigger under the calling grant",
+      "acceptance": "exact trigger and pipeline authority and a rechecked originating grant",
+      "pendingVariant": "Artifact handoff completion activation requires its own authorized execution path.",
       "tool": "update_pipeline_trigger",
       "policy": {
         "method": "PUT",
@@ -6654,7 +6688,7 @@
           "pipelines:execute=deployed_pipelines",
           "pipelines:read=pipelines"
         ],
-        "conditions": "Delegated activation of a schedule or webhook binds the revision to its OAuth origin and requires execute authority on the selected deployment. Delegated completion edits require read access on both endpoints."
+        "conditions": "Delegated activation of a schedule or existing keyed webhook or ordinary completion trigger binds the revision to its OAuth origin and requires execute authority on the selected deployment. Delegated completion edits also require read access on both endpoints."
       }
     },
     {
@@ -22871,6 +22905,598 @@
       }
     },
     {
+      "name": "list_api_keys",
+      "operation": "listAPIKeys",
+      "successStatus": "200",
+      "effect": "lists redacted API key metadata",
+      "acceptance": "organization scope and the opted-in machine’s current role",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/api-keys",
+        "description": "Lists API key metadata for an organization with api_keys:read permission. Native API keys and delegated machine callers need key management enabled and receive only keys with their own role. Results omit raw tokens and token hashes.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "api_key_created_at",
+                      "enum": [
+                        "api_key_created_at",
+                        "api_key_updated_at",
+                        "api_key_name"
+                      ],
+                      "examples": [
+                        "api_key_created_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "APIKey": {
+              "properties": {
+                "can_manage_api_keys": {
+                  "description": "Whether this key may manage organization API keys when its role grants the requested action.",
+                  "type": "boolean"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "created_by_user_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "description": {
+                  "examples": [
+                    "Used by the nightly workflow sync"
+                  ],
+                  "type": "string"
+                },
+                "expires_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "last_used_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "revoked_at": {
+                  "$ref": "#/$defs/NullableTimestamp"
+                },
+                "role": {
+                  "$ref": "#/$defs/MemberRole"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "token_prefix": {
+                  "description": "Safe token prefix for identifying the key without exposing the secret.",
+                  "examples": [
+                    "xto_12345678"
+                  ],
+                  "type": "string"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "token_prefix",
+                "role",
+                "can_manage_api_keys",
+                "expires_at",
+                "revoked_at",
+                "last_used_at",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "MemberRole": {
+              "description": "Slug of the member's role within the organization. Default roles are 'admin' (full access) and 'viewer' (read-only).",
+              "examples": [
+                "viewer"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of API keys",
+          "properties": {
+            "api_keys": {
+              "items": {
+                "$ref": "#/$defs/APIKey"
+              },
+              "type": "array"
+            },
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-02-15T10:30:00Z_abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-02-15T10:10:00Z_xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "api_keys",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of API keys",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The authenticated principal cannot list API keys",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "revoke_api_key",
+      "operation": "deleteAPIKey",
+      "successStatus": "204",
+      "effect": "revokes one API key and ends its authentication",
+      "acceptance": "exact tenant and key scope, opted-in same-role machines, and audit attribution",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/api-keys/{api_key_slug}",
+        "description": "Revokes the selected API key and ends authentication using that key. Native and delegated machines need key management enabled and may revoke only a key with their current role.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "api_key_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the API key"
+                }
+              },
+              "required": [
+                "api_key_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "API key revoked"
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The authenticated principal cannot revoke this API key",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "API key not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_api_key",
+      "operation": "getAPIKey",
+      "successStatus": "200",
+      "effect": "reads metadata for one API key",
+      "acceptance": "exact tenant and key scope with opted-in machine role parity",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/api-keys/{api_key_slug}",
+        "description": "Returns metadata for one API key with api_keys:read permission on that key. Native API keys and delegated machine callers need key management enabled and the same role as the selected key. Results omit raw tokens and token hashes.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "api_key_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the API key"
+                }
+              },
+              "required": [
+                "api_key_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "MemberRole": {
+              "description": "Slug of the member's role within the organization. Default roles are 'admin' (full access) and 'viewer' (read-only).",
+              "examples": [
+                "viewer"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "NullableTimestamp": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Timestamp"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "can_manage_api_keys": {
+              "description": "Whether this key may manage organization API keys when its role grants the requested action.",
+              "type": "boolean"
+            },
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "created_by_user_slug": {
+              "$ref": "#/$defs/NullableSlug"
+            },
+            "description": {
+              "examples": [
+                "Used by the nightly workflow sync"
+              ],
+              "type": "string"
+            },
+            "expires_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "last_used_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "revoked_at": {
+              "$ref": "#/$defs/NullableTimestamp"
+            },
+            "role": {
+              "$ref": "#/$defs/MemberRole"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "token_prefix": {
+              "description": "Safe token prefix for identifying the key without exposing the secret.",
+              "examples": [
+                "xto_12345678"
+              ],
+              "type": "string"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "token_prefix",
+            "role",
+            "can_manage_api_keys",
+            "expires_at",
+            "revoked_at",
+            "last_used_at",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "API key details",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Unauthorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The authenticated principal cannot read this API key",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "API key not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "get_role",
       "operation": "getRole",
       "successStatus": "200",
@@ -23066,6 +23692,163 @@
             "mediaTypes": [
               "application/json"
             ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "archive_role",
+      "operation": "deleteRole",
+      "successStatus": "204",
+      "effect": "archives a custom role so its permissions no longer apply",
+      "acceptance": "exact role scope with default role protection and a durable audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/roles/{role_slug}",
+        "description": "Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "role_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the role"
+                }
+              },
+              "required": [
+                "role_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Role archived"
+          },
+          {
+            "status": "400",
+            "description": "The default role is protected and cannot be archived.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication is required.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Delete permission is required on the selected role.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Role not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "revoke_role_grant",
+      "operation": "revokeRoleGrant",
+      "successStatus": "204",
+      "effect": "revokes one existing role grant",
+      "acceptance": "delegated user with organization role authority and a durable audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/authorization/grants/{grant_slug}",
+        "description": "Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "grant_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "grant_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Grant revoked"
+          },
+          {
+            "status": "403",
+            "description": "Organization role update permission required"
+          },
+          {
+            "status": "404",
+            "description": "Grant unavailable"
           }
         ]
       }
@@ -29289,12 +30072,12 @@
       "name": "create_pipeline_trigger",
       "operation": "createPipelineTrigger",
       "successStatus": "201",
-      "effect": "creates a schedule or disabled completion trigger",
-      "acceptance": "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
+      "effect": "creates a schedule or ordinary completion trigger",
+      "acceptance": "exact environment and pipeline authority and a rechecked originating grant for enabled triggers",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
-        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.",
+        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Webhook creation uses the first-party path that delivers the one-time verification secret.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -29900,32 +30683,64 @@
                 "body": {
                   "anyOf": [
                     {
-                      "required": [
-                        "type"
+                      "anyOf": [
+                        {
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
+                              "const": "schedule"
+                            }
+                          }
+                        },
+                        {
+                          "properties": {
+                            "enabled": {
+                              "const": false
+                            }
+                          }
+                        }
                       ],
                       "properties": {
-                        "type": {
-                          "const": "schedule"
+                        "completion": {
+                          "properties": {
+                            "execution_grant_enabled": {
+                              "const": false
+                            }
+                          }
                         }
                       }
                     },
                     {
+                      "required": [
+                        "completion"
+                      ],
                       "properties": {
+                        "type": {
+                          "const": "completion"
+                        },
                         "enabled": {
-                          "const": false
+                          "const": true
+                        },
+                        "completion": {
+                          "required": [
+                            "execution_grant_enabled"
+                          ],
+                          "properties": {
+                            "execution_grant_enabled": {
+                              "const": true
+                            }
+                          },
+                          "not": {
+                            "required": [
+                              "artifact_handoff"
+                            ]
+                          }
                         }
                       }
                     }
-                  ],
-                  "properties": {
-                    "completion": {
-                      "properties": {
-                        "execution_grant_enabled": {
-                          "const": false
-                        }
-                      }
-                    }
-                  }
+                  ]
                 }
               }
             }
@@ -30722,12 +31537,12 @@
       "name": "update_pipeline_trigger",
       "operation": "updatePipelineTrigger",
       "successStatus": "200",
-      "effect": "replaces a trigger definition and can enable a schedule or an existing webhook under the calling grant",
-      "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules and webhooks",
+      "effect": "replaces a trigger definition and can enable a schedule, existing webhook, or ordinary completion trigger under the calling grant",
+      "acceptance": "exact trigger and pipeline authority and a rechecked originating grant",
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}",
-        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.",
+        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires a captured resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Delegated completion activation supports ordinary runs without artifact handoff.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -31366,35 +32181,67 @@
                 "body": {
                   "anyOf": [
                     {
-                      "required": [
-                        "type"
+                      "anyOf": [
+                        {
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "schedule",
+                                "webhook"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "properties": {
+                            "enabled": {
+                              "const": false
+                            }
+                          }
+                        }
                       ],
                       "properties": {
-                        "type": {
-                          "enum": [
-                            "schedule",
-                            "webhook"
-                          ]
+                        "completion": {
+                          "properties": {
+                            "execution_grant_enabled": {
+                              "const": false
+                            }
+                          }
                         }
                       }
                     },
                     {
+                      "required": [
+                        "completion"
+                      ],
                       "properties": {
+                        "type": {
+                          "const": "completion"
+                        },
                         "enabled": {
-                          "const": false
+                          "const": true
+                        },
+                        "completion": {
+                          "required": [
+                            "execution_grant_enabled"
+                          ],
+                          "properties": {
+                            "execution_grant_enabled": {
+                              "const": true
+                            }
+                          },
+                          "not": {
+                            "required": [
+                              "artifact_handoff"
+                            ]
+                          }
                         }
                       }
                     }
-                  ],
-                  "properties": {
-                    "completion": {
-                      "properties": {
-                        "execution_grant_enabled": {
-                          "const": false
-                        }
-                      }
-                    }
-                  }
+                  ]
                 }
               }
             }
@@ -51811,6 +52658,194 @@
       }
     },
     {
+      "name": "update_data_source",
+      "operation": "updateDataSource",
+      "successStatus": "200",
+      "effect": "renames a data source or makes a non-Git source read-only without a connection test",
+      "acceptance": "exact source read and update permissions with durable audit",
+      "contract": {
+        "method": "PATCH",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}",
+        "description": "Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema.",
+        "inputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "UpdateDataSourceRequest": {
+              "additionalProperties": false,
+              "description": "Request to partially update mutable data source fields",
+              "minProperties": 1,
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "read_only": {
+                  "default": false,
+                  "description": "Whether the data source is read-only. Read-only data sources cannot be used as pipeline sinks.",
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "properties": {
+                "body": {
+                  "properties": {
+                    "read_only": {
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UpdateDataSourceRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Data-source metadata written by a delegated update.",
+          "properties": {
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "read_only": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "data_source_slug",
+            "name",
+            "read_only"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "name": "Production Database (Updated)"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Data source updated",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "data_source_slug": "prod-db",
+              "name": "Production Database (Updated)",
+              "read_only": false
+            }
+          },
+          {
+            "status": "400",
+            "description": "Invalid input (validation error)",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required for this organization.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The delegated grant does not allow this data-source change.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "500",
+            "description": "The update or its required audit could not be completed.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "archive_data_source",
       "operation": "deleteDataSource",
       "successStatus": "204",
@@ -54418,7 +55453,7 @@
               "$ref": "#/$defs/DataSourceSchemaDiagnostic"
             },
             "schema_included": {
-              "description": "False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.",
+              "description": "False when the response omits the cached schema. Retrieve the retained schema through its read operation.",
               "type": "boolean"
             },
             "schema_status": {
@@ -54497,6 +55532,148 @@
           {
             "status": "404",
             "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_snowflake_onboarding",
+      "operation": "getSnowflakeOnboarding",
+      "successStatus": "200",
+      "effect": "reads saved Snowflake identity status and SQL for customer administrator review",
+      "acceptance": "exact data source scope and configured workload identity without provider contact",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding",
+        "description": "Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "active": {
+              "description": "True only after identity readiness and stored connection verification.",
+              "type": "boolean"
+            },
+            "audience": {
+              "type": "string"
+            },
+            "diagnostic": {
+              "description": "Safe readiness or verification instructions.",
+              "type": "string"
+            },
+            "identity_state": {
+              "enum": [
+                "pending",
+                "ready",
+                "failed",
+                "revoking",
+                "disabled"
+              ],
+              "type": "string"
+            },
+            "issuer": {
+              "type": "string"
+            },
+            "sql": {
+              "description": "Customer-admin script. Review and execute only in the exact configured account.",
+              "type": "string"
+            },
+            "subject": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "identity_state",
+            "active",
+            "issuer",
+            "subject",
+            "audience",
+            "sql",
+            "diagnostic"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Snowflake onboarding instructions",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Connection lacks valid onboarding settings or selected objects",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "The credentials do not authorize access to this organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Read permission is required on the selected data source",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found or customer workload identity is not enabled for this connection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "The saved data source changed during inspection. Retry with the updated configuration.",
             "mediaTypes": [
               "application/json"
             ]
@@ -63363,6 +64540,224 @@
       }
     },
     {
+      "name": "set_proof_observation_policy",
+      "operation": "setProofObservationPolicy",
+      "successStatus": "200",
+      "effect": "replaces the observation policy and cancels obsolete observations",
+      "acceptance": "audited delegated user with update authority on the selected project environment",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-policy",
+        "description": "Requires an authenticated user with update permission on the selected project environment. Delegated users also need write consent for this operation. Replacing the policy cancels observations that were authorized under the previous version. The policy change and those cancellations require a durable audit record. Unavailable unless live observations are enabled.",
+        "inputSchema": {
+          "$defs": {
+            "ProofObservationPolicyInput": {
+              "additionalProperties": false,
+              "description": "Per-connector cumulative limits in a rolling hour. Each observation is additionally capped at two requests, 1000 fields and one MiB. No retries or chargeable jobs are allowed.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "evidence_ttl_seconds": {
+                  "maximum": 3600,
+                  "minimum": 60,
+                  "type": "integer"
+                },
+                "max_bytes": {
+                  "format": "int64",
+                  "maximum": 67108864,
+                  "minimum": 1024,
+                  "type": "integer"
+                },
+                "max_requests": {
+                  "format": "int64",
+                  "maximum": 120,
+                  "minimum": 2,
+                  "type": "integer"
+                },
+                "max_rows": {
+                  "format": "int64",
+                  "maximum": 1000000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "timeout_seconds": {
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "enabled",
+                "timeout_seconds",
+                "evidence_ttl_seconds",
+                "max_requests",
+                "max_rows",
+                "max_bytes"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/ProofObservationPolicyInput"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ProofObservationPolicyInput": {
+              "additionalProperties": false,
+              "description": "Per-connector cumulative limits in a rolling hour. Each observation is additionally capped at two requests, 1000 fields and one MiB. No retries or chargeable jobs are allowed.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "evidence_ttl_seconds": {
+                  "maximum": 3600,
+                  "minimum": 60,
+                  "type": "integer"
+                },
+                "max_bytes": {
+                  "format": "int64",
+                  "maximum": 67108864,
+                  "minimum": 1024,
+                  "type": "integer"
+                },
+                "max_requests": {
+                  "format": "int64",
+                  "maximum": 120,
+                  "minimum": 2,
+                  "type": "integer"
+                },
+                "max_rows": {
+                  "format": "int64",
+                  "maximum": 1000000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "timeout_seconds": {
+                  "maximum": 30,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "enabled",
+                "timeout_seconds",
+                "evidence_ttl_seconds",
+                "max_requests",
+                "max_rows",
+                "max_bytes"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "settings": {
+              "$ref": "#/$defs/ProofObservationPolicyInput"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "version",
+            "settings"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Observation control result",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authenticated user required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Observation not authorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Observation control or selected resource not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Proof observation control or its audit is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "get_proof_observation",
       "operation": "getProofObservation",
       "successStatus": "200",
@@ -68801,7 +70196,7 @@
           },
           {
             "status": "409",
-            "description": "Query already exists",
+            "description": "Query already exists or the selected data source changed concurrently",
             "mediaTypes": [
               "application/json"
             ]
@@ -74960,7 +76355,7 @@
                   "$ref": "#/$defs/DataSourceSchemaDiagnostic"
                 },
                 "schema_included": {
-                  "description": "False when the MCP detail result substitutes an empty schema because the cache exceeds the result size limit. Read the cache with get_cached_data_source_schema_page in that case.",
+                  "description": "False when the response omits the cached schema. Retrieve the retained schema through its read operation.",
                   "type": "boolean"
                 },
                 "schema_status": {

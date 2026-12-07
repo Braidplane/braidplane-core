@@ -59,6 +59,25 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 				return nil, err
 			}
 		}
+		if tool.Operation == "updateDataSource" {
+			contract.InputSchema, err = delegatedDataSourceUpdateToolSchema(contract.InputSchema)
+			if err != nil {
+				return nil, err
+			}
+			contract.OutputSchema, err = apischema.MCPObjectSchema("DataSourceUpdateReceipt")
+			if err != nil {
+				return nil, err
+			}
+			contract.Description += " Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema."
+			for i := range contract.Responses {
+				if contract.Responses[i].Status == tool.SuccessStatus {
+					contract.Responses[i].Example = dataSourceUpdateReceipt{
+						DataSourceSlug: "prod-db", Name: "Production Database (Updated)", ReadOnly: false,
+					}
+					contract.Responses[i].Examples = nil
+				}
+			}
+		}
 		if tool.Operation == "executeQuery" {
 			contract.Description += " The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit."
 		}
@@ -210,7 +229,12 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"resolve_notification", "resolveNotification", "200", "resolves a notification", "write consent, notification scope and actor attribution", nil},
 	{"list_roles", "listRoles", "200", "lists one page of roles and their permissions", "organization scope and separate authorization for archived roles", nil},
 	{"list_role_grants", "listRoleGrants", "200", "lists one page of additional role grants, optionally filtered by subject", "organization scope, subject filtering and paging parity", nil},
+	{"list_api_keys", "listAPIKeys", "200", "lists redacted API key metadata", "organization scope and the opted-in machine’s current role", nil},
+	{"revoke_api_key", "deleteAPIKey", "204", "revokes one API key and ends its authentication", "exact tenant and key scope, opted-in same-role machines, and audit attribution", nil},
+	{"get_api_key", "getAPIKey", "200", "reads metadata for one API key", "exact tenant and key scope with opted-in machine role parity", nil},
 	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
+	{"archive_role", "deleteRole", "204", "archives a custom role so its permissions no longer apply", "exact role scope with default role protection and a durable audit", nil},
+	{"revoke_role_grant", "revokeRoleGrant", "204", "revokes one existing role grant", "delegated user with organization role authority and a durable audit", nil},
 	{"list_role_permission_catalog", "listRolePermissionCatalog", "200", "lists permissions assignable to organization roles", "organization role scope", nil},
 	{
 		"get_project_repository_setup", "getProjectRepositorySetup", "200", "reads the current stored repository setup status or returns an empty object when inactive", "project scope and empty result when no setup is active",
@@ -230,13 +254,13 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_pipeline_triggers", "listPipelineTriggers", "200", "lists the selected environment's trigger definitions", "environment scope and read authority on both endpoints of completion triggers", nil},
 	{"get_pipeline_trigger", "getPipelineTrigger", "200", "reads a trigger definition without issuing credentials", "exact trigger scope and read authority on both endpoints of completion triggers", nil},
 	{
-		"create_pipeline_trigger", "createPipelineTrigger", "201", "creates a schedule or disabled completion trigger", "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
+		"create_pipeline_trigger", "createPipelineTrigger", "201", "creates a schedule or ordinary completion trigger", "exact environment and pipeline authority and a rechecked originating grant for enabled triggers",
 		[]apischema.MCPFieldOmission{
 			{Component: "NewPipelineTrigger", Property: "webhook", FromInput: true},
 			{Component: "PipelineTriggerIssuanceResponse", Property: "webhook_secret"},
 		},
 	},
-	{"update_pipeline_trigger", "updatePipelineTrigger", "200", "replaces a trigger definition and can enable a schedule or an existing webhook under the calling grant", "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules and webhooks", nil},
+	{"update_pipeline_trigger", "updatePipelineTrigger", "200", "replaces a trigger definition and can enable a schedule, existing webhook, or ordinary completion trigger under the calling grant", "exact trigger and pipeline authority and a rechecked originating grant", nil},
 	{"delete_pipeline_trigger", "deletePipelineTrigger", "204", "deletes a trigger, its schedule fires, webhook deliveries and directly attached retries; revokes webhook credentials and retained completion revisions; fails if a retained run references a delivery", "exact trigger authority with write consent and required webhook audit", nil},
 	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
 	{"list_pipeline_webhook_deliveries", "listPipelineWebhookDeliveries", "200", "lists authorized webhook delivery diagnostics", "separate authority for deliveries from older trigger revisions", nil},
@@ -281,9 +305,17 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_cached_data_source_schema", "introspectDataSourceSchema", "200", "reads the stored schema without contacting a provider", "exact source scope and cache-only redaction parity", nil},
 	{"get_cached_data_source_schema_page", "getCachedDataSourceSchemaPage", "200", "reads a bounded fragment of the stored schema without contacting a provider", "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change", nil},
 	{"prepare_stored_data_source_connection_test", "prepareStoredDataSourceConnectionTest", "200", "opens browser review to test the selected saved connection", "exact source update, no provider contact before independent browser confirmation", nil},
+	{
+		"update_data_source", "updateDataSource", "200", "renames a data source or makes a non-Git source read-only without a connection test", "exact source read and update permissions with durable audit",
+		[]apischema.MCPFieldOmission{
+			{Component: "UpdateDataSourceRequest", Property: "config", FromInput: true},
+			{Component: "UpdateDataSourceRequest", Property: "is_active", FromInput: true},
+		},
+	},
 	{"archive_data_source", "deleteDataSource", "204", "archives a data source after its project pipeline backend references are removed", "exact data source scope, write consent, admission, and audit actor parity", nil},
 	{"restore_data_source", "restoreDataSource", "204", "restores a soft-deleted data source", "exact archived source scope, admission, and audit actor parity", nil},
 	{"get_data_source", "getDataSource", "200", "reads data source metadata and cache-only schema with delegated redaction. If schema_included is false, use get_cached_data_source_schema_page", "exact source scope, public field parity, and metadata returned for large cached schemas", nil},
+	{"get_snowflake_onboarding", "getSnowflakeOnboarding", "200", "reads saved Snowflake identity status and SQL for customer administrator review", "exact data source scope and configured workload identity without provider contact", nil},
 	{"get_environment", "getEnvironment", "200", "reads metadata for one organization environment", "resource scope and tenant isolation", nil},
 	{"get_environment_runtime_variable", "getEnvironmentRuntimeVariable", "200", "reads one non-secret runtime variable override", "resource scope and value parity", nil},
 	{"get_environment_secret_metadata", "getEnvironmentSecret", "200", "reads metadata for one secret without retrieving its value", "exact secret metadata scope and value isolation", nil},
@@ -304,6 +336,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"purge_query", "purgeQuery", "204", "permanently deletes a soft-deleted query and its execution history", "exact query purge scope, write consent, soft-deleted state and actor attribution", nil},
 	{"restore_query", "restoreQuery", "204", "restores a saved query and retains its execution history", "exact query scope, write consent and execution history", nil},
 	{"get_proof_observation_policy", "getProofObservationPolicy", "200", "reads the observation policy for one project environment", "audited delegated user with exact environment scope", nil},
+	{"set_proof_observation_policy", "setProofObservationPolicy", "200", "replaces the observation policy and cancels obsolete observations", "audited delegated user with update authority on the selected project environment", nil},
 	{"get_proof_observation", "getProofObservation", "200", "reads retained observation job status", "audited delegated user with exact observation scope", nil},
 	{"cancel_proof_observation", "cancelProofObservation", "200", "cancels a pending observation or requests cancellation of a running observation", "audited delegated user with execute authority on the selected observation", nil},
 	{"compile_observed_proof_receipt", "compileObservedProofReceipt", "200", "compiles an immutable receipt and may queue its configured check publication", "exact environment and authorized evidence with rechecked delegated publication", nil},
@@ -433,6 +466,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"deleteDataSource":                    {s.prepareMCPArchiveDataSource, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"restoreDataSource":                   {s.prepareMCPRestoreDataSource, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"getDataSource":                       {s.prepareMCPGetDataSource, dataSourcesAvailable},
+		"getSnowflakeOnboarding":              {s.prepareMCPGetSnowflakeOnboarding, s.snowflakeOnboardingAvailable},
+		"updateDataSource":                    {s.prepareMCPUpdateDataSource, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"refreshDataSourceSchema":             {s.prepareMCPRefreshDataSourceSchema, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"introspectDataSourceSchema":          {s.prepareMCPCachedDataSourceSchema, dataSourcesAvailable},
 		"getCachedDataSourceSchemaPage":       {s.prepareMCPCachedDataSourceSchemaPage, dataSourcesAvailable},
@@ -505,7 +540,12 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"resolveNotification":                {s.prepareMCPResolveNotification, notificationsWritable},
 		"listRoles":                          {s.prepareMCPListRoles, func() bool { return s.rolesService != nil }},
 		"listRoleGrants":                     {s.prepareMCPListRoleGrants, func() bool { return s.rolesService != nil }},
+		"listAPIKeys":                        {s.prepareMCPListAPIKeys, func() bool { return s.apiKeysService != nil }},
+		"deleteAPIKey":                       {s.prepareMCPRevokeAPIKey, func() bool { return s.apiKeysService != nil && s.admissionService != nil }},
+		"getAPIKey":                          {s.prepareMCPGetAPIKey, func() bool { return s.apiKeysService != nil }},
 		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},
+		"deleteRole":                         {s.prepareMCPArchiveRole, func() bool { return s.rolesService != nil && s.admissionService != nil }},
+		"revokeRoleGrant":                    {s.prepareMCPRevokeRoleGrant, func() bool { return s.rolesService != nil && s.admissionService != nil }},
 		"listRolePermissionCatalog":          {s.prepareMCPListRolePermissionCatalog, func() bool { return s.rolesService != nil }},
 		"getOrganizationGitHubAppConnection": {s.prepareMCPGetOrganizationGitHubAppConnection, func() bool { return s.githubAppService != nil }},
 		"getOrganizationGitLabConnection":    {s.prepareMCPGetOrganizationGitLabConnection, func() bool { return s.credentialsService != nil }},
@@ -520,6 +560,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getPipelineRunProgress":             {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
 		"executePipeline":                    {s.prepareMCPExecutePipeline, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"getProofObservationPolicy":          {s.prepareMCPGetProofObservationPolicy, proofObservationsAvailable},
+		"setProofObservationPolicy":          {s.prepareMCPSetProofObservationPolicy, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
 		"getProofObservation":                {s.prepareMCPGetProofObservation, proofObservationsAvailable},
 		"cancelProofObservation":             {s.prepareMCPCancelProofObservation, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
 		"compileObservedProofReceipt":        {s.prepareMCPCompileObservedProofReceipt, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},

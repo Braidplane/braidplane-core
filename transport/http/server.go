@@ -170,6 +170,7 @@ func NewServer(
 
 type server struct {
 	connectorRegistry              *connector.Registry
+	snowflakeWIFConfigured         bool
 	memberAdmission                memberAdmissionService
 	inventoryService               *inventorysvc.Service
 	runRecencyService              runRecencyService
@@ -328,6 +329,9 @@ func (s *server) canOrgAPIKeyManager(
 	orgSlug slug.Slug,
 	action model.Action,
 ) error {
+	if (action == model.Read || action == model.Delete) && authorization.DelegatedSource(c.Context()) != "" {
+		return s.canOrg(c, orgSlug, action, model.ResourceAPIKeys)
+	}
 	if principal, ok := reqctx.GetAPIKeyPrincipal(c); ok {
 		if principal.OrgSlug != orgSlug || !principal.CanManageAPIKeys {
 			return apierror.Forbidden(model.ResourceAPIKeys.String(), action.String())
@@ -487,6 +491,7 @@ func (s *server) authorizeRequest(ctx context.Context, input authorization.Input
 	if input.UserSlug == "" && input.APIKeySlug == "" {
 		return nil, apierror.Unauthorized()
 	}
+	ctx = authorization.WithDelegatedAPIKeyRoleDecision(ctx, input)
 	ctx, can, err := s.checkOperation(ctx, input)
 	if err != nil {
 		slog.LogAttrs(

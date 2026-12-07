@@ -620,7 +620,7 @@ func (s *service) resolveRuntimeCredential(ctx context.Context, params ResolveRu
 	if err := providercall.Check(ctx); err != nil {
 		return RuntimeCredential{}, err
 	}
-	if params.Owner.Kind == CredentialOwnerKindDataSource || params.Owner.Kind == CredentialOwnerKindOrganizationGitLab || params.Owner.Kind == CredentialOwnerKindNotificationConnection {
+	if params.RequiredStaticType == nil && (params.Owner.Kind == CredentialOwnerKindDataSource || params.Owner.Kind == CredentialOwnerKindOrganizationGitLab || params.Owner.Kind == CredentialOwnerKindNotificationConnection) {
 		for attempt := range 2 {
 			grant, err := postgres.InRead(
 				postgres.WithoutTransaction(ctx),
@@ -667,6 +667,9 @@ func (s *service) resolveRuntimeCredential(ctx context.Context, params ResolveRu
 		return RuntimeCredential{}, err
 	}
 	record := fromRepoCredentialRecord(stored)
+	if params.RequiredStaticType != nil && record.CredentialType != *params.RequiredStaticType {
+		return RuntimeCredential{}, ErrCredentialNotFound
+	}
 	version := RuntimeCredentialVersion(record.Slug, record.UpdatedAt)
 	if params.ExpectedVersion != "" && version != params.ExpectedVersion {
 		return RuntimeCredential{}, ErrRuntimeCredentialChanged

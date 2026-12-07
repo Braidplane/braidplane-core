@@ -310,9 +310,12 @@ func (s *server) authorizeDelegatedTriggerDefinition(ctx context.Context, input 
 		if err != nil {
 			return ctx, err
 		}
-		if !creating {
+		if !creating || completion.ExecutionGrantEnabled {
 			input.Target.Slug = pipeline
-			return s.authorizeRequest(ctx, input, false)
+			ctx, err = s.authorizeRequest(ctx, input, false)
+			if err != nil || !completion.ExecutionGrantEnabled {
+				return ctx, err
+			}
 		}
 	}
 	input.Resource, input.Action = model.ResourcePipelines, model.Execute

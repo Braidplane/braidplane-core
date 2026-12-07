@@ -801,7 +801,7 @@ func (s *service) TestConnection(
 
 // TestExistingConnection verifies the persisted data source configuration and stored credentials.
 func (s *service) TestExistingConnection(ctx context.Context, orgSlug, dsSlug slug.Slug) error {
-	repoDS, credentialsJSON, err := s.snapshotDataSourceAndCredentials(ctx, orgSlug, dsSlug, true)
+	repoDS, credentialsJSON, err := s.snapshotDataSourceAndCredentials(ctx, orgSlug, dsSlug, snapshotRequireAvailable)
 	if err != nil {
 		err = xerror.Wrapf("prepare data source connection test: %w", err)
 		// Revocation already updates the source and advances its test revision.
@@ -1180,6 +1180,10 @@ func (s *service) Update(
 		return nil, ErrInvalidInput.Detail("at least one data source field must be provided")
 	}
 
+	if authorization.DelegatedSource(ctx) != "" {
+		return s.updateDelegatedDataSource(ctx, orgSlug, dsSlug, actor, params)
+	}
+
 	snapshot, credentialsJSON, err := s.snapshotDataSourceAndCredentials(ctx, orgSlug, dsSlug)
 	if err != nil {
 		return nil, xerror.Wrapf("prepare data source update: %w", err)
@@ -1338,6 +1342,48 @@ func (s *service) Update(
 		return nil, xerror.Wrapf("convert updated data source: %w", err)
 	}
 	return ret, nil
+}
+
+var ErrDelegatedDataSourceUpdateUnsupported = xerror.New(xerror.KindForbidden,
+	"DELEGATED_DATA_SOURCE_UPDATE_UNSUPPORTED", "Delegated updates can rename a data source or make a non-Git data source read-only")
+
+func (s *service) updateDelegatedDataSource(ctx context.Context, org, source slug.Slug, actor model.EventActor, params *UpdateParams) (*DataSource, error) {
+	if len(params.ConfigJSON) != 0 || params.IsActive != nil || (params.ReadOnlySet && !params.ReadOnly) {
+		return nil, ErrDelegatedDataSourceUpdateUnsupported
+	}
+	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*DataSource, error) {
+		if err := s.repo.LockDataSourceForUpdate(ctx, tx, org, source); err != nil {
+			return nil, err
+		}
+		current, err := s.repo.FindBySlug(ctx, tx, org, source)
+		if err != nil {
+			return nil, err
+		}
+		if params.ReadOnlySet {
+			switch current.Type {
+			case model.DataSourceTypeGit, model.DataSourceTypeGithub, model.DataSourceTypeGitlab:
+				// shortcut: Git write mode requires serialization with project backend attachment.
+				return nil, ErrDelegatedDataSourceUpdateUnsupported
+			}
+		}
+		updated, err := s.repo.Update(ctx, tx, org, source, toRepoUpdateParams(params, current))
+		if err != nil {
+			return nil, err
+		}
+		result, err := toDataSourceFromRepo(updated)
+		if err != nil {
+			return nil, err
+		}
+		if params.ValidateDelegatedResult != nil {
+			if err := params.ValidateDelegatedResult(result); err != nil {
+				return nil, err
+			}
+		}
+		if err := s.recordDataSourceEvent(ctx, tx, org, actor, updated, model.EventActionUpdate); err != nil {
+			return nil, err
+		}
+		return result, nil
+	})
 }
 
 func rejectProjectBackendOwnershipBreakingUpdate(
@@ -2963,11 +3009,23 @@ func (s *service) resolveRuntimeConnectorPayload(
 	return runtimeDS.Config, runtimeCredentials, credentialReference, installationToken, nil
 }
 
+type sourceSnapshotMode int
+
+const (
+	snapshotDefault sourceSnapshotMode = iota
+	snapshotRequireAvailable
+	snapshotSnowflakeOnboarding
+)
+
 func (s *service) snapshotDataSourceAndCredentials(
 	ctx context.Context,
 	orgSlug, dsSlug slug.Slug,
-	requireAvailable ...bool,
+	modes ...sourceSnapshotMode,
 ) (*repods.DataSource, []byte, error) {
+	mode := snapshotDefault
+	if len(modes) != 0 {
+		mode = modes[0]
+	}
 	readDataSource := func() (*repods.DataSource, error) {
 		return postgres.InRead(
 			postgres.WithoutTransaction(ctx),
@@ -2983,7 +3041,10 @@ func (s *service) snapshotDataSourceAndCredentials(
 		if err != nil {
 			return nil, nil, err
 		}
-		if len(requireAvailable) != 0 && requireAvailable[0] {
+		if mode == snapshotSnowflakeOnboarding && before.Type != model.DataSourceTypeSnowflake {
+			return nil, nil, ErrDataSourceNotFound
+		}
+		if mode == snapshotRequireAvailable {
 			if err := s.connectorRegistry.Require(before.Type, storedConnectorMethod(before.Type, before.Credential)); err != nil {
 				return nil, nil, err
 			}
@@ -2996,19 +3057,34 @@ func (s *service) snapshotDataSourceAndCredentials(
 			}
 			return nil, nil, ErrInvalidInput.WithPublicDetail(detail).Detail(detail)
 		}
-		credentialsJSON, _, err := s.resolveCredentialPayload(
-			postgres.WithoutTransaction(ctx),
-			orgSlug,
-			before,
-		)
+		var credentialsJSON []byte
+		if mode == snapshotSnowflakeOnboarding {
+			staticType := credentialssvc.StaticCredentialTypeSnowflake
+			credential, resolveErr := s.credentials.ResolveRuntimeCredential(postgres.WithoutTransaction(ctx), credentialssvc.ResolveRuntimeCredentialParams{
+				Owner:              credentialssvc.CredentialOwner{OrgSlug: orgSlug, DataSourceSlug: before.Slug},
+				RequiredStaticType: &staticType,
+			})
+			if xerror.Is(resolveErr, credentialssvc.ErrCredentialNotFound) {
+				resolveErr = ErrDataSourceNotFound
+			}
+			credentialsJSON, err = credential.PlaintextJSON, resolveErr
+		} else {
+			credentialsJSON, _, err = s.resolveCredentialPayload(postgres.WithoutTransaction(ctx), orgSlug, before)
+		}
 		if err != nil {
 			return before, nil, err
 		}
 		after, err := readDataSource()
 		if err != nil {
+			if mode == snapshotSnowflakeOnboarding {
+				clear(credentialsJSON)
+			}
 			return nil, nil, err
 		}
 		if before.ConnectionTestRevision == after.ConnectionTestRevision {
+			if mode == snapshotSnowflakeOnboarding {
+				return after, credentialsJSON, nil
+			}
 			credentialsJSON, _, err = s.resolveManagedProviderGitConfig(ctx, orgSlug, after, credentialsJSON)
 			if err != nil {
 				if xerror.Is(err, credentialssvc.ErrCredentialAuditUnavailable) {
@@ -3020,6 +3096,9 @@ func (s *service) snapshotDataSourceAndCredentials(
 				return nil, nil, err
 			}
 			return after, credentialsJSON, nil
+		}
+		if mode == snapshotSnowflakeOnboarding {
+			clear(credentialsJSON)
 		}
 	}
 

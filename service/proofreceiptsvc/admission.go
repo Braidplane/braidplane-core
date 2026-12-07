@@ -81,6 +81,9 @@ func (s *LiveCompiler) SetObservationPolicy(ctx context.Context, scope Observati
 	policy := observationPolicy(settings, version.String())
 	return postgres.InTx(ctx, s.base.txm, func(ctx context.Context, db postgres.DBTX) (*ObservationPolicy, error) {
 		if err := s.ledger.SetPolicy(ctx, scope, policy, proofevidencesvc.ManagedExecutorIdentity); err != nil {
+			if xerror.Is(err, xerror.Unavailable(xerror.Event)) {
+				return nil, ErrObservationAuditUnavailable
+			}
 			return nil, err
 		}
 		if err := s.audit(ctx, actor, observationAudit{scope: scope, action: model.EventActionUpdate, accepted: true, policyVersion: policy.Version, enabled: &settings.Enabled}); err != nil {

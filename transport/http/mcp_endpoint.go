@@ -52,6 +52,10 @@ func mcpBudgetForTool(name string) mcpWireBudget {
 	case mcpCreateODCSRevisionTool:
 		budget.request = httpsecurity.MCPMaxEnvelopeBytes
 	case mcpGetODCSRevisionTool, mcpInspectODCSRevisionTool, mcpGetODCSArtifactTool, mcpListODCSRevisionsTool:
+	case "get_snowflake_onboarding":
+		// The setup script can repeat four 255-character identifiers across 100 grants.
+		budget.result, budget.response = 768*1024, 1024*1024
+		return budget
 	default:
 		return budget
 	}

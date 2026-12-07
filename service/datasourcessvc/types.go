@@ -142,6 +142,8 @@ type UpdateParams struct {
 	IsActive           *bool
 	ReadOnly           bool
 	ReadOnlySet        bool
+	// ValidateDelegatedResult checks any required result projection before the delegated update commits.
+	ValidateDelegatedResult func(*DataSource) error `validate:"-"`
 }
 
 // UpdateCredentialsParams are the parameters for updating data source credentials.

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/connector/git"
 	mongoconnector "github.com/Braidplane/braidplane-core/connector/mongo"
@@ -592,6 +594,33 @@ func validateExecutionLimits(limits ExecutionLimits) error {
 
 // Create creates a new query for the given data source.
 func (s *service) Create(
+	ctx context.Context,
+	orgSlug, dsSlug slug.Slug,
+	actor model.EventActor,
+	params *CreateParams,
+) (*Query, error) {
+	if params == nil || postgres.HasTransaction(ctx) {
+		return s.createOnce(ctx, orgSlug, dsSlug, actor, params)
+	}
+
+	// Repeatable Read can reject the foreign-key check after a concurrent
+	// data source change. Each attempt starts with fresh authorization checks.
+	const maxAttempts = 3
+	var lastConflict error
+	for range maxAttempts {
+		attempt := *params
+		created, err := s.createOnce(ctx, orgSlug, dsSlug, actor, &attempt)
+		var conflict *pgconn.PgError
+		if ctx.Err() != nil || !xerror.As(err, &conflict) || conflict.Code != "40001" {
+			params.Slug = attempt.Slug
+			return created, err
+		}
+		lastConflict = err
+	}
+	return nil, xerror.New(xerror.KindAlreadyExists, "QUERY_CREATE_CONFLICT", "The operation conflicted with another transaction. Retry the request.").With(lastConflict)
+}
+
+func (s *service) createOnce(
 	ctx context.Context,
 	orgSlug, dsSlug slug.Slug,
 	actor model.EventActor,
