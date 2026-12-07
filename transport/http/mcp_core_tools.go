@@ -88,8 +88,8 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 		if tool.Operation == "executeQuery" {
 			contract.Description += " The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit."
 		}
-		if tool.Operation == "listInventoryOrganizations" {
-			contract.Description = "List organizations across the installation. Requires current super-admin authority and separate browser approval for read-only instance inventory."
+		if authorization.DelegationScopeKey(authorization.SourceDelegatedInstance, tool.Operation) != "" {
+			contract.Description = tool.Effect + " Requires current super-admin authority and separate browser approval for read-only instance inventory."
 		}
 		if tool.Operation == "refreshDataSourceSchema" {
 			contract.Description += " Use get_data_source to check import status and get_cached_data_source_schema or get_cached_data_source_schema_page to read the cached data."
@@ -446,7 +446,12 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	},
 	{"list_project_environments", "listProjectEnvironments", "200", "lists environments enabled for one project", "project scope and environment discovery", nil},
 	{"create_organization", "createOrganization", "201", "creates an organization and adds the consenting user as its administrator", "exact account change consent, native default roles and environments, required audit, and separate organization consent", nil},
-	{"list_instance_organizations", "listInventoryOrganizations", "200", "reads the instance organization inventory", "separate browser-approved read grant and live super-admin role", nil},
+	{"list_instance_users", "listInventoryUsers", "200", "List instance user metadata. Filter by exact slug or full email address.", "separate browser-approved read grant, live super-admin role, exact filters and redacted results", nil},
+	{"list_instance_organizations", "listInventoryOrganizations", "200", "List organizations across the installation.", "separate browser-approved read grant, live super-admin role, cross-organization page parity", nil},
+	{"list_instance_organization_projects", "listInventoryProjects", "200", "List projects in one selected organization.", "separate browser-approved read grant, live super-admin role, organization selection and page parity", nil},
+	{"list_instance_organization_data_sources", "listInventoryDataSources", "200", "List redacted data source metadata in one selected organization.", "separate browser-approved read grant, live super-admin role, organization selection, redaction and page parity", nil},
+	{"list_instance_organization_pipelines", "listInventoryPipelines", "200", "List pipelines in one selected organization.", "separate browser-approved read grant, live super-admin role, organization selection and composite cursor parity", nil},
+	{"list_instance_organization_deployments", "listInventoryDeployments", "200", "List pipeline deployments in one selected organization.", "separate browser-approved read grant, live super-admin role, organization selection and composite cursor parity", nil},
 	{"list_my_organizations", "listOrganizations", "200", "lists the account's current organization memberships", "account-only consent, exact membership and REST pagination", nil},
 	{"list_projects", "listProjects", "200", "lists project metadata with organization-level project read authority", "pagination and tenant project inventory parity", nil},
 	{"list_query_executions", "listQueryExecutions", "200", "lists retained executions using delegated result redaction", "query scope, pagination and result parity", nil},
@@ -483,6 +488,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		capability, ok := s.credentialsService.(interface{ SupportsNotificationConnectionCreation() bool })
 		return ok && s.admissionService != nil && capability.SupportsNotificationConnectionCreation()
 	}
+	inventoryAvailable := func() bool { return s.inventoryService != nil }
 	dataSourcesAvailable := func() bool { return s.datasourcesService != nil }
 	workspaceDiscoveryAvailable := func() bool {
 		return dataSourcesAvailable() && s.connectorRegistry != nil &&
@@ -671,7 +677,12 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"comparePipelineDeployment":         {s.prepareMCPCompareDeployment, func() bool { return s.pipelinesService != nil }},
 		"listPipelineRuns":                  {s.prepareMCPListPipelineRuns, func() bool { return s.pipelinesService != nil }},
 		"createOrganization":                {s.prepareMCPCreateOrganization, func() bool { return s.orgService != nil }},
-		"listInventoryOrganizations":        {s.prepareMCPListInstanceOrganizations, func() bool { return s.inventoryService != nil }},
+		"listInventoryUsers":                {prepareMCPInventoryRead("listInventoryUsers", s.mcpInventoryUsers), inventoryAvailable},
+		"listInventoryOrganizations":        {prepareMCPInventoryRead("listInventoryOrganizations", s.mcpInventoryOrganizations), inventoryAvailable},
+		"listInventoryProjects":             {prepareMCPInventoryRead("listInventoryProjects", s.mcpInventoryProjects), inventoryAvailable},
+		"listInventoryDataSources":          {prepareMCPInventoryRead("listInventoryDataSources", s.mcpInventoryDataSources), inventoryAvailable},
+		"listInventoryPipelines":            {prepareMCPInventoryRead("listInventoryPipelines", s.mcpInventoryPipelines), inventoryAvailable},
+		"listInventoryDeployments":          {prepareMCPInventoryRead("listInventoryDeployments", s.mcpInventoryDeployments), inventoryAvailable},
 		"listOrganizations":                 {s.prepareMCPListMyOrganizations, orgsAvailable},
 		"listProjects":                      {s.prepareMCPListProjects, func() bool { return s.projectsService != nil }},
 		"previewPipelineDeployment":         {s.prepareMCPPreviewDeployment, func() bool { return s.pipelinesService != nil }},

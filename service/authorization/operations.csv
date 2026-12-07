@@ -1,10 +1,10 @@
 operation,method,route,class,principal,permissions,conditions,selectors
-listInventoryUsers,GET,/admin/inventory/users,global,PAT,instance_inventory:read,current super_admin,instance_inventory:read=none
+listInventoryUsers,GET,/admin/inventory/users,global,"PAT, delegated instance operator",instance_inventory:read,current super_admin and explicit read-only consent,instance_inventory:read=none
 listInventoryOrganizations,GET,/admin/inventory/organizations,global,"PAT, delegated instance operator",instance_inventory:read,current super_admin and explicit read-only consent,instance_inventory:read=none
-listInventoryProjects,GET,/admin/inventory/organizations/:organization_slug/projects,global,PAT,instance_inventory:read,current super_admin,instance_inventory:read=none
-listInventoryDataSources,GET,/admin/inventory/organizations/:organization_slug/data-sources,global,PAT,instance_inventory:read,current super_admin,instance_inventory:read=none
-listInventoryPipelines,GET,/admin/inventory/organizations/:organization_slug/pipelines,global,PAT,instance_inventory:read,current super_admin,instance_inventory:read=none
-listInventoryDeployments,GET,/admin/inventory/organizations/:organization_slug/deployments,global,PAT,instance_inventory:read,current super_admin,instance_inventory:read=none
+listInventoryProjects,GET,/admin/inventory/organizations/:organization_slug/projects,global,"PAT, delegated instance operator",instance_inventory:read,current super_admin and explicit read-only consent,instance_inventory:read=none
+listInventoryDataSources,GET,/admin/inventory/organizations/:organization_slug/data-sources,global,"PAT, delegated instance operator",instance_inventory:read,current super_admin and explicit read-only consent,instance_inventory:read=none
+listInventoryPipelines,GET,/admin/inventory/organizations/:organization_slug/pipelines,global,"PAT, delegated instance operator",instance_inventory:read,current super_admin and explicit read-only consent,instance_inventory:read=none
+listInventoryDeployments,GET,/admin/inventory/organizations/:organization_slug/deployments,global,"PAT, delegated instance operator",instance_inventory:read,current super_admin and explicit read-only consent,instance_inventory:read=none
 resendVerificationEmail,POST,/auth/email/resend-verification,public,anonymous,,authentication lifecycle,
 verifyEmail,POST,/auth/email/verify,public,anonymous,,authentication lifecycle,
 initiateGoogleAuth,GET,/auth/google,public,anonymous,,authentication lifecycle,
