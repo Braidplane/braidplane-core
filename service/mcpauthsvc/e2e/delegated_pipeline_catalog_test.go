@@ -198,6 +198,38 @@ DELETE FROM authorization_scoped_grants WHERE role_id=72;
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,72,'environment','environments',71),(10,NULL,15,72,'environment','environments',71);
 `)
+	t.Run("recency expectation writes retain deployment scope and revision", func(t *testing.T) {
+		const tool = "update_successful_run_recency"
+		const path = deploymentTarget + "/successful-run-recency"
+		const enabled = `{"expected_revision":0,"maximum_age_seconds":900,"enabled":true}`
+		const disabled = `{"expected_revision":1,"maximum_age_seconds":900,"enabled":false}`
+		alternatePath := strings.Replace(path, "catalog-qa", "catalog-staging", 1)
+		alternateArgs := strings.Replace(deploymentArgs, "catalog-qa", "catalog-staging", 1)
+		denied(t, user, tool, withBody(deploymentArgs, enabled))
+		for _, token := range []string{writer, machine} {
+			denied(t, token, tool, withBody(alternateArgs, enabled))
+			request(t, http.MethodPut, alternatePath, token, enabled, http.StatusForbidden)
+			request(t, http.MethodPut, strings.Replace(path, "/first/", "/second/", 1), token, enabled, http.StatusUnauthorized)
+		}
+
+		created := mcpStructuredResult(t, invoke(writer, tool, withBody(deploymentArgs, strings.Replace(enabled, ":900", ":9e2", 1))))
+		require.Contains(t, created, `"revision":1`)
+		require.Contains(t, created, `"enabled":true`)
+		require.Contains(t, created, `"maximum_age_seconds":900`)
+		requireMCPErrorCode(t, invoke(writer, tool, withBody(deploymentArgs, enabled)), "RUN_RECENCY_EXPECTATION_CONFLICT")
+		request(t, http.MethodPut, path, writer, enabled, http.StatusConflict)
+
+		replaced := mcpStructuredResult(t, legacyReporting(machine, tool, withBody(deploymentArgs, disabled), http.StatusOK))
+		require.Contains(t, replaced, `"revision":2`)
+		require.Contains(t, replaced, `"enabled":false`)
+		require.Contains(t, request(t, http.MethodGet, path, writer, "", http.StatusOK), `"revision":2`)
+
+		var records int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_run_recency_expectations
+WHERE project_environment_id=71 AND pipeline_slug='catalog'`).Scan(&records))
+		require.Equal(t, 2, records)
+	})
+
 	for _, token := range []string{user, machine} {
 		deployment := request(t, http.MethodGet, deploymentTarget+"/deployment", token, "", http.StatusOK)
 		parity(t, token, "get_pipeline_deployment", deploymentArgs, deployment)

@@ -23,6 +23,19 @@ func (s *server) prepareMCPStoredDataSourceConnectionTest(raw json.RawMessage) (
 	}, nil
 }
 
+func (s *server) prepareMCPRestoreDataSource(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Restore, Resource: model.ResourceDataSources, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return struct{}{}, s.restoreDataSource(ctx, org, target.Slug, reqctx.AuditActor(ctx))
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPGetDataSource(raw json.RawMessage) (MCPInvocation, error) {
 	target, err := mcpDataSourceTarget(raw)
 	if err != nil {

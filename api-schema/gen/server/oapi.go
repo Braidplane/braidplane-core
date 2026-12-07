@@ -44985,6 +44985,24 @@ func (response DeleteAlertDestination204Response) VisitDeleteAlertDestinationRes
 	return nil
 }
 
+type DeleteAlertDestination401JSONResponse ErrorResponse
+
+func (response DeleteAlertDestination401JSONResponse) VisitDeleteAlertDestinationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteAlertDestination403JSONResponse ErrorResponse
+
+func (response DeleteAlertDestination403JSONResponse) VisitDeleteAlertDestinationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type DeleteAlertDestination404JSONResponse ErrorResponse
 
 func (response DeleteAlertDestination404JSONResponse) VisitDeleteAlertDestinationResponse(ctx fiber.Ctx) error {
@@ -45184,6 +45202,24 @@ func (response CreateAlertPolicy400JSONResponse) VisitCreateAlertPolicyResponse(
 	return ctx.JSON(&response)
 }
 
+type CreateAlertPolicy401JSONResponse ErrorResponse
+
+func (response CreateAlertPolicy401JSONResponse) VisitCreateAlertPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type CreateAlertPolicy403JSONResponse ErrorResponse
+
+func (response CreateAlertPolicy403JSONResponse) VisitCreateAlertPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type CreateAlertPolicy404JSONResponse ErrorResponse
 
 func (response CreateAlertPolicy404JSONResponse) VisitCreateAlertPolicyResponse(ctx fiber.Ctx) error {
@@ -45217,6 +45253,24 @@ type DeleteAlertPolicy204Response struct {
 func (response DeleteAlertPolicy204Response) VisitDeleteAlertPolicyResponse(ctx fiber.Ctx) error {
 	ctx.Status(204)
 	return nil
+}
+
+type DeleteAlertPolicy401JSONResponse ErrorResponse
+
+func (response DeleteAlertPolicy401JSONResponse) VisitDeleteAlertPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteAlertPolicy403JSONResponse ErrorResponse
+
+func (response DeleteAlertPolicy403JSONResponse) VisitDeleteAlertPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
 }
 
 type DeleteAlertPolicy404JSONResponse ErrorResponse
@@ -45279,6 +45333,24 @@ type UpdateAlertPolicy400JSONResponse ErrorResponse
 func (response UpdateAlertPolicy400JSONResponse) VisitUpdateAlertPolicyResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateAlertPolicy401JSONResponse ErrorResponse
+
+func (response UpdateAlertPolicy401JSONResponse) VisitUpdateAlertPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateAlertPolicy403JSONResponse ErrorResponse
+
+func (response UpdateAlertPolicy403JSONResponse) VisitUpdateAlertPolicyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
@@ -47421,6 +47493,24 @@ func (response PurgeQuery400JSONResponse) VisitPurgeQueryResponse(ctx fiber.Ctx)
 	return ctx.JSON(&response)
 }
 
+type PurgeQuery401JSONResponse ErrorResponse
+
+func (response PurgeQuery401JSONResponse) VisitPurgeQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type PurgeQuery403JSONResponse ErrorResponse
+
+func (response PurgeQuery403JSONResponse) VisitPurgeQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type PurgeQuery404JSONResponse ErrorResponse
 
 func (response PurgeQuery404JSONResponse) VisitPurgeQueryResponse(ctx fiber.Ctx) error {
@@ -47508,6 +47598,24 @@ type RestoreDataSource204Response struct {
 func (response RestoreDataSource204Response) VisitRestoreDataSourceResponse(ctx fiber.Ctx) error {
 	ctx.Status(204)
 	return nil
+}
+
+type RestoreDataSource401JSONResponse ErrorResponse
+
+func (response RestoreDataSource401JSONResponse) VisitRestoreDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type RestoreDataSource403JSONResponse ErrorResponse
+
+func (response RestoreDataSource403JSONResponse) VisitRestoreDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
 }
 
 type RestoreDataSource404JSONResponse ErrorResponse
@@ -51907,6 +52015,15 @@ type UpdateSuccessfulRunRecency400JSONResponse ErrorResponse
 func (response UpdateSuccessfulRunRecency400JSONResponse) VisitUpdateSuccessfulRunRecencyResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateSuccessfulRunRecency401JSONResponse ErrorResponse
+
+func (response UpdateSuccessfulRunRecency401JSONResponse) VisitUpdateSuccessfulRunRecencyResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
 
 	return ctx.JSON(&response)
 }

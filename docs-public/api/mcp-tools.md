@@ -72,6 +72,25 @@ REST responses
 - `200` Alert destination details
 - `404` Organization or alert destination not found
 
+## `delete_alert_destination`
+
+Deletes an alert destination and removes policy bindings to it. Existing notification records remain unchanged.
+
+OpenAPI operation `deleteAlertDestination` uses `DELETE /organizations/{slug}/alert-destinations/{alert_destination_slug}`.
+
+REST responses
+
+- `204` Alert destination deleted
+- `401` Authentication required or organization access unavailable
+- `403` Insufficient permission for the selected alert destination
+- `404` Organization or alert destination not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `test_alert_destination`
 
 Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic. The MCP receipt includes the number of recipients without per-delivery job metadata.
@@ -109,6 +128,76 @@ REST responses
 
 - `200` Alert policy details
 - `404` Organization or alert policy not found
+
+## `update_alert_policy`
+
+Replaces mutable alert policy fields and destination bindings.
+
+OpenAPI operation `updateAlertPolicy` uses `PUT /organizations/{slug}/alert-policies/{alert_policy_slug}`.
+
+REST responses
+
+- `200` Alert policy updated
+- `400` Invalid alert policy update
+- `401` Authentication required or organization access unavailable
+- `403` Missing alert_policies:update on the selected policy and any new parent scope or alert_destinations:read on a destination
+- `404` Organization, project, environment, destination, or alert policy not found
+
+## `create_alert_policy`
+
+Creates a policy that selects notification records and binds delivery destinations.
+
+OpenAPI operation `createAlertPolicy` uses `POST /organizations/{slug}/alert-policies`.
+
+REST responses
+
+- `201` Alert policy created
+- `400` Invalid alert policy request
+- `401` Authentication required or organization access unavailable
+- `403` Missing alert_policies:create on the organization, project, or project environment or alert_destinations:read on a destination
+- `404` Organization, project, environment, or destination not found
+- `409` Alert policy slug already exists in organization
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "destination_slugs": [
+      "ops-email"
+    ],
+    "environment_slug": "production",
+    "lifecycle_state": "open",
+    "name": "Critical pipeline failures",
+    "notification_type": "pipeline.retry_exhausted",
+    "project_slug": "operations",
+    "scope": "project_environment",
+    "severity": "critical",
+    "slug": "pipeline-critical-email",
+    "source_kind": "pipeline_run",
+    "source_ref": "daily-ledger"
+  }
+}
+```
+
+## `delete_alert_policy`
+
+Deletes an alert policy. Notification records selected by previous policy evaluations remain durable records.
+
+OpenAPI operation `deleteAlertPolicy` uses `DELETE /organizations/{slug}/alert-policies/{alert_policy_slug}`.
+
+REST responses
+
+- `204` Alert policy deleted
+- `401` Authentication required or organization access unavailable
+- `403` Insufficient permission for the selected alert policy
+- `404` Organization or alert policy not found
+
+**MCP structured result**
+
+```json
+{}
+```
 
 ## `list_alert_policy_source_metadata`
 
@@ -719,11 +808,11 @@ REST responses
 
 ## `create_pipeline_trigger`
 
-Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight for this form of activation. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
+Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Keep the completion trigger and its execution grant disabled. Webhook creation uses the first-party path that delivers the one-time verification secret.
 
 OpenAPI operation `createPipelineTrigger` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
 
-**Not covered:** Schedule preflight needs exact standing worker binding. Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
+**Not covered:** Webhook creation needs first-party delivery of its one-time secret. Completion activation needs future worker reauthorization.
 
 REST responses
 
@@ -736,11 +825,11 @@ REST responses
 
 ## `update_pipeline_trigger`
 
-Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Disable schedule preflight for this form of activation. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
+Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
 
 OpenAPI operation `updatePipelineTrigger` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
 
-**Not covered:** Schedule preflight needs exact standing worker binding. Webhook and completion activation need future worker reauthorization.
+**Not covered:** Webhook and completion activation need future worker reauthorization.
 
 REST responses
 
@@ -1083,6 +1172,21 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, or pipeline not found
 
+## `update_successful_run_recency`
+
+Create, replace or disable an opt-in expectation for this exact deployed target. Use expected_revision zero to create; reload on conflict. No schedule is created.
+
+OpenAPI operation `updateSuccessfulRunRecency` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/successful-run-recency`.
+
+REST responses
+
+- `200` Successful-run recency inspection
+- `400` Invalid request
+- `401` Authentication required
+- `403` Forbidden
+- `404` Target unavailable
+- `409` Expectation revision changed
+
 ## `save_pipeline_draft`
 
 Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving. The MCP tool returns the pipeline slug and draft hash. Use `get_pipeline_draft` to read the draft, or the authorized REST draft endpoint if the draft exceeds the MCP result limit. On `PIPELINE_DRAFT_CONFLICT`, read the current pipeline version, reapply your edits to its spec, and retry with that version's hash.
@@ -1406,6 +1510,25 @@ REST responses
 - `404` Data source not found
 - `503` The installation cannot provide first-party connection test review
 
+## `restore_data_source`
+
+Restores a soft-deleted data source. Retained schema metadata, queries, and query executions become visible again through normal paths unless they have their own tombstone.
+
+OpenAPI operation `restoreDataSource` uses `POST /organizations/{slug}/data-sources/{ds_slug}/restore`.
+
+REST responses
+
+- `204` Data source restored successfully
+- `401` Authentication required
+- `403` Forbidden
+- `404` Data source not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `get_data_source`
 
 Retrieves a data source by slug. Delegated callers need read permission on the selected data source. Delegated responses include public connector settings and omit raw diagnostics. When an MCP detail result sets schema_included to false, use get_cached_data_source_schema_page to read the cached schema. If the current grant lacks getCachedDataSourceSchemaPage, authorize a new user grant or register a new machine client with that operation. Token refresh preserves the approved operations. Responses for sessions, PATs, and API keys may include stored diagnostics.
@@ -1728,6 +1851,27 @@ REST responses
 - `401` Authentication required or organization access unavailable
 - `403` Insufficient permission for the saved query
 - `404` Query not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
+## `purge_query`
+
+Permanently deletes a soft-deleted query and its execution history. Active queries must be soft-deleted before purge.
+
+OpenAPI operation `purgeQuery` uses `DELETE /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/purge`.
+
+REST responses
+
+- `204` Query purged successfully
+- `400` Bad request
+- `401` Authentication required or organization access unavailable
+- `403` Insufficient permission for the saved query
+- `404` Query not found
+- `409` Query must be soft-deleted before purge
 
 **MCP structured result**
 
