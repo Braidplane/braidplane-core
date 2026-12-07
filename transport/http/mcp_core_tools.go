@@ -234,7 +234,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 			{Component: "PipelineTriggerIssuanceResponse", Property: "webhook_secret"},
 		},
 	},
-	{"update_pipeline_trigger", "updatePipelineTrigger", "200", "replaces a trigger definition and can enable a schedule or an existing webhook under the calling grant", "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules and webhooks", nil},
+	{"update_pipeline_trigger", "updatePipelineTrigger", "200", "replaces a trigger definition and can enable a schedule, existing webhook, or ordinary completion trigger under the calling grant", "exact trigger and pipeline authority and a rechecked originating grant", nil},
 	{"delete_pipeline_trigger", "deletePipelineTrigger", "204", "deletes a trigger, its schedule fires, webhook deliveries and directly attached retries; revokes webhook credentials and retained completion revisions; fails if a retained run references a delivery", "exact trigger authority with write consent and required webhook audit", nil},
 	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
 	{"list_pipeline_webhook_deliveries", "listPipelineWebhookDeliveries", "200", "lists authorized webhook delivery diagnostics", "separate authority for deliveries from older trigger revisions", nil},

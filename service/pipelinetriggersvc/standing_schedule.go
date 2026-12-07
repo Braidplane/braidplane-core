@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -27,6 +28,10 @@ func bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, e
 		if operation != "updatePipelineTrigger" || trigger.WebhookConfig == nil || len(trigger.WebhookConfig.EnabledKeyVersions) == 0 {
 			return ErrDelegatedTriggerActivation.WithPublicDetail("Configure an enabled webhook signing key in Core before enabling this webhook.")
 		}
+	case model.PipelineTriggerTypeCompletion:
+		if operation != "updatePipelineTrigger" || !standingCompletionConfig(trigger.CompletionConfig) {
+			return ErrDelegatedTriggerActivation
+		}
 	default:
 		return ErrDelegatedTriggerActivation
 	}
@@ -49,7 +54,24 @@ func bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, e
 		ptr.Value(trigger.VersionPolicy.PinnedVersionHash) != deployment.CurrentVersionSpecHash {
 		return ErrDelegatedTriggerActivation.WithPublicDetail("Deploy the pinned pipeline version with a captured resolution before enabling this trigger.")
 	}
+	if trigger.Type == model.PipelineTriggerTypeCompletion {
+		version, err := repo.FindVersionByID(ctx, tx, org, project, trigger.PipelineSlug, deployment.CurrentVersionID)
+		if err != nil {
+			return err
+		}
+		spec, err := pipelinespec.DecodeJSON(version.SpecJSONB)
+		if err != nil {
+			return ErrDelegatedTriggerActivation.With(err)
+		}
+		if spec.UsesArtifactHandoff() {
+			return ErrDelegatedTriggerActivation.WithPublicDetail("Delegated completion triggers require a pipeline without artifact handoff.")
+		}
+	}
 	return authorization.SaveStandingTriggerDelegation(ctx, tx, authorization.StandingTriggerTarget{
 		Org: org, Project: project, Environment: environment, Trigger: trigger.Slug, Revision: trigger.Revision, Pipeline: trigger.PipelineSlug,
 	}, operation)
+}
+
+func standingCompletionConfig(completion *model.PipelineTriggerCompletionConfig) bool {
+	return completion != nil && completion.ExecutionGrantEnabled && completion.ArtifactHandoff == nil
 }

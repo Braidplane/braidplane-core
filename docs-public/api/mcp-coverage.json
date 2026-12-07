@@ -6609,9 +6609,9 @@
     {
       "id": "updatePipelineTrigger",
       "status": "partial_tool",
-      "effects": "replaces a trigger definition and can enable a schedule or an existing webhook under the calling grant",
-      "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules and webhooks",
-      "pendingVariant": "Completion activation needs future worker reauthorization.",
+      "effects": "replaces a trigger definition and can enable a schedule, existing webhook, or ordinary completion trigger under the calling grant",
+      "acceptance": "exact trigger and pipeline authority and a rechecked originating grant",
+      "pendingVariant": "Artifact handoff completion activation requires its own authorized execution path.",
       "tool": "update_pipeline_trigger",
       "policy": {
         "method": "PUT",
@@ -6634,7 +6634,7 @@
           "pipelines:execute=deployed_pipelines",
           "pipelines:read=pipelines"
         ],
-        "conditions": "Delegated activation of a schedule or webhook binds the revision to its OAuth origin and requires execute authority on the selected deployment. Delegated completion edits require read access on both endpoints."
+        "conditions": "Delegated activation of a schedule or existing keyed webhook or ordinary completion trigger binds the revision to its OAuth origin and requires execute authority on the selected deployment. Delegated completion edits also require read access on both endpoints."
       }
     },
     {
@@ -29605,32 +29605,36 @@
                 "body": {
                   "anyOf": [
                     {
-                      "required": [
-                        "type"
+                      "anyOf": [
+                        {
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
+                              "const": "schedule"
+                            }
+                          }
+                        },
+                        {
+                          "properties": {
+                            "enabled": {
+                              "const": false
+                            }
+                          }
+                        }
                       ],
                       "properties": {
-                        "type": {
-                          "const": "schedule"
-                        }
-                      }
-                    },
-                    {
-                      "properties": {
-                        "enabled": {
-                          "const": false
+                        "completion": {
+                          "properties": {
+                            "execution_grant_enabled": {
+                              "const": false
+                            }
+                          }
                         }
                       }
                     }
-                  ],
-                  "properties": {
-                    "completion": {
-                      "properties": {
-                        "execution_grant_enabled": {
-                          "const": false
-                        }
-                      }
-                    }
-                  }
+                  ]
                 }
               }
             }
@@ -30427,12 +30431,12 @@
       "name": "update_pipeline_trigger",
       "operation": "updatePipelineTrigger",
       "successStatus": "200",
-      "effect": "replaces a trigger definition and can enable a schedule or an existing webhook under the calling grant",
-      "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules and webhooks",
+      "effect": "replaces a trigger definition and can enable a schedule, existing webhook, or ordinary completion trigger under the calling grant",
+      "acceptance": "exact trigger and pipeline authority and a rechecked originating grant",
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}",
-        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.",
+        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires a captured resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Delegated completion activation supports ordinary runs without artifact handoff.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -31071,35 +31075,67 @@
                 "body": {
                   "anyOf": [
                     {
-                      "required": [
-                        "type"
+                      "anyOf": [
+                        {
+                          "required": [
+                            "type"
+                          ],
+                          "properties": {
+                            "type": {
+                              "enum": [
+                                "schedule",
+                                "webhook"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "properties": {
+                            "enabled": {
+                              "const": false
+                            }
+                          }
+                        }
                       ],
                       "properties": {
-                        "type": {
-                          "enum": [
-                            "schedule",
-                            "webhook"
-                          ]
+                        "completion": {
+                          "properties": {
+                            "execution_grant_enabled": {
+                              "const": false
+                            }
+                          }
                         }
                       }
                     },
                     {
+                      "required": [
+                        "completion"
+                      ],
                       "properties": {
+                        "type": {
+                          "const": "completion"
+                        },
                         "enabled": {
-                          "const": false
+                          "const": true
+                        },
+                        "completion": {
+                          "required": [
+                            "execution_grant_enabled"
+                          ],
+                          "properties": {
+                            "execution_grant_enabled": {
+                              "const": true
+                            }
+                          },
+                          "not": {
+                            "required": [
+                              "artifact_handoff"
+                            ]
+                          }
                         }
                       }
                     }
-                  ],
-                  "properties": {
-                    "completion": {
-                      "properties": {
-                        "execution_grant_enabled": {
-                          "const": false
-                        }
-                      }
-                    }
-                  }
+                  ]
                 }
               }
             }

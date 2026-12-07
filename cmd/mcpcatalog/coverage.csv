@@ -276,7 +276,7 @@ updateOrganization,tool,,,,
 updateOrganizationRetentionPolicy,tool,,updates retained policy for scheduled maintenance,,
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updatePipeline,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
-updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds enabled schedules with preflight and existing keyed webhooks to their originating authorization for later runs and retries,,Completion activation needs future worker reauthorization.
+updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds enabled schedules with preflight and existing keyed webhooks and ordinary completion triggers to their originating authorization,,Artifact handoff completion activation requires its own authorized execution path.
 updateProject,tool,,,exact project metadata update,
 updateQuery,tool,,,,
 updateRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
