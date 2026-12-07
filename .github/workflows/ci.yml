@@ -102,11 +102,7 @@ jobs:
         run: bash scripts/go-toolchain.sh run ./cmd/mcpcatalog -check
       - name: Generate and run the selected verification check
         run: |
-          source ci/toolchain/versions.env
-          mkdir -p "$RUNNER_TEMP/bin"
-          if [ ! -x "$RUNNER_TEMP/bin/task" ]; then
-            GOBIN="$RUNNER_TEMP/bin" bash scripts/go-toolchain.sh install github.com/go-task/task/v3/cmd/task@v"$TASK_VERSION"
-          fi
+          bash scripts/ci-install-task.sh "$RUNNER_TEMP/bin"
           export PATH="$RUNNER_TEMP/bin:$PATH"
           nproc
           free -h
@@ -220,11 +216,7 @@ jobs:
           echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
       - name: Run every Go E2E package on disposable fixtures
         run: |
-          source ci/toolchain/versions.env
-          mkdir -p "$RUNNER_TEMP/bin"
-          if [ ! -x "$RUNNER_TEMP/bin/task" ]; then
-            GOBIN="$RUNNER_TEMP/bin" bash scripts/go-toolchain.sh install github.com/go-task/task/v3/cmd/task@v"$TASK_VERSION"
-          fi
+          bash scripts/ci-install-task.sh "$RUNNER_TEMP/bin"
           export PATH="$RUNNER_TEMP/bin:$PATH"
           task test-go-e2e
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -324,11 +316,7 @@ jobs:
         env:
           RUNTIME_SUITE: ${{ matrix.suite }}
         run: |
-          source ci/toolchain/versions.env
-          mkdir -p "$RUNNER_TEMP/bin"
-          if [ ! -x "$RUNNER_TEMP/bin/task" ]; then
-            GOBIN="$RUNNER_TEMP/bin" bash scripts/go-toolchain.sh install github.com/go-task/task/v3/cmd/task@v"$TASK_VERSION"
-          fi
+          bash scripts/ci-install-task.sh "$RUNNER_TEMP/bin"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           bash scripts/node-toolchain.sh npm --prefix frontend ci
           if [ "$RUNTIME_SUITE" = browser ]; then
