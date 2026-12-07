@@ -58,6 +58,7 @@ type ServiceConfig struct {
 	ConnectionTester     datasourcessvc.ConnectionTestExecutor
 	ConnectorFactory     connector.NewConnectorFunc
 	DriftReports         driftimpactrepo.Repository
+	EventProducer        workerproducer.EventProducer
 	SchemaImportProducer workerproducer.DataSourceSchemaImportProducer
 	GitBranchExecutor    datasourcessvc.GitBranchExecutor
 	GitHubApps           datasourcessvc.GitHubAppManager
@@ -83,7 +84,11 @@ func (s *Stack) ServiceWithConfig(t testing.TB, c ServiceConfig) datasourcessvc.
 	if apps == nil {
 		apps = datasourcessvc.NewNoopGitHubAppManager()
 	}
-	service, err := datasourcessvc.New(s.Txm, s.Repo, s.SchemaRepo, c.DriftReports, s.Credentials, apps, datasourcessvc.NewNoopGitLabWebhookManager(), s.Admission, c.ConnectorFactory, eventtest.NewProducer(nil), producer, config)
+	events := c.EventProducer
+	if events == nil {
+		events = eventtest.NewProducer(nil)
+	}
+	service, err := datasourcessvc.New(s.Txm, s.Repo, s.SchemaRepo, c.DriftReports, s.Credentials, apps, datasourcessvc.NewNoopGitLabWebhookManager(), s.Admission, c.ConnectorFactory, events, producer, config)
 	require.NoError(t, err)
 	return service
 }

@@ -102,7 +102,8 @@ func (a *projectAudit) EnqueueRequired(_ context.Context, _ postgres.DBTX, _ slu
 
 type observedAdmission struct {
 	admissionsvc.Service
-	afterWriteCheck func(context.Context) error
+	afterWriteCheck      func(context.Context) error
+	afterDataSourceCheck func(context.Context) error
 }
 
 func (a *observedAdmission) CheckWriteAccess(ctx context.Context, org slug.Slug) error {
@@ -111,6 +112,16 @@ func (a *observedAdmission) CheckWriteAccess(ctx context.Context, org slug.Slug)
 	}
 	if a.afterWriteCheck != nil {
 		return a.afterWriteCheck(ctx)
+	}
+	return nil
+}
+
+func (a *observedAdmission) CheckDataSourceAdmission(ctx context.Context, org slug.Slug) error {
+	if err := a.Service.CheckDataSourceAdmission(ctx, org); err != nil {
+		return err
+	}
+	if a.afterDataSourceCheck != nil {
+		return a.afterDataSourceCheck(ctx)
 	}
 	return nil
 }
@@ -250,7 +261,9 @@ WHERE credential_hash = ANY($1)`, []string{
 	require.NoError(t, err)
 	var schemaIntrospection func(context.Context) (*sqlconnector.Schema, error)
 	var testDataSourceConnection func(context.Context) error
+	eventsService := eventssvc.New(txm, events.New(), nil)
 	dataSources := sourceStack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{
+		EventProducer:        eventtest.NewProducer(eventsService),
 		SchemaImportProducer: schemaJobs,
 		GitHubApps:           githubApps,
 		ConnectorFactory: func(ctx context.Context, dsType model.DataSourceType, config, credential []byte) (connector.Connector, error) {
@@ -312,7 +325,6 @@ WHERE credential_hash = ANY($1)`, []string{
 	notificationBatchQueue, ok := enqueuer.(queue.BatchEnqueuer)
 	require.True(t, ok)
 	notificationService := newNotificationCatalog(txm, reversedNotificationQueue{notificationBatchQueue}, slackTest.adapter, notificationAudit)
-	eventsService := eventssvc.New(txm, events.New(), nil)
 	gitJobs, err := workerproducer.NewPipelineGitProducer(enqueuer)
 	require.NoError(t, err)
 	runJobs, err := workerproducer.NewPipelineRunProducer(enqueuer, pipelineruns.New())
@@ -412,6 +424,88 @@ WHERE credential_hash = ANY($1)`, []string{
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, machineTokens.RefreshToken, "", http.StatusUnauthorized)
+	t.Run("restore archived data sources through scoped MCP", func(t *testing.T) {
+		const tool = "restore_data_source"
+		const userArgs = `{"path":{"ds_slug":"restore-user"}}`
+		const machineArgs = `{"path":{"ds_slug":"restore-machine"}}`
+		const userPath = "/data-sources/restore-user/restore"
+		modern := newMCPFixtureCallForVersion(t, server, tokens, "2026-07-28")
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		exec := func(statement string) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), statement)
+			require.NoError(t, err)
+		}
+		exec(`
+INSERT INTO roles (id,organization_id,name,slug) VALUES (6278,10,'Restore source','restore-source-fixture');
+INSERT INTO permissions (resource,action) VALUES ('datasources','restore') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id)
+SELECT 6278,id FROM permissions WHERE (resource,action)=('datasources','restore');
+INSERT INTO credentials (id,organization_id,slug,kind,credential_type,status,encrypted_payload) VALUES
+    (6278,10,'restore-user-key','static_secret','postgres','active','synthetic'::bytea),
+    (6279,10,'restore-machine-key','static_secret','postgres','active','synthetic'::bytea),
+    (6280,20,'restore-user-key','static_secret','postgres','active','synthetic'::bytea);
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active,deleted_at,delete_reason) VALUES
+    (6278,10,6278,'restore-user','Archived user source','postgres','{}',true,now(),'fixture'),
+    (6279,10,6279,'restore-machine','Archived machine source','postgres','{}',true,now(),'fixture'),
+    (6280,20,6280,'restore-user','Archived foreign source','postgres','{}',true,now(),'fixture');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,6278,'resource','datasources',6278),(10,NULL,15,6278,'resource','datasources',6279);
+`)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `
+DELETE FROM events WHERE entity_type='data_source' AND entity_slug IN ('restore-user','restore-machine');
+DELETE FROM authorization_scoped_grants WHERE role_id=6278;
+DELETE FROM data_sources WHERE id BETWEEN 6278 AND 6280;
+DELETE FROM credentials WHERE id BETWEEN 6278 AND 6280;
+DELETE FROM roles WHERE id=6278;
+`)
+			require.NoError(t, err)
+		})
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		requireMCPErrorCode(t, modern(readOnly, tool, userArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, modern(userToken, tool, machineArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, legacy(machineToken, tool, userArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		request(t, http.MethodPost, second+userPath, userToken, "", http.StatusUnauthorized)
+		var deniedByAdmission int
+		admission.afterDataSourceCheck = func(context.Context) error {
+			deniedByAdmission++
+			return admissionsvc.ErrAdmissionDenied
+		}
+		t.Cleanup(func() { admission.afterDataSourceCheck = nil })
+		request(t, http.MethodPost, first+userPath, userToken, "", http.StatusForbidden)
+		requireMCPErrorCode(t, modern(userToken, tool, userArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		require.Equal(t, 2, deniedByAdmission)
+		admission.afterDataSourceCheck = nil
+		require.JSONEq(t, `{}`, mcpStructuredResult(t, modern(userToken, tool, userArgs, http.StatusOK)))
+		require.JSONEq(t, `{}`, mcpStructuredResult(t, legacy(machineToken, tool, machineArgs, http.StatusOK)))
+
+		var restored, foreignArchived int
+		require.NoError(t, db.QueryRow(t.Context(), `
+SELECT count(*) FILTER (WHERE organization_id=10 AND deleted_at IS NULL AND delete_reason IS NULL),
+       count(*) FILTER (WHERE organization_id=20 AND deleted_at IS NOT NULL AND delete_reason='fixture')
+FROM data_sources WHERE id BETWEEN 6278 AND 6280
+`).Scan(&restored, &foreignArchived))
+		require.Equal(t, 2, restored)
+		require.Equal(t, 1, foreignArchived)
+		rows, err := db.Query(t.Context(), `
+SELECT entity_slug, actor_type || ':' || actor_slug FROM events
+WHERE organization_id=10 AND event_class='security_audit' AND entity_type='data_source' AND action='restore'
+    AND entity_slug IN ('restore-user','restore-machine')
+`)
+		require.NoError(t, err)
+		defer rows.Close()
+		actors := make(map[string]string)
+		for rows.Next() {
+			var source, actor string
+			require.NoError(t, rows.Scan(&source, &actor))
+			require.NotContains(t, actors, source)
+			actors[source] = actor
+		}
+		require.NoError(t, rows.Err())
+		require.Equal(t, map[string]string{"restore-user": "user:member", "restore-machine": "api_key:worker"}, actors)
+	})
+
 	t.Run("first-party data source setup", func(t *testing.T) {
 		const path = "/data-source-setup"
 		const tool = "prepare_data_source_setup"
