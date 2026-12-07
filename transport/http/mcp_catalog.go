@@ -376,6 +376,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 				message = "The query returned more data than MCP can deliver. If you have query history read permission, check the Core REST history for a retained result."
 			case "listOrganizationGitLabRepositories":
 				message = "Use the authorized Core REST GitLab repository list for an inventory that exceeds the MCP response limit. The list supports up to 1,000 repositories."
+			case "listDataSourceProviderRepositories":
+				message = "Use the authorized Core REST repository list for this data source when its inventory exceeds the MCP response limit."
 			case "listAlertDeliveryAttempts":
 				message = "Split notification_slugs or lower limit_per_notification and retry"
 			case "exportSecurityAuditEvents":

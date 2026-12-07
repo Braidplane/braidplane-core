@@ -4175,9 +4175,11 @@
     },
     {
       "id": "listDataSourceProviderRepositories",
-      "status": "pending_policy",
-      "effects": "provider contact",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "lists repositories available to the saved data source",
+      "acceptance": "exact source update permission and saved provider authority",
+      "pendingVariant": "Expired GitLab credentials need authorized Core renewal before delegated discovery can retry",
+      "tool": "list_data_source_provider_repositories",
       "policy": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-repositories",
@@ -4185,14 +4187,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:update"
         ],
         "selectors": [
           "datasources:update=datasources"
-        ]
+        ],
+        "conditions": "Exact source authority and active repository provider binding"
       }
     },
     {
@@ -62084,6 +62089,157 @@
           {
             "status": "default",
             "description": "Request failed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_data_source_provider_repositories",
+      "operation": "listDataSourceProviderRepositories",
+      "successStatus": "200",
+      "effect": "lists repositories available to the saved data source",
+      "acceptance": "exact source update permission and saved provider authority",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-repositories",
+        "description": "Requires permission to update the selected data source. GitHub uses saved App bindings. Delegated GitLab discovery uses the attached grant and requires its verified issuer, verified account and current access token. Reconnect an unverified GitLab connection in Core. Renew an expired connection in Core before retrying discovery.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ProviderRepository": {
+              "additionalProperties": false,
+              "description": "Stable provider repository identity and safe display metadata. Native Git endpoints and credentials are resolved internally and are never returned here.",
+              "properties": {
+                "default_branch": {
+                  "anyOf": [
+                    {
+                      "description": "Provider-reported default branch when available",
+                      "examples": [
+                        "main"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "full_name": {
+                  "description": "Provider namespace and repository display path",
+                  "examples": [
+                    "acme/pipelines"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Stable provider repository or project identifier",
+                  "examples": [
+                    "123456"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Repository display name",
+                  "examples": [
+                    "pipelines"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "web_url": {
+                  "description": "Safe provider web URL for display and navigation",
+                  "examples": [
+                    "https://gitlab.com/acme/pipelines"
+                  ],
+                  "format": "uri",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "full_name",
+                "web_url"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "repositories": {
+              "items": {
+                "$ref": "#/$defs/ProviderRepository"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "repositories"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Provider repositories listed successfully",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Unsupported data source or unavailable provider authorization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
             "mediaTypes": [
               "application/json"
             ]

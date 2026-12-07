@@ -31320,7 +31320,7 @@ type ClientInterface interface {
 
 	// ListDataSourceProviderRepositories List repositories available to a provider-backed data source
 	//
-	// Lists safe repository metadata visible through the data source's active provider authorization. Credential values and native Git clone URLs are never returned.
+	// Requires permission to update the selected data source. GitHub uses saved App bindings. Delegated GitLab discovery uses the attached grant and requires its verified issuer, verified account and current access token. Reconnect an unverified GitLab connection in Core. Renew an expired connection in Core before retrying discovery.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/provider-repositories (the `ListDataSourceProviderRepositories` operationId).
 	ListDataSourceProviderRepositories(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35129,7 +35129,7 @@ func (c *Client) RotateDataSourceProviderGrant(ctx context.Context, slug SlugPar
 
 // ListDataSourceProviderRepositories List repositories available to a provider-backed data source
 //
-// Lists safe repository metadata visible through the data source's active provider authorization. Credential values and native Git clone URLs are never returned.
+// Requires permission to update the selected data source. GitHub uses saved App bindings. Delegated GitLab discovery uses the attached grant and requires its verified issuer, verified account and current access token. Reconnect an unverified GitLab connection in Core. Renew an expired connection in Core before retrying discovery.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/provider-repositories (the `ListDataSourceProviderRepositories` operationId).
 func (c *Client) ListDataSourceProviderRepositories(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57170,7 +57170,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListDataSourceProviderRepositoriesWithResponse List repositories available to a provider-backed data source
 	//
-	// Lists safe repository metadata visible through the data source's active provider authorization. Credential values and native Git clone URLs are never returned.
+	// Requires permission to update the selected data source. GitHub uses saved App bindings. Delegated GitLab discovery uses the attached grant and requires its verified issuer, verified account and current access token. Reconnect an unverified GitLab connection in Core. Renew an expired connection in Core before retrying discovery.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -77254,7 +77254,7 @@ func (c *ClientWithResponses) RotateDataSourceProviderGrantWithResponse(ctx cont
 
 // ListDataSourceProviderRepositoriesWithResponse List repositories available to a provider-backed data source
 //
-// Lists safe repository metadata visible through the data source's active provider authorization. Credential values and native Git clone URLs are never returned.
+// Requires permission to update the selected data source. GitHub uses saved App bindings. Delegated GitLab discovery uses the attached grant and requires its verified issuer, verified account and current access token. Reconnect an unverified GitLab connection in Core. Renew an expired connection in Core before retrying discovery.
 //
 // Returns a wrapper object for the known response body format(s).
 //

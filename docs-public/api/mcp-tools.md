@@ -2208,6 +2208,20 @@ REST responses
 - `404` Organization or connection not found
 - `default` Request failed
 
+## `list_data_source_provider_repositories`
+
+Requires permission to update the selected data source. GitHub uses saved App bindings. Delegated GitLab discovery uses the attached grant and requires its verified issuer, verified account and current access token. Reconnect an unverified GitLab connection in Core. Renew an expired connection in Core before retrying discovery.
+
+OpenAPI operation `listDataSourceProviderRepositories` uses `GET /organizations/{slug}/data-sources/{ds_slug}/provider-repositories`.
+
+**Not covered:** Expired GitLab credentials need authorized Core renewal before delegated discovery can retry
+
+REST responses
+
+- `200` Provider repositories listed successfully
+- `400` Unsupported data source or unavailable provider authorization
+- `404` Data source not found
+
 ## `list_organization_gitlab_repositories`
 
 Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.

@@ -24,6 +24,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	repocredentials "github.com/Braidplane/braidplane-core/postgres/credentials"
 	repoevents "github.com/Braidplane/braidplane-core/postgres/events"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 )
@@ -56,6 +57,9 @@ func (s *service) ListProviderRepositories(
 	ctx context.Context,
 	params ListProviderRepositoriesParams,
 ) ([]ProviderRepository, error) {
+	if params.Provider == "gitlab" && authorization.DelegatedSource(ctx) != "" {
+		return s.listGitLabRepositories(ctx, params.Owner)
+	}
 	provider, accessToken, err := s.repositoryProvider(ctx, params.Owner, params.Provider)
 	if err != nil {
 		return nil, err

@@ -333,11 +333,19 @@ func (s *server) ListDataSourceProviderRepositories(
 	if err := chargeAuthorizedOrganizationAbuseControl(c, orgSlug.String(), "connector.remote_metadata", false); err != nil {
 		return err
 	}
-	repositories, err := s.datasourcesService.ListProviderRepositories(c.Context(), orgSlug, dsSlug)
+	response, err := s.listDataSourceProviderRepositories(c.Context(), orgSlug, dsSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(api.ProviderRepositoryListResponse{Repositories: providerRepositoriesToHTTP(repositories)})
+	return c.JSON(response)
+}
+
+func (s *server) listDataSourceProviderRepositories(ctx context.Context, org, source slug.Slug) (api.ProviderRepositoryListResponse, error) {
+	repositories, err := s.datasourcesService.ListProviderRepositories(ctx, org, source)
+	if err != nil {
+		return api.ProviderRepositoryListResponse{}, err
+	}
+	return api.ProviderRepositoryListResponse{Repositories: providerRepositoriesToHTTP(repositories)}, nil
 }
 
 func (s *server) SelectDataSourceProviderRepository(

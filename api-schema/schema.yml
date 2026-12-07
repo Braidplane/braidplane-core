@@ -5154,7 +5154,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/provider-repositories:
     get:
       summary: List repositories available to a provider-backed data source
-      description: Lists safe repository metadata visible through the data source's active provider authorization. Credential values and native Git clone URLs are never returned.
+      description: Requires permission to update the selected data source. GitHub uses saved App bindings. Delegated GitLab discovery uses the attached grant and requires its verified issuer, verified account and current access token. Reconnect an unverified GitLab connection in Core. Renew an expired connection in Core before retrying discovery.
       tags:
         - data-sources
       operationId: listDataSourceProviderRepositories
