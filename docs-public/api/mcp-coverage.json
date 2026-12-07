@@ -223,6 +223,24 @@
       }
     },
     {
+      "id": "UI GET /orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review",
+      "status": "workflow_stage",
+      "workflow": "Environment secret review",
+      "effects": "checks permission for one secret key and displays the protected environment status",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify signed-in session and exact key authority",
+      "policy": {
+        "method": "GET",
+        "path": "/orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: review the exact secret write"
+      }
+    },
+    {
       "id": "UI GET /verify-email",
       "status": "workflow_stage",
       "workflow": "Core sign-in",
@@ -458,6 +476,24 @@
           "workspace"
         ],
         "conditions": "local: parse submitted connection URI"
+      }
+    },
+    {
+      "id": "UI POST /orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review",
+      "status": "workflow_stage",
+      "workflow": "Environment secret review",
+      "effects": "saves the write-only secret for the reviewed key",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify session and CSRF and protected confirmation without returning the plaintext",
+      "policy": {
+        "method": "POST",
+        "path": "/orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: submit the exact secret write"
       }
     },
     {
@@ -5260,6 +5296,32 @@
       }
     },
     {
+      "id": "prepareEnvironmentSecret",
+      "status": "tool",
+      "effects": "opens the signed-in Core form for one exact environment secret key",
+      "acceptance": "exact upsert authority and first-party-only secret input",
+      "tool": "prepare_environment_secret",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}/review",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "environments:update"
+        ],
+        "selectors": [
+          "environments:update=environment_secrets_upsert"
+        ],
+        "conditions": "Returns a first-party form for the exact authorized secret key"
+      }
+    },
+    {
       "id": "prepareProofObservation",
       "status": "pending_policy",
       "effects": "product state change",
@@ -6891,10 +6953,11 @@
     },
     {
       "id": "upsertEnvironmentSecret",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Environment secret review",
+      "effects": "creates or replaces one encrypted secret",
+      "sensitiveChannel": "prepare_environment_secret opens the first-party secret form",
+      "acceptance": "Verify exact native write authority and no plaintext in MCP",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}",
@@ -56889,6 +56952,135 @@
           {
             "status": "404",
             "description": "Organization, environment, or runtime variable not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_environment_secret",
+      "operation": "prepareEnvironmentSecret",
+      "successStatus": "200",
+      "effect": "opens the signed-in Core form for one exact environment secret key",
+      "acceptance": "exact upsert authority and first-party-only secret input",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}/review",
+        "description": "Returns a signed-in Core form for one environment secret key. The caller needs permission to write that key. Enter the secret value only in the Core browser form.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_secret_key": {
+                  "allOf": [
+                    {
+                      "examples": [
+                        "API_TOKEN"
+                      ],
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Environment secret key. Keys are referenced in pipeline specs as `{{runtime.secrets.KEY}}`."
+                },
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                }
+              },
+              "required": [
+                "environment_secret_key",
+                "environment_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "protected": {
+              "description": "Whether the form requires confirmation with the exact environment slug.",
+              "type": "boolean"
+            },
+            "review_url": {
+              "description": "Signed-in Core form for the selected environment secret key.",
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "review_url",
+            "protected"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "First-party secret form and protected environment status",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid organization, environment, or key",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Write permission on the selected key is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "The selected environment or key scope is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "The first-party secret form is unavailable on this installation",
             "mediaTypes": [
               "application/json"
             ]
