@@ -8,6 +8,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/runrecencysvc"
 	"github.com/gofiber/fiber/v3"
 )
@@ -66,23 +67,31 @@ func (s *server) UpdateSuccessfulRunRecency(c fiber.Ctx, orgParam api.SlugParam,
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
-	if req.MaximumAgeSeconds <= 0 || req.MaximumAgeSeconds > 9223372036 || req.ExpectedRevision < 0 || req.ExpectedRevision == 9223372036854775807 {
-		return apierror.ValidationFailed("Use a positive whole-second maximum age and a nonnegative expected revision")
-	}
-	// Updates require a current deployment, including no-op writes and disablement.
-	if _, err := s.pipelinesService.GetDeployment(c.Context(), org, project, environment, pipeline); err != nil {
-		return mapServiceError(err)
-	}
-	scope := runrecencysvc.Scope{Org: org, Project: project, Environment: environment, Pipeline: pipeline}
-	now := time.Now()
-	if _, err := s.runRecencyService.Update(c.Context(), scope, req.ExpectedRevision, time.Duration(req.MaximumAgeSeconds)*time.Second, req.Enabled, now); err != nil {
-		return mapServiceError(err)
-	}
-	result, err := s.runRecencyService.Inspect(c.Context(), scope, now)
+	result, err := s.updateSuccessfulRunRecency(c.Context(), org, project, environment, pipeline, req)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	return c.JSON(toAPIRecency(result))
+	return c.JSON(result)
+}
+
+func (s *server) updateSuccessfulRunRecency(ctx context.Context, org, project, environment, pipeline slug.Slug, req api.SuccessfulRunRecencyUpdate) (api.SuccessfulRunRecency, error) {
+	if req.MaximumAgeSeconds <= 0 || req.MaximumAgeSeconds > 9223372036 || req.ExpectedRevision < 0 || req.ExpectedRevision == 9223372036854775807 {
+		return api.SuccessfulRunRecency{}, xerror.New(xerror.KindInvalidInput, apierror.CodeValidationFailed, "Use a positive whole-second maximum age and a nonnegative expected revision")
+	}
+	// Updates require a current deployment, including no-op writes and disablement.
+	if _, err := s.pipelinesService.GetDeployment(ctx, org, project, environment, pipeline); err != nil {
+		return api.SuccessfulRunRecency{}, err
+	}
+	scope := runrecencysvc.Scope{Org: org, Project: project, Environment: environment, Pipeline: pipeline}
+	now := time.Now()
+	if _, err := s.runRecencyService.Update(ctx, scope, req.ExpectedRevision, time.Duration(req.MaximumAgeSeconds)*time.Second, req.Enabled, now); err != nil {
+		return api.SuccessfulRunRecency{}, err
+	}
+	result, err := s.runRecencyService.Inspect(ctx, scope, now)
+	if err != nil {
+		return api.SuccessfulRunRecency{}, err
+	}
+	return toAPIRecency(result), nil
 }
 
 func toAPIRecency(i *runrecencysvc.Inspection) api.SuccessfulRunRecency {

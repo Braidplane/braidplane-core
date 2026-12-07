@@ -168,14 +168,15 @@ type ScheduleFireDiagnostic struct {
 
 // PendingSchedulePreflight retains the exact target and queued schema refreshes across worker retries.
 type PendingSchedulePreflight struct {
-	PipelineSlug      slug.Slug
-	StandingDelegated bool
-	WorkerBound       bool
-	OwnedWorker       bool
-	VersionPolicy     model.PipelineTriggerVersionPolicy
-	VersionHash       *string
-	ResolutionDigest  *string
-	SchemaRefreshes   map[slug.Slug]time.Time
+	PipelineSlug                   slug.Slug
+	StandingDelegated              bool
+	StandingPinnedResolutionDigest *string
+	WorkerBound                    bool
+	OwnedWorker                    bool
+	VersionPolicy                  model.PipelineTriggerVersionPolicy
+	VersionHash                    *string
+	ResolutionDigest               *string
+	SchemaRefreshes                map[slug.Slug]time.Time
 }
 
 type SchedulePreflightProgress struct {

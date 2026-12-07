@@ -11,7 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/runrecency"
 )
 
-var ErrRevisionConflict = xerror.New(xerror.KindAlreadyExists, "RUN_RECENCY_EXPECTATION_CONFLICT", "recency expectation revision changed; reload before updating")
+var ErrRevisionConflict = runrecency.ErrRevisionConflict
 
 // Update appends an immutable revision; callers must enforce their normal authorization before this method.
 func (s *Service) Update(ctx context.Context, scope runrecency.Scope, expectedRevision int64, maximumAge time.Duration, enabled bool, now time.Time) (*runrecency.Expectation, error) {

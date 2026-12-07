@@ -4799,6 +4799,18 @@ paths:
       responses:
         '204':
           description: Data source restored successfully
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Data source not found
           content:
@@ -6034,6 +6046,18 @@ paths:
           description: Query purged successfully
         '400':
           description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the saved query
           content:
             application/json:
               schema:
@@ -7907,7 +7931,8 @@ paths:
         require both pipeline_triggers:create and pipelines:execute, including disabled definitions.
         Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning
         the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment.
-        Disable schedule preflight for this form of activation. Automatic retries use the failed run's captured deployment.
+        Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source.
+        Automatic retries use the failed run's captured deployment.
         Each enabled revision uses the originating user grant or machine registration. Future runs stop when that
         authorization is revoked or loses permission. Completion creation requires pipeline_triggers:create and pipeline_triggers:update on the
         project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the
@@ -8141,8 +8166,8 @@ paths:
         Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute,
         including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using
         latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain
-        that resolution after redeployment. Disable schedule preflight for this form of activation.
-        Automatic retries use the failed run's captured deployment.
+        that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and
+        current update permission on each selected data source. Automatic retries use the failed run's captured deployment.
         Each enabled revision uses the originating user grant or machine
         registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled.
         Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read
@@ -8604,6 +8629,12 @@ paths:
                 $ref: '#/components/schemas/SuccessfulRunRecency'
         '400':
           description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
           content:
             application/json:
               schema:
@@ -9917,6 +9948,18 @@ paths:
       responses:
         '204':
           description: Alert destination deleted
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected alert destination
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or alert destination not found
           content:
@@ -10095,6 +10138,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Missing alert_policies:create on the organization, project, or project environment or alert_destinations:read on a destination
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, environment, or destination not found
           content:
@@ -10159,6 +10214,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Missing alert_policies:update on the selected policy and any new parent scope or alert_destinations:read on a destination
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, environment, destination, or alert policy not found
           content:
@@ -10177,6 +10244,18 @@ paths:
       responses:
         '204':
           description: Alert policy deleted
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Insufficient permission for the selected alert policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or alert policy not found
           content:

@@ -709,15 +709,17 @@ func (s *server) RestoreDataSource(
 	if err := s.canOrg(c, orgSlug, model.Restore, model.ResourceDataSources); err != nil {
 		return err
 	}
-	if err := s.admissionService.CheckDataSourceAdmission(c.Context(), orgSlug); err != nil {
+	if err := s.restoreDataSource(c.Context(), orgSlug, dsSlug, s.eventActor(c)); err != nil {
 		return mapServiceError(err)
 	}
-
-	if err := s.datasourcesService.Restore(c.Context(), orgSlug, dsSlug, s.eventActor(c)); err != nil {
-		return mapServiceError(err)
-	}
-
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func (s *server) restoreDataSource(ctx context.Context, org, source slug.Slug, actor model.EventActor) error {
+	if err := s.admissionService.CheckDataSourceAdmission(ctx, org); err != nil {
+		return err
+	}
+	return s.datasourcesService.Restore(ctx, org, source, actor)
 }
 
 // IntrospectDataSourceSchema returns the cached connector schema.

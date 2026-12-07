@@ -117,6 +117,17 @@ func TestDelegationScopeKeyIsStableAcrossSelectorOrderAndChangesWithAuthority(t 
 	require.NotEqual(t, key, delegationScopeKey(SourceDelegatedMachine, id, base))
 }
 
+func TestDelegationScopeDescriptionsIncludePurgeWithOtherChanges(t *testing.T) {
+	scopes := []string{
+		DelegationScopeKey(SourceDelegatedUser, "purgeQuery"),
+		DelegationScopeKey(SourceDelegatedUser, "deleteQuery"),
+	}
+	require.ElementsMatch(t, []string{
+		"Archive saved query definitions",
+		"Permanently delete an archived query and its execution history",
+	}, DelegationScopeDescriptions(scopes))
+}
+
 func TestDelegationRequiresRegisteredTenantRouteAndSelector(t *testing.T) {
 	valid := operation{class: "tenant", route: "GET /organizations/:slug/projects", selectors: parseSelectors("projects:read=organization")}
 	require.True(t, valid.hasDelegatedTarget())

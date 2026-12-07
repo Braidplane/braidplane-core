@@ -90,6 +90,10 @@ or updating one definition uses the selected query. Creating a definition
 requires `queries:create` on its data source. User grants need change consent
 to create or update. Archival and restoration require `queries:delete` and
 `queries:restore` on the selected definition and change consent for a user.
+Purge requires `queries:purge` on the selected archived query and change
+consent for a user. Purge permanently deletes the definition and its execution
+history and records the initiating actor in the security audit log.
+
 Running a saved HTTP, MySQL, PostgreSQL, HubSpot, Stripe, S3, FTP, managed
 GitHub, managed GitLab OAuth, selected-file Google Workspace, bounded BigQuery
 or Snowflake read, MongoDB read, or Generic Git HTTPS or SSH read requires `queries:execute`
@@ -284,7 +288,7 @@ Editing or deleting a reference uses the reference, and removing a binding
 uses the binding. Protected references and bindings use the same confirmation
 and removal rules as native requests.
 
-## Delegated notifications and alert policy reads
+## Delegated notifications and alert policies
 
 Notifications and alert policies use their respective `notifications:read`
 and `alert_policies:read` permissions. A list requires organization-wide
@@ -297,6 +301,16 @@ destination. Listing destinations and notification connections requires that
 permission organization-wide. Delegated destination reads return the
 documented adapter fields. Connection reads return stored workspace and
 channel metadata without opening the provider connection.
+
+Creating an alert policy requires `alert_policies:create` on its organization,
+project, or project environment. Updating requires `alert_policies:update` on
+the selected policy and on the new parent when moving it. Both check
+`alert_destinations:read` on every destination requested for the policy.
+
+Deleting an alert policy or destination requires `alert_policies:delete` or
+`alert_destinations:delete` on the selected object. Delegated users also
+need change consent. Core removes the routing bindings, retains existing
+notification records, and records the initiating actor in the security audit log.
 
 Testing an enabled alert destination requires `alert_destinations:update` on
 that destination. Delegated users need change consent, and delegated machines
