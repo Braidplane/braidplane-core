@@ -140,6 +140,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create projects and enable their default environment"
 		case "getDataSource":
 			operation = "View a data source and its connection settings"
+		case "deleteDataSource":
+			operation = "Archive a data source"
 		case "restoreDataSource":
 			operation = "Restore an archived data source"
 		case "prepareStoredDataSourceConnectionTest":
@@ -294,6 +296,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View Proof observation limits in a project environment"
 		case "getProofObservation":
 			operation = "View the status of a retained Proof observation"
+		case "cancelProofObservation":
+			operation = "Cancel a selected Proof observation"
 		case "compileObservedProofReceipt":
 			operation = "Compile a receipt from selected Proof observations and queue its check when enabled"
 		case "listProofReceipts":

@@ -46061,6 +46061,33 @@ func (response DeleteDataSource204Response) VisitDeleteDataSourceResponse(ctx fi
 	return nil
 }
 
+type DeleteDataSource400JSONResponse ErrorResponse
+
+func (response DeleteDataSource400JSONResponse) VisitDeleteDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteDataSource401JSONResponse ErrorResponse
+
+func (response DeleteDataSource401JSONResponse) VisitDeleteDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteDataSource403JSONResponse ErrorResponse
+
+func (response DeleteDataSource403JSONResponse) VisitDeleteDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type DeleteDataSource404JSONResponse ErrorResponse
 
 func (response DeleteDataSource404JSONResponse) VisitDeleteDataSourceResponse(ctx fiber.Ctx) error {
@@ -52745,6 +52772,15 @@ type CancelProofObservation404JSONResponse ErrorResponse
 func (response CancelProofObservation404JSONResponse) VisitCancelProofObservationResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type CancelProofObservation503JSONResponse ErrorResponse
+
+func (response CancelProofObservation503JSONResponse) VisitCancelProofObservationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }

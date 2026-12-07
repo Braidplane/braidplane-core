@@ -65,7 +65,7 @@ func newProofObservationCatalog(t *testing.T, txm postgres.TransactionManager, r
 	return service, audit
 }
 
-func checkProofObservationCatalog(t *testing.T, db *pgxpool.Pool, service *proofreceiptsvc.LiveCompiler, audit *proofReadAudit, user, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
+func checkProofObservationCatalog(t *testing.T, db *pgxpool.Pool, service *proofreceiptsvc.LiveCompiler, audit *proofReadAudit, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, call, legacy func(string, string, string, int) string) {
 	t.Helper()
 	const environment = "/organizations/first/projects/visible/environments/catalog-qa"
 	const policyPath = environment + "/proof-observation-policy"
@@ -92,9 +92,10 @@ WITH mapping AS (
 )
 INSERT INTO proof_observation_jobs (organization_id,project_id,project_environment_id,candidate_id,data_source_id,slug,request_digest,request,authorization_decision,target_ciphertext,
     policy_version,worker_identity,connector_type,operation,reserved_requests,reserved_bytes,reserved_rows,reserved_cost,budget_expires_at,deadline_at,evidence_retain_until,metadata_retain_until)
-SELECT 10,11,71,candidate.id,162,fixture.slug,'sha256:' || repeat(fixture.digest,64),'{"private":"synthetic-private-target"}','{}','synthetic-private-ciphertext'::bytea,
+SELECT 10,11,71,candidate.id,162,fixture.slug,'sha256:' || repeat(fixture.digest,64),
+    jsonb_build_object('project_slug','visible','environment_slug','catalog-qa','private','synthetic-private-target'),'{}','synthetic-private-ciphertext'::bytea,
     p.version,p.worker_identity,'bigquery','bigquery.table_metadata',1,1024,10,0,now()+interval '1 hour',now()+interval '1 minute',now()+interval '5 minutes',now()+interval '1 day'
-FROM candidate CROSS JOIN (VALUES ('synthetic-observation','a'),('sibling-observation','b')) AS fixture(slug,digest)
+FROM candidate CROSS JOIN (VALUES ('synthetic-observation','a'),('sibling-observation','b'),('legacy-observation','c')) AS fixture(slug,digest)
 JOIN proof_observation_policies p ON p.project_environment_id=71;
 INSERT INTO roles (id,organization_id,name,slug) VALUES (162,10,'Proof reader','proof-observation-reader');
 INSERT INTO permissions (resource,action) VALUES ('environments','read'),('pipelines','read') ON CONFLICT DO NOTHING;
@@ -177,4 +178,45 @@ AND event_class='security_audit' AND metadata->>'accepted'='true' AND slug LIKE 
 		require.NotContains(t, response, policy.Version)
 		require.NotContains(t, response, strings.Repeat("a", 64))
 	}
+
+	audit.unavailable = false
+	_, err = db.Exec(t.Context(), `
+INSERT INTO permissions (resource,action) VALUES ('pipelines','execute') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 162,id FROM permissions WHERE (resource,action)=('pipelines','execute');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,19,NULL,162,'resource','proof_observations',id FROM proof_observation_jobs
+WHERE organization_id=10 AND slug='legacy-observation';`)
+	require.NoError(t, err)
+	const cancelTool = "cancel_proof_observation"
+	const cancelPath = jobPath + "/cancel"
+	siblingArgs := strings.Replace(jobArgs, "synthetic-observation", "sibling-observation", 1)
+	requireMCPErrorCode(t, call(user, cancelTool, jobArgs, http.StatusOK), "AUTH_FORBIDDEN")
+	requireMCPErrorCode(t, call(writer, cancelTool, siblingArgs, http.StatusOK), "AUTH_FORBIDDEN")
+	requireMCPErrorCode(t, call(machine, cancelTool, jobArgs, http.StatusOK), "AUTH_FORBIDDEN")
+	request(t, http.MethodPost, strings.Replace(cancelPath, "/first/", "/second/", 1), writer, "", http.StatusUnauthorized)
+	audit.unavailable = true
+	requireMCPErrorCode(t, call(writer, cancelTool, jobArgs, http.StatusOK), "PROOF_OBSERVATION_AUDIT_UNAVAILABLE")
+	audit.unavailable = false
+	var pending bool
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT state='pending' AND canceled_at IS NULL
+FROM proof_observation_jobs WHERE organization_id=10 AND slug='synthetic-observation'`).Scan(&pending))
+	require.True(t, pending, "failed audit must roll back cancellation")
+	canceled := mcpStructuredResult(t, call(writer, cancelTool, jobArgs, http.StatusOK))
+	require.Contains(t, canceled, `"outcome":"canceled"`)
+	require.NotContains(t, canceled, "synthetic-private")
+	require.JSONEq(t, canceled, request(t, http.MethodPost, cancelPath, writer, "", http.StatusOK))
+	legacyArgs := strings.Replace(jobArgs, "synthetic-observation", "legacy-observation", 1)
+	require.Contains(t, mcpStructuredResult(t, legacy(writer, cancelTool, legacyArgs, http.StatusOK)), `"outcome":"canceled"`)
+	var legacyCanceled, siblingPending bool
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT legacy.state='finished' AND legacy.canceled_at IS NOT NULL AND legacy.result->>'outcome'='canceled',
+       sibling.state='pending' AND sibling.canceled_at IS NULL
+FROM proof_observation_jobs legacy JOIN proof_observation_jobs sibling USING (organization_id)
+WHERE legacy.organization_id=10 AND legacy.slug='legacy-observation' AND sibling.slug='sibling-observation'`).Scan(&legacyCanceled, &siblingPending))
+	require.True(t, legacyCanceled)
+	require.True(t, siblingPending)
+	var revoked int
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM events WHERE organization_id=10
+AND entity_slug='catalog-qa' AND action='revoke' AND actor_type='user' AND actor_slug='member'
+AND event_class='security_audit' AND metadata->>'accepted'='true' AND slug LIKE 'evt-proof-observation-%'`).Scan(&revoked))
+	require.Equal(t, 3, revoked)
 }
