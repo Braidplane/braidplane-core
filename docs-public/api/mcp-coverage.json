@@ -1669,9 +1669,10 @@
     },
     {
       "id": "deleteEnvironment",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "soft-deletes one environment and revokes its stored secret credentials",
+      "acceptance": "exact environment delete scope, protected confirmation, and audit attribution",
+      "tool": "delete_environment",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/environments/{environment_slug}",
@@ -1679,7 +1680,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "environments:delete"
@@ -49102,6 +49105,127 @@
           {
             "status": "409",
             "description": "Environment slug already exists in organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_environment",
+      "operation": "deleteEnvironment",
+      "successStatus": "204",
+      "effect": "soft-deletes one environment and revokes its stored secret credentials",
+      "acceptance": "exact environment delete scope, protected confirmation, and audit attribution",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/environments/{environment_slug}",
+        "description": "Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                }
+              },
+              "required": [
+                "environment_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "delete_reason": {
+                  "allOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Optional operator-supplied reason for deleting the environment."
+                },
+                "protected_environment_confirmation": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Exact environment slug required when mutating a protected runtime environment."
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Environment deleted"
+          },
+          {
+            "status": "400",
+            "description": "Invalid delete request or protected environment confirmation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Missing or invalid authentication",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Environment deletion is forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "The environment or its secrets changed concurrently. Retry the request.",
             "mediaTypes": [
               "application/json"
             ]

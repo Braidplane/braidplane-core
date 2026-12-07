@@ -1299,6 +1299,27 @@ REST responses
 }
 ```
 
+## `delete_environment`
+
+Soft-deletes an environment catalog entry so it can no longer be newly enabled for projects. Revokes stored secret credentials for the environment. Protected environments require the environment slug as confirmation.
+
+OpenAPI operation `deleteEnvironment` uses `DELETE /organizations/{slug}/environments/{environment_slug}`.
+
+REST responses
+
+- `204` Environment deleted
+- `400` Invalid delete request or protected environment confirmation
+- `401` Missing or invalid authentication
+- `403` Environment deletion is forbidden
+- `404` Organization or environment not found
+- `409` The environment or its secrets changed concurrently. Retry the request.
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `delete_environment_runtime_variable`
 
 Removes one runtime variable from an organization runtime environment.

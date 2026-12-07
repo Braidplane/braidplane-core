@@ -420,7 +420,7 @@ WHERE credential_hash = ANY($1)`, []string{
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		auditStart := len(audit.actors)
 		t.Cleanup(func() { audit.actors = audit.actors[:auditStart] })
-		checkMCPEnvironmentCatalog(t, db, server, tokens, userToken, machineToken, readOnly, nativeKey, request)
+		checkMCPEnvironmentCatalog(t, db, server, tokens, userToken, machineToken, readOnly, nativeKey, request, audit)
 	})
 	request(t, http.MethodGet, first+projectPath, accountToken, "", http.StatusUnauthorized)
 	request(t, http.MethodGet, first+projectPath, "", "", http.StatusUnauthorized)

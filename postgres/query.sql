@@ -1058,6 +1058,19 @@ WHERE
     AND e.slug = sqlc.arg ('environment_slug')
     AND e.deleted_at IS NULL;
 
+-- Advance the environment row version so an older authorization snapshot
+-- detects concurrent secret writes even when it cannot read the new rows.
+-- name: LockEnvironmentForSecretMutation :one
+UPDATE environments e
+SET updated_at = e.updated_at
+FROM organizations o
+WHERE
+    e.organization_id = o.id
+    AND o.slug = sqlc.arg ('org_slug')
+    AND e.slug = sqlc.arg ('environment_slug')
+    AND e.deleted_at IS NULL
+RETURNING e.*;
+
 -- name: FindAnyEnvironmentBySlug :one
 SELECT e.*
 FROM

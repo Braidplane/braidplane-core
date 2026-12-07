@@ -30,6 +30,7 @@ type fakeEnvironmentsRepo struct {
 	runtimeVariableDefinition                 *model.RuntimeVariableDefinition
 	createFn                                  func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, params *environments.CreateParams) (*environments.Environment, error)
 	findBySlugFn                              func(ctx context.Context, tx postgres.DBTX, orgSlug, environmentSlug slug.Slug) (*environments.Environment, error)
+	lockForSecretMutationFn                   func(ctx context.Context, tx postgres.DBTX, orgSlug, environmentSlug slug.Slug) (*environments.Environment, error)
 	findAnyBySlugFn                           func(ctx context.Context, tx postgres.DBTX, orgSlug, environmentSlug slug.Slug) (*environments.Environment, error)
 	listByOrgFn                               func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, req model.ListEnvironmentsRequest) ([]*environments.Environment, error)
 	updateFn                                  func(ctx context.Context, tx postgres.DBTX, orgSlug, environmentSlug slug.Slug, params *environments.UpdateParams) (*environments.Environment, error)
@@ -72,6 +73,17 @@ func (f *fakeEnvironmentsRepo) FindBySlug(
 		}, nil
 	}
 	return f.findBySlugFn(ctx, tx, orgSlug, environmentSlug)
+}
+
+func (f *fakeEnvironmentsRepo) LockForSecretMutation(
+	ctx context.Context,
+	tx postgres.DBTX,
+	orgSlug, environmentSlug slug.Slug,
+) (*environments.Environment, error) {
+	if f.lockForSecretMutationFn != nil {
+		return f.lockForSecretMutationFn(ctx, tx, orgSlug, environmentSlug)
+	}
+	return f.FindBySlug(ctx, tx, orgSlug, environmentSlug)
 }
 
 func (f *fakeEnvironmentsRepo) FindAnyBySlug(

@@ -20,6 +20,11 @@ type Repository interface {
 		tx postgres.DBTX,
 		orgSlug, environmentSlug slug.Slug,
 	) (*Environment, error)
+	LockForSecretMutation(
+		ctx context.Context,
+		tx postgres.DBTX,
+		orgSlug, environmentSlug slug.Slug,
+	) (*Environment, error)
 	FindAnyBySlug(
 		ctx context.Context,
 		tx postgres.DBTX,
