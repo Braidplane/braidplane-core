@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
 func TestStandingTriggerDelegationKeepsItsOrigin(t *testing.T) {
@@ -328,6 +330,112 @@ INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config
 VALUES (81200,81200,81200,'standing-source','Standing source','http','{}',true);
 `)
 	requestID, requestClaim := uuid.New(), uuid.New()
+
+	t.Run("preflight schema scope stays with the origin and selected data source", func(t *testing.T) {
+		const source = "standing-source"
+		origins := []struct {
+			target    authorization.StandingTriggerTarget
+			principal authorization.DelegatedPrincipal
+		}{{userTarget, userPrincipal}, {machineTarget, machinePrincipal}}
+		for _, origin := range origins {
+			_, err := authorization.CheckStandingPreflightSchemaAccess(ctx, tx, origin.target, source, 81200)
+			require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+		}
+		// The separate refresh scope must be on the retained origin, and current OPA must still allow the source.
+		userRefresh := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, "refreshDataSourceSchema")
+		machineRefresh := authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, "refreshDataSourceSchema")
+		require.NotEmpty(t, userRefresh)
+		require.NotEmpty(t, machineRefresh)
+		execArgs("UPDATE mcp_oauth_grants SET operation_scope_keys=$1 WHERE member_id=81200", []string{userScope, userRefresh})
+		execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope, machineRefresh})
+		for _, origin := range origins {
+			_, err := authorization.CheckStandingPreflightSchemaAccess(ctx, tx, origin.target, source, 81200)
+			require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+		}
+		exec(`
+INSERT INTO permissions (resource,action) VALUES ('datasources','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 81200,id FROM permissions WHERE (resource,action)=('datasources','update');`)
+		for _, origin := range origins {
+			actor, err := authorization.CheckStandingPreflightSchemaAccess(ctx, tx, origin.target, source, 81200)
+			require.NoError(t, err)
+			require.Equal(t, origin.principal, actor)
+
+			_, err = authorization.CheckStandingPreflightSchemaAccess(ctx, tx, origin.target, source, 81201)
+			require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+		}
+		request := jobs.DataSourceSchemaImportArgs{
+			Delegated: true, OrganizationSlug: machineTarget.Org, DataSourceSlug: source,
+			AttemptID: "test-standing-attempt", RequestedAt: now, Actor: machinePrincipal.EventActor(),
+		}
+		raw, err := json.Marshal(request)
+		require.NoError(t, err)
+		execArgs(`
+UPDATE data_sources SET schema_import_status='importing', schema_import_attempt_id=$1, schema_import_started_at=$2
+WHERE id=81200`, request.AttemptID, now)
+		exec("UPDATE pipeline_triggers SET schedule_preflight_lead_minutes=60 WHERE id=81201")
+		when := now.Add(time.Hour)
+		var parentID, childID int64
+		require.NoError(t, tx.QueryRow(ctx, `
+INSERT INTO river_job (kind, queue, args, state, attempt, max_attempts, attempted_at)
+VALUES ('pipeline_schedule_preflight','pipeline_schedule',jsonb_build_object(
+    'organization_slug','standing-fixture','project_slug','project','environment_slug','env',
+    'trigger_slug','machine-schedule','trigger_revision',2,'scheduled_fire_at',$1::text),'running',1,3,now())
+RETURNING id`, when.Format(time.RFC3339Nano)).Scan(&parentID))
+		execArgs(`
+INSERT INTO pipeline_schedule_preflights (pipeline_trigger_id,trigger_revision,scheduled_fire_at,preflight_at,
+    pipeline_slug,worker_job_id,schema_refreshes)
+VALUES (81201,2,$1,$2,'pipe',$3,jsonb_build_object('standing-source',$2::timestamptz))`, when, now, parentID)
+		require.NoError(t, tx.QueryRow(ctx, `
+INSERT INTO river_job (kind, queue, args, state, max_attempts)
+VALUES ('data_source_schema_import','data_source_schema_import_standing_v1',$1::jsonb,'available',3)
+RETURNING id`, raw).Scan(&childID))
+		worker := authorization.StandingPreflightWorker{Target: machineTarget, ScheduledFireAt: when, JobID: parentID}
+		imposter := worker
+		imposter.JobID = childID
+		require.ErrorIs(t, authorization.BindStandingPreflightSchemaJob(ctx, tx, imposter, childID, source, 81200, raw), authorization.ErrQueuedDelegationDenied)
+		execArgs("UPDATE river_job SET metadata=metadata || jsonb_build_object('cancel_attempted_at',now()) WHERE id=$1", parentID)
+		require.ErrorIs(t, authorization.BindStandingPreflightSchemaJob(ctx, tx, worker, childID, source, 81200, raw), authorization.ErrQueuedDelegationDenied)
+		execArgs("UPDATE river_job SET metadata=metadata-'cancel_attempted_at' WHERE id=$1", parentID)
+		require.NoError(t, authorization.BindStandingPreflightSchemaJob(ctx, tx, worker, childID, source, 81200, raw))
+		_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
+		require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+
+		// The parent can yield before the independently claimed child starts.
+		execArgs("UPDATE river_job SET state='scheduled' WHERE id=$1", parentID)
+		execArgs("UPDATE river_job SET state='running', attempt=1, attempted_at=now() WHERE id=$1", childID)
+		actor, err := authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
+		require.NoError(t, err)
+		require.Equal(t, machinePrincipal, actor)
+		execArgs("UPDATE river_job SET state='running', attempted_at=now() WHERE id=$1", parentID)
+		for _, id := range []int64{parentID, childID} {
+			execArgs("UPDATE river_job SET metadata=metadata || jsonb_build_object('cancel_attempted_at',now()) WHERE id=$1", id)
+			_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
+			require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+			execArgs("UPDATE river_job SET metadata=metadata-'cancel_attempted_at' WHERE id=$1", id)
+		}
+		execArgs("UPDATE river_job SET state='cancelled', finalized_at=now() WHERE id=$1", parentID)
+		_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
+		require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+		execArgs("UPDATE river_job SET state='scheduled', finalized_at=NULL WHERE id=$1", parentID)
+		execArgs("UPDATE river_job SET args=args || jsonb_build_object('scheduled_fire_at','invalid') WHERE id=$1", parentID)
+		_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
+		require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+		execArgs("UPDATE river_job SET args=args || jsonb_build_object('scheduled_fire_at',$2::text) WHERE id=$1", parentID, when.Format(time.RFC3339Nano))
+		execArgs("UPDATE river_job SET args=args || jsonb_build_object('attempt_id','wrong-attempt') WHERE id=$1", childID)
+		_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
+		require.ErrorIs(t, err, authorization.ErrQueuedDelegationDenied)
+		execArgs("UPDATE river_job SET args=$1::jsonb WHERE id=$2", raw, childID)
+
+		exec(`
+DELETE FROM role_permissions rp USING permissions p
+WHERE rp.permission_id=p.id AND rp.role_id=81200 AND (p.resource,p.action)=('datasources','update');`)
+		_, err = authorization.CheckStandingPreflightSchemaJob(ctx, tx, childID, raw)
+		require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+		exec("UPDATE pipeline_triggers SET schedule_preflight_lead_minutes=NULL WHERE id=81201")
+		execArgs("UPDATE mcp_oauth_grants SET operation_scope_keys=$1 WHERE member_id=81200", []string{userScope})
+		execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope})
+	})
+
 	execArgs(`
 INSERT INTO execution_requests (id,claim_token,organization_id,data_source_id,kind,request_ciphertext,deadline_at,expires_at)
 VALUES ($1,$2,81200,81200,'delegated_pipeline_connector','synthetic',now()+interval '10 minutes',now()+interval '1 hour')`,

@@ -3,6 +3,7 @@ package authorization
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -203,6 +204,24 @@ func SaveStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target
 // CheckStandingTriggerDelegation rechecks the originating grant or registration and
 // current policy for the trigger and deployed pipeline. An absent binding denies.
 func CheckStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget) (DelegatedPrincipal, error) {
+	return checkStandingTriggerDelegation(ctx, tx, target, nil)
+}
+
+// CheckStandingPreflightSchemaAccess checks a selected source under the same live
+// trigger authority. The caller must fence the exact preflight and its resolved source set.
+func CheckStandingPreflightSchemaAccess(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, source slug.Slug, sourceID int64) (DelegatedPrincipal, error) {
+	if source == "" || sourceID <= 0 {
+		return DelegatedPrincipal{}, ErrQueuedDelegationDenied
+	}
+	refresh := Input{
+		Operation: "refreshDataSourceSchema", Resource: model.ResourceDataSources, Action: model.Update,
+		Target:           model.AuthorizationTarget{Kind: "datasources", Slug: source},
+		ExpectedTargetID: fmt.Sprintf("datasources:%d", sourceID),
+	}
+	return checkStandingTriggerDelegation(ctx, tx, target, &refresh)
+}
+
+func checkStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, additional *Input) (DelegatedPrincipal, error) {
 	binding, err := dbgen.New(tx).FindStandingTriggerDelegation(ctx, dbgen.FindStandingTriggerDelegationParams{
 		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment,
 		TriggerSlug: target.Trigger, TriggerRevision: target.Revision, PipelineSlug: target.Pipeline.String(),
@@ -235,8 +254,17 @@ func CheckStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, targe
 		Target:           model.AuthorizationTarget{Kind: "deployed_pipelines", Slug: target.Pipeline, ProjectSlug: target.Project, EnvironmentSlug: target.Environment},
 		ExpectedTargetID: fmt.Sprintf("pipelines:%d", binding.PipelineID),
 	}
-	for _, input := range []Input{trigger, execute} {
-		input.Operation, input.OrgSlug, input.Source = binding.Operation, &target.Org, principal.Source()
+	trigger.Operation, execute.Operation = binding.Operation, binding.Operation
+	checks := []Input{trigger, execute}
+	if additional != nil {
+		childScope := DelegationScopeKey(principal.Source(), additional.Operation)
+		if childScope == "" || !slices.Contains(binding.OperationScopeKeys, childScope) {
+			return DelegatedPrincipal{}, ErrQueuedAuthorityLost
+		}
+		checks = append(checks, *additional)
+	}
+	for _, input := range checks {
+		input.OrgSlug, input.Source = &target.Org, principal.Source()
 		input.UserSlug, input.APIKeySlug = principal.User, principal.APIKey
 		facts, err := authstore.Resolve(ctx, tx, target.Org, principal.User, principal.APIKey, input.Target)
 		if err != nil {
