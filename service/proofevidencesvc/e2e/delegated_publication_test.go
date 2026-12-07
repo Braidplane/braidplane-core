@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -23,10 +24,12 @@ import (
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	bigquery "github.com/Braidplane/braidplane-core/connector/bigquery/client"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
+	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider/providerclient"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -34,6 +37,7 @@ import (
 	testfakes "github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
 	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
+	"github.com/Braidplane/braidplane-core/postgres/events"
 	"github.com/Braidplane/braidplane-core/postgres/githubapps"
 	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
@@ -41,6 +45,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	gitlabcredential "github.com/Braidplane/braidplane-core/service/credentialssvc/provider/gitlab"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/githubappsvc"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/proofstatussvc"
@@ -95,7 +100,7 @@ func TestDelegatedObservedProofPublication(t *testing.T) {
 		})
 	})
 	require.NoError(t, err)
-	const issuer, resource, client, redirect = "https://issuer.example.test/oauth", "https://api.example.test/mcp", "proof", "https://client.example.test/callback"
+	const issuer, resource, client, redirect = "https://issuer.example.test/oauth", "https://api.example.test/api/mcp", "proof", "https://client.example.test/callback"
 	deployment, err := mcpauthsvc.New(issuer, resource, []mcpauthsvc.Client{{ID: client, Name: "Proof reviewer", RedirectURIs: []string{redirect}}})
 	require.NoError(t, err)
 	tokens, err := mcpauthsvc.NewTokenService(deployment, tx)
@@ -119,13 +124,60 @@ func TestDelegatedObservedProofPublication(t *testing.T) {
 		require.NoError(t, err)
 		return pair.AccessToken
 	}
+	eventService := eventssvc.New(tx, events.New(), clock.New())
 	server := transport.NewServer(nil, nil, nil, nil, policy, nil, &testfakes.AdmissionService{}, nil,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, eventService, nil, nil,
 		nil, nil, compiler, nil, compiler, nil, nil, nil, "", "", false, false, nil)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
-	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
+	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware(), TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
 	api.RegisterHandlersWithOptions(app, server, api.FiberServerOptions{HandlerMiddlewares: []api.HandlerMiddlewareFunc{transport.RequireMappedOperation, authenticate}})
+	limiter := httpsecurity.NewMemoryAbuseLimiter()
+	require.NoError(t, server.RegisterMCPEndpoint(app, "api.example.test", tokens, limiter, 100, time.Minute, nil))
+	callMCP := func(token, version, environment, wantError string) api.ProofReceipt {
+		t.Helper()
+		const tool = "compile_observed_proof_receipt"
+		meta := ""
+		if version == "2026-07-28" {
+			meta = `,"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"fixture","version":"1"}}`
+		}
+		body := fmt.Sprintf(`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":%q,"arguments":{"path":{"project_slug":"etl","environment_slug":%q},"body":{"candidate_slug":%q,"observation_slugs":[%q]}}%s}}`,
+			tool, environment, f.request.CandidateSlug, f.request.JobID, meta)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://backend.test/api/mcp", bytes.NewBufferString(body))
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Forwarded-Host", "api.example.test")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("Mcp-Protocol-Version", version)
+		if version == "2026-07-28" {
+			req.Header.Set("Mcp-Method", "tools/call")
+			req.Header.Set("Mcp-Name", tool)
+		}
+		resp, err := app.Test(req)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, resp.Body.Close()) }()
+		raw, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode, "%s", raw)
+		var result struct {
+			Result struct {
+				StructuredContent api.ProofReceipt `json:"structuredContent"`
+				IsError           bool             `json:"isError"`
+			} `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &result))
+		if wantError != "" {
+			require.True(t, result.Result.IsError, "%s", raw)
+			require.Contains(t, string(raw), wantError)
+			return api.ProofReceipt{}
+		}
+		require.False(t, result.Result.IsError, "%s", raw)
+		require.NotEmpty(t, result.Result.StructuredContent.Id, "%s", raw)
+		require.NotContains(t, string(raw), "private_")
+		require.NotContains(t, string(raw), "append_capability")
+		return result.Result.StructuredContent
+	}
 	request := func(t *testing.T, org slug.Slug, token string, want int) api.ProofReceipt {
 		t.Helper()
 		body, err := json.Marshal(api.CompileObservedProofReceiptInput{CandidateSlug: f.request.CandidateSlug.String(), ObservationSlugs: []api.Slug{f.request.JobID.String()}})
@@ -197,11 +249,28 @@ func TestDelegatedObservedProofPublication(t *testing.T) {
 		var cancel *river.JobCancelError
 		require.ErrorAs(t, worker.Work(t.Context(), job), &cancel)
 	}
-	request(t, org, issue(t, mcpauthsvc.ConsentReadOnly), http.StatusForbidden)
+	readOnly := issue(t, mcpauthsvc.ConsentReadOnly)
+	request(t, org, readOnly, http.StatusForbidden)
+	callMCP(readOnly, "2026-07-28", "staging", apierror.CodeAuthForbidden)
+	_, err = f.pool.Exec(t.Context(), `
+		INSERT INTO api_keys (organization_id, slug, name, token_hash, token_prefix, role_id)
+		SELECT organization_id, 'proof-machine', 'Proof machine', 'synthetic-proof-machine-hash', 'proof', id
+		FROM roles WHERE slug = 'proof-reviewer'
+		    AND organization_id = (SELECT id FROM organizations WHERE slug = $1)
+	`, org)
+	require.NoError(t, err)
+	machine, err := tokens.RegisterMachineClient(t.Context(), org, "proof-machine")
+	require.NoError(t, err)
+	machineTokens, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+	require.NoError(t, err)
+	request(t, org, machineTokens.AccessToken, http.StatusForbidden)
+	callMCP(machineTokens.AccessToken, "2025-11-25", "staging", apierror.CodeAuthForbidden)
 	token := issue(t, mcpauthsvc.ConsentReadWrite)
 	request(t, "other-tenant", token, http.StatusUnauthorized)
-	receipt := request(t, org, token, http.StatusOK)
-	require.Equal(t, receipt.Id, request(t, org, token, http.StatusOK).Id)
+	callMCP(token, "2025-11-25", "other-environment", apierror.CodeAuthForbidden)
+	receipt := callMCP(token, "2026-07-28", "staging", "")
+	require.Equal(t, receipt, request(t, org, token, http.StatusOK))
+	require.Equal(t, receipt, callMCP(token, "2025-11-25", "staging", ""))
 	job, grantID := jobFor(t, receipt, token)
 	require.Equal(t, []slug.Slug{f.request.JobID}, job.Args.Observations)
 	var snooze *river.JobSnoozeError

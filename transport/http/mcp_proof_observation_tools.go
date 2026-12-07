@@ -21,13 +21,14 @@ type mcpProofObservationPath struct {
 	Receipt     slug.Slug `json:"receipt_slug"`
 }
 
-type mcpProofReadArgs[Query any] struct {
+type mcpProofArgs[Query, Body any] struct {
 	Path  mcpProofObservationPath `json:"path"`
 	Query Query                   `json:"query"`
+	Body  Body                    `json:"body"`
 }
 
-func parseMCPProofReadArgs[Query any](raw json.RawMessage) (mcpProofReadArgs[Query], error) {
-	var args mcpProofReadArgs[Query]
+func parseMCPProofArgs[Query, Body any](raw json.RawMessage) (mcpProofArgs[Query, Body], error) {
+	var args mcpProofArgs[Query, Body]
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return args, err
 	}
@@ -50,9 +51,9 @@ func (path mcpProofObservationPath) proofScope(org slug.Slug) proofreceiptsvc.Ob
 	return proofreceiptsvc.ObservationScope{Organization: org, Project: path.Project, Environment: path.Environment}
 }
 
-func (s *server) mcpProofRead(path mcpProofObservationPath, resource model.Resource, kind string, selected slug.Slug, execute func(context.Context, slug.Slug) (any, error)) MCPInvocation {
+func (s *server) mcpProofOperation(path mcpProofObservationPath, action model.Action, resource model.Resource, kind string, selected slug.Slug, execute func(context.Context, slug.Slug) (any, error)) MCPInvocation {
 	invocation := MCPInvocation{
-		Action: model.Read, Resource: resource,
+		Action: action, Resource: resource,
 		Target:  model.AuthorizationTarget{Kind: kind, ProjectSlug: path.Project, EnvironmentSlug: path.Environment, Slug: selected},
 		Execute: execute,
 	}
@@ -67,23 +68,23 @@ func (s *server) mcpProofRead(path mcpProofObservationPath, resource model.Resou
 }
 
 func (s *server) prepareMCPGetProofObservationPolicy(raw json.RawMessage) (MCPInvocation, error) {
-	args, err := parseMCPProofReadArgs[struct{}](raw)
+	args, err := parseMCPProofArgs[struct{}, struct{}](raw)
 	if err != nil {
 		return MCPInvocation{}, err
 	}
 	path := args.Path
-	return s.mcpProofRead(path, model.ResourceEnvironments, "project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
+	return s.mcpProofOperation(path, model.Read, model.ResourceEnvironments, "project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
 		return s.getProofObservationPolicy(ctx, path.proofScope(org), executiondelivery.InitiatingUser(ctx))
 	}), nil
 }
 
 func (s *server) prepareMCPGetProofObservation(raw json.RawMessage) (MCPInvocation, error) {
-	args, err := parseMCPProofReadArgs[struct{}](raw)
+	args, err := parseMCPProofArgs[struct{}, struct{}](raw)
 	if err != nil {
 		return MCPInvocation{}, err
 	}
 	path := args.Path
-	return s.mcpProofRead(path, model.ResourcePipelines, "proof_observations", path.Observation, func(ctx context.Context, org slug.Slug) (any, error) {
+	return s.mcpProofOperation(path, model.Read, model.ResourcePipelines, "proof_observations", path.Observation, func(ctx context.Context, org slug.Slug) (any, error) {
 		return s.getProofObservation(ctx, path.proofScope(org), executiondelivery.InitiatingUser(ctx), path.Observation)
 	}), nil
 }
@@ -93,13 +94,13 @@ func (s *server) prepareMCPListProofReceipts(raw json.RawMessage) (MCPInvocation
 		api.ListProofReceiptsParams
 		Limit *mcpPageLimit `json:"limit"`
 	}
-	args, err := parseMCPProofReadArgs[query](raw)
+	args, err := parseMCPProofArgs[query, struct{}](raw)
 	if err != nil {
 		return MCPInvocation{}, err
 	}
 	args.Query.ListProofReceiptsParams.Limit = (*api.LimitParam)(args.Query.Limit)
 	path := args.Path
-	invocation := s.mcpProofRead(path, model.ResourcePipelines, "project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
+	invocation := s.mcpProofOperation(path, model.Read, model.ResourcePipelines, "project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
 		return s.listProofReceipts(ctx, path.proofScope(org), reqctx.AuditActor(ctx), args.Query.ListProofReceiptsParams)
 	})
 	invocation.AdditionalChecks = []MCPAdditionalCheck{{Resource: model.ResourceDataSources}}
@@ -107,12 +108,12 @@ func (s *server) prepareMCPListProofReceipts(raw json.RawMessage) (MCPInvocation
 }
 
 func (s *server) prepareMCPGetProofReceipt(raw json.RawMessage) (MCPInvocation, error) {
-	args, err := parseMCPProofReadArgs[struct{}](raw)
+	args, err := parseMCPProofArgs[struct{}, struct{}](raw)
 	if err != nil {
 		return MCPInvocation{}, err
 	}
 	path := args.Path
-	return s.mcpProofRead(path, model.ResourcePipelines, "proof_receipts", path.Receipt, func(ctx context.Context, org slug.Slug) (any, error) {
+	return s.mcpProofOperation(path, model.Read, model.ResourcePipelines, "proof_receipts", path.Receipt, func(ctx context.Context, org slug.Slug) (any, error) {
 		input, err := mcpAuthorizedInput(ctx)
 		if err != nil {
 			return nil, err
@@ -124,4 +125,20 @@ func (s *server) prepareMCPGetProofReceipt(raw json.RawMessage) (MCPInvocation, 
 			return err
 		})
 	}), nil
+}
+
+func (s *server) prepareMCPCompileObservedProofReceipt(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPProofArgs[struct{}, api.CompileObservedProofReceiptInput](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	invocation := s.mcpProofOperation(path, model.Execute, model.ResourcePipelines, "project_environments", "", func(ctx context.Context, org slug.Slug) (any, error) {
+		return s.compileObservedProofReceipt(ctx, path.proofScope(org), executiondelivery.InitiatingUser(ctx), args.Body)
+	})
+	invocation.AdditionalChecks = []MCPAdditionalCheck{
+		{Action: model.Read, Target: invocation.Target},
+		{Action: model.Read, Resource: model.ResourceDataSources},
+	}
+	return invocation, nil
 }

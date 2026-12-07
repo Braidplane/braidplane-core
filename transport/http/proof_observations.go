@@ -338,28 +338,40 @@ func (s *server) CompileObservedProofReceipt(c fiber.Ctx, org api.SlugParam, pro
 	if c.Bind().Body(&body) != nil {
 		return apierror.InvalidRequestBody()
 	}
+	receipt, err := s.compileObservedProofReceipt(c.Context(), scope, actor, body)
+	if err != nil {
+		var invalid *apierror.Error
+		if xerror.As(err, &invalid) {
+			return invalid
+		}
+		return mapProofObservationError(err)
+	}
+	c.Set("Cache-Control", "no-store")
+	return c.JSON(receipt)
+}
+
+func (s *server) compileObservedProofReceipt(ctx context.Context, scope proofreceiptsvc.ObservationScope, actor slug.Slug, body api.CompileObservedProofReceiptInput) (api.ProofReceipt, error) {
 	candidate, err := slug.New(body.CandidateSlug)
 	if err != nil {
-		return apierror.ValidationFailed("invalid Proof candidate slug")
+		return api.ProofReceipt{}, apierror.ValidationFailed("invalid Proof candidate slug")
 	}
 	jobs := make([]slug.Slug, len(body.ObservationSlugs))
 	for i, raw := range body.ObservationSlugs {
 		jobs[i], err = slug.New(raw)
 		if err != nil {
-			return apierror.ValidationFailed("invalid Proof observation slug")
+			return api.ProofReceipt{}, apierror.ValidationFailed("invalid Proof observation slug")
 		}
 	}
-	receipt, err := s.proofObservationService.CompileObserved(c.Context(), scope, actor, candidate, jobs)
+	receipt, err := s.proofObservationService.CompileObserved(ctx, scope, actor, candidate, jobs)
 	if err != nil {
-		return mapProofObservationError(err)
+		return api.ProofReceipt{}, err
 	}
 	// Read the current projection so replaying old evidence cannot hide supersession.
-	detail, err := s.proofObservationService.Get(c.Context(), scope.Organization, scope.Project, scope.Environment, receipt.Value.ID)
+	detail, err := s.proofObservationService.Get(ctx, scope.Organization, scope.Project, scope.Environment, receipt.Value.ID)
 	if err != nil {
-		return mapProofObservationError(err)
+		return api.ProofReceipt{}, err
 	}
-	c.Set("Cache-Control", "no-store")
-	return c.JSON(toAPIProofReceipt(detail))
+	return toAPIProofReceipt(detail), nil
 }
 
 func writeObservationJob(c fiber.Ctx, job *proofreceiptsvc.ObservationJob, status int) error {
