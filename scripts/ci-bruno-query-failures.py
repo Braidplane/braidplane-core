@@ -11,6 +11,7 @@ ROUTE = "/api/organizations/:slug/data-sources/:ds_slug/queries"
 ERROR_FIELDS = ("error.type", "error.kind", "error.category")
 CLASSIFICATION = re.compile(r"[A-Za-z0-9_]{1,64}")
 TRACE_ID = re.compile(r"[0-9a-f]{32}")
+SQL_STATE = re.compile(r"[0-9A-Z]{5}")
 METHODS = {
     "service/queriessvc.Service.Create",
     "service/datasourcessvc.Service.FindBySlug",
@@ -33,6 +34,9 @@ def diagnostics(lines):
             key: event[key] for key in ERROR_FIELDS
             if isinstance(event.get(key), str) and CLASSIFICATION.fullmatch(event[key])
         }
+        sql_state = event.get("error.sqlstate")
+        if isinstance(sql_state, str) and SQL_STATE.fullmatch(sql_state):
+            details["error.sqlstate"] = sql_state
         method = event.get("braidplane.method")
         if (isinstance(trace, str) and TRACE_ID.fullmatch(trace)
                 and isinstance(method, str) and method in METHODS and details):

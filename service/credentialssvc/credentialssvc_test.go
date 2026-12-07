@@ -94,7 +94,7 @@ func TestServiceResolvePipelineWebhookSecretUsesExactOwnerAndKeyVersion(t *testi
 	require.NoError(t, err)
 	params := ResolvePipelineWebhookSecretParams{
 		OrgSlug: must.Slug("acme"), ProjectSlug: must.Slug("ops"), EnvironmentSlug: must.Slug("prod"),
-		TriggerSlug: must.Slug("incoming"), KeyVersion: 7,
+		TriggerSlug: must.Slug("incoming"), ReceiverID: "synthetic-webhook", TriggerRevision: 4, KeyVersion: 7,
 	}
 
 	secret, err := svc.ResolvePipelineWebhookSecret(t.Context(), params)
@@ -106,13 +106,15 @@ func TestServiceResolvePipelineWebhookSecretUsesExactOwnerAndKeyVersion(t *testi
 		EnvironmentSlug: params.EnvironmentSlug, TriggerSlug: params.TriggerSlug,
 	}, repo.resolvedWebhookOwner)
 	require.Equal(t, params.KeyVersion, repo.resolvedWebhookKeyVersion)
+	require.Equal(t, params.ReceiverID, repo.resolvedReceiverID)
+	require.Equal(t, params.TriggerRevision, repo.resolvedReceiverRevision)
 }
 
 func TestServiceResolvePipelineWebhookSecretRejectsInvalidInput(t *testing.T) {
 	t.Parallel()
 	valid := ResolvePipelineWebhookSecretParams{
 		OrgSlug: must.Slug("acme"), ProjectSlug: must.Slug("ops"), EnvironmentSlug: must.Slug("prod"),
-		TriggerSlug: must.Slug("incoming"), KeyVersion: 1,
+		TriggerSlug: must.Slug("incoming"), ReceiverID: "synthetic-webhook", TriggerRevision: 4, KeyVersion: 1,
 	}
 	tests := map[string]ResolvePipelineWebhookSecretParams{
 		"missing owner scope": {KeyVersion: 1},
@@ -136,7 +138,7 @@ func TestServiceResolvePipelineWebhookSecretPropagatesRepositoryAndDecryptErrors
 	t.Parallel()
 	params := ResolvePipelineWebhookSecretParams{
 		OrgSlug: must.Slug("acme"), ProjectSlug: must.Slug("ops"), EnvironmentSlug: must.Slug("prod"),
-		TriggerSlug: must.Slug("incoming"), KeyVersion: 2,
+		TriggerSlug: must.Slug("incoming"), ReceiverID: "synthetic-webhook", TriggerRevision: 4, KeyVersion: 2,
 	}
 
 	t.Run("repository", func(t *testing.T) {
@@ -1257,6 +1259,8 @@ type credentialRepo struct {
 	webhookCalls              []string
 	resolvedWebhookOwner      *repocredentials.PipelineWebhookOwner
 	resolvedWebhookKeyVersion int
+	resolvedReceiverID        string
+	resolvedReceiverRevision  int64
 	resolvedWebhookCredential repocredentials.CredentialRecord
 	resolveWebhookErr         error
 }
@@ -1298,10 +1302,14 @@ func (r *credentialRepo) ResolvePipelineWebhookCredential(
 	_ context.Context,
 	_ postgres.DBTX,
 	owner repocredentials.PipelineWebhookOwner,
+	receiverID string,
+	triggerRevision int64,
 	keyVersion int,
 ) (repocredentials.CredentialRecord, error) {
 	r.resolvedWebhookOwner = &owner
 	r.resolvedWebhookKeyVersion = keyVersion
+	r.resolvedReceiverID = receiverID
+	r.resolvedReceiverRevision = triggerRevision
 	if r.resolveWebhookErr != nil {
 		return repocredentials.CredentialRecord{}, r.resolveWebhookErr
 	}

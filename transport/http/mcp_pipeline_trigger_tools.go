@@ -67,14 +67,18 @@ func (policy mcpTriggerRetryPolicy) api() api.PipelineTriggerRetryPolicy {
 	return out
 }
 
-func delegatedTriggerToolSchema(raw json.RawMessage) (json.RawMessage, error) {
+func delegatedTriggerToolSchema(raw json.RawMessage, operation string) (json.RawMessage, error) {
 	var schema map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		return nil, err
 	}
+	enabled := `{"const":"schedule"}`
+	if operation == "updatePipelineTrigger" {
+		enabled = `{"enum":["schedule","webhook"]}`
+	}
 	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{
 		"anyOf":[
-			{"required":["type"],"properties":{"type":{"const":"schedule"}}},
+			{"required":["type"],"properties":{"type":` + enabled + `}},
 			{"properties":{"enabled":{"const":false}}}
 		],
 		"properties":{"completion":{"properties":{"execution_grant_enabled":{"const":false}}}}

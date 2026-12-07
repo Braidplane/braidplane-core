@@ -7062,7 +7062,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-operational-receipts:
     post:
       summary: Compile an operational structural receipt
-      description: Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+      description: Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need `pipelines:read` on the source receipt and run and `datasources:read` on the recorded repository and bound sources. Saved query operations require `queries:read`, contract pins require `projects:read`, and the retained environment or runtime-variable reads require `environments:read`. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
       tags: [pipelines]
       operationId: compileOperationalProofReceipt
       parameters:
@@ -7108,6 +7108,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Control or scoped resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Proof retention or another compilation is in progress. Retry the request.
           content:
             application/json:
               schema:
@@ -8205,7 +8211,9 @@ paths:
         that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and
         current update permission on each selected data source. Automatic retries use the failed run's captured deployment.
         Each enabled revision uses the originating user grant or machine
-        registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled.
+        registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable
+        an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key,
+        and a pinned webhook retains its captured deployment after redeployment.
         Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read
         on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
       tags:

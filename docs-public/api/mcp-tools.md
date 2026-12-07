@@ -225,6 +225,23 @@ REST responses
 - `404` Organization or connection is not accessible
 - `503` Credential storage is unavailable
 
+## `disconnect_notification_connection`
+
+Disconnect this local grant without revoking other provider installations
+
+OpenAPI operation `disconnectNotificationConnection` uses `POST /organizations/{slug}/notification-connections/{notification_connection_slug}/disconnect`.
+
+REST responses
+
+- `200` Safe connection result
+- `400` Invalid organization or connection slug
+- `401` Authentication is required
+- `403` Not authorized to manage notification connections in this organization
+- `404` Organization or connection is not accessible
+- `409` Connection identity or credential lifecycle conflict
+- `429` Organization credential mutation rate limit exceeded
+- `503` Credential storage or notification provider is unavailable
+
 ## `get_data_source_proof_configuration`
 
 Requires `datasources:read` on the selected data source and separate organization-wide `pipelines:read`.
@@ -825,11 +842,11 @@ REST responses
 
 ## `update_pipeline_trigger`
 
-Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
+Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.
 
 OpenAPI operation `updatePipelineTrigger` uses `PUT /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}`.
 
-**Not covered:** Webhook and completion activation need future worker reauthorization.
+**Not covered:** Completion activation needs future worker reauthorization.
 
 REST responses
 
@@ -2021,6 +2038,21 @@ REST responses
 - `401` Authenticated user required
 - `403` Observation not authorized or evidence no longer usable
 - `404` Control or scoped resource not found
+
+## `compile_operational_proof_receipt`
+
+Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need `pipelines:read` on the source receipt and run and `datasources:read` on the recorded repository and bound sources. Saved query operations require `queries:read`, contract pins require `projects:read`, and the retained environment or runtime-variable reads require `environments:read`. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+
+OpenAPI operation `compileOperationalProofReceipt` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-operational-receipts`.
+
+REST responses
+
+- `200` Protected operational Proof receipt
+- `400` Invalid request
+- `401` Authenticated user required
+- `403` Operational admission not authorized or retained evidence no longer usable
+- `404` Control or scoped resource not found
+- `503` Proof retention or another compilation is in progress. Retry the request.
 
 ## `create_query`
 

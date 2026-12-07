@@ -298,7 +298,7 @@ SET duplicate_count = pwd.duplicate_count + CASE
         WHEN pwd.payload_digest = EXCLUDED.payload_digest THEN EXCLUDED.received_at
         ELSE pwd.updated_at
     END
-RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted,
+RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, pwd.trigger_revision, (xmax = 0)::boolean AS inserted,
     EXISTS (
         SELECT 1 FROM pipeline_trigger_delegations origin
         WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
@@ -334,6 +334,7 @@ type AcceptPipelineWebhookDeliveryRow struct {
 	PayloadDigest     string
 	RunSlug           string
 	Status            string
+	TriggerRevision   int64
 	Inserted          bool
 	StandingDelegated bool
 }
@@ -370,6 +371,7 @@ func (q *Queries) AcceptPipelineWebhookDelivery(ctx context.Context, arg AcceptP
 		&i.PayloadDigest,
 		&i.RunSlug,
 		&i.Status,
+		&i.TriggerRevision,
 		&i.Inserted,
 		&i.StandingDelegated,
 	)
@@ -1207,19 +1209,21 @@ func (q *Queries) BindAlertPolicyDestination(ctx context.Context, arg BindAlertP
 const bindDelegatedPipelineConnector = `-- name: BindDelegatedPipelineConnector :execrows
 INSERT INTO execution_pipeline_connector_targets
     (request_id, job_id, run_id, source_id, config_digest, connection_revision, credential_id, credential_revision, read_only,
-        github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, bigquery_account_id)
+        github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, bigquery_account_id,
+        completion_attempt, completion_attempted_at)
 SELECT req.id, origin.job_id, run.id, source.id, $1::text,
     source.connection_test_revision, credential.id, credential.updated_at, source.read_only,
     $2::bigint, $3::bigint, $4::timestamptz,
-    $5::text, $6::text
+    $5::text, $6::text,
+    $7::integer, $8::timestamptz
 FROM execution_requests req
 JOIN data_sources source ON (source.id, source.organization_id) = (req.data_source_id, req.organization_id)
 JOIN credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, req.organization_id)
 LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
-CROSS JOIN pipeline_connector_origins_for_run($7::bigint, NULL::bigint) origin
+CROSS JOIN pipeline_connector_origins_for_run($9::bigint, NULL::bigint) origin
 JOIN pipeline_runs run ON run.id = origin.run_id
 JOIN projects project ON (project.id, project.organization_id) = (run.project_id, req.organization_id)
-WHERE req.id = $8::uuid AND req.state = 'pending'
+WHERE req.id = $10::uuid AND req.state = 'pending'
     AND ((req.kind IN ('delegated_pipeline_connector', 'delegated_pipeline_s3_preparation') AND source.type NOT IN ('github', 'gitlab', 'bigquery'))
         OR (req.kind = 'delegated_pipeline_github_read' AND source.type = 'github'
             AND credential.kind = 'static_secret' AND credential.credential_type = 'git'
@@ -1250,32 +1254,40 @@ WHERE req.id = $8::uuid AND req.state = 'pending'
                     AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
                     AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
     AND origin.organization_id = req.organization_id::text AND origin.project_id = run.project_id::text
-    AND COALESCE(origin.related_kind IN ('standing_create', 'standing_update'), false) = $9::boolean
+    AND COALESCE(origin.related_kind IN ('standing_create', 'standing_update', 'standing_completion'), false) = $11::boolean
+    AND CASE WHEN origin.related_kind = 'standing_completion' THEN EXISTS (
+        SELECT 1 FROM river_job job WHERE job.id = origin.job_id
+            AND job.state = 'running' AND NOT (job.metadata ? 'cancel_attempted_at')
+            AND (job.attempt, job.attempted_at) = ($7::integer, $8::timestamptz)
+        FOR SHARE OF job
+    ) ELSE $7::integer IS NULL AND $8::timestamptz IS NULL END
     AND run.status = 'running'
-    AND source.slug = $10 AND source.type = $11
-    AND source.is_active AND source.deleted_at IS NULL AND source.read_only = $12
-    AND source.connection_test_revision = $13::bigint
+    AND source.slug = $12 AND source.type = $13
+    AND source.is_active AND source.deleted_at IS NULL AND source.read_only = $14
+    AND source.connection_test_revision = $15::bigint
     AND encode(sha256(convert_to(source.config::text, 'UTF8')), 'hex') = $1::text
-    AND credential.slug = $14 AND credential.updated_at = $15::timestamptz
+    AND credential.slug = $16 AND credential.updated_at = $17::timestamptz
     AND credential.status = 'active' AND credential.revoked_at IS NULL
 `
 
 type BindDelegatedPipelineConnectorParams struct {
-	ConfigDigest         string
-	GithubInstallationID pgtype.Int8
-	GithubAccountID      pgtype.Int8
-	GithubTokenExpiresAt pgtype.Timestamptz
-	GitlabAccountID      pgtype.Text
-	BigqueryAccountID    pgtype.Text
-	JobID                int64
-	RequestID            pgtype.UUID
-	StandingSchedule     bool
-	SourceSlug           slug.Slug
-	SourceType           string
-	ReadOnly             bool
-	ConnectionRevision   int64
-	CredentialSlug       slug.Slug
-	CredentialRevision   pgtype.Timestamptz
+	ConfigDigest          string
+	GithubInstallationID  pgtype.Int8
+	GithubAccountID       pgtype.Int8
+	GithubTokenExpiresAt  pgtype.Timestamptz
+	GitlabAccountID       pgtype.Text
+	BigqueryAccountID     pgtype.Text
+	CompletionAttempt     pgtype.Int4
+	CompletionAttemptedAt pgtype.Timestamptz
+	JobID                 int64
+	RequestID             pgtype.UUID
+	StandingSchedule      bool
+	SourceSlug            slug.Slug
+	SourceType            string
+	ReadOnly              bool
+	ConnectionRevision    int64
+	CredentialSlug        slug.Slug
+	CredentialRevision    pgtype.Timestamptz
 }
 
 func (q *Queries) BindDelegatedPipelineConnector(ctx context.Context, arg BindDelegatedPipelineConnectorParams) (int64, error) {
@@ -1286,6 +1298,8 @@ func (q *Queries) BindDelegatedPipelineConnector(ctx context.Context, arg BindDe
 		arg.GithubTokenExpiresAt,
 		arg.GitlabAccountID,
 		arg.BigqueryAccountID,
+		arg.CompletionAttempt,
+		arg.CompletionAttemptedAt,
 		arg.JobID,
 		arg.RequestID,
 		arg.StandingSchedule,
@@ -3385,9 +3399,28 @@ func (q *Queries) CompleteAccountDeletionRequest(ctx context.Context, requestID 
 const completePipelineCompletionSnapshotsForSystem = `-- name: CompletePipelineCompletionSnapshotsForSystem :exec
 WITH finished AS (
     SELECT snapshot.id FROM pipeline_completion_snapshots snapshot
-    JOIN pipeline_run_logical_closures closure ON closure.organization_id = snapshot.organization_id
-        AND closure.project_environment_id = snapshot.project_environment_id AND closure.root_run_slug = snapshot.child_run_slug
-    WHERE snapshot.state = 'accepted'
+    WHERE snapshot.state = 'accepted' AND (EXISTS (
+        SELECT 1 FROM pipeline_run_logical_closures closure
+        WHERE (closure.organization_id, closure.project_environment_id, closure.root_run_slug) =
+            (snapshot.organization_id, snapshot.project_environment_id, snapshot.child_run_slug)
+    ) OR (snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb AND EXISTS (
+        -- A canceled run never emits a logical closure or triggers a downstream run.
+        SELECT 1 FROM pipeline_runs attempt
+        JOIN pipeline_run_terminal_obligations terminal
+            ON (terminal.organization_id, terminal.project_environment_id, terminal.root_run_slug, terminal.attempt_run_slug) =
+                (snapshot.organization_id, attempt.project_environment_id, attempt.source_root_run_slug, attempt.run_slug)
+        WHERE (attempt.project_environment_id, attempt.source_root_run_slug) =
+            (snapshot.project_environment_id, snapshot.child_run_slug)
+            AND attempt.source_type = 'completion' AND attempt.status = 'canceled'
+            AND terminal.attempt_status = 'canceled' AND NOT terminal.outcome_uncertain
+            AND NOT (attempt.timeline ? 'revision')
+            AND NOT EXISTS (
+                SELECT 1 FROM pipeline_runs newer
+                WHERE (newer.project_environment_id, newer.source_root_run_slug) =
+                    (attempt.project_environment_id, attempt.source_root_run_slug)
+                    AND newer.source_type = 'completion' AND newer.source_attempt_number > attempt.source_attempt_number
+            )
+    )))
     ORDER BY snapshot.id LIMIT 100
 )
 UPDATE pipeline_completion_snapshots snapshot SET state = 'completed', completed_at = clock_timestamp()
@@ -19194,6 +19227,38 @@ func (q *Queries) HasOtherAccountDeletionMember(ctx context.Context, arg HasOthe
 	return column_1, err
 }
 
+const hasOwnedStandingCompletionRun = `-- name: HasOwnedStandingCompletionRun :one
+SELECT EXISTS (
+    SELECT 1 FROM owned_standing_completion_attempts owned
+    JOIN river_job job ON job.id = owned.job_id
+    WHERE owned.job_id = $1::bigint AND owned.snapshot_id = $2::bigint
+        AND owned.execution_args = $3::jsonb
+        AND (job.attempt, job.attempted_at) = ($4::integer, $5::timestamptz)
+    FOR SHARE OF job
+)
+`
+
+type HasOwnedStandingCompletionRunParams struct {
+	JobID         int64
+	SnapshotID    int64
+	ExecutionArgs []byte
+	Attempt       int32
+	AttemptedAt   pgtype.Timestamptz
+}
+
+func (q *Queries) HasOwnedStandingCompletionRun(ctx context.Context, arg HasOwnedStandingCompletionRunParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOwnedStandingCompletionRun,
+		arg.JobID,
+		arg.SnapshotID,
+		arg.ExecutionArgs,
+		arg.Attempt,
+		arg.AttemptedAt,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const hasOwnedStandingScheduleRun = `-- name: HasOwnedStandingScheduleRun :one
 SELECT EXISTS (
     SELECT 1 FROM standing_schedule_run_owners owner
@@ -22743,8 +22808,9 @@ func (q *Queries) ListGitHubAppRepositoriesByOrg(ctx context.Context, organizati
 const listInterruptedPipelineRunsForSystem = `-- name: ListInterruptedPipelineRunsForSystem :many
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     pr.run_slug, job.state::text AS job_state,
-    (job.queue IN ('pipeline_run_delegated', 'pipeline_run_delegated_v2',
-        'pipeline_webhook_replay_delegated', 'pipeline_webhook_replay_delegated_v2') OR COALESCE(standing_webhook.owned, false) OR EXISTS (
+    (standing_completion.run_id IS NOT NULL OR COALESCE(standing_webhook.owned, false)
+        OR job.queue IN ('pipeline_run_delegated', 'pipeline_run_delegated_v2',
+            'pipeline_webhook_replay_delegated', 'pipeline_webhook_replay_delegated_v2') OR EXISTS (
         SELECT 1 FROM queued_delegated_authorizations authority WHERE authority.job_id = job.id
     ) OR (job.kind = 'pipeline_schedule_fire_execution' AND pr.source_type = 'schedule'
         AND EXISTS (
@@ -22778,6 +22844,7 @@ SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     CASE WHEN standing_webhook.owned THEN job.id ELSE 0 END::bigint AS standing_webhook_job_id
 FROM pipeline_runs pr
 JOIN river_job job ON job.id = pr.worker_job_id
+LEFT JOIN standing_completion_job_bindings standing_completion ON (standing_completion.run_id, standing_completion.job_id) = (pr.id, job.id)
 JOIN project_environments pe ON pe.id = pr.project_environment_id
 JOIN projects p ON p.id = pe.project_id
 JOIN organizations o ON o.id = p.organization_id
@@ -22805,6 +22872,19 @@ LEFT JOIN LATERAL (
     WHERE delivery.id = pr.source_webhook_delivery_id
 ) standing_webhook ON true
 WHERE pr.status IN ('queued', 'running')
+    AND ((standing_completion.run_id IS NOT NULL AND (
+            pr.status = 'running' OR (job.state = 'cancelled' AND job.metadata ? 'cancel_attempted_at')
+        )) OR (
+        job.queue <> 'pipeline_run_completion_standing_v1'
+        AND COALESCE(job.args->'standing_completion', 'false'::jsonb) = 'false'::jsonb
+        AND NOT EXISTS (
+            SELECT 1 FROM pipeline_completion_snapshots snapshot
+            WHERE pr.source_type = 'completion'
+                AND (snapshot.organization_id, snapshot.project_environment_id, snapshot.child_run_slug) =
+                    (o.id, pe.id, pr.source_root_run_slug)
+                AND snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb
+        )
+    ))
     AND job.state IN ('available', 'retryable', 'scheduled', 'completed', 'cancelled', 'discarded')
     AND (job.state IN ('completed', 'cancelled', 'discarded') OR (pr.status = 'running' AND job.attempt > 0))
     AND ((job.queue <> 'pipeline_webhook_standing' AND NOT COALESCE(standing_webhook.retained, false))
@@ -30528,6 +30608,63 @@ func (q *Queries) LockSnowflakeWIFConnection(ctx context.Context, arg LockSnowfl
 	return id, err
 }
 
+const lockStandingCompletionRevision = `-- name: LockStandingCompletionRevision :one
+WITH owner AS MATERIALIZED (
+    SELECT trigger.id, d.issuer, d.audience, d.user_grant_id, d.machine_client_id
+    FROM pipeline_triggers trigger
+    JOIN pipeline_trigger_delegations d ON (d.pipeline_trigger_id, d.trigger_revision) = (trigger.id, trigger.revision)
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    WHERE o.slug = $1 AND p.slug = $2
+        AND e.slug = $3 AND trigger.slug = $4
+        AND (trigger.id, trigger.revision, trigger.pipeline_id) =
+            ($5::bigint, $6::bigint, $7::bigint)
+        AND trigger.trigger_type = 'completion' AND trigger.enabled
+        AND trigger.completion_config->'execution_grant_enabled' = 'true'::jsonb
+        AND NOT e.protected AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    FOR SHARE OF trigger, d, pe, e
+), user_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_grants g ON (g.grant_id, g.issuer, g.audience) = (owner.user_grant_id, owner.issuer, owner.audience)
+    WHERE g.revoked_at IS NULL
+    FOR SHARE OF g
+), machine_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_machine_clients c ON (c.client_id, c.issuer, c.audience) = (owner.machine_client_id, owner.issuer, owner.audience)
+    JOIN api_keys k ON k.id = c.api_key_id
+    WHERE c.revoked_at IS NULL AND k.revoked_at IS NULL
+    FOR SHARE OF c, k
+)
+SELECT id FROM user_origin UNION ALL SELECT id FROM machine_origin
+`
+
+type LockStandingCompletionRevisionParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	TriggerID       int64
+	TriggerRevision int64
+	PipelineID      int64
+}
+
+func (q *Queries) LockStandingCompletionRevision(ctx context.Context, arg LockStandingCompletionRevisionParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockStandingCompletionRevision,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.TriggerID,
+		arg.TriggerRevision,
+		arg.PipelineID,
+	)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockStandingWebhookFinalization = `-- name: LockStandingWebhookFinalization :one
 SELECT delivery.id
 FROM pipeline_webhook_deliveries delivery
@@ -30558,6 +30695,66 @@ func (q *Queries) LockStandingWebhookFinalization(ctx context.Context, arg LockS
 		arg.ReceiverID,
 		arg.DeliveryID,
 		arg.AttemptNumber,
+	)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockStandingWebhookIntakeReceiver = `-- name: LockStandingWebhookIntakeReceiver :one
+WITH owner AS MATERIALIZED (
+    SELECT pt.id, origin.issuer, origin.audience, origin.user_grant_id, origin.machine_client_id
+    FROM pipeline_triggers pt
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (pt.project_environment_id, pt.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) = (pt.id, pt.revision)
+    JOIN pipeline_webhook_secret_versions pws ON (pws.pipeline_trigger_id, pws.project_id, pws.organization_id) = (pt.id, p.id, o.id)
+    JOIN credentials c ON (c.id, c.organization_id) = (pws.credential_id, o.id)
+    WHERE o.slug = $1 AND p.slug = $2
+        AND e.slug = $3 AND pt.slug = $4
+        AND pt.receiver_id = $5 AND pt.revision = $6
+        AND pt.trigger_type = 'webhook' AND pt.enabled AND pt.disabled_at IS NULL
+        AND NOT e.protected AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+        AND pws.key_version = $7 AND pws.enabled AND pws.disabled_at IS NULL
+        AND c.kind = 'static_secret' AND c.credential_type = 'pipeline_webhook' AND c.status = 'active' AND c.revoked_at IS NULL
+    FOR SHARE OF pt, origin, pws, c
+), user_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_grants g ON (g.grant_id, g.issuer, g.audience) = (owner.user_grant_id, owner.issuer, owner.audience)
+    WHERE g.revoked_at IS NULL
+    FOR SHARE OF g
+), machine_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_machine_clients m ON (m.client_id, m.issuer, m.audience) = (owner.machine_client_id, owner.issuer, owner.audience)
+    JOIN api_keys k ON k.id = m.api_key_id
+    WHERE m.revoked_at IS NULL AND k.revoked_at IS NULL
+    FOR SHARE OF m, k
+)
+SELECT id FROM user_origin UNION ALL SELECT id FROM machine_origin
+`
+
+type LockStandingWebhookIntakeReceiverParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	TriggerSlug     slug.Slug
+	ReceiverID      pgtype.Text
+	TriggerRevision int64
+	KeyVersion      int32
+}
+
+// The intake path locks the project environment before locking the exact receiver.
+func (q *Queries) LockStandingWebhookIntakeReceiver(ctx context.Context, arg LockStandingWebhookIntakeReceiverParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockStandingWebhookIntakeReceiver,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.ReceiverID,
+		arg.TriggerRevision,
+		arg.KeyVersion,
 	)
 	var id int
 	err := row.Scan(&id)
@@ -32963,7 +33160,7 @@ func (q *Queries) RecordPipelineWebhookDeliveryRetry(ctx context.Context, arg Re
 
 const recordPipelineWebhookDuplicate = `-- name: RecordPipelineWebhookDuplicate :one
 WITH existing AS (
-    SELECT pwd.id, pwd.payload_digest, pwd.run_slug, pwd.status,
+    SELECT pwd.id, pwd.payload_digest, pwd.run_slug, pwd.status, pwd.trigger_revision,
         EXISTS (
             SELECT 1 FROM pipeline_trigger_delegations origin
             WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
@@ -32980,7 +33177,8 @@ WITH existing AS (
     FROM existing
     WHERE pwd.id = existing.id
         AND existing.payload_digest = $4
-        AND NOT existing.standing_delegated
+        AND (($5::bigint = 0 AND NOT existing.standing_delegated)
+            OR (existing.standing_delegated AND existing.trigger_revision = $5::bigint))
     RETURNING pwd.id
 )
 SELECT
@@ -32994,10 +33192,11 @@ LEFT JOIN updated ON updated.id = existing.id
 `
 
 type RecordPipelineWebhookDuplicateParams struct {
-	ReceiverID    pgtype.Text
-	DeliveryID    pgtype.Text
-	ReceivedAt    pgtype.Timestamptz
-	PayloadDigest pgtype.Text
+	ReceiverID       pgtype.Text
+	DeliveryID       pgtype.Text
+	ReceivedAt       pgtype.Timestamptz
+	PayloadDigest    pgtype.Text
+	StandingRevision pgtype.Int8
 }
 
 type RecordPipelineWebhookDuplicateRow struct {
@@ -33016,6 +33215,7 @@ func (q *Queries) RecordPipelineWebhookDuplicate(ctx context.Context, arg Record
 		arg.DeliveryID,
 		arg.ReceivedAt,
 		arg.PayloadDigest,
+		arg.StandingRevision,
 	)
 	var i RecordPipelineWebhookDuplicateRow
 	err := row.Scan(
@@ -33706,7 +33906,7 @@ SET duplicate_count = pwd.duplicate_count + CASE
         WHEN pwd.payload_digest = EXCLUDED.payload_digest THEN EXCLUDED.received_at
         ELSE pwd.updated_at
     END
-RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted,
+RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, pwd.trigger_revision, (xmax = 0)::boolean AS inserted,
     EXISTS (
         SELECT 1 FROM pipeline_trigger_delegations origin
         WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
@@ -33741,6 +33941,7 @@ type RejectPipelineWebhookDeliveryRow struct {
 	PayloadDigest     string
 	RunSlug           string
 	Status            string
+	TriggerRevision   int64
 	Inserted          bool
 	StandingDelegated bool
 }
@@ -33775,6 +33976,7 @@ func (q *Queries) RejectPipelineWebhookDelivery(ctx context.Context, arg RejectP
 		&i.PayloadDigest,
 		&i.RunSlug,
 		&i.Status,
+		&i.TriggerRevision,
 		&i.Inserted,
 		&i.StandingDelegated,
 	)
@@ -33838,6 +34040,51 @@ type ReleaseProjectRepositorySetupParams struct {
 
 func (q *Queries) ReleaseProjectRepositorySetup(ctx context.Context, arg ReleaseProjectRepositorySetupParams) (int64, error) {
 	result, err := q.db.Exec(ctx, releaseProjectRepositorySetup, arg.OrgSlug, arg.ProjectSlug, arg.LeaseOwner)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const releaseStandingCompletionRepairWorker = `-- name: ReleaseStandingCompletionRepairWorker :execrows
+UPDATE pipeline_runs run SET worker_job_id = NULL
+FROM pipeline_completion_snapshots snapshot
+WHERE snapshot.id = $1::bigint AND snapshot.state = 'accepted' AND snapshot.artifact_delivery_id IS NULL
+    AND snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb
+    AND (run.project_environment_id, run.source_root_run_slug) = (snapshot.project_environment_id, snapshot.child_run_slug)
+    AND run.run_slug = $2::text AND run.source_type = 'completion' AND run.status = 'queued'
+    AND (run.pipeline_slug, run.pipeline_version_id, run.pipeline_version_spec_hash,
+        run.deployment_id, run.deployment_revision, run.deployment_resolution_digest) =
+        (snapshot.downstream_pipeline_slug, snapshot.selected_version_id, snapshot.selected_version_hash,
+            snapshot.selected_deployment_id, snapshot.selected_deployment_revision, snapshot.selected_resolution_digest)
+    AND NOT (run.timeline ? 'revision')
+    AND ((run.source_attempt_number = 1 AND run.run_slug = snapshot.child_run_slug
+            AND snapshot.execution_args = $3::jsonb)
+        OR (run.source_attempt_number > 1 AND EXISTS (
+            SELECT 1 FROM pipeline_trigger_retry_attempts retry
+            WHERE (retry.project_environment_id, retry.root_run_slug, retry.run_slug, retry.attempt_number, retry.retry_of_run_slug) =
+                (run.project_environment_id, run.source_root_run_slug, run.run_slug, run.source_attempt_number, run.source_retry_of_run_slug)
+                AND retry.source_type = 'completion' AND retry.completion_execution_args = $3::jsonb
+        )))
+    AND (NOT EXISTS (SELECT 1 FROM river_job job WHERE job.id = run.worker_job_id)
+        OR EXISTS (
+            SELECT 1 FROM standing_completion_job_bindings binding
+            JOIN river_job job ON job.id = binding.job_id
+            WHERE binding.run_id = run.id AND binding.snapshot_id = snapshot.id
+                AND job.state IN ('completed', 'cancelled', 'discarded')
+                AND NOT (job.metadata ? 'cancel_attempted_at')
+        ))
+`
+
+type ReleaseStandingCompletionRepairWorkerParams struct {
+	SnapshotID    int64
+	RunSlug       string
+	ExecutionArgs []byte
+}
+
+// The dispatcher locks the accepted snapshot for this queued attempt before replacing its job.
+func (q *Queries) ReleaseStandingCompletionRepairWorker(ctx context.Context, arg ReleaseStandingCompletionRepairWorkerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseStandingCompletionRepairWorker, arg.SnapshotID, arg.RunSlug, arg.ExecutionArgs)
 	if err != nil {
 		return 0, err
 	}
@@ -34537,12 +34784,14 @@ WHERE o.slug = $1
     AND p.slug = $2
     AND e.slug = $3
     AND pt.slug = $4
+    AND pt.receiver_id = $5
+    AND pt.revision = $6
     AND pt.trigger_type = 'webhook'
     AND pt.enabled
     AND pt.disabled_at IS NULL
     AND pe.deleted_at IS NULL
     AND e.deleted_at IS NULL
-    AND pws.key_version = $5
+    AND pws.key_version = $7
     AND pws.enabled
     AND pws.disabled_at IS NULL
     AND c.kind = 'static_secret'
@@ -34556,6 +34805,8 @@ type ResolvePipelineWebhookCredentialParams struct {
 	ProjectSlug     slug.Slug
 	EnvironmentSlug slug.Slug
 	TriggerSlug     slug.Slug
+	ReceiverID      pgtype.Text
+	TriggerRevision int64
 	KeyVersion      int32
 }
 
@@ -34565,6 +34816,8 @@ func (q *Queries) ResolvePipelineWebhookCredential(ctx context.Context, arg Reso
 		arg.ProjectSlug,
 		arg.EnvironmentSlug,
 		arg.TriggerSlug,
+		arg.ReceiverID,
+		arg.TriggerRevision,
 		arg.KeyVersion,
 	)
 	var i Credential

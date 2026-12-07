@@ -4585,6 +4585,8 @@ WHERE o.slug = sqlc.arg('org_slug')
     AND p.slug = sqlc.arg('project_slug')
     AND e.slug = sqlc.arg('environment_slug')
     AND pt.slug = sqlc.arg('trigger_slug')
+    AND pt.receiver_id = sqlc.arg('receiver_id')
+    AND pt.revision = sqlc.arg('trigger_revision')
     AND pt.trigger_type = 'webhook'
     AND pt.enabled
     AND pt.disabled_at IS NULL
@@ -9795,6 +9797,40 @@ WHERE pt.receiver_id = sqlc.arg('receiver_id')
     AND pe.deleted_at IS NULL
     AND e.deleted_at IS NULL;
 
+-- The intake path locks the project environment before locking the exact receiver.
+-- name: LockStandingWebhookIntakeReceiver :one
+WITH owner AS MATERIALIZED (
+    SELECT pt.id, origin.issuer, origin.audience, origin.user_grant_id, origin.machine_client_id
+    FROM pipeline_triggers pt
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (pt.project_environment_id, pt.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) = (pt.id, pt.revision)
+    JOIN pipeline_webhook_secret_versions pws ON (pws.pipeline_trigger_id, pws.project_id, pws.organization_id) = (pt.id, p.id, o.id)
+    JOIN credentials c ON (c.id, c.organization_id) = (pws.credential_id, o.id)
+    WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+        AND e.slug = sqlc.arg('environment_slug') AND pt.slug = sqlc.arg('trigger_slug')
+        AND pt.receiver_id = sqlc.arg('receiver_id') AND pt.revision = sqlc.arg('trigger_revision')
+        AND pt.trigger_type = 'webhook' AND pt.enabled AND pt.disabled_at IS NULL
+        AND NOT e.protected AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+        AND pws.key_version = sqlc.arg('key_version') AND pws.enabled AND pws.disabled_at IS NULL
+        AND c.kind = 'static_secret' AND c.credential_type = 'pipeline_webhook' AND c.status = 'active' AND c.revoked_at IS NULL
+    FOR SHARE OF pt, origin, pws, c
+), user_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_grants g ON (g.grant_id, g.issuer, g.audience) = (owner.user_grant_id, owner.issuer, owner.audience)
+    WHERE g.revoked_at IS NULL
+    FOR SHARE OF g
+), machine_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_machine_clients m ON (m.client_id, m.issuer, m.audience) = (owner.machine_client_id, owner.issuer, owner.audience)
+    JOIN api_keys k ON k.id = m.api_key_id
+    WHERE m.revoked_at IS NULL AND k.revoked_at IS NULL
+    FOR SHARE OF m, k
+)
+SELECT id FROM user_origin UNION ALL SELECT id FROM machine_origin;
+
 -- Pre-tenant acceptance: the opaque receiver ID resolves the trigger-owned tenant,
 -- and the inserted delivery copies those tenant IDs inside this transaction.
 -- name: AcceptPipelineWebhookDelivery :one
@@ -9891,7 +9927,7 @@ SET duplicate_count = pwd.duplicate_count + CASE
         WHEN pwd.payload_digest = EXCLUDED.payload_digest THEN EXCLUDED.received_at
         ELSE pwd.updated_at
     END
-RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted,
+RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, pwd.trigger_revision, (xmax = 0)::boolean AS inserted,
     EXISTS (
         SELECT 1 FROM pipeline_trigger_delegations origin
         WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
@@ -9901,7 +9937,7 @@ RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS i
 -- The CTE locks an existing identity so concurrent callers cannot both report it as new.
 -- name: RecordPipelineWebhookDuplicate :one
 WITH existing AS (
-    SELECT pwd.id, pwd.payload_digest, pwd.run_slug, pwd.status,
+    SELECT pwd.id, pwd.payload_digest, pwd.run_slug, pwd.status, pwd.trigger_revision,
         EXISTS (
             SELECT 1 FROM pipeline_trigger_delegations origin
             WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
@@ -9918,7 +9954,8 @@ WITH existing AS (
     FROM existing
     WHERE pwd.id = existing.id
         AND existing.payload_digest = sqlc.arg('payload_digest')
-        AND NOT existing.standing_delegated
+        AND ((sqlc.arg('standing_revision')::bigint = 0 AND NOT existing.standing_delegated)
+            OR (existing.standing_delegated AND existing.trigger_revision = sqlc.arg('standing_revision')::bigint))
     RETURNING pwd.id
 )
 SELECT
@@ -9985,7 +10022,7 @@ SET duplicate_count = pwd.duplicate_count + CASE
         WHEN pwd.payload_digest = EXCLUDED.payload_digest THEN EXCLUDED.received_at
         ELSE pwd.updated_at
     END
-RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, (xmax = 0)::boolean AS inserted,
+RETURNING pwd.payload_digest, pwd.run_slug, pwd.status, pwd.trigger_revision, (xmax = 0)::boolean AS inserted,
     EXISTS (
         SELECT 1 FROM pipeline_trigger_delegations origin
         WHERE (origin.pipeline_trigger_id, origin.trigger_revision) = (pwd.pipeline_trigger_id, pwd.trigger_revision)
@@ -14083,6 +14120,46 @@ WHERE retry.project_environment_id = snapshot.project_environment_id AND retry.r
     AND snapshot.id = sqlc.arg('snapshot_id') AND o.slug = sqlc.arg('org_slug')
     AND retry.run_slug = sqlc.arg('run_slug') AND retry.source_type = 'completion';
 
+-- name: HasOwnedStandingCompletionRun :one
+SELECT EXISTS (
+    SELECT 1 FROM owned_standing_completion_attempts owned
+    JOIN river_job job ON job.id = owned.job_id
+    WHERE owned.job_id = sqlc.arg('job_id')::bigint AND owned.snapshot_id = sqlc.arg('snapshot_id')::bigint
+        AND owned.execution_args = sqlc.arg('execution_args')::jsonb
+        AND (job.attempt, job.attempted_at) = (sqlc.arg('attempt')::integer, sqlc.arg('attempted_at')::timestamptz)
+    FOR SHARE OF job
+);
+
+-- name: ReleaseStandingCompletionRepairWorker :execrows
+-- The dispatcher locks the accepted snapshot for this queued attempt before replacing its job.
+UPDATE pipeline_runs run SET worker_job_id = NULL
+FROM pipeline_completion_snapshots snapshot
+WHERE snapshot.id = sqlc.arg('snapshot_id')::bigint AND snapshot.state = 'accepted' AND snapshot.artifact_delivery_id IS NULL
+    AND snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb
+    AND (run.project_environment_id, run.source_root_run_slug) = (snapshot.project_environment_id, snapshot.child_run_slug)
+    AND run.run_slug = sqlc.arg('run_slug')::text AND run.source_type = 'completion' AND run.status = 'queued'
+    AND (run.pipeline_slug, run.pipeline_version_id, run.pipeline_version_spec_hash,
+        run.deployment_id, run.deployment_revision, run.deployment_resolution_digest) =
+        (snapshot.downstream_pipeline_slug, snapshot.selected_version_id, snapshot.selected_version_hash,
+            snapshot.selected_deployment_id, snapshot.selected_deployment_revision, snapshot.selected_resolution_digest)
+    AND NOT (run.timeline ? 'revision')
+    AND ((run.source_attempt_number = 1 AND run.run_slug = snapshot.child_run_slug
+            AND snapshot.execution_args = sqlc.arg('execution_args')::jsonb)
+        OR (run.source_attempt_number > 1 AND EXISTS (
+            SELECT 1 FROM pipeline_trigger_retry_attempts retry
+            WHERE (retry.project_environment_id, retry.root_run_slug, retry.run_slug, retry.attempt_number, retry.retry_of_run_slug) =
+                (run.project_environment_id, run.source_root_run_slug, run.run_slug, run.source_attempt_number, run.source_retry_of_run_slug)
+                AND retry.source_type = 'completion' AND retry.completion_execution_args = sqlc.arg('execution_args')::jsonb
+        )))
+    AND (NOT EXISTS (SELECT 1 FROM river_job job WHERE job.id = run.worker_job_id)
+        OR EXISTS (
+            SELECT 1 FROM standing_completion_job_bindings binding
+            JOIN river_job job ON job.id = binding.job_id
+            WHERE binding.run_id = run.id AND binding.snapshot_id = snapshot.id
+                AND job.state IN ('completed', 'cancelled', 'discarded')
+                AND NOT (job.metadata ? 'cancel_attempted_at')
+        ));
+
 -- name: FenceCompletionRetryDecision :one
 -- A row write makes repeatable-read contenders retry with a fresh decision view.
 UPDATE pipeline_completion_snapshots snapshot SET state = state
@@ -14101,9 +14178,28 @@ WHERE o.id = obligation.organization_id AND o.slug = sqlc.arg('org_slug') AND sn
 -- name: CompletePipelineCompletionSnapshotsForSystem :exec
 WITH finished AS (
     SELECT snapshot.id FROM pipeline_completion_snapshots snapshot
-    JOIN pipeline_run_logical_closures closure ON closure.organization_id = snapshot.organization_id
-        AND closure.project_environment_id = snapshot.project_environment_id AND closure.root_run_slug = snapshot.child_run_slug
-    WHERE snapshot.state = 'accepted'
+    WHERE snapshot.state = 'accepted' AND (EXISTS (
+        SELECT 1 FROM pipeline_run_logical_closures closure
+        WHERE (closure.organization_id, closure.project_environment_id, closure.root_run_slug) =
+            (snapshot.organization_id, snapshot.project_environment_id, snapshot.child_run_slug)
+    ) OR (snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb AND EXISTS (
+        -- A canceled run never emits a logical closure or triggers a downstream run.
+        SELECT 1 FROM pipeline_runs attempt
+        JOIN pipeline_run_terminal_obligations terminal
+            ON (terminal.organization_id, terminal.project_environment_id, terminal.root_run_slug, terminal.attempt_run_slug) =
+                (snapshot.organization_id, attempt.project_environment_id, attempt.source_root_run_slug, attempt.run_slug)
+        WHERE (attempt.project_environment_id, attempt.source_root_run_slug) =
+            (snapshot.project_environment_id, snapshot.child_run_slug)
+            AND attempt.source_type = 'completion' AND attempt.status = 'canceled'
+            AND terminal.attempt_status = 'canceled' AND NOT terminal.outcome_uncertain
+            AND NOT (attempt.timeline ? 'revision')
+            AND NOT EXISTS (
+                SELECT 1 FROM pipeline_runs newer
+                WHERE (newer.project_environment_id, newer.source_root_run_slug) =
+                    (attempt.project_environment_id, attempt.source_root_run_slug)
+                    AND newer.source_type = 'completion' AND newer.source_attempt_number > attempt.source_attempt_number
+            )
+    )))
     ORDER BY snapshot.id LIMIT 100
 )
 UPDATE pipeline_completion_snapshots snapshot SET state = 'completed', completed_at = clock_timestamp()
@@ -14374,8 +14470,9 @@ WHERE pr.project_environment_id = pe.id
 -- Queue state fences recovery; silence or an absent queue row never proves worker loss.
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     pr.run_slug, job.state::text AS job_state,
-    (job.queue IN ('pipeline_run_delegated', 'pipeline_run_delegated_v2',
-        'pipeline_webhook_replay_delegated', 'pipeline_webhook_replay_delegated_v2') OR COALESCE(standing_webhook.owned, false) OR EXISTS (
+    (standing_completion.run_id IS NOT NULL OR COALESCE(standing_webhook.owned, false)
+        OR job.queue IN ('pipeline_run_delegated', 'pipeline_run_delegated_v2',
+            'pipeline_webhook_replay_delegated', 'pipeline_webhook_replay_delegated_v2') OR EXISTS (
         SELECT 1 FROM queued_delegated_authorizations authority WHERE authority.job_id = job.id
     ) OR (job.kind = 'pipeline_schedule_fire_execution' AND pr.source_type = 'schedule'
         AND EXISTS (
@@ -14409,6 +14506,7 @@ SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     CASE WHEN standing_webhook.owned THEN job.id ELSE 0 END::bigint AS standing_webhook_job_id
 FROM pipeline_runs pr
 JOIN river_job job ON job.id = pr.worker_job_id
+LEFT JOIN standing_completion_job_bindings standing_completion ON (standing_completion.run_id, standing_completion.job_id) = (pr.id, job.id)
 JOIN project_environments pe ON pe.id = pr.project_environment_id
 JOIN projects p ON p.id = pe.project_id
 JOIN organizations o ON o.id = p.organization_id
@@ -14436,6 +14534,19 @@ LEFT JOIN LATERAL (
     WHERE delivery.id = pr.source_webhook_delivery_id
 ) standing_webhook ON true
 WHERE pr.status IN ('queued', 'running')
+    AND ((standing_completion.run_id IS NOT NULL AND (
+            pr.status = 'running' OR (job.state = 'cancelled' AND job.metadata ? 'cancel_attempted_at')
+        )) OR (
+        job.queue <> 'pipeline_run_completion_standing_v1'
+        AND COALESCE(job.args->'standing_completion', 'false'::jsonb) = 'false'::jsonb
+        AND NOT EXISTS (
+            SELECT 1 FROM pipeline_completion_snapshots snapshot
+            WHERE pr.source_type = 'completion'
+                AND (snapshot.organization_id, snapshot.project_environment_id, snapshot.child_run_slug) =
+                    (o.id, pe.id, pr.source_root_run_slug)
+                AND snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb
+        )
+    ))
     AND job.state IN ('available', 'retryable', 'scheduled', 'completed', 'cancelled', 'discarded')
     AND (job.state IN ('completed', 'cancelled', 'discarded') OR (pr.status = 'running' AND job.attempt > 0))
     AND ((job.queue <> 'pipeline_webhook_standing' AND NOT COALESCE(standing_webhook.retained, false))
@@ -14789,11 +14900,13 @@ SELECT claimed_proposal_authorization(sqlc.arg('request_id')::uuid,sqlc.arg('cla
 -- name: BindDelegatedPipelineConnector :execrows
 INSERT INTO execution_pipeline_connector_targets
     (request_id, job_id, run_id, source_id, config_digest, connection_revision, credential_id, credential_revision, read_only,
-        github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, bigquery_account_id)
+        github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, bigquery_account_id,
+        completion_attempt, completion_attempted_at)
 SELECT req.id, origin.job_id, run.id, source.id, sqlc.arg('config_digest')::text,
     source.connection_test_revision, credential.id, credential.updated_at, source.read_only,
     sqlc.narg('github_installation_id')::bigint, sqlc.narg('github_account_id')::bigint, sqlc.narg('github_token_expires_at')::timestamptz,
-    sqlc.narg('gitlab_account_id')::text, sqlc.narg('bigquery_account_id')::text
+    sqlc.narg('gitlab_account_id')::text, sqlc.narg('bigquery_account_id')::text,
+    sqlc.narg('completion_attempt')::integer, sqlc.narg('completion_attempted_at')::timestamptz
 FROM execution_requests req
 JOIN data_sources source ON (source.id, source.organization_id) = (req.data_source_id, req.organization_id)
 JOIN credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, req.organization_id)
@@ -14832,7 +14945,13 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
                     AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
                     AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
     AND origin.organization_id = req.organization_id::text AND origin.project_id = run.project_id::text
-    AND COALESCE(origin.related_kind IN ('standing_create', 'standing_update'), false) = sqlc.arg('standing_schedule')::boolean
+    AND COALESCE(origin.related_kind IN ('standing_create', 'standing_update', 'standing_completion'), false) = sqlc.arg('standing_schedule')::boolean
+    AND CASE WHEN origin.related_kind = 'standing_completion' THEN EXISTS (
+        SELECT 1 FROM river_job job WHERE job.id = origin.job_id
+            AND job.state = 'running' AND NOT (job.metadata ? 'cancel_attempted_at')
+            AND (job.attempt, job.attempted_at) = (sqlc.narg('completion_attempt')::integer, sqlc.narg('completion_attempted_at')::timestamptz)
+        FOR SHARE OF job
+    ) ELSE sqlc.narg('completion_attempt')::integer IS NULL AND sqlc.narg('completion_attempted_at')::timestamptz IS NULL END
     AND run.status = 'running'
     AND source.slug = sqlc.arg('source_slug') AND source.type = sqlc.arg('source_type')
     AND source.is_active AND source.deleted_at IS NULL AND source.read_only = sqlc.arg('read_only')
@@ -15767,6 +15886,37 @@ WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.
     AND trigger.slug = sqlc.arg('trigger_slug') AND trigger.revision = sqlc.arg('trigger_revision')
     AND trigger.enabled AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
     AND (trigger.trigger_type NOT IN ('schedule', 'webhook') OR trigger.version_policy <> 'pinned' OR pin.id IS NOT NULL);
+
+-- name: LockStandingCompletionRevision :one
+WITH owner AS MATERIALIZED (
+    SELECT trigger.id, d.issuer, d.audience, d.user_grant_id, d.machine_client_id
+    FROM pipeline_triggers trigger
+    JOIN pipeline_trigger_delegations d ON (d.pipeline_trigger_id, d.trigger_revision) = (trigger.id, trigger.revision)
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+        AND e.slug = sqlc.arg('environment_slug') AND trigger.slug = sqlc.arg('trigger_slug')
+        AND (trigger.id, trigger.revision, trigger.pipeline_id) =
+            (sqlc.arg('trigger_id')::bigint, sqlc.arg('trigger_revision')::bigint, sqlc.arg('pipeline_id')::bigint)
+        AND trigger.trigger_type = 'completion' AND trigger.enabled
+        AND trigger.completion_config->'execution_grant_enabled' = 'true'::jsonb
+        AND NOT e.protected AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    FOR SHARE OF trigger, d, pe, e
+), user_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_grants g ON (g.grant_id, g.issuer, g.audience) = (owner.user_grant_id, owner.issuer, owner.audience)
+    WHERE g.revoked_at IS NULL
+    FOR SHARE OF g
+), machine_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_machine_clients c ON (c.client_id, c.issuer, c.audience) = (owner.machine_client_id, owner.issuer, owner.audience)
+    JOIN api_keys k ON k.id = c.api_key_id
+    WHERE c.revoked_at IS NULL AND k.revoked_at IS NULL
+    FOR SHARE OF c, k
+)
+SELECT id FROM user_origin UNION ALL SELECT id FROM machine_origin;
 
 -- name: FindStandingTriggerDelegation :one
 SELECT d.operation, d.operation_scope_key, d.principal_id,

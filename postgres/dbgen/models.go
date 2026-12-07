@@ -496,20 +496,22 @@ type Event struct {
 }
 
 type ExecutionPipelineConnectorTarget struct {
-	RequestID            pgtype.UUID
-	JobID                int64
-	RunID                int64
-	SourceID             int64
-	ConfigDigest         string
-	ConnectionRevision   int64
-	CredentialID         int64
-	CredentialRevision   pgtype.Timestamptz
-	ReadOnly             bool
-	GithubInstallationID pgtype.Int8
-	GithubAccountID      pgtype.Int8
-	GithubTokenExpiresAt pgtype.Timestamptz
-	GitlabAccountID      pgtype.Text
-	BigqueryAccountID    pgtype.Text
+	RequestID             pgtype.UUID
+	JobID                 int64
+	RunID                 int64
+	SourceID              int64
+	ConfigDigest          string
+	ConnectionRevision    int64
+	CredentialID          int64
+	CredentialRevision    pgtype.Timestamptz
+	ReadOnly              bool
+	GithubInstallationID  pgtype.Int8
+	GithubAccountID       pgtype.Int8
+	GithubTokenExpiresAt  pgtype.Timestamptz
+	GitlabAccountID       pgtype.Text
+	BigqueryAccountID     pgtype.Text
+	CompletionAttempt     pgtype.Int4
+	CompletionAttemptedAt pgtype.Timestamptz
 }
 
 type ExecutionProposalRefreshTarget struct {
@@ -869,6 +871,13 @@ type OrganizationRetentionRun struct {
 	StartedAt                pgtype.Timestamptz
 	CompletedAt              pgtype.Timestamptz
 	CreatedAt                pgtype.Timestamptz
+}
+
+type OwnedStandingCompletionAttempt struct {
+	JobID         int64
+	RunID         int64
+	SnapshotID    int64
+	ExecutionArgs []byte
 }
 
 type OwnedStandingPreflightSchemaJob struct {
@@ -1988,6 +1997,13 @@ type SnowflakeWifBinding struct {
 	EntryID        string
 	VerifiedAt     pgtype.Timestamptz
 	ReconcileAfter pgtype.Timestamptz
+}
+
+type StandingCompletionJobBinding struct {
+	JobID         int64
+	RunID         int64
+	SnapshotID    int64
+	ExecutionArgs []byte
 }
 
 type StandingPreflightSchemaJob struct {

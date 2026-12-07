@@ -52869,6 +52869,15 @@ func (response CompileOperationalProofReceipt404JSONResponse) VisitCompileOperat
 	return ctx.JSON(&response)
 }
 
+type CompileOperationalProofReceipt503JSONResponse ErrorResponse
+
+func (response CompileOperationalProofReceipt503JSONResponse) VisitCompileOperationalProofReceiptResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
 type ListProofReceiptsRequestObject struct {
 	Slug            SlugParam            `json:"slug"`
 	ProjectSlug     ProjectSlugParam     `json:"project_slug"`

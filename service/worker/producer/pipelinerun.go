@@ -55,7 +55,9 @@ func (p *pipelineRunProducer) EnqueuePipelineRunExecution(
 	args jobs.PipelineRunExecutionArgs,
 ) (queue.QueuedJob, error) {
 	queueName := p.queue
-	if args.Delegated {
+	if args.StandingCompletion {
+		queueName = jobs.StandingCompletionRunQueue
+	} else if args.Delegated {
 		queueName = jobs.DelegatedPipelineRunQueue
 	}
 	job, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{

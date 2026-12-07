@@ -308,6 +308,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Cancel a selected Proof observation"
 		case "compileObservedProofReceipt":
 			operation = "Compile a receipt from selected Proof observations and queue its check when enabled"
+		case "compileOperationalProofReceipt":
+			operation = "Compile an operational Proof receipt from a retained structural run check"
 		case "listProofReceipts":
 			operation = "List retained Proof receipts in a project environment"
 		case "getProofReceipt":
@@ -386,6 +388,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Send a test notification to the selected alert destination"
 		case "listNotificationConnections":
 			operation = "List notification connection status and workspace and channel metadata"
+		case "disconnectNotificationConnection":
+			operation = "Disconnect the selected Slack notification connection in Core"
 		case "listAlertPolicySourceMetadata":
 			operation = "List alert policy source choices and authorized event references"
 		case "acknowledgeNotification":

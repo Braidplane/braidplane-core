@@ -6,6 +6,19 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 )
 
+// CanCapturedStandingCompletionAuthority checks the standing principal's four
+// completion permissions from the closure transaction.
+func CanCapturedStandingCompletionAuthority(ctx context.Context, snapshot model.CompletionAuthoritySnapshot, principalID string) (bool, error) {
+	if snapshot.PrincipalID != principalID {
+		return false, nil
+	}
+	allowed, err := CanCapturedCompletionAuthority(ctx, snapshot)
+	if err != nil || !allowed {
+		return allowed, err
+	}
+	return CanWithResolvedFacts(ctx, model.Read, model.ResourcePipelines, snapshot.Scoped.DownstreamRead)
+}
+
 // CanCapturedCompletionAuthority evaluates only permission facts read from the scoped completion record.
 func CanCapturedCompletionAuthority(ctx context.Context, snapshot model.CompletionAuthoritySnapshot) (bool, error) {
 	if !snapshot.Valid || snapshot.PrincipalID == "" {

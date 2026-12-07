@@ -1,18 +1,21 @@
 package http
 
 import (
+	"context"
+
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 	"github.com/gofiber/fiber/v3"
 )
 
 func (s *server) CompileOperationalProofReceipt(c fiber.Ctx, org api.SlugParam, project api.ProjectSlugParam, environment api.EnvironmentSlugParam) error {
 	c.Set("Cache-Control", "no-store")
-	service, ok := s.proofReceiptService.(proofreceiptsvc.OperationalService)
+	_, ok := s.proofReceiptService.(proofreceiptsvc.OperationalService)
 	if !ok {
 		return fiber.ErrNotFound
 	}
@@ -35,26 +38,42 @@ func (s *server) CompileOperationalProofReceipt(c fiber.Ctx, org api.SlugParam, 
 	if c.Bind().Body(&body) != nil {
 		return apierror.InvalidRequestBody()
 	}
+	receipt, err := s.compileOperationalProofReceipt(c.Context(), scope, actor, body)
+	if err != nil {
+		return mapProofObservationError(err)
+	}
+	return c.JSON(receipt)
+}
+
+func (s *server) compileOperationalProofReceipt(ctx context.Context, scope proofreceiptsvc.ObservationScope, actor slug.Slug, body api.CompileOperationalProofReceiptInput) (api.ProofReceipt, error) {
+	service, ok := s.proofReceiptService.(proofreceiptsvc.OperationalService)
+	if !ok {
+		return api.ProofReceipt{}, apierror.New(fiber.StatusNotFound, "NOT_FOUND", "Operational Proof is unavailable")
+	}
 	source, err := slug.New(body.SourceReceiptId)
 	if err != nil {
-		return apierror.ValidationFailed("invalid source Proof receipt")
+		return api.ProofReceipt{}, apierror.ValidationFailed("invalid source Proof receipt")
 	}
 	selection, err := fromAPIOperationalSelection(body.Selection)
 	if err != nil {
-		return err
+		return api.ProofReceipt{}, err
 	}
-	stored, err := service.CompileOperational(c.Context(), scope, actor, source, selection)
+	ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "compileOperationalProofReceipt")
+	stored, err := service.CompileOperational(ctx, scope, actor, source, selection)
 	if err != nil {
-		return mapProofObservationError(err)
+		return api.ProofReceipt{}, err
 	}
-	detail, err := service.Get(c.Context(), o, p, e, stored.Value.ID)
-	if err != nil {
-		return mapProofObservationError(err)
+	detail := &proofreceiptsvc.ReceiptDetail{Receipt: stored.Value}
+	if authorization.DelegatedSource(ctx) == "" {
+		detail, err = service.Get(ctx, scope.Organization, scope.Project, scope.Environment, stored.Value.ID)
+		if err != nil {
+			return api.ProofReceipt{}, err
+		}
 	}
-	if err := proofreceiptsvc.AuditReceiptRead(c.Context(), s.eventsService, scope, model.UserEventActor(actor), stored.Value.ID); err != nil {
-		return mapProofObservationError(err)
+	if err := proofreceiptsvc.AuditReceiptRead(ctx, s.eventsService, scope, model.UserEventActor(actor), stored.Value.ID); err != nil {
+		return api.ProofReceipt{}, err
 	}
-	return c.JSON(toAPIProofReceipt(detail))
+	return toAPIProofReceipt(detail), nil
 }
 
 func fromAPIOperationalSelection(value api.ProofOperationalSelection) (model.ProofOperationalSelection, error) {
