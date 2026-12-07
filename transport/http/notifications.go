@@ -462,19 +462,18 @@ func (s *server) TestAlertDestination(
 		return err
 	}
 
-	result, err := s.notificationsService.TestAlertDestination(
-		c.Context(),
-		principal,
-		notificationsvc.TestAlertDestinationParams{
-			OrgSlug:         orgSlug,
-			DestinationSlug: destinationSlug,
-		},
-	)
+	result, err := s.testAlertDestination(c.Context(), principal, orgSlug, destinationSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
-
 	return c.Status(fiber.StatusAccepted).JSON(toAPIAlertDestinationTestResponse(result))
+}
+
+func (s *server) testAlertDestination(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, destination slug.Slug) (*notificationsvc.AlertDestinationTestResult, error) {
+	return s.notificationsService.TestAlertDestination(ctx, principal, notificationsvc.TestAlertDestinationParams{
+		OrgSlug:         org,
+		DestinationSlug: destination,
+	})
 }
 
 // ListAlertPolicies returns tenant-scoped alert policies for management.

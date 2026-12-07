@@ -72,6 +72,22 @@ REST responses
 - `200` Alert destination details
 - `404` Organization or alert destination not found
 
+## `test_alert_destination`
+
+Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic. The MCP receipt includes the number of recipients without per-delivery job metadata.
+
+OpenAPI operation `testAlertDestination` uses `POST /organizations/{slug}/alert-destinations/{alert_destination_slug}/test`.
+
+REST responses
+
+- `202` Alert destination test accepted for delivery
+- `400` Alert destination is disabled or has invalid test configuration
+- `401` Authentication required or delegated credential outside its organization
+- `403` Permission to test the selected alert destination is required
+- `404` Organization or alert destination not found
+- `422` Alert destination type does not support test delivery
+- `429` Test notification rate limit reached
+
 ## `list_alert_policies`
 
 Lists tenant-scoped alert policies that select notifications for delivery.
@@ -922,6 +938,33 @@ REST responses
 {}
 ```
 
+## `publish_pipeline_draft`
+
+Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.
+
+OpenAPI operation `publishPipelineDraft` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:publish`.
+
+REST responses
+
+- `200` Pipeline draft proposal queued
+- `400` Invalid input (validation error, malformed slug)
+- `403` Forbidden
+- `404` Pipeline draft not found
+- `409` Drafts are not supported for this pipeline or the caller is publishing a stale version
+
+## `refresh_pipeline_draft_proposal`
+
+Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.
+
+OpenAPI operation `refreshPipelineDraftProposal` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal`.
+
+REST responses
+
+- `200` Proposal refresh queued
+- `400` Invalid input or no proposal is attached to this draft
+- `403` Forbidden
+- `404` Pipeline draft not found
+
 ## `list_pipeline_versions`
 
 Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
@@ -1347,6 +1390,21 @@ REST responses
 - `401` Authentication required or delegated credential outside its organization
 - `403` Data source access or delegated consent denied
 - `404` Data source not found
+
+## `prepare_stored_data_source_connection_test`
+
+Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
+
+OpenAPI operation `prepareStoredDataSourceConnectionTest` uses `GET /organizations/{slug}/data-sources/{ds_slug}/test-connection`.
+
+REST responses
+
+- `200` Safe review link for the selected data source
+- `400` Invalid data source or unavailable connector method
+- `401` Authentication required
+- `403` Forbidden
+- `404` Data source not found
+- `503` The installation cannot provide first-party connection test review
 
 ## `get_data_source`
 

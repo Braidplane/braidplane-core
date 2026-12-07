@@ -31,6 +31,18 @@ func SaveQueuedAuthorization(ctx context.Context, tx postgres.DBTX, binding Queu
 	return mapError(err)
 }
 
+func SaveFreshQueuedAuthorizations(ctx context.Context, tx postgres.DBTX, binding QueuedAuthorization, jobIDs []int64, requests []byte) (int64, error) {
+	count, err := dbgen.New(tx).SaveFreshQueuedDelegatedAuthorizations(ctx, dbgen.SaveFreshQueuedDelegatedAuthorizationsParams{
+		JobIds: jobIDs, Requests: requests,
+		GrantID: binding.GrantID, CredentialHash: binding.CredentialHash,
+		Issuer: binding.Issuer, Audience: binding.Audience, PrincipalID: binding.PrincipalID,
+		OrganizationID: binding.OrganizationID, TargetID: binding.TargetID,
+		ProjectID: binding.ProjectID, EnvironmentID: binding.EnvironmentID,
+		OperationScopeKey: binding.OperationScopeKey,
+	})
+	return count, mapError(err)
+}
+
 func FindQueuedAuthorization(ctx context.Context, db postgres.DBTX, jobID int64) (QueuedAuthorization, error) {
 	binding, err := dbgen.New(db).FindQueuedDelegatedAuthorization(ctx, jobID)
 	return QueuedAuthorization{

@@ -205,6 +205,24 @@
       }
     },
     {
+      "id": "UI GET /orgs/:slug/data-sources/:dsSlug/test-connection/review",
+      "status": "workflow_stage",
+      "workflow": "Stored data source connection test",
+      "effects": "confirms the selected saved connection",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify exact update permission without provider contact",
+      "policy": {
+        "method": "GET",
+        "path": "/orgs/:slug/data-sources/:dsSlug/test-connection/review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: review the exact saved connection"
+      }
+    },
+    {
       "id": "UI GET /verify-email",
       "status": "workflow_stage",
       "workflow": "Core sign-in",
@@ -404,6 +422,24 @@
           "session"
         ],
         "conditions": "local: select a returned membership in the current session"
+      }
+    },
+    {
+      "id": "UI POST /orgs/:slug/data-sources/:dsSlug/test-connection/review",
+      "status": "workflow_stage",
+      "workflow": "Stored data source connection test",
+      "effects": "tests the authorized connection and shows a safe result",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify session and CSRF without exposing provider diagnostics",
+      "policy": {
+        "method": "POST",
+        "path": "/orgs/:slug/data-sources/:dsSlug/test-connection/review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: show a safe result for the confirmed test"
       }
     },
     {
@@ -5178,6 +5214,32 @@
       }
     },
     {
+      "id": "prepareStoredDataSourceConnectionTest",
+      "status": "tool",
+      "effects": "opens browser review to test the selected saved connection",
+      "acceptance": "exact source update, no provider contact before independent browser confirmation",
+      "tool": "prepare_stored_data_source_connection_test",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/test-connection",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "datasources:update"
+        ],
+        "selectors": [
+          "datasources:update=datasources"
+        ],
+        "conditions": "Returns a first-party review link without resolving credentials or contacting the provider"
+      }
+    },
+    {
       "id": "previewODCSRevisionImpact",
       "status": "tool",
       "effects": "compares retained revisions and their persisted pipeline consumers",
@@ -5244,9 +5306,10 @@
     },
     {
       "id": "publishPipelineDraft",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues Git publication for the caller's saved draft",
+      "acceptance": "exact pipeline update and draft owner with rechecked delegated publication",
+      "tool": "publish_pipeline_draft",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:publish",
@@ -5407,9 +5470,10 @@
     },
     {
       "id": "refreshPipelineDraftProposal",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues a status check for the proposal attached to the caller's saved draft",
+      "acceptance": "exact draft owner, provider target and current originating grant",
+      "tool": "refresh_pipeline_draft_proposal",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal",
@@ -6122,9 +6186,10 @@
     },
     {
       "id": "testAlertDestination",
-      "status": "pending_adapter",
-      "effects": "queued work or provider effects",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "queues an ephemeral test notification to the selected saved destination",
+      "acceptance": "exact destination update, shared organization rate limit and worker authorization",
+      "tool": "test_alert_destination",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}/test",
@@ -6171,9 +6236,11 @@
     },
     {
       "id": "testStoredDataSourceConnection",
-      "status": "pending_policy",
-      "effects": "provider contact",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Stored data source connection test",
+      "effects": "tests the saved connection and records its outcome",
+      "sensitiveChannel": "prepare_stored_data_source_connection_test opens Core review",
+      "acceptance": "Verify exact native authority and deny delegated provider contact",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/test-connection",
@@ -6188,7 +6255,8 @@
         ],
         "selectors": [
           "datasources:update=datasources"
-        ]
+        ],
+        "conditions": "The independently authorized native caller tests the selected stored connection"
       }
     },
     {
@@ -7343,6 +7411,167 @@
           {
             "status": "404",
             "description": "Organization or alert destination not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "test_alert_destination",
+      "operation": "testAlertDestination",
+      "successStatus": "202",
+      "effect": "queues an ephemeral test notification to the selected saved destination",
+      "acceptance": "exact destination update, shared organization rate limit and worker authorization",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}/test",
+        "description": "Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic. The MCP receipt includes the number of recipients without per-delivery job metadata.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "alert_destination_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the alert destination"
+                }
+              },
+              "required": [
+                "alert_destination_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "AlertDestinationType": {
+              "description": "Alert destination adapter type",
+              "enum": [
+                "unknown",
+                "email",
+                "slack"
+              ],
+              "examples": [
+                "email"
+              ],
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Bounded acknowledgement of an alert destination test accepted for asynchronous delivery.",
+          "properties": {
+            "destination_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "destination_type": {
+              "$ref": "#/$defs/AlertDestinationType"
+            },
+            "diagnostics_persisted": {
+              "description": "The ephemeral test creates no notification record or alert delivery attempt.",
+              "type": "boolean"
+            },
+            "recipient_count": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "status": {
+              "enum": [
+                "accepted"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "destination_slug",
+            "destination_type",
+            "recipient_count",
+            "diagnostics_persisted"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "202",
+            "description": "Alert destination test accepted for delivery",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Alert destination is disabled or has invalid test configuration",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission to test the selected alert destination is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or alert destination not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "Alert destination type does not support test delivery",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Test notification rate limit reached",
             "mediaTypes": [
               "application/json"
             ]
@@ -38151,6 +38380,300 @@
       }
     },
     {
+      "name": "publish_pipeline_draft",
+      "operation": "publishPipelineDraft",
+      "successStatus": "200",
+      "effect": "queues Git publication for the caller's saved draft",
+      "acceptance": "exact pipeline update and draft owner with rechecked delegated publication",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:publish",
+        "description": "Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.",
+        "inputSchema": {
+          "$defs": {
+            "PublishPipelineDraftRequest": {
+              "additionalProperties": false,
+              "description": "Request to publish a saved draft as proposal-oriented Git branch work while keeping the materialized canonical artifact unchanged.",
+              "properties": {
+                "expected_spec_hash": {
+                  "anyOf": [
+                    {
+                      "description": "Canonical pipeline version hash the editor believes is current.",
+                      "examples": [
+                        "6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "force": {
+                  "default": false,
+                  "description": "Whether to queue the proposal when the expected materialized version is stale.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/PublishPipelineDraftRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies the member draft for an accepted proposal publication or refresh.",
+          "properties": {
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "queued"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "project_slug",
+            "pipeline_slug",
+            "status"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Pipeline draft proposal queued",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input (validation error, malformed slug)",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline draft not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Drafts are not supported for this pipeline or the caller is publishing a stale version",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "refresh_pipeline_draft_proposal",
+      "operation": "refreshPipelineDraftProposal",
+      "successStatus": "200",
+      "effect": "queues a status check for the proposal attached to the caller's saved draft",
+      "acceptance": "exact draft owner, provider target and current originating grant",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft:refresh-proposal",
+        "description": "Queues a provider read for the exact pull or merge request attached to the caller's saved draft. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Identifies the member draft for an accepted proposal publication or refresh.",
+          "properties": {
+            "pipeline_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "queued"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "project_slug",
+            "pipeline_slug",
+            "status"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Proposal refresh queued",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input or no proposal is attached to this draft",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline draft not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "list_pipeline_versions",
       "operation": "listPipelineVersions",
       "successStatus": "200",
@@ -48153,6 +48676,116 @@
           {
             "status": "404",
             "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_stored_data_source_connection_test",
+      "operation": "prepareStoredDataSourceConnectionTest",
+      "successStatus": "200",
+      "effect": "opens browser review to test the selected saved connection",
+      "acceptance": "exact source update, no provider contact before independent browser confirmation",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/test-connection",
+        "description": "Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "review_url": {
+              "description": "First-party browser URL that requires its own signed-in session.",
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "review_url"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Safe review link for the selected data source",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid data source or unavailable connector method",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "The installation cannot provide first-party connection test review",
             "mediaTypes": [
               "application/json"
             ]
