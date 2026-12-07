@@ -532,6 +532,33 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 					_, err = svc.CheckCompletionSnapshot(ctx, org, project, environment, id)
 					require.NoError(t, err, "the still-active client passes admission with read restored")
 				}
+				canceledID := closeRoot("standing-canceled-before-admission-" + fixture.name)
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				var canceledRun slug.Slug
+				var canceledJob int64
+				require.NoError(t, pool.QueryRow(ctx, `
+SELECT run.run_slug, run.worker_job_id FROM pipeline_completion_snapshots snapshot
+JOIN pipeline_runs run ON (run.project_environment_id,run.run_slug)=(snapshot.project_environment_id,snapshot.child_run_slug)
+WHERE snapshot.id=$1 AND run.status='queued'`, canceledID).Scan(&canceledRun, &canceledJob))
+				exec(t, `UPDATE river_job SET state='cancelled', finalized_at=now(),
+    metadata=metadata || jsonb_build_object('cancel_attempted_at', now()) WHERE id=$1`, canceledJob)
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				require.NoError(t, pool.QueryRow(ctx, boundJob, env, canceledRun).Scan(&retainedJob))
+				require.Equal(t, canceledJob, retainedJob, "repair must honor the cancellation")
+				pruned, err := pool.Exec(ctx, "DELETE FROM river_job WHERE id=$1", canceledJob)
+				require.NoError(t, err)
+				require.Zero(t, pruned.RowsAffected(), "pruning must preserve unrecorded cancellation evidence")
+				exec(t, `UPDATE pipeline_runs SET started_at=now()-interval '1 hour' WHERE worker_job_id=$1`, canceledJob)
+				require.NoError(t, executor.ReconcileInterruptedRuns(ctx, time.Now()))
+				require.NoError(t, pool.QueryRow(ctx, `SELECT status FROM pipeline_runs WHERE worker_job_id=$1`, canceledJob).Scan(&runState))
+				require.Equal(t, "canceled", runState)
+				pruned, err = pool.Exec(ctx, "DELETE FROM river_job WHERE id=$1", canceledJob)
+				require.NoError(t, err)
+				require.EqualValues(t, 1, pruned.RowsAffected(), "pruning can resume after terminal closure")
+				require.NoError(t, dispatcher.Dispatch(ctx))
+				require.NoError(t, pool.QueryRow(ctx, "SELECT state FROM pipeline_completion_snapshots WHERE id=$1", canceledID).Scan(&state))
+				require.Equal(t, "completed", state)
+
 				fixture.revoke(t)
 				_, err = svc.CheckCompletionSnapshot(ctx, org, project, environment, id)
 				require.ErrorContains(t, err, "authority_revoked", "already queued work must recheck its origin")

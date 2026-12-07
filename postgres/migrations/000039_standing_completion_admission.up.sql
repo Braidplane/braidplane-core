@@ -231,3 +231,20 @@ SELECT binding.* FROM public.standing_completion_job_bindings binding
 JOIN public.river_job job ON job.id = binding.job_id
 WHERE job.state = 'running' AND NOT (job.metadata ? 'cancel_attempted_at');
 REVOKE ALL ON public.owned_standing_completion_attempts FROM PUBLIC;
+
+-- Keep explicit cancellation evidence until reconciliation makes the run terminal.
+CREATE FUNCTION public.preserve_cancelled_standing_completion_job() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog, public
+    AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM public.standing_completion_job_bindings WHERE job_id = OLD.id) THEN
+        RETURN NULL;
+    END IF;
+    RETURN OLD;
+END;
+$$;
+
+CREATE TRIGGER preserve_cancelled_standing_completion_job
+    BEFORE DELETE ON public.river_job FOR EACH ROW
+    WHEN (OLD.queue = 'pipeline_run_completion_standing_v1' AND OLD.state = 'cancelled' AND OLD.metadata ? 'cancel_attempted_at')
+    EXECUTE FUNCTION public.preserve_cancelled_standing_completion_job();

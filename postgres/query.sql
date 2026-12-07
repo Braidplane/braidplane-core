@@ -14048,9 +14048,28 @@ WHERE o.id = obligation.organization_id AND o.slug = sqlc.arg('org_slug') AND sn
 -- name: CompletePipelineCompletionSnapshotsForSystem :exec
 WITH finished AS (
     SELECT snapshot.id FROM pipeline_completion_snapshots snapshot
-    JOIN pipeline_run_logical_closures closure ON closure.organization_id = snapshot.organization_id
-        AND closure.project_environment_id = snapshot.project_environment_id AND closure.root_run_slug = snapshot.child_run_slug
-    WHERE snapshot.state = 'accepted'
+    WHERE snapshot.state = 'accepted' AND (EXISTS (
+        SELECT 1 FROM pipeline_run_logical_closures closure
+        WHERE (closure.organization_id, closure.project_environment_id, closure.root_run_slug) =
+            (snapshot.organization_id, snapshot.project_environment_id, snapshot.child_run_slug)
+    ) OR (snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb AND EXISTS (
+        -- A canceled run never emits a logical closure or triggers a downstream run.
+        SELECT 1 FROM pipeline_runs attempt
+        JOIN pipeline_run_terminal_obligations terminal
+            ON (terminal.organization_id, terminal.project_environment_id, terminal.root_run_slug, terminal.attempt_run_slug) =
+                (snapshot.organization_id, attempt.project_environment_id, attempt.source_root_run_slug, attempt.run_slug)
+        WHERE (attempt.project_environment_id, attempt.source_root_run_slug) =
+            (snapshot.project_environment_id, snapshot.child_run_slug)
+            AND attempt.source_type = 'completion' AND attempt.status = 'canceled'
+            AND terminal.attempt_status = 'canceled' AND NOT terminal.outcome_uncertain
+            AND NOT (attempt.timeline ? 'revision')
+            AND NOT EXISTS (
+                SELECT 1 FROM pipeline_runs newer
+                WHERE (newer.project_environment_id, newer.source_root_run_slug) =
+                    (attempt.project_environment_id, attempt.source_root_run_slug)
+                    AND newer.source_type = 'completion' AND newer.source_attempt_number > attempt.source_attempt_number
+            )
+    )))
     ORDER BY snapshot.id LIMIT 100
 )
 UPDATE pipeline_completion_snapshots snapshot SET state = 'completed', completed_at = clock_timestamp()
@@ -14361,7 +14380,9 @@ JOIN projects p ON p.id = pe.project_id
 JOIN organizations o ON o.id = p.organization_id
 JOIN environments e ON e.id = pe.environment_id
 WHERE pr.status IN ('queued', 'running')
-    AND ((standing_completion.run_id IS NOT NULL AND pr.status = 'running') OR (
+    AND ((standing_completion.run_id IS NOT NULL AND (
+            pr.status = 'running' OR (job.state = 'cancelled' AND job.metadata ? 'cancel_attempted_at')
+        )) OR (
         job.queue <> 'pipeline_run_completion_standing_v1'
         AND COALESCE(job.args->'standing_completion', 'false'::jsonb) = 'false'::jsonb
         AND NOT EXISTS (
