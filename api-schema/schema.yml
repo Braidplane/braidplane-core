@@ -1738,7 +1738,7 @@ paths:
   /organizations/{slug}/authorization/grants/{grant_slug}:
     delete:
       summary: Revoke an additional role grant
-      description: Requires a session or personal access token with organization-wide role update authority.
+      description: Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.
       operationId: revokeRoleGrant
       tags: [roles]
       parameters:
@@ -4035,7 +4035,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Archive a role
-      description: Archives a custom role from the organization. Normal role list, get, update, assignment, and authorization paths treat archived roles as unavailable until restored.
+      description: >-
+        Archives a custom role with a required audit record. Delegated users and machines need write consent
+        and delete permission on the selected role. The default role is protected. Archived roles are unavailable
+        for normal role reads, updates, assignments, and authorization until restored.
       tags:
         - roles
       operationId: deleteRole
@@ -4045,6 +4048,24 @@ paths:
       responses:
         '204':
           description: Role archived
+        '400':
+          description: The default role is protected and cannot be archived.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Delete permission is required on the selected role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Role not found
           content:

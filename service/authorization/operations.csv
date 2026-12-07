@@ -234,10 +234,10 @@ listOrganizationRetentionRuns,GET,/organizations/:slug/retention/runs,tenant,"se
 listRolePermissionCatalog,GET,/organizations/:slug/authorization/permission-catalog,tenant,"session, PAT, API key, delegated user, delegated machine",roles:read,,roles:read=organization
 listRoleGrants,GET,/organizations/:slug/authorization/grants,tenant,"session, PAT, API key, delegated user, delegated machine",roles:read,,roles:read=organization
 createRoleGrant,POST,/organizations/:slug/authorization/grants,tenant,"session, PAT",roles:update,,roles:update=organization
-revokeRoleGrant,DELETE,/organizations/:slug/authorization/grants/:grant_slug,tenant,"session, PAT",roles:update,,roles:update=organization
+revokeRoleGrant,DELETE,/organizations/:slug/authorization/grants/:grant_slug,tenant,"session, PAT, delegated user",roles:update,Revoke the selected grant in this organization with a durable audit,roles:update=organization
 listRoles,GET,/organizations/:slug/roles,tenant,"session, PAT, API key, delegated user, delegated machine",roles:read roles:restore,,roles:read=organization roles:restore=organization
 createRole,POST,/organizations/:slug/roles,tenant,"session, PAT, API key",roles:create,,roles:create=organization
-deleteRole,DELETE,/organizations/:slug/roles/:role_slug,tenant,"session, PAT, API key",roles:delete,,roles:delete=roles
+deleteRole,DELETE,/organizations/:slug/roles/:role_slug,tenant,"session, PAT, API key, delegated user, delegated machine",roles:delete,Archive the selected custom role with a durable audit,roles:delete=roles
 getRole,GET,/organizations/:slug/roles/:role_slug,tenant,"session, PAT, API key, delegated user, delegated machine",roles:read,,roles:read=roles
 updateRole,PUT,/organizations/:slug/roles/:role_slug,tenant,"session, PAT, API key",roles:update,,roles:update=roles
 restoreRole,POST,/organizations/:slug/roles/:role_slug/restore,tenant,"session, PAT, API key",roles:restore,,roles:restore=deleted_roles

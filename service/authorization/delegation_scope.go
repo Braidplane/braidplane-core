@@ -246,6 +246,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List organization role grants"
 		case "listRoles":
 			operation = "List organization roles, including archived roles when authorized"
+		case "deleteRole":
+			operation = "Archive custom roles"
+		case "revokeRoleGrant":
+			operation = "Revoke existing role grants"
 		case "getRole":
 			operation = "View an organization role and its permissions"
 		case "getPipelineOperationalCapabilities":

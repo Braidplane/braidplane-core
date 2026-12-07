@@ -1924,9 +1924,11 @@
     },
     {
       "id": "deleteRole",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "archives a custom role so its permissions no longer apply",
+      "sensitiveChannel": "audited archival of one custom role",
+      "acceptance": "exact role scope with default role protection and a durable audit",
+      "tool": "archive_role",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/roles/{role_slug}",
@@ -1934,14 +1936,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "roles:delete"
         ],
         "selectors": [
           "roles:delete=roles"
-        ]
+        ],
+        "conditions": "Archive the selected custom role with a durable audit"
       }
     },
     {
@@ -5884,23 +5889,27 @@
     },
     {
       "id": "revokeRoleGrant",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "revokes one existing role grant",
+      "sensitiveChannel": "audited revocation of one existing role grant",
+      "acceptance": "delegated user with organization role authority and a durable audit",
+      "tool": "revoke_role_grant",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/authorization/grants/{grant_slug}",
         "scope": "tenant",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated user"
         ],
         "permissions": [
           "roles:update"
         ],
         "selectors": [
           "roles:update=organization"
-        ]
+        ],
+        "conditions": "Revoke the selected grant in this organization with a durable audit"
       }
     },
     {
@@ -23587,6 +23596,163 @@
             "mediaTypes": [
               "application/json"
             ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "archive_role",
+      "operation": "deleteRole",
+      "successStatus": "204",
+      "effect": "archives a custom role so its permissions no longer apply",
+      "acceptance": "exact role scope with default role protection and a durable audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/roles/{role_slug}",
+        "description": "Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "role_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the role"
+                }
+              },
+              "required": [
+                "role_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Role archived"
+          },
+          {
+            "status": "400",
+            "description": "The default role is protected and cannot be archived.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication is required.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Delete permission is required on the selected role.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Role not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "revoke_role_grant",
+      "operation": "revokeRoleGrant",
+      "successStatus": "204",
+      "effect": "revokes one existing role grant",
+      "acceptance": "delegated user with organization role authority and a durable audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/authorization/grants/{grant_slug}",
+        "description": "Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "grant_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "grant_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Grant revoked"
+          },
+          {
+            "status": "403",
+            "description": "Organization role update permission required"
+          },
+          {
+            "status": "404",
+            "description": "Grant unavailable"
           }
         ]
       }

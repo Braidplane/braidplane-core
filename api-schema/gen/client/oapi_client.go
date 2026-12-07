@@ -31018,7 +31018,7 @@ type ClientInterface interface {
 
 	// RevokeRoleGrant Revoke an additional role grant
 	//
-	// Requires a session or personal access token with organization-wide role update authority.
+	// Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.
 	//
 	// Corresponds with DELETE /organizations/{slug}/authorization/grants/{grant_slug} (the `RevokeRoleGrant` operationId).
 	RevokeRoleGrant(ctx context.Context, slug SlugParam, grantSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33042,7 +33042,7 @@ type ClientInterface interface {
 
 	// DeleteRole Archive a role
 	//
-	// Archives a custom role from the organization. Normal role list, get, update, assignment, and authorization paths treat archived roles as unavailable until restored.
+	// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
 	//
 	// Corresponds with DELETE /organizations/{slug}/roles/{role_slug} (the `DeleteRole` operationId).
 	DeleteRole(ctx context.Context, slug SlugParam, roleSlug RoleSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34487,7 +34487,7 @@ func (c *Client) CreateRoleGrant(ctx context.Context, slug SlugParam, body Creat
 
 // RevokeRoleGrant Revoke an additional role grant
 //
-// Requires a session or personal access token with organization-wide role update authority.
+// Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.
 //
 // Corresponds with DELETE /organizations/{slug}/authorization/grants/{grant_slug} (the `RevokeRoleGrant` operationId).
 func (c *Client) RevokeRoleGrant(ctx context.Context, slug SlugParam, grantSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -39041,7 +39041,7 @@ func (c *Client) CreateRole(ctx context.Context, slug SlugParam, body CreateRole
 
 // DeleteRole Archive a role
 //
-// Archives a custom role from the organization. Normal role list, get, update, assignment, and authorization paths treat archived roles as unavailable until restored.
+// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
 //
 // Corresponds with DELETE /organizations/{slug}/roles/{role_slug} (the `DeleteRole` operationId).
 func (c *Client) DeleteRole(ctx context.Context, slug SlugParam, roleSlug RoleSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56632,7 +56632,7 @@ type ClientWithResponsesInterface interface {
 
 	// RevokeRoleGrantWithResponse Revoke an additional role grant
 	//
-	// Requires a session or personal access token with organization-wide role update authority.
+	// Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -58914,7 +58914,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteRoleWithResponse Archive a role
 	//
-	// Archives a custom role from the organization. Normal role list, get, update, assignment, and authorization paths treat archived roles as unavailable until restored.
+	// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -73840,8 +73840,29 @@ func (r CreateRoleResponse) ContentType() string {
 type DeleteRoleResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r DeleteRoleResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteRoleResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r DeleteRoleResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -76085,7 +76106,7 @@ func (c *ClientWithResponses) CreateRoleGrantWithResponse(ctx context.Context, s
 
 // RevokeRoleGrantWithResponse Revoke an additional role grant
 //
-// Requires a session or personal access token with organization-wide role update authority.
+// Revokes an existing grant with a required audit record. Sessions and personal access tokens use organization-wide role update authority. Delegated users also need write consent for this operation.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -79885,7 +79906,7 @@ func (c *ClientWithResponses) CreateRoleWithResponse(ctx context.Context, slug S
 
 // DeleteRoleWithResponse Archive a role
 //
-// Archives a custom role from the organization. Normal role list, get, update, assignment, and authorization paths treat archived roles as unavailable until restored.
+// Archives a custom role with a required audit record. Delegated users and machines need write consent and delete permission on the selected role. The default role is protected. Archived roles are unavailable for normal role reads, updates, assignments, and authorization until restored.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -91673,6 +91694,27 @@ func ParseDeleteRoleResponse(rsp *http.Response) (*DeleteRoleResponse, error) {
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
