@@ -74,8 +74,25 @@ func DelegatedOperationInScope(ctx context.Context, operation string) bool {
 }
 
 func (identity delegatedIdentity) permitsOperation(operation string) bool {
-	key := delegatedScopeKeys[identity.principal.Source()][operation]
-	return key != "" && slices.Contains(identity.scopeKeys, key)
+	return allowsDelegatedOperation(identity.principal.Source(), operation, identity.scopeKeys)
+}
+
+func allowsDelegatedOperation(source Source, operation string, scopeKeys []string) bool {
+	key := DelegationScopeKey(source, operation)
+	if key == "" || !slices.Contains(scopeKeys, key) {
+		return false
+	}
+	return !slices.ContainsFunc(PipelineUpdateStageScopes(source, operation), func(stage string) bool {
+		return stage == "" || !slices.Contains(scopeKeys, stage)
+	})
+}
+
+// PipelineUpdateStageScopes returns the draft and publication consent revisions for a compound update.
+func PipelineUpdateStageScopes(source Source, operation string) []string {
+	if operation != OperationUpdatePipeline {
+		return nil
+	}
+	return []string{DelegationScopeKey(source, "savePipelineDraft"), DelegationScopeKey(source, "publishPipelineDraft")}
 }
 
 func (source Source) delegated() bool {

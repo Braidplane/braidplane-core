@@ -167,7 +167,7 @@ func SaveStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target
 		return ErrQueuedDelegationDenied
 	}
 	credential.PrincipalID = principal.PrincipalID
-	if err := checkQueuedCredential(ctx, tx, credential, input, scopeKey); err != nil {
+	if err := checkQueuedCredential(ctx, tx, credential, input); err != nil {
 		return err
 	}
 	params := dbgen.SaveStandingTriggerDelegationParams{

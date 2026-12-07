@@ -32647,7 +32647,7 @@ type ClientInterface interface {
 
 	// UpdatePipelineWithBody Propose a pipeline update
 	//
-	// Queues a Git proposal for the existing pipeline source without mutating the materialized canonical version.
+	// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32656,7 +32656,7 @@ type ClientInterface interface {
 
 	// UpdatePipeline Propose a pipeline update
 	//
-	// Queues a Git proposal for the existing pipeline source without mutating the materialized canonical version.
+	// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -38187,7 +38187,7 @@ func (c *Client) GetPipeline(ctx context.Context, slug SlugParam, projectSlug Pr
 
 // UpdatePipelineWithBody Propose a pipeline update
 //
-// Queues a Git proposal for the existing pipeline source without mutating the materialized canonical version.
+// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38206,7 +38206,7 @@ func (c *Client) UpdatePipelineWithBody(ctx context.Context, slug SlugParam, pro
 
 // UpdatePipeline Propose a pipeline update
 //
-// Queues a Git proposal for the existing pipeline source without mutating the materialized canonical version.
+// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58583,7 +58583,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdatePipelineWithBodyWithResponse Propose a pipeline update
 	//
-	// Queues a Git proposal for the existing pipeline source without mutating the materialized canonical version.
+	// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58592,7 +58592,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdatePipelineWithResponse Propose a pipeline update
 	//
-	// Queues a Git proposal for the existing pipeline source without mutating the materialized canonical version.
+	// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -79610,7 +79610,7 @@ func (c *ClientWithResponses) GetPipelineWithResponse(ctx context.Context, slug 
 
 // UpdatePipelineWithBodyWithResponse Propose a pipeline update
 //
-// Queues a Git proposal for the existing pipeline source without mutating the materialized canonical version.
+// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79625,7 +79625,7 @@ func (c *ClientWithResponses) UpdatePipelineWithBodyWithResponse(ctx context.Con
 
 // UpdatePipelineWithResponse Propose a pipeline update
 //
-// Queues a Git proposal for the existing pipeline source without mutating the materialized canonical version.
+// Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

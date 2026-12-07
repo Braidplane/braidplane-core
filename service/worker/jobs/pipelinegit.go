@@ -86,6 +86,9 @@ type PipelineGitPublishProposalArgs struct {
 	PublishAttemptID string                                 `json:"publish_attempt_id" river:"unique"`
 	Authority        model.PipelineProposalAuthorityPayload `json:"authority"`
 	GitHubBinding    *model.GitHubProposalBinding           `json:"github_binding,omitempty"`
+
+	PipelineUpdate       bool     `json:"pipeline_update,omitempty"`
+	PipelineUpdateScopes []string `json:"pipeline_update_scopes,omitempty"`
 }
 
 func (a PipelineGitPublishProposalArgs) IsDelegatedGitHubDraft() bool {
@@ -108,6 +111,9 @@ func (a PipelineGitPublishProposalArgs) IsGitLabOAuthProposal() bool {
 
 // CheckDelegatedPublication prevents a delegated request from using the native-only executor.
 func (a PipelineGitPublishProposalArgs) CheckDelegatedPublication() error {
+	if a.PipelineUpdate && (!a.Delegated || a.CreationSlug != "" || len(a.PipelineUpdateScopes) != 2) {
+		return ErrPipelineProposalAuthorityDenied
+	}
 	if a.Delegated && !a.IsDelegatedGitHubProposal() && !a.IsDelegatedGitBranchProposal() && !a.IsGitLabOAuthProposal() {
 		return ErrPipelineProposalAuthorityDenied.Detail("repository has no delegated publication authority")
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	gitlabcredential "github.com/Braidplane/braidplane-core/service/credentialssvc/provider/gitlab"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
@@ -81,6 +82,7 @@ UPDATE projects SET pipeline_backend_data_source_id=946,pipeline_backend_repo='g
 		{name: "revoked-before-isolated-preflight", refresh: 1, repoRead: 1, want: pipelinegit.ErrProposalAuthorityInvalid, failure: pipelinegit.ProposalAuthorityRevokedCode},
 		{name: "revoked-before-push", refresh: 1, repoRead: 1, trace: "ls-remote clone clone", want: pipelinegit.ErrProposalAuthorityInvalid, failure: pipelinegit.ProposalAuthorityRevokedCode},
 		{name: "revoked-after-list", refresh: 1, repoRead: 1, listed: 1, trace: branchTrace, want: pipelinegit.ErrProposalAuthorityInvalid, failure: pipelinegit.ProposalAuthorityRevokedCode},
+		{name: "compound-draft-loses-publish-consent-after-list", draft: true, refresh: 1, repoRead: 1, listed: 1, trace: branchTrace, want: pipelinegit.ErrProposalAuthorityInvalid, failure: pipelinegit.ProposalAuthorityRevokedCode},
 		{name: "credential-changed-after-list", refresh: 1, repoRead: 1, listed: 1, trace: branchTrace, want: pipelinegit.ErrProposalAuthorityInvalid, failure: pipelinegit.ProposalAuthorityRevokedCode},
 		{name: "write-rejected", refresh: 1, repoRead: 1, listed: 1, writes: 1, trace: branchTrace, want: pipelinegit.ErrProposalReviewIncomplete, failure: pipelinegit.ProposalReviewIncompleteCode},
 		{name: "unconfirmed-write", draft: true, refresh: 1, repoRead: 1, listed: 1, writes: 1, trace: branchTrace, want: gitprovider.ErrProposalWriteUncertain, failure: pipelinegit.ProposalWriteUncertainCode},
@@ -139,6 +141,11 @@ UPDATE projects SET pipeline_backend_data_source_id=946,pipeline_backend_repo='g
 						switch tc.name {
 						case "revoked-after-list":
 							revoke()
+						case "compound-draft-loses-publish-consent-after-list":
+							assert.True(t, job.Args.PipelineUpdate)
+							_, err := db.Exec(ctx, `UPDATE mcp_oauth_grants SET operation_scope_keys = array_remove(operation_scope_keys,$1)
+WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$2)`, authorization.DelegationScopeKey(authorization.SourceDelegatedUser, "publishPipelineDraft"), oauthflow.HashState(token))
+							assert.NoError(t, err)
 						case "credential-changed-after-list":
 							_, err := db.Exec(ctx, `UPDATE credentials SET updated_at=clock_timestamp()
 								WHERE id=(SELECT credential_id FROM organization_gitlab_connections WHERE organization_id=10)`)

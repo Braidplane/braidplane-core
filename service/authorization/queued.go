@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -362,7 +361,7 @@ func reauthorizeQueuedOperation(ctx context.Context, db postgres.DBTX, binding m
 	if input.OrgSlug == nil || *input.OrgSlug == "" || scopeKey == "" || binding.OperationScopeKey != scopeKey {
 		return ErrQueuedAuthorityLost
 	}
-	if err := checkQueuedCredential(ctx, db, binding, input, scopeKey); err != nil {
+	if err := checkQueuedCredential(ctx, db, binding, input); err != nil {
 		return err
 	}
 	facts, err := authstore.Resolve(ctx, db, *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
@@ -441,7 +440,7 @@ func QueuedActorInput(input Input, actor model.EventActor) Input {
 	return input
 }
 
-func checkQueuedCredential(ctx context.Context, db postgres.DBTX, binding mcpauth.QueuedAuthorization, input Input, scopeKey string) error {
+func checkQueuedCredential(ctx context.Context, db postgres.DBTX, binding mcpauth.QueuedAuthorization, input Input) error {
 	var matches bool
 	var err error
 	switch input.Source {
@@ -449,12 +448,12 @@ func checkQueuedCredential(ctx context.Context, db postgres.DBTX, binding mcpaut
 		var user mcpauth.UserPrincipal
 		user, err = mcpauth.AuthenticateAccessToken(ctx, db, binding.Issuer, binding.Audience, binding.CredentialHash)
 		matches = user.GrantID == binding.GrantID && user.Organization == *input.OrgSlug && user.User == input.UserSlug &&
-			"member:"+strconv.FormatInt(int64(user.MemberID), 10) == binding.PrincipalID && slices.Contains(user.ScopeKeys, scopeKey)
+			"member:"+strconv.FormatInt(int64(user.MemberID), 10) == binding.PrincipalID && allowsDelegatedOperation(input.Source, input.Operation, user.ScopeKeys)
 	case SourceDelegatedMachine:
 		var machine mcpauth.MachinePrincipal
 		machine, err = mcpauth.AuthenticateMachineAccessToken(ctx, db, mcpauth.Issuance{Issuer: binding.Issuer, Audience: binding.Audience}, *input.OrgSlug, binding.CredentialHash)
 		matches = machine.GrantID == binding.GrantID && machine.APIKey == input.APIKeySlug &&
-			"api_key:"+strconv.FormatInt(machine.APIKeyID, 10) == binding.PrincipalID && slices.Contains(machine.ScopeKeys, scopeKey)
+			"api_key:"+strconv.FormatInt(machine.APIKeyID, 10) == binding.PrincipalID && allowsDelegatedOperation(input.Source, input.Operation, machine.ScopeKeys)
 	default:
 		return ErrQueuedDelegationDenied
 	}

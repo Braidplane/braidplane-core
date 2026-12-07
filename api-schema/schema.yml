@@ -7766,7 +7766,7 @@ paths:
 
     put:
       summary: Propose a pipeline update
-      description: Queues a Git proposal for the existing pipeline source without mutating the materialized canonical version.
+      description: Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority.
       tags:
         - pipelines
       operationId: updatePipeline

@@ -1854,6 +1854,10 @@ func (s *service) PublishDraft(
 }
 
 func (s *service) QueueDraftPublication(ctx context.Context, orgSlug, projectSlug, pipelineSlug, memberSlug slug.Slug, actor model.EventActor, expectedSpecHash *string, force bool) error {
+	return s.queueDraftPublication(ctx, orgSlug, projectSlug, pipelineSlug, memberSlug, actor, expectedSpecHash, force, false)
+}
+
+func (s *service) queueDraftPublication(ctx context.Context, orgSlug, projectSlug, pipelineSlug, memberSlug slug.Slug, actor model.EventActor, expectedSpecHash *string, force, pipelineUpdate bool) error {
 	if err := authorizeProposalMember(memberSlug, actor); err != nil {
 		return err
 	}
@@ -1880,6 +1884,7 @@ func (s *service) QueueDraftPublication(ctx context.Context, orgSlug, projectSlu
 
 		args := jobs.PipelineGitPublishProposalArgs{
 			Delegated:        authorization.DelegatedSource(ctx) != "",
+			PipelineUpdate:   pipelineUpdate,
 			OrganizationSlug: orgSlug,
 			ProjectSlug:      publishReq.ProjectSlug,
 			DataSourceSlug:   backend.DataSourceSlug,
@@ -1897,6 +1902,9 @@ func (s *service) QueueDraftPublication(ctx context.Context, orgSlug, projectSlu
 			DraftSpecHash:    publishReq.DraftSpecHash,
 			PublishAttemptID: publishReq.PublishAttemptID,
 			Authority:        publishReq.Authority.Payload(),
+		}
+		if pipelineUpdate {
+			args.PipelineUpdateScopes = authorization.PipelineUpdateStageScopes(authorization.SourceDelegatedUser, authorization.OperationUpdatePipeline)
 		}
 		if err := args.CheckDelegatedPublication(); err != nil {
 			return err
@@ -2531,21 +2539,33 @@ func (s *service) Update(
 		)
 	}
 
-	spec, err := s.pipelineStore.FindSpec(ctx, orgSlug, projectSlug, pipelineSlug)
-	if err != nil {
-		return nil, err
+	delegated := authorization.DelegatedSource(ctx) != ""
+	update := func(ctx context.Context) (*PipelineDetail, error) {
+		spec, err := s.pipelineStore.FindSpec(ctx, orgSlug, projectSlug, pipelineSlug)
+		if err != nil {
+			return nil, err
+		}
+		if spec.SourcePath == nil || strings.TrimSpace(*spec.SourcePath) == "" {
+			return nil, ErrPipelineGitSourceRequired
+		}
+		if _, err := s.SaveDraft(ctx, orgSlug, projectSlug, pipelineSlug, memberSlug, actor, pipeline, spec.CurrentVersionSpecHash); err != nil {
+			return nil, err
+		}
+		if err := s.queueDraftPublication(ctx, orgSlug, projectSlug, pipelineSlug, memberSlug, actor, spec.CurrentVersionSpecHash, false, delegated); err != nil {
+			return nil, err
+		}
+		return s.Get(ctx, orgSlug, projectSlug, pipelineSlug, memberSlug)
 	}
-	if spec.SourcePath == nil || strings.TrimSpace(*spec.SourcePath) == "" {
-		return nil, ErrPipelineGitSourceRequired
+	if !delegated {
+		return update(ctx)
 	}
-	if _, err := s.SaveDraft(
-		ctx, orgSlug, projectSlug, pipelineSlug, memberSlug, actor, pipeline, spec.CurrentVersionSpecHash,
-	); err != nil {
-		return nil, err
+	if !authorization.DelegatedOperationInScope(ctx, authorization.OperationUpdatePipeline) {
+		return nil, authorization.ErrQueuedDelegationDenied
 	}
-	return s.PublishDraft(
-		ctx, orgSlug, projectSlug, pipelineSlug, memberSlug, actor, spec.CurrentVersionSpecHash, false,
-	)
+	// Save the delegated draft and its queued publication in the same transaction.
+	return postgres.InTx(postgres.WithConsistentSnapshot(ctx), s.txm, func(ctx context.Context, _ postgres.DBTX) (*PipelineDetail, error) {
+		return update(ctx)
+	})
 }
 
 func renderPipelineSource(sourcePath string, pipeline *pipelinespec.Pipeline) ([]byte, error) {

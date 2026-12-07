@@ -340,6 +340,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Read your own pipeline draft"
 		case "savePipelineDraft":
 			operation = "Save changes to your own pipeline draft"
+		case OperationUpdatePipeline:
+			operation = "Save changes to your own pipeline draft and queue Git publication"
 		case "deletePipelineDraft":
 			operation = "Discard your own pipeline draft"
 		case "publishPipelineDraft":

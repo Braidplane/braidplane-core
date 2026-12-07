@@ -1370,6 +1370,19 @@ REST responses
 {}
 ```
 
+## `propose_pipeline_update`
+
+Saves the requesting member’s draft and queues Git publication for an existing pipeline. The canonical version stays unchanged. A delegated user also needs consent to save and publish the draft and a repository with delegated publication authority. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.
+
+OpenAPI operation `updatePipeline` uses `PUT /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}`.
+
+REST responses
+
+- `200` Pipeline update proposal queued
+- `400` Invalid input (validation error, malformed JSON)
+- `403` Forbidden
+- `404` Pipeline not found
+
 ## `publish_pipeline_draft`
 
 Queues a Git branch update for the caller's saved draft and leaves the materialized canonical pipeline unchanged. Requires pipelines:update on the selected pipeline and a user principal. Delegated users also need change consent. The worker rechecks the initiating grant and access credential before execution and result publication. Use get_pipeline_draft to follow the proposal. If the draft exceeds the MCP result limit, use the authorized REST draft endpoint.
