@@ -223,7 +223,7 @@ prepareStoredDataSourceConnectionTest,tool,,,,
 previewODCSRevisionImpact,tool,,,,
 previewPipelineDeployment,tool,,,,
 publishPipelineDraft,tool,,,,
-purgeQuery,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+purgeQuery,tool,,,,
 receivePipelineWebhook,workflow_stage,Pipeline trigger delivery,product state change,signed provider ingress,Verify receiver proof and queued authority
 reconcilePipelines,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 recoverPipelineRun,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity

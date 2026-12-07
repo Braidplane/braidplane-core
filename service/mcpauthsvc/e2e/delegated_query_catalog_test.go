@@ -105,7 +105,7 @@ FROM (VALUES ('ftp','FTP','ftp','read'), ('git','Git','git','read'), ('s3','S3',
     ('workspace_file','WorkspaceFile','google_workspace','export')) AS fixtures(kind,result_type,vendor,operation);
 INSERT INTO roles (id,organization_id,name,slug) VALUES (92,10,'Query author','query-author');
 INSERT INTO permissions (resource,action) VALUES ('queries','read'),('queries','create'),('queries','update'),('queries','delete'),('queries','restore'),('queries','purge') ON CONFLICT DO NOTHING;
-INSERT INTO role_permissions (role_id,permission_id) SELECT 92,id FROM permissions WHERE resource='queries' AND action IN ('read','create','update','delete','purge');
+INSERT INTO role_permissions (role_id,permission_id) SELECT 92,id FROM permissions WHERE resource='queries' AND action IN ('read','create','update','delete');
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 SELECT 10, actor.member_id, actor.api_key_id, 92, 'resource', 'query_executions', e.id
 FROM query_executions e CROSS JOIN (VALUES (19,NULL::bigint),(NULL::integer,15)) actor(member_id,api_key_id)
@@ -346,6 +346,36 @@ VALUES (10,19,NULL,92,'organization','organizations',10),(10,NULL,15,92,'organiz
 		require.Contains(t, request(t, http.MethodGet, catalog+query, readUser, "", http.StatusOK), "Updated definition")
 		require.Contains(t, request(t, http.MethodGet, history+"/local-success", token, "", http.StatusOK), "synthetic-authorized-row")
 	}
+	t.Run("purge requires distinct authority on an archived query", func(t *testing.T) {
+		invoke := newInvoke(t)
+		exec(`INSERT INTO queries (id,data_source_id,slug,name,data,deleted_at) VALUES
+    (18981,41,'purge-user','Archived user query',jsonb_build_object('statement',$1::text),now()),
+    (18982,41,'purge-machine','Archived machine query',jsonb_build_object('statement',$1::text),now())`, stored)
+		exec(`INSERT INTO query_executions (query_id,slug,status,result,executed_at) VALUES
+    (18981,'purged-user-history','success','{}',now()),(18982,'purged-machine-history','success','{}',now());
+INSERT INTO roles (id,organization_id,name,slug) VALUES (18981,10,'Exact query purge','exact-query-purge');
+INSERT INTO role_permissions (role_id,permission_id) SELECT 18981,id FROM permissions WHERE (resource,action)=('queries','purge');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
+    (10,19,NULL,18981,'resource','queries',18981),(10,NULL,15,18981,'resource','queries',18982),
+    (10,19,NULL,18981,'resource','queries',101),(10,NULL,15,18981,'resource','queries',101);`)
+		args := func(query string) string {
+			return fmt.Sprintf(`{"path":{"ds_slug":"warehouse","query_slug":%q}}`, query)
+		}
+		requireQueryCatalogToolError(t, invoke(readUser, "purge_query", args("purge-user")), "AUTH_FORBIDDEN")
+		requireQueryCatalogToolError(t, invoke(writeUser, "purge_query", args("purge-machine")), "AUTH_FORBIDDEN")
+		requireQueryCatalogToolError(t, invoke(machine, "purge_query", args("purge-user")), "AUTH_FORBIDDEN")
+		request(t, http.MethodDelete, foreign+query+"/purge", writeUser, "", http.StatusUnauthorized)
+		request(t, http.MethodDelete, catalog+query+"/purge", writeUser, "", http.StatusConflict)
+		requireQueryCatalogToolError(t, invoke(machine, "purge_query", queryArgs), "CONFLICT")
+		require.JSONEq(t, "{}", mcpStructuredResult(t, invoke(writeUser, "purge_query", args("purge-user"))))
+		require.JSONEq(t, "{}", mcpStructuredResult(t, invoke(machine, "purge_query", args("purge-machine"))))
+		var remainingQueries, remainingExecutions int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM queries WHERE id IN (18981,18982)),
+    (SELECT count(*) FROM query_executions WHERE query_id IN (18981,18982))`).Scan(&remainingQueries, &remainingExecutions))
+		require.Zero(t, remainingQueries)
+		require.Zero(t, remainingExecutions)
+		exec("DELETE FROM authorization_scoped_grants WHERE role_id=18981")
+	})
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=92`)
 	request(t, http.MethodGet, catalog+query, readUser, "", http.StatusForbidden)
 	for _, token := range []string{readUser, machine} {

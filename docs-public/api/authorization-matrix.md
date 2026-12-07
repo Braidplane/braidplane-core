@@ -90,6 +90,10 @@ or updating one definition uses the selected query. Creating a definition
 requires `queries:create` on its data source. User grants need change consent
 to create or update. Archival and restoration require `queries:delete` and
 `queries:restore` on the selected definition and change consent for a user.
+Purge requires `queries:purge` on the selected archived query and change
+consent for a user. Purge permanently deletes the definition and its execution
+history and records the initiating actor in the security audit log.
+
 Running a saved HTTP, MySQL, PostgreSQL, HubSpot, Stripe, S3, FTP, managed
 GitHub, managed GitLab OAuth, selected-file Google Workspace, bounded BigQuery
 or Snowflake read, MongoDB read, or Generic Git HTTPS or SSH read requires `queries:execute`

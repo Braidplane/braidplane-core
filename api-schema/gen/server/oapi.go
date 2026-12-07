@@ -47421,6 +47421,24 @@ func (response PurgeQuery400JSONResponse) VisitPurgeQueryResponse(ctx fiber.Ctx)
 	return ctx.JSON(&response)
 }
 
+type PurgeQuery401JSONResponse ErrorResponse
+
+func (response PurgeQuery401JSONResponse) VisitPurgeQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type PurgeQuery403JSONResponse ErrorResponse
+
+func (response PurgeQuery403JSONResponse) VisitPurgeQueryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type PurgeQuery404JSONResponse ErrorResponse
 
 func (response PurgeQuery404JSONResponse) VisitPurgeQueryResponse(ctx fiber.Ctx) error {
