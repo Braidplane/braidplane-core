@@ -3484,9 +3484,29 @@ WHERE
     AND o.slug = $27
     AND p.slug = $28
     AND e.slug = $29
-    AND ((e.deleted_at IS NULL AND pe.deleted_at IS NULL) OR pr.source_type = 'completion')
-    AND pr.pipeline_slug = $30
-    AND pr.run_slug = $31
+    AND (
+        (e.deleted_at IS NULL AND pe.deleted_at IS NULL) OR pr.source_type = 'completion'
+        OR ($5 = 'canceled' AND pr.source_type = 'webhook'
+            AND pr.worker_job_id = $30::bigint
+            AND EXISTS (
+                SELECT 1 FROM pipeline_webhook_deliveries delivery
+                JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) =
+                    (delivery.pipeline_trigger_id, delivery.trigger_revision)
+                JOIN river_job job ON job.id = pr.worker_job_id
+                WHERE (delivery.id, delivery.organization_id, delivery.project_id, delivery.project_environment_id) =
+                    (pr.source_webhook_delivery_id, o.id, p.id, pe.id)
+                    AND (delivery.pipeline_slug, delivery.run_slug, delivery.attempt_number) =
+                        (pr.pipeline_slug, pr.source_root_run_slug, pr.source_attempt_number)
+                    AND job.kind = 'pipeline_webhook_delivery' AND job.queue = 'pipeline_webhook_standing'
+                    AND job.args @> jsonb_build_object('receiver_id', delivery.receiver_id,
+                        'delivery_id', delivery.delivery_id, 'run_attempt', delivery.attempt_number, 'standing', true)
+                    AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
+                    AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+                    AND COALESCE(job.args->'cleanup', 'false'::jsonb) = 'false'::jsonb
+            ))
+    )
+    AND pr.pipeline_slug = $31
+    AND pr.run_slug = $32
     AND pr.status IN ('queued', 'running')
     AND ($1::bigint IS NULL OR pr.pipeline_version_id IS NULL
         OR pr.pipeline_version_id = $1::bigint)
@@ -3566,6 +3586,7 @@ type CompletePipelineRunParams struct {
 	OrgSlug                    slug.Slug
 	ProjectSlug                slug.Slug
 	EnvironmentSlug            slug.Slug
+	CancelOwnedWebhookJobID    int64
 	PipelineSlug               string
 	RunSlug                    string
 }
@@ -3606,6 +3627,7 @@ func (q *Queries) CompletePipelineRun(ctx context.Context, arg CompletePipelineR
 		arg.OrgSlug,
 		arg.ProjectSlug,
 		arg.EnvironmentSlug,
+		arg.CancelOwnedWebhookJobID,
 		arg.PipelineSlug,
 		arg.RunSlug,
 	)
@@ -11484,6 +11506,37 @@ func (q *Queries) ExpireOrganizationMemberInvitation(ctx context.Context, arg Ex
 	return i, err
 }
 
+const expireOwnedStandingWebhookDelivery = `-- name: ExpireOwnedStandingWebhookDelivery :execrows
+UPDATE pipeline_webhook_deliveries
+SET status = 'rejected', failure_kind = 'platform', decision_reason = 'execution_envelope_expired',
+    encrypted_envelope = NULL, envelope_expires_at = NULL, next_retry_at = NULL,
+    completed_at = $1, updated_at = $1
+WHERE id = $2::bigint
+    AND organization_id = (SELECT org.id FROM organizations org WHERE org.slug = $3)
+    AND attempt_number = $4 AND status IN ('accepted', 'running')
+    AND encrypted_envelope IS NOT NULL AND envelope_expires_at <= $1
+`
+
+type ExpireOwnedStandingWebhookDeliveryParams struct {
+	Now              pgtype.Timestamptz
+	DeliveryRecordID int64
+	OrgSlug          slug.Slug
+	AttemptNumber    int32
+}
+
+func (q *Queries) ExpireOwnedStandingWebhookDelivery(ctx context.Context, arg ExpireOwnedStandingWebhookDeliveryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, expireOwnedStandingWebhookDelivery,
+		arg.Now,
+		arg.DeliveryRecordID,
+		arg.OrgSlug,
+		arg.AttemptNumber,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const expirePendingOrganizationMemberInvitations = `-- name: ExpirePendingOrganizationMemberInvitations :many
 WITH expired AS (
     UPDATE organization_member_invitations omi
@@ -11610,6 +11663,11 @@ WHERE receiver_id = $2
     AND delivery_id = $3
     AND encrypted_envelope IS NOT NULL
     AND envelope_expires_at <= $1
+    AND (status NOT IN ('accepted', 'running') OR NOT EXISTS (
+        SELECT 1 FROM pipeline_trigger_delegations origin
+        WHERE (origin.pipeline_trigger_id, origin.trigger_revision) =
+            (pipeline_webhook_deliveries.pipeline_trigger_id, pipeline_webhook_deliveries.trigger_revision)
+    ))
 `
 
 type ExpirePipelineWebhookDeliveryParams struct {
@@ -14618,6 +14676,115 @@ func (q *Queries) FindOwnedStandingScheduleRetry(ctx context.Context, arg FindOw
 		&i.DeploymentRevision,
 		&i.DeploymentResolutionDigest,
 		&i.PipelineVersionSpecHash,
+	)
+	return i, err
+}
+
+const findOwnedStandingWebhookRun = `-- name: FindOwnedStandingWebhookRun :one
+SELECT run.source_actor_type, run.source_actor_slug,
+    (pe.deleted_at IS NULL AND env.deleted_at IS NULL AND NOT env.protected
+        AND trigger.enabled AND trigger.disabled_at IS NULL
+        AND trigger.receiver_id IS NOT DISTINCT FROM delivery.receiver_id
+        AND (trigger.revision, trigger.pipeline_slug) = (delivery.trigger_revision, delivery.pipeline_slug)
+        AND NOT (job.metadata ? 'cancel_attempted_at'))::boolean AS current_authority,
+    COALESCE(CASE WHEN delivery.attempt_number > 1 THEN previous.deployment_id ELSE origin.pinned_deployment_id END, 0)::bigint AS deployment_id,
+    COALESCE(CASE WHEN delivery.attempt_number > 1 THEN previous.deployment_revision ELSE origin.pinned_deployment_revision END, 0)::bigint AS deployment_revision,
+    COALESCE(CASE WHEN delivery.attempt_number > 1 THEN previous.deployment_resolution_digest ELSE origin.pinned_resolution_digest END, '')::text AS resolution_digest,
+    COALESCE(CASE WHEN delivery.attempt_number > 1 THEN delivery.pipeline_version_spec_hash ELSE delivery.pinned_version_hash END, '')::text AS version_hash
+FROM pipeline_webhook_deliveries delivery
+JOIN pipeline_triggers trigger ON (trigger.id, trigger.project_environment_id, trigger.project_id) =
+    (delivery.pipeline_trigger_id, delivery.project_environment_id, delivery.project_id)
+JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) =
+    (trigger.id, delivery.trigger_revision)
+JOIN project_environments pe ON (pe.id, pe.project_id, pe.organization_id) =
+    (delivery.project_environment_id, delivery.project_id, delivery.organization_id)
+JOIN projects project ON (project.id, project.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations org ON org.id = pe.organization_id
+JOIN environments env ON (env.id, env.organization_id) = (pe.environment_id, org.id)
+JOIN pipeline_runs run ON (run.source_webhook_delivery_id, run.project_environment_id, run.project_id, run.pipeline_slug) =
+    (delivery.id, delivery.project_environment_id, delivery.project_id, delivery.pipeline_slug)
+JOIN river_job job ON job.id = run.worker_job_id
+LEFT JOIN pipeline_runs previous ON previous.source_webhook_delivery_id = delivery.id
+    AND previous.source_type = 'webhook' AND previous.source_attempt_number = delivery.attempt_number - 1
+    AND previous.status = 'failed'
+    AND delivery.retry_enabled AND delivery.attempt_number <= delivery.retry_max_attempts
+    AND (previous.project_id, previous.project_environment_id, previous.pipeline_slug,
+        previous.source_root_run_slug, previous.run_slug, previous.pipeline_version_spec_hash) =
+        (project.id, pe.id, run.pipeline_slug, delivery.run_slug, run.source_retry_of_run_slug, delivery.pipeline_version_spec_hash)
+    AND COALESCE(previous.timeline #> '{failure,outcome_uncertain}', 'false'::jsonb) = 'false'::jsonb
+    AND COALESCE(previous.timeline #> '{failure,automatic_retry_prohibited}', 'false'::jsonb) = 'false'::jsonb
+WHERE delivery.id = $1::bigint
+    AND delivery.receiver_id = $2 AND delivery.delivery_id = $3
+    AND delivery.attempt_number = $4 AND delivery.trigger_revision = $5
+    AND delivery.status IN ('accepted', 'running') AND delivery.delegated_replay_job_id IS NULL
+    AND delivery.pipeline_slug = $6 AND trigger.trigger_type = 'webhook'
+    AND org.slug = $7 AND project.slug = $8
+    AND env.slug = $9 AND trigger.slug = $10
+    AND run.source_type = 'webhook' AND run.source_environment_slug = env.slug
+    AND (run.status IN ('queued', 'running') OR
+        (delivery.status = 'running' AND run.status IN ('succeeded', 'failed', 'canceled')))
+    AND (run.source_root_run_slug, run.source_attempt_number) = (delivery.run_slug, delivery.attempt_number)
+    AND run.run_slug = $11 AND run.run_slug = CASE WHEN delivery.attempt_number = 1 THEN delivery.run_slug
+        ELSE delivery.run_slug || '-retry-' || delivery.attempt_number::text END
+    AND job.id = $12::bigint
+    AND job.kind = 'pipeline_webhook_delivery' AND job.queue = 'pipeline_webhook_standing' AND job.state = 'running'
+    AND job.args @> jsonb_build_object('receiver_id', delivery.receiver_id, 'delivery_id', delivery.delivery_id,
+        'run_attempt', delivery.attempt_number, 'standing', true)
+    AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
+    AND COALESCE(job.args->'finalize_only', 'false'::jsonb) = 'false'::jsonb
+    AND COALESCE(job.args->'cleanup', 'false'::jsonb) = 'false'::jsonb
+`
+
+type FindOwnedStandingWebhookRunParams struct {
+	DeliveryRecordID int64
+	ReceiverID       string
+	DeliveryID       string
+	AttemptNumber    int32
+	TriggerRevision  int64
+	PipelineSlug     string
+	OrgSlug          slug.Slug
+	ProjectSlug      slug.Slug
+	EnvironmentSlug  slug.Slug
+	TriggerSlug      slug.Slug
+	RunSlug          string
+	JobID            int64
+}
+
+type FindOwnedStandingWebhookRunRow struct {
+	SourceActorType    string
+	SourceActorSlug    pgtype.Text
+	CurrentAuthority   bool
+	DeploymentID       int64
+	DeploymentRevision int64
+	ResolutionDigest   string
+	VersionHash        string
+}
+
+// Keep exact ownership visible when the retained grant has been revoked.
+func (q *Queries) FindOwnedStandingWebhookRun(ctx context.Context, arg FindOwnedStandingWebhookRunParams) (FindOwnedStandingWebhookRunRow, error) {
+	row := q.db.QueryRow(ctx, findOwnedStandingWebhookRun,
+		arg.DeliveryRecordID,
+		arg.ReceiverID,
+		arg.DeliveryID,
+		arg.AttemptNumber,
+		arg.TriggerRevision,
+		arg.PipelineSlug,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.TriggerSlug,
+		arg.RunSlug,
+		arg.JobID,
+	)
+	var i FindOwnedStandingWebhookRunRow
+	err := row.Scan(
+		&i.SourceActorType,
+		&i.SourceActorSlug,
+		&i.CurrentAuthority,
+		&i.DeploymentID,
+		&i.DeploymentRevision,
+		&i.ResolutionDigest,
+		&i.VersionHash,
 	)
 	return i, err
 }
@@ -35636,7 +35803,7 @@ SELECT trigger.id, trigger.revision, $1, $2,
 FROM pipeline_triggers trigger
 LEFT JOIN pipeline_deployments pin ON (pin.project_id, pin.project_environment_id, pin.pipeline_slug) =
     (trigger.project_id, trigger.project_environment_id, trigger.pipeline_slug)
-    AND trigger.trigger_type = 'schedule' AND trigger.version_policy = 'pinned'
+    AND trigger.trigger_type IN ('schedule', 'webhook') AND trigger.version_policy = 'pinned'
     AND pin.current_version_id = trigger.pinned_pipeline_version_id AND pin.current_resolution_digest IS NOT NULL
 JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
 JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
@@ -35645,7 +35812,7 @@ JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organi
 WHERE o.slug = $8 AND p.slug = $9 AND e.slug = $10
     AND trigger.slug = $11 AND trigger.revision = $12
     AND trigger.enabled AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
-    AND (trigger.trigger_type <> 'schedule' OR trigger.version_policy <> 'pinned' OR pin.id IS NOT NULL)
+    AND (trigger.trigger_type NOT IN ('schedule', 'webhook') OR trigger.version_policy <> 'pinned' OR pin.id IS NOT NULL)
 `
 
 type SaveStandingTriggerDelegationParams struct {
