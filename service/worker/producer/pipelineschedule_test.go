@@ -132,6 +132,26 @@ func TestPipelineWebhookProducerRoutesRetentionCleanupToScheduleQueue(t *testing
 	require.Equal(t, args.ScheduledAt, args.InsertOpts().ScheduledAt)
 }
 
+func TestPipelineWebhookProducerRoutesStandingDelivery(t *testing.T) {
+	t.Parallel()
+
+	enqueuer := &recordingEnqueuer{}
+	producer, err := NewPipelineWebhookProducer(enqueuer)
+	require.NoError(t, err)
+	args := jobs.PipelineWebhookDeliveryArgs{Standing: true, ReceiverID: "receiver", DeliveryID: "delivery", RunAttempt: 1}
+	_, err = producer.EnqueuePipelineWebhookDelivery(t.Context(), nil, args)
+	require.NoError(t, err)
+	require.Equal(t, queue.EnqueueRequest{Args: args, Queue: jobs.StandingWebhookDeliveryQueue}, enqueuer.req)
+
+	args.Cleanup = true
+	_, err = producer.EnqueuePipelineWebhookDelivery(t.Context(), nil, args)
+	require.Error(t, err)
+	args.Cleanup, args.Delegated = false, true
+	_, err = producer.EnqueuePipelineWebhookDelivery(t.Context(), nil, args)
+	require.Error(t, err)
+	require.False(t, enqueuer.req.Args.(jobs.PipelineWebhookDeliveryArgs).Delegated)
+}
+
 type producerTestError string
 
 func (e producerTestError) Error() string {

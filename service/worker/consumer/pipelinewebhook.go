@@ -32,6 +32,11 @@ type pipelineWebhookDeliveryWorker struct {
 }
 
 func (w *pipelineWebhookDeliveryWorker) Work(ctx context.Context, job *river.Job[jobs.PipelineWebhookDeliveryArgs]) error {
+	standingQueue := job.JobRow != nil && job.Queue == jobs.StandingWebhookDeliveryQueue
+	if job.Args.Standing != standingQueue ||
+		(standingQueue && (job.ID <= 0 || job.Args.Delegated || job.Args.Cleanup)) {
+		return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
+	}
 	if job.JobRow != nil {
 		if (job.Queue == jobs.DelegatedWebhookReplayQueue || job.Queue == jobs.LegacyDelegatedWebhookReplayQueue) && !job.Args.Delegated {
 			return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)

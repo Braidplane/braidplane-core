@@ -178,9 +178,13 @@ func (s *service) cancelRefusedTriggerRun(ctx context.Context, org, project, env
 			(row.Status != pipelineRunStatusQueued && row.Status != pipelineRunStatusRunning) {
 			return nil
 		}
-		return s.completeQueuedRunFailure(ctx, jobs.PipelineRunExecutionArgs{
+		var cancelOwnedWebhookJobID int64
+		if source == model.PipelineRunSourceTypeWebhook && authorization.QueuedJobQueue(ctx) == jobs.StandingWebhookDeliveryQueue {
+			cancelOwnedWebhookJobID = workerJobID
+		}
+		return s.completeQueuedRunFailureForJob(ctx, jobs.PipelineRunExecutionArgs{
 			Delegated: true, OrganizationSlug: org, ProjectSlug: project, EnvironmentSlug: environment,
 			PipelineSlug: slug.FromString(row.PipelineSlug), RunSlug: run, Actor: model.SystemEventActor(), AcceptedAt: row.StartedAt,
-		}, row.StartedAt, xerror.Join(authorization.ErrQueuedAuthorityLost, cause))
+		}, row.StartedAt, xerror.Join(authorization.ErrQueuedAuthorityLost, cause), cancelOwnedWebhookJobID)
 	})
 }

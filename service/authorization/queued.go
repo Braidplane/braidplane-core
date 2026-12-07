@@ -87,7 +87,7 @@ func WithQueuedPublication(ctx context.Context, publication QueuedPublication) c
 // HasQueuedPublication identifies runtime work bound to an original delegated job.
 func HasQueuedPublication(ctx context.Context) bool {
 	switch ctx.Value(queuedPublicationKey{}).(type) {
-	case QueuedPublication, standingSchedulePublication:
+	case QueuedPublication, standingSchedulePublication, standingWebhookPublication:
 		return true
 	default:
 		return false
@@ -107,6 +107,9 @@ func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay, standi
 	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingSchedulePublication); ok {
 		return standing.jobID, false, true
 	}
+	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingWebhookPublication); ok {
+		return standing.jobID, false, true
+	}
 	if id := QueuedPublicationJob(ctx, "replayPipelineWebhookDelivery"); id > 0 {
 		return id, true, false
 	}
@@ -114,6 +117,19 @@ func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay, standi
 }
 
 func RunQueuedPublication(ctx context.Context, txm postgres.TransactionManager, write func(context.Context, postgres.DBTX) error) error {
+	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingWebhookPublication); ok {
+		return txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+			principal, err := CheckStandingWebhookRun(ctx, tx, standing.target, standing.jobID)
+			if err != nil {
+				return err
+			}
+			actor := principal.EventActor()
+			if ptr.Value(actor.Slug) == "" || actor.Type != standing.actor.Type || ptr.Value(actor.Slug) != ptr.Value(standing.actor.Slug) {
+				return ErrQueuedDelegationDenied
+			}
+			return write(ctx, tx)
+		})
+	}
 	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingSchedulePublication); ok {
 		return txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 			var principal DelegatedPrincipal

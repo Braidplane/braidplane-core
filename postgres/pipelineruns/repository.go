@@ -395,6 +395,7 @@ func (r *repository) CompleteRun(
 
 	queries := dbgen.New(tx)
 	row, err := queries.CompletePipelineRun(ctx, dbgen.CompletePipelineRunParams{
+		CancelOwnedWebhookJobID:    params.CancelOwnedWebhookJobID,
 		PipelineVersionID:          optionalVersionID(params.PipelineVersionID),
 		DeploymentID:               postgres.ToNullableInt64(params.DeploymentID),
 		DeploymentRevision:         postgres.ToNullableInt64(params.DeploymentRevision),

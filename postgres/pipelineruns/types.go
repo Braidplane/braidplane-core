@@ -70,6 +70,7 @@ type CreateRunParams struct {
 
 // CompleteRunParams contains terminal execution fields for an accepted run.
 type CompleteRunParams struct {
+	CancelOwnedWebhookJobID          int64
 	PipelineVersionID                int64
 	DeploymentID, DeploymentRevision *int64
 	DeploymentResolutionDigest       *string

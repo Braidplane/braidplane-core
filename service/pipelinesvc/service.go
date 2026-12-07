@@ -3235,7 +3235,7 @@ func normalizeRuntimeInput(value map[string]any) map[string]any {
 
 // validateRunSourceSummary enforces that callers provide the immutable run source fields
 // needed for launch triage and normalizes safe parameter names before persistence.
-func validateRunSourceSummary(source pipelinerun.RunSourceSummary, standingSchedule bool) (pipelinerun.RunSourceSummary, error) {
+func validateRunSourceSummary(source pipelinerun.RunSourceSummary, standing bool) (pipelinerun.RunSourceSummary, error) {
 	source.Summary = strings.TrimSpace(source.Summary)
 	source.ParameterKeys = normalizeSourceParameterKeys(source.ParameterKeys)
 	if source.AttemptNumber <= 0 {
@@ -3249,10 +3249,10 @@ func validateRunSourceSummary(source pipelinerun.RunSourceSummary, standingSched
 	if err := validateRunAttemptSource(source); err != nil {
 		return pipelinerun.RunSourceSummary{}, err
 	}
-	if err := validateScheduledRunSource(source, standingSchedule); err != nil {
+	if err := validateScheduledRunSource(source, standing); err != nil {
 		return pipelinerun.RunSourceSummary{}, err
 	}
-	if err := validateWebhookRunSource(source); err != nil {
+	if err := validateWebhookRunSource(source, standing); err != nil {
 		return pipelinerun.RunSourceSummary{}, err
 	}
 
@@ -3335,7 +3335,7 @@ func validateScheduledRunSource(source pipelinerun.RunSourceSummary, standing bo
 	return nil
 }
 
-func validateWebhookRunSource(source pipelinerun.RunSourceSummary) error {
+func validateWebhookRunSource(source pipelinerun.RunSourceSummary, standing bool) error {
 	if source.Type != model.PipelineRunSourceTypeWebhook {
 		if source.Webhook != nil {
 			return xerror.InvalidInput(xerror.PipelineRun).
@@ -3343,9 +3343,12 @@ func validateWebhookRunSource(source pipelinerun.RunSourceSummary) error {
 		}
 		return nil
 	}
-	if source.Entrypoint != model.PipelineRunSourceEntrypointWebhook ||
-		source.ActorType != model.EventActorTypeExternal ||
-		source.ActorSlug != nil ||
+	validActor := source.ActorType == model.EventActorTypeExternal && source.ActorSlug == nil
+	if standing {
+		_, err := slug.New(ptr.Value(source.ActorSlug).String())
+		validActor = err == nil && (source.ActorType == model.EventActorTypeUser || source.ActorType == model.EventActorTypeAPIKey)
+	}
+	if source.Entrypoint != model.PipelineRunSourceEntrypointWebhook || !validActor ||
 		source.Webhook == nil ||
 		source.Webhook.DeliveryRecordID <= 0 ||
 		source.Webhook.TriggerSlug == "" ||
@@ -3486,6 +3489,16 @@ func (s *service) completeQueuedRunFailure(
 	args jobs.PipelineRunExecutionArgs,
 	startedAt time.Time,
 	runErr error,
+) error {
+	return s.completeQueuedRunFailureForJob(ctx, args, startedAt, runErr, 0)
+}
+
+func (s *service) completeQueuedRunFailureForJob(
+	ctx context.Context,
+	args jobs.PipelineRunExecutionArgs,
+	startedAt time.Time,
+	runErr error,
+	cancelOwnedWebhookJobID int64,
 ) (completionErr error) {
 	endedAt := s.executionClock.Now().UTC()
 	errorSummary := ErrPipelineExecutionFailed.Message()
@@ -3608,8 +3621,9 @@ func (s *service) completeQueuedRunFailure(
 	var run *PipelineRunDetail
 	err = authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		row, err := s.runRepo.CompleteRun(ctx, tx, args.OrganizationSlug, args.ProjectSlug, args.EnvironmentSlug, args.RunSlug.String(), &pipelineruns.CompleteRunParams{
-			PipelineSlug:    args.PipelineSlug.String(),
-			ReplayOfRunSlug: replayOfRunSlug, ReplayFromStep: replayFromStep,
+			CancelOwnedWebhookJobID: cancelOwnedWebhookJobID,
+			PipelineSlug:            args.PipelineSlug.String(),
+			ReplayOfRunSlug:         replayOfRunSlug, ReplayFromStep: replayFromStep,
 			Status:                 status,
 			DurationMs:             durationMilliseconds(startedAt, endedAt),
 			StepCount:              stepCount,
@@ -3623,7 +3637,7 @@ func (s *service) completeQueuedRunFailure(
 			Incremental:            summary,
 			IncrementalDiagnostics: incrementalDiagnosticsJSON,
 		})
-		if xerror.Is(err, pipelineruns.ErrRunNotFound) && prevalidation == nil {
+		if xerror.Is(err, pipelineruns.ErrRunNotFound) && prevalidation == nil && cancelOwnedWebhookJobID == 0 {
 			return nil
 		}
 		if err != nil {
@@ -3869,7 +3883,10 @@ func (s *service) preparePipelineExecution(
 	source.EnvironmentSlug = environmentSlug
 	source.ParameterKeys = append(source.ParameterKeys, pipelineruntimevars.InputParameterKeys(runtimeInput)...)
 	var err error
-	_, _, _, standing := authorization.StandingSchedulePublication(ctx)
+	_, _, _, standingSchedule := authorization.StandingSchedulePublication(ctx)
+	_, _, standingWebhook := authorization.StandingWebhookPublication(ctx)
+	standing := source.Type == model.PipelineRunSourceTypeSchedule && standingSchedule ||
+		source.Type == model.PipelineRunSourceTypeWebhook && standingWebhook
 	source, err = validateRunSourceSummary(source, standing)
 	if err != nil {
 		return nil, nil, pipelinerun.RunSourceSummary{}, nil, err
@@ -3925,6 +3942,7 @@ func (s *service) executeResolvedVersion(
 	}()
 	var pinned authorization.StandingScheduleDeployment
 	target, standingRun, standingActor, standing := authorization.StandingSchedulePublication(ctx)
+	webhookTarget, webhookActor, standingWebhook := authorization.StandingWebhookPublication(ctx)
 	if standing {
 		if target.Org != orgSlug || target.Project != projectSlug || target.Environment != environmentSlug ||
 			version == nil || target.Pipeline != version.PipelineSlug || runSlug == nil || *runSlug != standingRun ||
@@ -3948,6 +3966,33 @@ func (s *service) executeResolvedVersion(
 			resolutionDigest = &pinned.ResolutionDigest
 		} else if deployment == nil || resolutionDigest == nil || version.ID != deployment.CurrentVersionID {
 			return nil, deploymentplan.ErrInvalid.Detail("Standing schedule requires an exact deployed resolution")
+		}
+	}
+	if standingWebhook {
+		if webhookTarget.Org != orgSlug || webhookTarget.Project != projectSlug || webhookTarget.Environment != environmentSlug ||
+			version == nil || webhookTarget.Pipeline != version.PipelineSlug || runSlug == nil || *runSlug != webhookTarget.Run ||
+			source.Type != model.PipelineRunSourceTypeWebhook || source.Webhook == nil ||
+			source.Webhook.TriggerSlug != webhookTarget.Trigger || source.Webhook.TriggerRevision != webhookTarget.Revision ||
+			source.Webhook.DeliveryRecordID != webhookTarget.DeliveryRecordID || source.Webhook.DeliveryID != webhookTarget.DeliveryID ||
+			source.AttemptNumber != webhookTarget.Attempt || source.ActorType != webhookActor.Type ||
+			ptr.Value(source.ActorSlug) != ptr.Value(webhookActor.Slug) ||
+			actor.Type != webhookActor.Type || ptr.Value(actor.Slug) != ptr.Value(webhookActor.Slug) {
+			return nil, authorization.ErrQueuedDelegationDenied
+		}
+		var err error
+		pinned, err = postgres.InTx(postgres.WithConsistentSnapshot(ctx), s.txm, func(ctx context.Context, db postgres.DBTX) (authorization.StandingScheduleDeployment, error) {
+			return authorization.FindStandingWebhookDeployment(ctx, db, version.SpecHash)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if pinned.ID != 0 {
+			if deployment == nil || deployment.ID != pinned.ID {
+				return nil, authorization.ErrQueuedAuthorityLost
+			}
+			resolutionDigest = &pinned.ResolutionDigest
+		} else if deployment == nil || resolutionDigest == nil || version.ID != deployment.CurrentVersionID {
+			return nil, deploymentplan.ErrInvalid.Detail("Standing webhook requires an exact deployed resolution")
 		}
 	}
 	ctx = executiondelivery.WithInitiatingUser(ctx, actor.UserSlugValue())
