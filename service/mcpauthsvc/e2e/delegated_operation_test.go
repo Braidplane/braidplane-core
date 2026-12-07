@@ -404,28 +404,6 @@ WHERE credential_hash = ANY($1)`, []string{
 		}
 		return string(data)
 	}
-	for _, subject := range []struct{ label, token string }{{"user", userToken}, {"machine", machineToken}} {
-		t.Run(subject.label+" scoped permissions", func(t *testing.T) {
-			require.Contains(t, request(t, http.MethodGet, first, subject.token, "", http.StatusOK), `"slug":"first"`)
-			require.Contains(t, request(t, http.MethodGet, first+projectPath, subject.token, "", http.StatusOK), "Visible first")
-			request(t, http.MethodGet, first+"/projects/hidden", subject.token, "", http.StatusForbidden)
-			request(t, http.MethodGet, first+"/projects", subject.token, "", http.StatusForbidden)
-			request(t, http.MethodGet, second+projectPath, subject.token, "", http.StatusUnauthorized)
-			request(t, http.MethodDelete, first+projectPath, subject.token, "", http.StatusForbidden)
-			request(t, http.MethodPost, first+"/api-keys", subject.token, `{}`, http.StatusForbidden)
-			request(t, http.MethodGet, "/organizations", subject.token, "", http.StatusForbidden)
-			request(t, http.MethodGet, first+"/projects/policy-unavailable", subject.token, "", http.StatusInternalServerError)
-			for _, inventory := range []string{
-				"/users", "/organizations", "/organizations/first/projects", "/organizations/first/data-sources",
-				"/organizations/first/pipelines", "/organizations/first/deployments",
-			} {
-				request(t, http.MethodGet, "/admin/inventory"+inventory+"?slug=first", subject.token, "", http.StatusForbidden)
-			}
-		})
-	}
-	t.Run("MCP resource uses the same scoped authorization as REST", func(t *testing.T) {
-		checkMCPResource(t, server, tokens, userToken, machineToken, accountToken, nativeKey, machineTokens.RefreshToken, request)
-	})
 	t.Run("project deletion uses exact authority and leaves remote cleanup to native REST", func(t *testing.T) {
 		_, err := db.Exec(t.Context(), `
 INSERT INTO projects (id,organization_id,name,slug)
@@ -465,6 +443,33 @@ DELETE FROM projects WHERE id IN (6021,6022,6023); DELETE FROM roles WHERE id=60
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT array_agg(id ORDER BY id) FROM projects WHERE id IN (6021,6022,6023)`).Scan(&remaining))
 		require.Equal(t, []int32{6023}, remaining)
 		require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker")}, audit.actors[auditStart:])
+	})
+	for _, subject := range []struct{ label, token string }{{"user", userToken}, {"machine", machineToken}} {
+		t.Run(subject.label+" scoped permissions", func(t *testing.T) {
+			require.Contains(t, request(t, http.MethodGet, first, subject.token, "", http.StatusOK), `"slug":"first"`)
+			require.Contains(t, request(t, http.MethodGet, first+projectPath, subject.token, "", http.StatusOK), "Visible first")
+			request(t, http.MethodGet, first+"/projects/hidden", subject.token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+"/projects", subject.token, "", http.StatusForbidden)
+			request(t, http.MethodGet, second+projectPath, subject.token, "", http.StatusUnauthorized)
+			request(t, http.MethodDelete, first+projectPath, subject.token, "", http.StatusForbidden)
+			request(t, http.MethodPost, first+"/api-keys", subject.token, `{}`, http.StatusForbidden)
+			request(t, http.MethodGet, "/organizations", subject.token, "", http.StatusForbidden)
+			request(t, http.MethodGet, first+"/projects/policy-unavailable", subject.token, "", http.StatusInternalServerError)
+			for _, inventory := range []string{
+				"/users", "/organizations", "/organizations/first/projects", "/organizations/first/data-sources",
+				"/organizations/first/pipelines", "/organizations/first/deployments",
+			} {
+				request(t, http.MethodGet, "/admin/inventory"+inventory+"?slug=first", subject.token, "", http.StatusForbidden)
+			}
+		})
+	}
+	t.Run("MCP resource uses the same scoped authorization as REST", func(t *testing.T) {
+		checkMCPResource(t, server, tokens, userToken, machineToken, accountToken, nativeKey, machineTokens.RefreshToken, request)
+	})
+	t.Run("environment secret review keeps plaintext in first-party form", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkEnvironmentSecretReview(t, db, server, tokens, writer, machineToken, readOnly, request)
 	})
 	t.Run("MCP environment catalog and project runtime selection", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken

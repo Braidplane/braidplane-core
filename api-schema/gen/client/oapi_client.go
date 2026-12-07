@@ -10513,6 +10513,15 @@ type EnvironmentSecretListResponse struct {
 	PrevCursor *string `json:"prev_cursor,omitempty"`
 }
 
+// EnvironmentSecretReview defines model for EnvironmentSecretReview.
+type EnvironmentSecretReview struct {
+	// Protected Whether the form requires confirmation with the exact environment slug.
+	Protected bool `json:"protected"`
+
+	// ReviewUrl Signed-in Core form for the selected environment secret key.
+	ReviewUrl string `json:"review_url"`
+}
+
 // Error Structured error information with i18n support
 type Error struct {
 	// Code Machine-readable error code for i18n translation
@@ -31571,6 +31580,13 @@ type ClientInterface interface {
 	// Corresponds with PUT /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key} (the `UpsertEnvironmentSecret` operationId).
 	UpsertEnvironmentSecret(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam, body UpsertEnvironmentSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PrepareEnvironmentSecret Prepare first-party environment secret review
+	//
+	// Returns a signed-in Core form for one environment secret key. The caller needs permission to write that key. Enter the secret value only in the Core browser form.
+	//
+	// Corresponds with GET /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}/review (the `PrepareEnvironmentSecret` operationId).
+	PrepareEnvironmentSecret(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListEvents List organization events
 	//
 	// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
@@ -35744,6 +35760,23 @@ func (c *Client) UpsertEnvironmentSecretWithBody(ctx context.Context, slug SlugP
 // Corresponds with PUT /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key} (the `UpsertEnvironmentSecret` operationId).
 func (c *Client) UpsertEnvironmentSecret(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam, body UpsertEnvironmentSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpsertEnvironmentSecretRequest(c.Server, slug, environmentSlug, environmentSecretKey, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrepareEnvironmentSecret Prepare first-party environment secret review
+//
+// Returns a signed-in Core form for one environment secret key. The caller needs permission to write that key. Enter the secret value only in the Core browser form.
+//
+// Corresponds with GET /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}/review (the `PrepareEnvironmentSecret` operationId).
+func (c *Client) PrepareEnvironmentSecret(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareEnvironmentSecretRequest(c.Server, slug, environmentSlug, environmentSecretKey)
 	if err != nil {
 		return nil, err
 	}
@@ -45824,6 +45857,54 @@ func NewUpsertEnvironmentSecretRequestWithBody(server string, slug SlugParam, en
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPrepareEnvironmentSecretRequest constructs an http.Request for the PrepareEnvironmentSecret method
+func NewPrepareEnvironmentSecretRequest(server string, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "environment_slug", environmentSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "environment_secret_key", environmentSecretKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/environments/%s/secrets/%s/review", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -57279,6 +57360,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key} (the `UpsertEnvironmentSecret` operationId).
 	UpsertEnvironmentSecretWithResponse(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam, body UpsertEnvironmentSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*UpsertEnvironmentSecretResponse, error)
 
+	// PrepareEnvironmentSecretWithResponse Prepare first-party environment secret review
+	//
+	// Returns a signed-in Core form for one environment secret key. The caller needs permission to write that key. Enter the secret value only in the Core browser form.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}/review (the `PrepareEnvironmentSecret` operationId).
+	PrepareEnvironmentSecretWithResponse(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam, reqEditors ...RequestEditorFn) (*PrepareEnvironmentSecretResponse, error)
+
 	// ListEventsWithResponse List organization events
 	//
 	// List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
@@ -65115,6 +65205,82 @@ func (r UpsertEnvironmentSecretResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r UpsertEnvironmentSecretResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PrepareEnvironmentSecretResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EnvironmentSecretReview
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrepareEnvironmentSecretResponse) GetJSON200() *EnvironmentSecretReview {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PrepareEnvironmentSecretResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r PrepareEnvironmentSecretResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PrepareEnvironmentSecretResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PrepareEnvironmentSecretResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PrepareEnvironmentSecretResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PrepareEnvironmentSecretResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrepareEnvironmentSecretResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrepareEnvironmentSecretResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrepareEnvironmentSecretResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -77295,6 +77461,21 @@ func (c *ClientWithResponses) UpsertEnvironmentSecretWithResponse(ctx context.Co
 	return ParseUpsertEnvironmentSecretResponse(rsp)
 }
 
+// PrepareEnvironmentSecretWithResponse Prepare first-party environment secret review
+//
+// Returns a signed-in Core form for one environment secret key. The caller needs permission to write that key. Enter the secret value only in the Core browser form.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}/review (the `PrepareEnvironmentSecret` operationId).
+func (c *ClientWithResponses) PrepareEnvironmentSecretWithResponse(ctx context.Context, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam, reqEditors ...RequestEditorFn) (*PrepareEnvironmentSecretResponse, error) {
+	rsp, err := c.PrepareEnvironmentSecret(ctx, slug, environmentSlug, environmentSecretKey, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareEnvironmentSecretResponse(rsp)
+}
+
 // ListEventsWithResponse List organization events
 //
 // List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
@@ -84950,6 +85131,67 @@ func ParseUpsertEnvironmentSecretResponse(rsp *http.Response) (*UpsertEnvironmen
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePrepareEnvironmentSecretResponse parses an HTTP response from a PrepareEnvironmentSecretWithResponse call
+func ParsePrepareEnvironmentSecretResponse(rsp *http.Response) (*PrepareEnvironmentSecretResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrepareEnvironmentSecretResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EnvironmentSecretReview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

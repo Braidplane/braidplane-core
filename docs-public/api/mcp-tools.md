@@ -1876,6 +1876,21 @@ REST responses
 - `200` Runtime variable details
 - `404` Organization, environment, or runtime variable not found
 
+## `prepare_environment_secret`
+
+Returns a signed-in Core form for one environment secret key. The caller needs permission to write that key. Enter the secret value only in the Core browser form.
+
+OpenAPI operation `prepareEnvironmentSecret` uses `GET /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}/review`.
+
+REST responses
+
+- `200` First-party secret form and protected environment status
+- `400` Invalid organization, environment, or key
+- `401` Authentication required
+- `403` Write permission on the selected key is required
+- `404` The selected environment or key scope is unavailable
+- `503` The first-party secret form is unavailable on this installation
+
 ## `get_environment_secret_metadata`
 
 Returns safe metadata for one write-only environment secret. Plaintext secret values are never returned.
