@@ -44828,6 +44828,33 @@ func (response CreateOrganization201JSONResponse) VisitCreateOrganizationRespons
 	return ctx.JSON(&response)
 }
 
+type CreateOrganization400JSONResponse ErrorResponse
+
+func (response CreateOrganization400JSONResponse) VisitCreateOrganizationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type CreateOrganization401JSONResponse ErrorResponse
+
+func (response CreateOrganization401JSONResponse) VisitCreateOrganizationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type CreateOrganization403JSONResponse ErrorResponse
+
+func (response CreateOrganization403JSONResponse) VisitCreateOrganizationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type CreateOrganization409JSONResponse ErrorResponse
 
 func (response CreateOrganization409JSONResponse) VisitCreateOrganizationResponse(ctx fiber.Ctx) error {

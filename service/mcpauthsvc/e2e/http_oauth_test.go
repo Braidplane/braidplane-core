@@ -225,6 +225,7 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 		require.Contains(t, prompt.body, "View your profile")
 		require.Contains(t, prompt.body, "Decline pending invitations addressed to your verified email")
 		require.Contains(t, prompt.body, "Edit your profile details")
+		require.Contains(t, prompt.body, "Create organizations and become their administrator")
 		require.Contains(t, prompt.body, "Changes apply to your account.")
 		require.NotContains(t, prompt.body, "Rename projects")
 		form := url.Values{"decision": {"approve"}, "access": {"read_only"}}
@@ -250,6 +251,7 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 		require.False(t, authorization.DelegatedOperationInScope(ctx, "getProject"))
 		require.False(t, authorization.DelegatedOperationInScope(ctx, "declineMyMemberInvitation"))
 		require.False(t, authorization.DelegatedOperationInScope(ctx, "patchUsersProfile"))
+		require.False(t, authorization.DelegatedOperationInScope(ctx, "createOrganization"))
 
 		writablePrompt := browser(t, http.MethodGet, promptPath+"&account_only=1", cookie, nil, http.StatusOK)
 		for _, name := range []string{httpsecurity.CSRFFormField, "consent_id"} {
@@ -267,6 +269,7 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 		require.NoError(t, err)
 		require.Equal(t, authorization.SourceDelegatedAccount, principal.Source())
 		require.True(t, authorization.DelegatedOperationInScope(ctx, "declineMyMemberInvitation"))
+		require.True(t, authorization.DelegatedOperationInScope(ctx, "createOrganization"))
 		require.False(t, authorization.DelegatedOperationInScope(ctx, "acceptMyMemberInvitation"))
 		require.False(t, authorization.DelegatedOperationInScope(ctx, "declineMemberInvitation"))
 		require.True(t, authorization.DelegatedOperationInScope(ctx, "patchUsersProfile"))

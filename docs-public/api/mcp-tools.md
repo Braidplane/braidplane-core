@@ -3158,6 +3158,42 @@ REST responses
 - `200` List of enabled project environments
 - `404` Organization or project not found
 
+## `create_organization`
+
+Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
+
+OpenAPI operation `createOrganization` uses `POST /organizations`.
+
+REST responses
+
+- `201` Organization created
+- `400` Invalid organization details
+- `401` Authentication required
+- `403` Permission denied
+- `409` Organization slug conflict
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "name": "Acme Corp",
+    "slug": "acme-corp"
+  }
+}
+```
+
+**MCP structured result**
+
+```json
+{
+  "created_at": "2025-10-04T10:30:00Z",
+  "name": "Acme Corp",
+  "slug": "acme-corp",
+  "updated_at": "2025-10-04T10:30:00Z"
+}
+```
+
 ## `list_my_organizations`
 
 Lists the authenticated user's current organization memberships. An account-only MCP grant can list the consenting user's memberships.

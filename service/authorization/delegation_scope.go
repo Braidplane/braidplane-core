@@ -19,14 +19,16 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 			if source == SourceDelegatedAccount {
 				profileRead := op.class == "self" && strings.HasPrefix(op.route, "GET ") &&
 					slices.Equal(op.selectors["profile:read"], []string{"none"})
-				organizationList := id == "listOrganizations" && op.class == "pre-tenant" &&
-					op.route == "GET /organizations" && slices.Equal(op.selectors["organizations:read"], []string{"none"})
+				accountOrganizations := op.class == "pre-tenant" && (id == "listOrganizations" &&
+					op.route == "GET /organizations" && slices.Equal(op.selectors["organizations:read"], []string{"none"}) ||
+					id == "createOrganization" && op.route == "POST /organizations" &&
+						slices.Equal(op.selectors["organizations:create"], []string{"none"}))
 				invitationDecline := id == "declineMyMemberInvitation" && op.class == "self" &&
 					op.route == "POST /member-invitations/:slug/:invitation_slug/decline" && slices.Equal(op.selectors["profile:update"], []string{"none"})
 				profileUpdate := id == "patchUsersProfile" && op.class == "self" && op.route == "PATCH /users/profile" &&
 					len(op.selectors) == 2 && slices.Equal(op.selectors["profile:update"], []string{"none"}) &&
 					slices.Equal(op.selectors["profile:update@mfa"], []string{"none"})
-				if !profileUpdate && (len(op.selectors) != 1 || (!profileRead && !organizationList && !invitationDecline)) {
+				if !profileUpdate && (len(op.selectors) != 1 || (!profileRead && !accountOrganizations && !invitationDecline)) {
 					continue
 				}
 			} else if !op.hasDelegatedTarget() {
@@ -160,6 +162,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Decline pending invitations addressed to your verified email"
 		case "listOrganizations":
 			operation = "List the organizations you belong to"
+		case "createOrganization":
+			operation = "Create organizations and become their administrator"
 		case "getOrganization":
 			operation = "View the organization"
 		case "deleteOrganization":

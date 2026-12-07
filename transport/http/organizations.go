@@ -85,31 +85,36 @@ func (s *server) CreateOrganization(c fiber.Ctx) error {
 		return apierror.InvalidRequestBody()
 	}
 
-	userSlug := reqctx.GetUserSlug(c, s.sessionStore)
-
-	var orgSlug slug.Slug
-	if req.Slug != nil {
-		var err error
-		orgSlug, err = slug.New(*req.Slug)
-		if err != nil {
-			return apierror.ValidationFailed(fmt.Sprintf("Invalid organization slug: %v", err))
-		}
+	input, err := newOrganizationFromRequest(req)
+	if err != nil {
+		return err
 	}
-
-	org, err := s.orgService.CreateOrganization(
-		c.Context(),
-		userSlug,
-		s.eventActor(c),
-		model.NewOrganization{
-			Name: req.Name,
-			Slug: orgSlug,
-		},
-	)
+	userSlug := reqctx.GetUserSlug(c, s.sessionStore)
+	org, err := s.createOrganization(c.Context(), userSlug, s.eventActor(c), input)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.Status(fiber.StatusCreated).JSON(org)
+}
 
-	return c.Status(fiber.StatusCreated).JSON(orgToHTTP(org))
+func newOrganizationFromRequest(req api.NewOrganization) (model.NewOrganization, error) {
+	input := model.NewOrganization{Name: req.Name}
+	if req.Slug != nil {
+		var err error
+		input.Slug, err = slug.New(*req.Slug)
+		if err != nil {
+			return model.NewOrganization{}, apierror.ValidationFailed(fmt.Sprintf("Invalid organization slug: %v", err))
+		}
+	}
+	return input, nil
+}
+
+func (s *server) createOrganization(ctx context.Context, user slug.Slug, actor model.EventActor, input model.NewOrganization) (api.Organization, error) {
+	org, err := s.orgService.CreateOrganization(ctx, user, actor, input)
+	if err != nil {
+		return api.Organization{}, err
+	}
+	return orgToHTTP(org), nil
 }
 
 func (s *server) GetOrganization(c fiber.Ctx, slugParam api.SlugParam) error {

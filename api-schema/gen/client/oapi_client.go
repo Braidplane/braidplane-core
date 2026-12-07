@@ -30735,7 +30735,7 @@ type ClientInterface interface {
 
 	// CreateOrganizationWithBody Create an organization
 	//
-	// Creates a new organization. The authenticated user is added as an admin member.
+	// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -30744,7 +30744,7 @@ type ClientInterface interface {
 
 	// CreateOrganization Create an organization
 	//
-	// Creates a new organization. The authenticated user is added as an admin member.
+	// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -33865,7 +33865,7 @@ func (c *Client) ListOrganizations(ctx context.Context, params *ListOrganization
 
 // CreateOrganizationWithBody Create an organization
 //
-// Creates a new organization. The authenticated user is added as an admin member.
+// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 //
 // Takes any type of body and a specified content type.
 //
@@ -33884,7 +33884,7 @@ func (c *Client) CreateOrganizationWithBody(ctx context.Context, contentType str
 
 // CreateOrganization Create an organization
 //
-// Creates a new organization. The authenticated user is added as an admin member.
+// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -56417,7 +56417,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateOrganizationWithBodyWithResponse Create an organization
 	//
-	// Creates a new organization. The authenticated user is added as an admin member.
+	// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -56426,7 +56426,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateOrganizationWithResponse Create an organization
 	//
-	// Creates a new organization. The authenticated user is added as an admin member.
+	// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -60302,6 +60302,12 @@ type CreateOrganizationResponse struct {
 	HTTPResponse *http.Response
 	// JSON201 the response for an HTTP 201 `application/json` response
 	JSON201 *Organization
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
 }
@@ -60309,6 +60315,21 @@ type CreateOrganizationResponse struct {
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
 func (r CreateOrganizationResponse) GetJSON201() *Organization {
 	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateOrganizationResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateOrganizationResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateOrganizationResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
@@ -75977,7 +75998,7 @@ func (c *ClientWithResponses) ListOrganizationsWithResponse(ctx context.Context,
 
 // CreateOrganizationWithBodyWithResponse Create an organization
 //
-// Creates a new organization. The authenticated user is added as an admin member.
+// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -75992,7 +76013,7 @@ func (c *ClientWithResponses) CreateOrganizationWithBodyWithResponse(ctx context
 
 // CreateOrganizationWithResponse Create an organization
 //
-// Creates a new organization. The authenticated user is added as an admin member.
+// Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -81524,6 +81545,27 @@ func ParseCreateOrganizationResponse(rsp *http.Response) (*CreateOrganizationRes
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest ErrorResponse

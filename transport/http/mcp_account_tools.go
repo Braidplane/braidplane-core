@@ -105,6 +105,29 @@ func (s *server) prepareMCPDeclineMyMemberInvitation(raw json.RawMessage) (MCPIn
 	}, nil
 }
 
+func (s *server) prepareMCPCreateOrganization(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Body api.NewOrganization `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	input, err := newOrganizationFromRequest(args.Body)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Create, Resource: model.ResourceOrganizations,
+		Execute: func(ctx context.Context, _ slug.Slug) (any, error) {
+			user, err := mcpAccountOwner(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return s.createOrganization(ctx, user, reqctx.AuditActor(ctx), input)
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPListMyOrganizations(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
 		Query struct {
