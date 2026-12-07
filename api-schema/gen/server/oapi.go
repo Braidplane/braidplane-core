@@ -47564,6 +47564,24 @@ func (response RestoreDataSource204Response) VisitRestoreDataSourceResponse(ctx 
 	return nil
 }
 
+type RestoreDataSource401JSONResponse ErrorResponse
+
+func (response RestoreDataSource401JSONResponse) VisitRestoreDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type RestoreDataSource403JSONResponse ErrorResponse
+
+func (response RestoreDataSource403JSONResponse) VisitRestoreDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type RestoreDataSource404JSONResponse ErrorResponse
 
 func (response RestoreDataSource404JSONResponse) VisitRestoreDataSourceResponse(ctx fiber.Ctx) error {
