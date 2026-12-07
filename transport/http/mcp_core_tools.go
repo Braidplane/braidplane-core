@@ -314,6 +314,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
 	},
 	{"get_pipeline_run_completion", "getPipelineRunCompletion", "200", "reads completion and retry outcomes for a retained run within the MCP response limit", "exact attempt and stored trigger scopes", nil},
+	{"prepare_pipeline_run_recovery", "preparePipelineRunRecovery", "200", "opens first-party review for a selected terminal run that may be recoverable", "exact run execute scope with independent browser confirmation", nil},
 	{"get_pipeline_run_connected", "getPipelineRunConnected", "200", "reads the authorized connected run graph within the MCP response limit; a truncated result may contain only the selected run", "graph excludes unauthorized retained relationships", nil},
 	{"list_pipeline_run_trigger_retry_attempts", "listPipelineRunTriggerRetryAttempts", "200", "lists durable trigger retry attempts for one run", "stored trigger revision and related run scope", nil},
 	{"list_pipelines", "listPipelines", "200", "lists persisted pipelines in the selected project", "project catalog scope and page parity", nil},
@@ -703,6 +704,11 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"deleteRuntimeVariableDefinition":  {s.prepareMCPDeleteRuntimeVariableDefinition, environmentsWritable},
 
 		"prepareStoredDataSourceConnectionTest": {s.prepareMCPStoredDataSourceConnectionTest, func() bool { _, ok := s.dataSourceSetupAuthority(); return ok }},
+
+		"preparePipelineRunRecovery": {s.prepareMCPPipelineRunRecovery, func() bool {
+			_, ok := s.pipelineRunRecoveryReviewOrigin()
+			return ok
+		}},
 
 		"preparePipelineWebhookSecretRotation": {s.prepareMCPWebhookSecretRotation, func() bool {
 			_, ok := s.webhookSecretRotationAuthority()

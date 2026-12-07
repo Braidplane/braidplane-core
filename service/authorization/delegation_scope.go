@@ -410,6 +410,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View past and upcoming schedule status for a trigger"
 		case "getPipelineRun":
 			operation = "View retained run diagnostics and authorized artifact evidence"
+		case "preparePipelineRunRecovery":
+			operation = "Open browser review for recovery of an authorized pipeline run"
 		case "getPipelineRunProgress":
 			operation = "View progress and step status for one retained run"
 		case "getPipelineRunCompletion":

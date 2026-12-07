@@ -436,6 +436,61 @@ VALUES (10,19,NULL,72,'resource','pipelines',71),(10,NULL,15,72,'resource','pipe
 	}) {
 		return
 	}
+	if !t.Run("sink recovery prepares review without starting a run", func(t *testing.T) {
+		admission.afterWriteCheck = func(context.Context) error { return admissionsvc.ErrAdmissionDenied }
+		t.Cleanup(func() { admission.afterWriteCheck = nil })
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		const tool = "prepare_pipeline_run_recovery"
+		const failedRun = runList + "/recovery-review-fixture"
+		const recovery = failedRun + "/recovery-review"
+		const browser = "https://api.example.test/orgs/first/projects/visible/runs/recovery-review-fixture?environment_slug=catalog-qa&section=attempts"
+		args := withPath(environmentArgs, "run_slug", "recovery-review-fixture")
+		exec(t, `
+INSERT INTO roles (id,organization_id,name,slug) VALUES (8306,10,'Recovery operator','recovery-review-operator');
+INSERT INTO permissions (resource,action) VALUES ('pipelines','execute') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 8306,id FROM permissions WHERE (resource,action)=('pipelines','execute');
+INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
+    pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_slug,timeline)
+VALUES (11,71,71,repeat('a',64),'v1','catalog','recovery-review-fixture','catalog-qa','failed',50,'delivery',
+    '{"failure":{"step":"delivery","at":"2026-01-01T00:00:00Z","side":"sink","error":"synthetic-private-sink-detail"}}');
+`)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=8306;
+DELETE FROM roles WHERE id=8306;
+DELETE FROM pipeline_runs WHERE project_environment_id=71 AND run_slug='recovery-review-fixture';`)
+			require.NoError(t, err)
+		})
+		denied(t, writer, tool, args)
+		request(t, http.MethodGet, recovery, writer, "", http.StatusForbidden)
+		exec(t, `INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,actor.member,actor.key,8306,'resource','runs',r.id FROM pipeline_runs r
+CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member,key)
+WHERE r.project_environment_id=71 AND r.run_slug IN ('recovery-review-fixture','retained');`)
+		setCount := func() int {
+			var count int
+			require.NoError(t, db.QueryRow(t.Context(), "SELECT count(*) FROM pipeline_runs WHERE project_environment_id=71").Scan(&count))
+			return count
+		}
+		before := setCount()
+		denied(t, user, tool, args)
+		denied(t, writer, tool, strings.Replace(args, "catalog-qa", "catalog-staging", 1))
+		for _, token := range []string{writer, machine} {
+			raw := request(t, http.MethodGet, recovery, token, "", http.StatusOK)
+			var review api.PipelineRunRecoveryReview
+			require.NoError(t, json.Unmarshal([]byte(raw), &review))
+			require.Equal(t, browser, review.ReviewUrl)
+			require.False(t, review.WorkerLoss)
+			require.NotContains(t, raw, "synthetic-private-sink-detail")
+			parity(t, token, tool, args, raw)
+			require.JSONEq(t, raw, mcpStructuredResult(t, legacy(token, tool, args, http.StatusOK)))
+			request(t, http.MethodPost, failedRun+":recover", token, `{}`, http.StatusForbidden)
+			request(t, http.MethodGet, runList+"/retained/recovery-review", token, "", http.StatusBadRequest)
+		}
+		require.Equal(t, before, setCount())
+	}) {
+		return
+	}
+
 	exec(t, `
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,129,'organization','organizations',10),(10,NULL,15,129,'organization','organizations',10);

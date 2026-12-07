@@ -5433,6 +5433,32 @@
       }
     },
     {
+      "id": "preparePipelineRunRecovery",
+      "status": "tool",
+      "effects": "opens first-party review for a selected terminal run that may be recoverable",
+      "acceptance": "exact run execute scope with independent browser confirmation",
+      "tool": "prepare_pipeline_run_recovery",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/recovery-review",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "pipelines:execute"
+        ],
+        "selectors": [
+          "pipelines:execute=runs"
+        ],
+        "conditions": "Returns a first-party recovery review without executing or releasing work"
+      }
+    },
+    {
       "id": "preparePipelineWebhookSecretRotation",
       "status": "tool",
       "effects": "returns a first-party review link for the selected webhook trigger",
@@ -5674,9 +5700,11 @@
     },
     {
       "id": "recoverPipelineRun",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "workflow_stage",
+      "workflow": "Pipeline run recovery",
+      "effects": "confirms and starts recovery for the independently authorized run",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify protected environment confirmation and native authorization before recovery",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}:recover",
@@ -40445,6 +40473,155 @@
           {
             "status": "404",
             "description": "Run not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_pipeline_run_recovery",
+      "operation": "preparePipelineRunRecovery",
+      "successStatus": "200",
+      "effect": "opens first-party review for a selected terminal run that may be recoverable",
+      "acceptance": "exact run execute scope with independent browser confirmation",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/runs/{run_slug}/recovery-review",
+        "description": "Returns a link to the selected run's Attempts section. Recovery starts after the signed-in operator confirms it and Core verifies the retained execution evidence.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "run_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Run slug of the pipeline execution"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug",
+                "run_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "review_url": {
+              "description": "First-party run Attempts page where an authorized operator can review and confirm recovery.",
+              "format": "uri",
+              "type": "string"
+            },
+            "run_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "worker_loss": {
+              "description": "The original run reached a terminal worker ownership loss.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "run_slug",
+            "worker_loss",
+            "review_url"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "First-party recovery review for a terminal sink failure or reported worker loss",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid or ineligible run",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Run not found in the selected scope",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "First-party recovery review unavailable",
             "mediaTypes": [
               "application/json"
             ]
