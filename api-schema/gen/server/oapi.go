@@ -46152,6 +46152,15 @@ func (response UpdateDataSource400JSONResponse) VisitUpdateDataSourceResponse(ct
 	return ctx.JSON(&response)
 }
 
+type UpdateDataSource403JSONResponse ErrorResponse
+
+func (response UpdateDataSource403JSONResponse) VisitUpdateDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type UpdateDataSource404JSONResponse ErrorResponse
 
 func (response UpdateDataSource404JSONResponse) VisitUpdateDataSourceResponse(ctx fiber.Ctx) error {

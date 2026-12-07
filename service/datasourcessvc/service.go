@@ -1180,6 +1180,10 @@ func (s *service) Update(
 		return nil, ErrInvalidInput.Detail("at least one data source field must be provided")
 	}
 
+	if authorization.DelegatedSource(ctx) != "" {
+		return s.updateDelegatedDataSource(ctx, orgSlug, dsSlug, actor, params)
+	}
+
 	snapshot, credentialsJSON, err := s.snapshotDataSourceAndCredentials(ctx, orgSlug, dsSlug)
 	if err != nil {
 		return nil, xerror.Wrapf("prepare data source update: %w", err)
@@ -1338,6 +1342,39 @@ func (s *service) Update(
 		return nil, xerror.Wrapf("convert updated data source: %w", err)
 	}
 	return ret, nil
+}
+
+var ErrDelegatedDataSourceUpdateUnsupported = xerror.New(xerror.KindForbidden,
+	"DELEGATED_DATA_SOURCE_UPDATE_UNSUPPORTED", "Delegated updates can rename a data source or make a non-Git data source read-only")
+
+func (s *service) updateDelegatedDataSource(ctx context.Context, org, source slug.Slug, actor model.EventActor, params *UpdateParams) (*DataSource, error) {
+	if len(params.ConfigJSON) != 0 || params.IsActive != nil || (params.ReadOnlySet && !params.ReadOnly) {
+		return nil, ErrDelegatedDataSourceUpdateUnsupported
+	}
+	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*DataSource, error) {
+		if err := s.repo.LockDataSourceForUpdate(ctx, tx, org, source); err != nil {
+			return nil, err
+		}
+		current, err := s.repo.FindBySlug(ctx, tx, org, source)
+		if err != nil {
+			return nil, err
+		}
+		if params.ReadOnlySet {
+			switch current.Type {
+			case model.DataSourceTypeGit, model.DataSourceTypeGithub, model.DataSourceTypeGitlab:
+				// shortcut: Git write mode requires serialization with project backend attachment.
+				return nil, ErrDelegatedDataSourceUpdateUnsupported
+			}
+		}
+		updated, err := s.repo.Update(ctx, tx, org, source, toRepoUpdateParams(params, current))
+		if err != nil {
+			return nil, err
+		}
+		if err := s.recordDataSourceEvent(ctx, tx, org, actor, updated, model.EventActionUpdate); err != nil {
+			return nil, err
+		}
+		return toDataSourceFromRepo(updated)
+	})
 }
 
 func rejectProjectBackendOwnershipBreakingUpdate(

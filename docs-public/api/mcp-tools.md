@@ -1510,6 +1510,59 @@ REST responses
 - `404` Data source not found
 - `503` The installation cannot provide first-party connection test review
 
+## `update_data_source`
+
+Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
+
+OpenAPI operation `updateDataSource` uses `PATCH /organizations/{slug}/data-sources/{ds_slug}`.
+
+**Not covered:** Git write-mode changes need serialization with project backend attachment. Configuration and activation changes and restoration of write access require live provider authorization.
+
+REST responses
+
+- `200` Data source updated
+- `400` Invalid input (validation error)
+- `403` The delegated grant does not allow this data-source change.
+- `404` Data source not found
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "name": "Production Database (Updated)"
+  }
+}
+```
+
+**MCP structured result**
+
+```json
+{
+  "config": {
+    "database": "app_production",
+    "host": "db.example.com",
+    "port": 5432
+  },
+  "created_at": "2025-10-04T10:30:00Z",
+  "is_active": true,
+  "last_tested_at": "2025-10-04T10:30:00Z",
+  "name": "Production Database (Updated)",
+  "organization_gitlab_connection": false,
+  "read_only": false,
+  "schema": {
+    "schema_type": "sql",
+    "tables": [],
+    "type": "postgres"
+  },
+  "schema_status": "ready",
+  "slug": "prod-db",
+  "test_error": null,
+  "type": "postgres",
+  "updated_at": "2025-10-04T11:00:00Z"
+}
+```
+
 ## `archive_data_source`
 
 Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.

@@ -52,7 +52,7 @@ createDataSource,POST,/organizations/:slug/data-sources,tenant,"session, PAT, AP
 testDataSourceConnection,POST,/organizations/:slug/data-sources/test-connection,tenant,"session, PAT, API key",datasources:create,,datasources:create=organization
 deleteDataSource,DELETE,/organizations/:slug/data-sources/:ds_slug,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:delete,,datasources:delete=datasources
 getDataSource,GET,/organizations/:slug/data-sources/:ds_slug,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:read,,datasources:read=datasources
-updateDataSource,PATCH,/organizations/:slug/data-sources/:ds_slug,tenant,"session, PAT, API key",datasources:update,,datasources:update=datasources
+updateDataSource,PATCH,/organizations/:slug/data-sources/:ds_slug,tenant,"session, PAT, API key, delegated user, delegated machine",datasources:update datasources:read,Delegated callers need read and update on this source and may rename it or make a non-Git source read-only,datasources:update=datasources datasources:read=datasources
 listDataSourceBranches,GET,/organizations/:slug/data-sources/:ds_slug/branches,tenant,"session, PAT, API key",datasources:read,,datasources:read=datasources
 updateDataSourceCredentials,PATCH,/organizations/:slug/data-sources/:ds_slug/credentials,tenant,"session, PAT, API key",datasources:update,,datasources:update=datasources
 attachDataSourceOrganizationGitLabConnection,POST,/organizations/:slug/data-sources/:ds_slug/gitlab-connection,tenant,"session, PAT, API key",datasources:update,,datasources:update=datasources

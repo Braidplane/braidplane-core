@@ -4711,7 +4711,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     patch:
       summary: Update a data source
-      description: Partially updates mutable data source fields. Operator-provided demo connections keep their configuration and read-only mode fixed; create your own connection to use a different system.
+      description: >-
+        Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source.
+        They may rename it or make a non-Git source read-only without retesting the connection.
+        Operator-provided demo connections keep their configuration and read-only mode fixed.
       tags:
         - data-sources
       operationId: updateDataSource
@@ -4726,11 +4729,6 @@ paths:
               $ref: '#/components/schemas/UpdateDataSourceRequest'
             example:
               name: "Production Database (Updated)"
-              config:
-                host: "db.example.com"
-                port: 5432
-                database: "app_production"
-                connect_timeout: 15
       responses:
         '200':
           description: Data source updated
@@ -4757,6 +4755,12 @@ paths:
                 updated_at: "2025-10-04T11:00:00Z"
         '400':
           description: Invalid input (validation error)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The delegated grant does not allow this data-source change.
           content:
             application/json:
               schema:

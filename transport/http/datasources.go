@@ -18,6 +18,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -527,6 +529,17 @@ func (s *server) UpdateDataSource(
 		return apierror.InvalidRequestBody()
 	}
 
+	if authorization.DelegatedSource(c.Context()) != "" {
+		if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
+			return err
+		}
+		updated, err := s.updateDelegatedDataSource(c.Context(), orgSlug, dsSlug, req)
+		if err != nil {
+			return mapServiceErrorContext(c.Context(), err)
+		}
+		return c.JSON(updated)
+	}
+
 	if req.IsActive != nil {
 		ds, err := s.datasourcesService.FindBySlug(c.Context(), orgSlug, dsSlug)
 		if err != nil {
@@ -589,6 +602,19 @@ func (s *server) UpdateDataSource(
 	}
 
 	return c.JSON(dataSourceToHTTP(ds, s.connectorRegistry))
+}
+
+func (s *server) updateDelegatedDataSource(ctx context.Context, org, source slug.Slug, req api.UpdateDataSourceRequest) (api.DataSource, error) {
+	if req.Config != nil {
+		return api.DataSource{}, datasourcessvc.ErrDelegatedDataSourceUpdateUnsupported
+	}
+	updated, err := s.datasourcesService.Update(ctx, org, source, reqctx.AuditActor(ctx), &datasourcessvc.UpdateParams{
+		Name: ptr.Value(req.Name), ReadOnly: ptr.Value(req.ReadOnly), ReadOnlySet: req.ReadOnly != nil, IsActive: req.IsActive,
+	})
+	if err != nil {
+		return api.DataSource{}, err
+	}
+	return dataSourceReadResponse(ctx, updated, s.connectorRegistry)
 }
 
 // UpdateDataSourceCredentials updates credentials for an existing data source.

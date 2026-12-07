@@ -58,6 +58,12 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 				return nil, err
 			}
 		}
+		if tool.Operation == "updateDataSource" {
+			contract.InputSchema, err = delegatedDataSourceUpdateToolSchema(contract.InputSchema)
+			if err != nil {
+				return nil, err
+			}
+		}
 		if tool.Operation == "executeQuery" {
 			contract.Description += " The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit."
 		}
@@ -277,6 +283,13 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_cached_data_source_schema", "introspectDataSourceSchema", "200", "reads the stored schema without contacting a provider", "exact source scope and cache-only redaction parity", nil},
 	{"get_cached_data_source_schema_page", "getCachedDataSourceSchemaPage", "200", "reads a bounded fragment of the stored schema without contacting a provider", "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change", nil},
 	{"prepare_stored_data_source_connection_test", "prepareStoredDataSourceConnectionTest", "200", "opens browser review to test the selected saved connection", "exact source update, no provider contact before independent browser confirmation", nil},
+	{
+		"update_data_source", "updateDataSource", "200", "renames a data source or makes a non-Git source read-only without a connection test", "exact source read and update permissions with durable audit",
+		[]apischema.MCPFieldOmission{
+			{Component: "UpdateDataSourceRequest", Property: "config", FromInput: true},
+			{Component: "UpdateDataSourceRequest", Property: "is_active", FromInput: true},
+		},
+	},
 	{"archive_data_source", "deleteDataSource", "204", "archives a data source after its project pipeline backend references are removed", "exact data source scope, write consent, admission, and audit actor parity", nil},
 	{"restore_data_source", "restoreDataSource", "204", "restores a soft-deleted data source", "exact archived source scope, admission, and audit actor parity", nil},
 	{"get_data_source", "getDataSource", "200", "reads data source metadata and cache-only schema with delegated redaction. If schema_included is false, use get_cached_data_source_schema_page", "exact source scope, public field parity, and metadata returned for large cached schemas", nil},
@@ -427,6 +440,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"deleteDataSource":                    {s.prepareMCPArchiveDataSource, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"restoreDataSource":                   {s.prepareMCPRestoreDataSource, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"getDataSource":                       {s.prepareMCPGetDataSource, dataSourcesAvailable},
+		"updateDataSource":                    {s.prepareMCPUpdateDataSource, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"refreshDataSourceSchema":             {s.prepareMCPRefreshDataSourceSchema, func() bool { return dataSourcesAvailable() && s.admissionService != nil }},
 		"introspectDataSourceSchema":          {s.prepareMCPCachedDataSourceSchema, dataSourcesAvailable},
 		"getCachedDataSourceSchemaPage":       {s.prepareMCPCachedDataSourceSchemaPage, dataSourcesAvailable},
