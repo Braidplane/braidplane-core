@@ -361,6 +361,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 				message = "Use get_cached_data_source_schema_page to read this cached schema in pages"
 			case "listAlertDeliveryAttempts":
 				message = "Split notification_slugs or lower limit_per_notification and retry"
+			case "exportSecurityAuditEvents":
+				message = errMCPAuditExportTooLarge.Message()
 			}
 		}
 		return mcpToolError("MCP_RESULT_TOO_LARGE", message)
@@ -486,7 +488,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		environmentssvc.ErrEnvironmentNotFound, environmentssvc.ErrProjectEnvironmentNotFound, environmentssvc.ErrSlugTaken,
 		environmentssvc.ErrRuntimeVariableNotFound, environmentssvc.ErrEnvironmentSecretNotFound,
 		environmentssvc.ErrProtectionChangeForbidden, protectedenv.ErrConfirmationRequired, xerror.AlreadyExists(xerror.RuntimeVariable),
-		errCachedSchemaCursor,
+		errCachedSchemaCursor, errMCPAuditExportTooLarge,
 	} {
 		if xerror.Is(err, reviewed) {
 			return mcpToolError(reviewed.Code(), reviewed.Message())

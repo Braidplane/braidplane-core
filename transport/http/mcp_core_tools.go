@@ -64,6 +64,14 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 }
 
 func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, error) {
+	if tool.Operation == "exportSecurityAuditEvents" {
+		contract, err := apischema.MCPTextOperationSchema(tool.Operation, tool.SuccessStatus, "text/csv", "csv", tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.Description += " The MCP tool returns the complete CSV in `csv` when it fits the 96 KiB encoded result limit. Narrow the date range or use the authorized REST CSV export for larger results."
+		return contract, nil
+	}
 	if tool.Operation == "listProofConfigurations" {
 		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, mcpProofConfigurationsField)
 	}
@@ -101,6 +109,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_drift_impact_report", "getDriftImpactReport", "200", "reads the status of one retained drift or impact report", "exact report target, tenant isolation and redacted report details", nil},
 	{"list_events", "listEvents", "200", "lists durable organization events", "organization scope and event field redaction", nil},
 	{"list_security_audit_events", "listSecurityAuditEvents", "200", "lists retained security audit events", "strict audit class and redaction", []apischema.MCPFieldOmission{{QueryParameter: "request_id"}}},
+	{"export_security_audit_events", "exportSecurityAuditEvents", "200", "exports a complete matching set of retained security audit events as CSV", "organization scope, delegated redaction and bounded CSV parity", []apischema.MCPFieldOmission{{QueryParameter: "request_id"}}},
 	{"list_proof_receipts", "listProofReceipts", "200", "lists audited retained Proof receipts in one environment", "environment scope and organization-wide data-source authority", nil},
 	{"get_proof_receipt", "getProofReceipt", "200", "reads and audits one retained Proof receipt", "exact receipt and recorded repository source identity", nil},
 	{"revoke_member_invitation", "revokeMemberInvitation", "200", "revokes one pending invitation or records that its deadline passed", "exact invitation scope and required audit without token material", nil},
@@ -288,6 +297,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listNotificationConnections":         {s.prepareMCPListNotificationConnections, func() bool { return s.credentialsService != nil }},
 		"listEvents":                          {s.prepareMCPListEvents, eventsAvailable},
 		"listSecurityAuditEvents":             {s.prepareMCPListSecurityAuditEvents, func() bool { return eventsAvailable() && s.orgService != nil }},
+		"exportSecurityAuditEvents":           {s.prepareMCPExportSecurityAuditEvents, eventsAvailable},
 		"listProofReceipts":                   {s.prepareMCPListProofReceipts, proofReceiptsAvailable},
 		"getProofReceipt":                     {s.prepareMCPGetProofReceipt, proofReceiptsAvailable},
 		"revokeMemberInvitation":              {s.prepareMCPRevokeMemberInvitation, func() bool { return s.membersService != nil && s.admissionService != nil }},

@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strconv"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 )
@@ -163,17 +165,28 @@ func (s *server) ExportSecurityAuditEvents(
 	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceEvents); err != nil {
 		return err
 	}
+	var buffer bytes.Buffer
+	if err := s.writeSecurityAuditCSV(c.Context(), orgSlug, params, &buffer); err != nil {
+		return err
+	}
+	c.Set(fiber.HeaderContentType, "text/csv; charset=utf-8")
+	c.Set(
+		fiber.HeaderContentDisposition,
+		fmt.Sprintf(`attachment; filename="braidplane-security-audit-events-%s.csv"`, orgSlug),
+	)
+	return c.Send(buffer.Bytes())
+}
 
-	delegated := authorization.DelegatedSource(c.Context()) != ""
+func (s *server) writeSecurityAuditCSV(ctx context.Context, orgSlug slug.Slug, params api.ExportSecurityAuditEventsParams, output io.Writer) error {
+	delegated := authorization.DelegatedSource(ctx) != ""
 	filters, err := toSecurityAuditEventFilters(securityAuditExportFilterParams(params), delegated)
 	if err != nil {
 		return err
 	}
 
-	var buffer bytes.Buffer
-	writer := csv.NewWriter(&buffer)
+	writer := csv.NewWriter(output)
 	if err := writer.Write(securityAuditExportHeader); err != nil {
-		return apierror.InternalServerError()
+		return xerror.Unexpected().With(err)
 	}
 
 	cursor := ""
@@ -183,7 +196,7 @@ func (s *server) ExportSecurityAuditEvents(
 			return apierror.InternalServerError()
 		}
 		response, listErr := s.eventsService.ListEvents(
-			c.Context(),
+			ctx,
 			orgSlug,
 			filters,
 			model.ListRequest{
@@ -195,7 +208,7 @@ func (s *server) ExportSecurityAuditEvents(
 			},
 		)
 		if listErr != nil {
-			return mapServiceError(listErr)
+			return mapServiceErrorContext(ctx, listErr)
 		}
 
 		for _, event := range response.Items {
@@ -207,7 +220,7 @@ func (s *server) ExportSecurityAuditEvents(
 				return apierror.InternalServerError()
 			}
 			if err := writer.Write(row); err != nil {
-				return apierror.InternalServerError()
+				return xerror.Unexpected().With(err)
 			}
 			exportedRecords++
 		}
@@ -226,15 +239,9 @@ func (s *server) ExportSecurityAuditEvents(
 
 	writer.Flush()
 	if err := writer.Error(); err != nil {
-		return apierror.InternalServerError()
+		return xerror.Unexpected().With(err)
 	}
-
-	c.Set(fiber.HeaderContentType, "text/csv; charset=utf-8")
-	c.Set(
-		fiber.HeaderContentDisposition,
-		fmt.Sprintf(`attachment; filename="braidplane-security-audit-events-%s.csv"`, orgSlug),
-	)
-	return c.Send(buffer.Bytes())
+	return nil
 }
 
 func securityAuditExportLimitExceeded() error {

@@ -275,7 +275,7 @@ func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 			"404": {Description: "Missing", Content: map[string]mcpMedia{"text/plain": {}}},
 		},
 	}
-	contract, err := doc.projectMCPOperation(operation, nil, "204", "", false, nil)
+	contract, err := doc.projectMCPOperation(operation, nil, "204", mcpResultMapping{}, false, nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"text/plain"}, contract.Responses[1].MediaTypes)
 	schema := compileExport(t, contract.InputSchema)
@@ -287,14 +287,14 @@ func TestMCPParameterLocationsAndResponseVariants(t *testing.T) {
 	require.Error(t, schema.Validate(map[string]any{"selector": "collapsed"}))
 
 	operation.Parameters = append(operation.Parameters, operation.Parameters[0])
-	_, err = doc.projectMCPOperation(operation, nil, "204", "", false, nil)
+	_, err = doc.projectMCPOperation(operation, nil, "204", mcpResultMapping{}, false, nil)
 	require.ErrorContains(t, err, "duplicate parameter")
 	operation.Parameters = operation.Parameters[:2]
 	operation.Responses["200"] = mcpResponse{Content: map[string]mcpMedia{"text/csv": {}}}
-	_, err = doc.projectMCPOperation(operation, nil, "204", "", false, nil)
+	_, err = doc.projectMCPOperation(operation, nil, "204", mcpResultMapping{}, false, nil)
 	require.ErrorContains(t, err, "unmapped success response")
 	delete(operation.Responses, "204")
-	_, err = doc.projectMCPOperation(operation, nil, "200", "", false, nil)
+	_, err = doc.projectMCPOperation(operation, nil, "200", mcpResultMapping{}, false, nil)
 	require.ErrorContains(t, err, "reviewed media mapping")
 }
 
@@ -308,6 +308,23 @@ func TestMCPArrayOperationSchema(t *testing.T) {
 	require.Contains(t, string(contract.OutputSchema), `"type":"array"`)
 	_, err = MCPArrayOperationSchema("listProjects", "200", "connections")
 	require.ErrorContains(t, err, "no longer matches the reviewed array result")
+}
+
+func TestMCPTextOperationSchema(t *testing.T) {
+	const id = "exportSecurityAuditEvents"
+	_, err := MCPOperationSchema(id, "200")
+	require.ErrorContains(t, err, "requires a reviewed media mapping")
+	_, err = MCPTextOperationSchema(id, "200", "text/plain", "csv")
+	require.ErrorContains(t, err, "requires a reviewed media mapping")
+
+	contract, err := MCPTextOperationSchema(id, "200", "text/csv", "csv", MCPFieldOmission{QueryParameter: "request_id"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"text/csv"}, contract.Responses[0].MediaTypes)
+	require.NotContains(t, string(contract.InputSchema), `"request_id"`)
+	output := compileExport(t, contract.OutputSchema)
+	require.NoError(t, output.Validate(map[string]any{"csv": "event_slug\nsynthetic-event\n"}))
+	require.Error(t, output.Validate(map[string]any{"csv": []any{"synthetic-event"}}))
+	require.Error(t, output.Validate(map[string]any{}))
 }
 
 func TestMCPDriftImpactValuesAcceptIntegersAndFractions(t *testing.T) {

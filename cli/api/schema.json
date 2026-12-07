@@ -33744,6 +33744,7 @@
             "content": {
               "text/csv": {
                 "schema": {
+                  "description": "",
                   "type": "string"
                 }
               }
@@ -33759,6 +33760,16 @@
             }
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
             "content": {
               "application/json": {
                 "schema": {

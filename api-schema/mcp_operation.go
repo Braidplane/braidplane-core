@@ -113,6 +113,10 @@ type MCPFieldOmission struct {
 	QueryParameter      string
 }
 
+type mcpResultMapping struct {
+	field, mediaType string
+}
+
 // MCPOperationSchema projects one reviewed tenant operation from the public
 // OpenAPI source. The transport supplies the organization from the access grant.
 func MCPOperationSchema(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
@@ -129,7 +133,19 @@ func MCPArrayOperationSchema(operationID, successStatus, field string) (MCPOpera
 	if err != nil {
 		return MCPOperationContract{}, err
 	}
-	return projector.operation(operationID, successStatus, field, false, nil)
+	return projector.operation(operationID, successStatus, mcpResultMapping{field: field}, false, nil)
+}
+
+// MCPTextOperationSchema wraps a reviewed text response for MCP structuredContent.
+func MCPTextOperationSchema(operationID, successStatus, mediaType, field string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
+	if field == "" || !strings.HasPrefix(mediaType, "text/") {
+		return MCPOperationContract{}, xerror.Unexpected().Detail("MCP text mapping requires a text media type and result field")
+	}
+	projector, err := mcpSource()
+	if err != nil {
+		return MCPOperationContract{}, err
+	}
+	return projector.operation(operationID, successStatus, mcpResultMapping{field: field, mediaType: mediaType}, false, omissions)
 }
 
 // MCPOptionalOperationResult projects a REST object response and an explicitly mapped empty 204.
@@ -138,7 +154,7 @@ func MCPOptionalOperationResult(operationID, successStatus string, omissions ...
 	if err != nil {
 		return MCPOperationContract{}, err
 	}
-	return projector.operation(operationID, successStatus, "", true, omissions)
+	return projector.operation(operationID, successStatus, mcpResultMapping{}, true, omissions)
 }
 
 // NewMCPProjector binds the conversion to a supplied OpenAPI document. An
@@ -194,10 +210,10 @@ func newMCPProjector(source []byte, includeInternal bool) (*MCPProjector, error)
 
 // Operation projects a selected operation with its reviewed schema omissions.
 func (p *MCPProjector) Operation(operationID, successStatus string, omissions ...MCPFieldOmission) (MCPOperationContract, error) {
-	return p.operation(operationID, successStatus, "", false, omissions)
+	return p.operation(operationID, successStatus, mcpResultMapping{}, false, omissions)
 }
 
-func (p *MCPProjector) operation(operationID, successStatus, arrayField string, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
+func (p *MCPProjector) operation(operationID, successStatus string, result mcpResultMapping, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
 	location, found := p.operations[operationID]
 	if !p.includeInternal && (!found || location.internal) {
 		return MCPOperationContract{}, xerror.Unexpected().Detailf("unknown public OpenAPI operation %q", operationID)
@@ -217,7 +233,7 @@ func (p *MCPProjector) operation(operationID, successStatus, arrayField string, 
 	}
 	doc := p.doc
 	doc.internal = location.internal
-	contract, err := doc.projectMCPOperation(operation, inherited, successStatus, arrayField, optionalResult, omissions)
+	contract, err := doc.projectMCPOperation(operation, inherited, successStatus, result, optionalResult, omissions)
 	if err != nil {
 		return MCPOperationContract{}, xerror.Wrapf("project MCP operation %s: %w", operationID, err)
 	}
@@ -225,7 +241,7 @@ func (p *MCPProjector) operation(operationID, successStatus, arrayField string, 
 	return contract, nil
 }
 
-func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus, arrayField string, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
+func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []mcpParameter, successStatus string, result mcpResultMapping, optionalResult bool, omissions []MCPFieldOmission) (MCPOperationContract, error) {
 	parameters := map[string]mcpParameter{}
 	for _, group := range [][]mcpParameter{inherited, operation.Parameters} {
 		seen := map[string]bool{}
@@ -335,6 +351,9 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 			return MCPOperationContract{}, err
 		}
 		media := response.Content["application/json"]
+		if status == successStatus && result.mediaType != "" {
+			media = response.Content[result.mediaType]
+		}
 		examples, err := doc.namedMCPExamples(media)
 		if err != nil {
 			return MCPOperationContract{}, err
@@ -373,13 +392,22 @@ func (doc mcpDocument) projectMCPOperation(operation mcpOperation, inherited []m
 			schema = maps.Clone(schema)
 			schema["type"] = "object"
 		}
-		if arrayField != "" {
-			if schema["type"] != "array" || schema["nullable"] == true {
-				return MCPOperationContract{}, xerror.Unexpected().Detailf("response %s no longer matches the reviewed array result", status)
+		if result.field != "" {
+			kind := "array"
+			if result.mediaType != "" {
+				kind = "string"
 			}
-			schema = mcpObject(map[string]any{arrayField: schema}, []string{arrayField})
+			if schema["type"] != kind || schema["nullable"] == true {
+				return MCPOperationContract{}, xerror.Unexpected().Detailf("response %s no longer matches the reviewed %s result", status, kind)
+			}
+			schema = mcpObject(map[string]any{result.field: schema}, []string{result.field})
 			if media.Example != nil {
-				contract.Responses[len(contract.Responses)-1].Example = map[string]any{arrayField: media.Example}
+				contract.Responses[len(contract.Responses)-1].Example = map[string]any{result.field: media.Example}
+			}
+			if result.mediaType != "" {
+				for i := range examples {
+					examples[i].Value = map[string]any{result.field: examples[i].Value}
+				}
 			}
 		}
 		if schema["type"] != "object" || schema["nullable"] == true {
