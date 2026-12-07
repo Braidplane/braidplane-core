@@ -7050,7 +7050,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-operational-receipts:
     post:
       summary: Compile an operational structural receipt
-      description: Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+      description: Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need access to the source receipt, recorded repository, run, and saved inputs. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
       tags: [pipelines]
       operationId: compileOperationalProofReceipt
       parameters:

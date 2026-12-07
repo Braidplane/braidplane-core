@@ -32443,7 +32443,7 @@ type ClientInterface interface {
 
 	// CompileOperationalProofReceiptWithBody Compile an operational structural receipt
 	//
-	// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+	// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need access to the source receipt, recorded repository, run, and saved inputs. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32452,7 +32452,7 @@ type ClientInterface interface {
 
 	// CompileOperationalProofReceipt Compile an operational structural receipt
 	//
-	// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+	// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need access to the source receipt, recorded repository, run, and saved inputs. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -37732,7 +37732,7 @@ func (c *Client) CancelProofObservation(ctx context.Context, slug SlugParam, pro
 
 // CompileOperationalProofReceiptWithBody Compile an operational structural receipt
 //
-// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need access to the source receipt, recorded repository, run, and saved inputs. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37751,7 +37751,7 @@ func (c *Client) CompileOperationalProofReceiptWithBody(ctx context.Context, slu
 
 // CompileOperationalProofReceipt Compile an operational structural receipt
 //
-// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need access to the source receipt, recorded repository, run, and saved inputs. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58253,7 +58253,7 @@ type ClientWithResponsesInterface interface {
 
 	// CompileOperationalProofReceiptWithBodyWithResponse Compile an operational structural receipt
 	//
-	// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+	// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need access to the source receipt, recorded repository, run, and saved inputs. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58262,7 +58262,7 @@ type ClientWithResponsesInterface interface {
 
 	// CompileOperationalProofReceiptWithResponse Compile an operational structural receipt
 	//
-	// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+	// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need access to the source receipt, recorded repository, run, and saved inputs. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -78770,7 +78770,7 @@ func (c *ClientWithResponses) CancelProofObservationWithResponse(ctx context.Con
 
 // CompileOperationalProofReceiptWithBodyWithResponse Compile an operational structural receipt
 //
-// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need access to the source receipt, recorded repository, run, and saved inputs. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78785,7 +78785,7 @@ func (c *ClientWithResponses) CompileOperationalProofReceiptWithBodyWithResponse
 
 // CompileOperationalProofReceiptWithResponse Compile an operational structural receipt
 //
-// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
+// Requires pipeline execute, pipeline read and data-source read permission. Admits one exact retained structural check into a separate immutable receipt. No provider call or Git publication is performed. Delegated users also need access to the source receipt, recorded repository, run, and saved inputs. Historical operational receipts remain readable. Independent run retention and the seven-day Proof cap are preserved.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
