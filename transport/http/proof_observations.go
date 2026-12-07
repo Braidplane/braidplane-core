@@ -316,11 +316,19 @@ func (s *server) CancelProofObservation(c fiber.Ctx, org api.SlugParam, project 
 	if err != nil {
 		return apierror.ValidationFailed("invalid Proof observation slug")
 	}
-	job, err := s.proofObservationService.CancelObservation(c.Context(), scope, actor, jobSlug)
+	job, err := s.cancelProofObservation(c.Context(), scope, actor, jobSlug)
 	if err != nil {
 		return mapProofObservationError(err)
 	}
-	return writeObservationJob(c, job, fiber.StatusOK)
+	return c.JSON(job)
+}
+
+func (s *server) cancelProofObservation(ctx context.Context, scope proofreceiptsvc.ObservationScope, actor, observation slug.Slug) (api.ProofObservationJob, error) {
+	job, err := s.proofObservationService.CancelObservation(ctx, scope, actor, observation)
+	if err != nil {
+		return api.ProofObservationJob{}, err
+	}
+	return observationJobResponse(job), nil
 }
 
 func (s *server) CompileObservedProofReceipt(c fiber.Ctx, org api.SlugParam, project api.ProjectSlugParam, environment api.EnvironmentSlugParam) error {

@@ -4769,7 +4769,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete a data source
-      description: Soft-deletes a data source from the organization. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
+      description: Soft-deletes a data source from the organization. Remove any project pipeline backend references before archiving the source. Normal list, get, update, credential, schema, query, and execution paths treat deleted data sources as not found or unavailable until restored.
       tags:
         - data-sources
       operationId: deleteDataSource
@@ -4779,6 +4779,24 @@ paths:
       responses:
         '204':
           description: Data source deleted
+        '400':
+          description: Invalid input or the source is still used as a project pipeline backend
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Data source not found
           content:
@@ -6873,7 +6891,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations/{observation_slug}/cancel:
     post:
       summary: Cancel an observation
-      description: Requires a user with pipeline execute permission. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
+      description: Requires a user with pipeline execute permission on the selected observation. A delegated caller also needs cancellation consent. Idempotently fences pending or running work; completed evidence stays immutable. Running cancellation is acknowledged through cancellation_requested until the worker or cleanup terminalizes it. No provider retry or refund of reserved budgets.
       tags: [pipelines]
       operationId: cancelProofObservation
       parameters:
@@ -6914,6 +6932,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Control or scoped resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Required observation cancellation audit could not be recorded
           content:
             application/json:
               schema:
