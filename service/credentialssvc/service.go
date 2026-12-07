@@ -1410,7 +1410,13 @@ func (s *service) refreshGrantUnlocked(
 	}
 	if grant.Provider == "gitlab" {
 		if err := gitlaboauth.CheckRefreshAccount(ctx, refreshed.Account.ID); err != nil {
-			return CredentialGrant{}, err
+			if !delegatedGitLab {
+				return CredentialGrant{}, err
+			}
+			if blockErr := s.blockUnverifiedGitLabGrant(ctx, grant, now, actor); blockErr != nil {
+				return CredentialGrant{}, blockErr
+			}
+			return CredentialGrant{}, ErrGitLabGrantReconnectRequired.With(err)
 		}
 		// Only a completed browser grant binds the issuer of a stored token.
 		refreshed.GitLabBaseURL = tokenSet.GitLabBaseURL

@@ -43,7 +43,7 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	const wrongAccess = "synthetic-gitlab-other-account"
 	var pageCalls, accountCalls, accountID, refreshes atomic.Int32
 	var revokeBetweenPages, removeSourcePermission, revokeDuringRefresh, wrongRenewal, oversizedInventory atomic.Bool
-	var omitRenewedScopes, widenRenewedScopes, changeRefreshSource atomic.Bool
+	var omitRenewedScopes, emptyRenewedScopes, widenRenewedScopes, changeRefreshSource atomic.Bool
 	accountID.Store(42)
 	origin := ""
 	mock := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -90,6 +90,9 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 				}
 				if widenRenewedScopes.Swap(false) {
 					scope += " api"
+				}
+				if emptyRenewedScopes.Swap(false) {
+					scope = ""
 				}
 				if omitRenewedScopes.Swap(false) {
 					_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600}`, token)
@@ -421,6 +424,11 @@ WHERE c.organization_id=10 AND c.slug=$1`, credential).Scan(&status, &code, &pay
 
 		fixtureGrant = connect()
 		widenRenewedScopes.Store(true)
+		requireMCPErrorCode(t, modern(writer, refreshTool, refreshArgs, http.StatusOK), "GITLAB_GRANT_RECONNECT_REQUIRED")
+		assertBlocked(fixtureGrant)
+
+		fixtureGrant = connect()
+		emptyRenewedScopes.Store(true)
 		requireMCPErrorCode(t, modern(writer, refreshTool, refreshArgs, http.StatusOK), "GITLAB_GRANT_RECONNECT_REQUIRED")
 		assertBlocked(fixtureGrant)
 
