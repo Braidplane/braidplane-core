@@ -7436,7 +7436,7 @@ paths:
 
     delete:
       summary: Discard pipeline draft
-      description: Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Discards only the authenticated member's draft for the selected pipeline. REST accepts a session or PAT. The delegated user needs change consent and permission to update the selected pipeline. The credential determines the draft owner.
       tags:
         - pipelines
       operationId: deletePipelineDraft
@@ -7449,6 +7449,12 @@ paths:
           description: Pipeline draft deleted
         '400':
           description: Invalid input (validation error, malformed slug)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:

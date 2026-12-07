@@ -1720,9 +1720,10 @@
     },
     {
       "id": "deletePipelineDraft",
-      "status": "pending_adapter",
-      "effects": "product state change",
-      "acceptance": "Verify exact target and REST parity before enabling the MCP adapter",
+      "status": "tool",
+      "effects": "discards the delegated member's draft for one pipeline",
+      "acceptance": "exact pipeline update, change consent, owner isolation and mutation audit",
+      "tool": "delete_pipeline_draft",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft",
@@ -34950,6 +34951,106 @@
           {
             "status": "400",
             "description": "Invalid input (validation error, malformed slug)",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Pipeline draft not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_pipeline_draft",
+      "operation": "deletePipelineDraft",
+      "successStatus": "204",
+      "effect": "discards the delegated member's draft for one pipeline",
+      "acceptance": "exact pipeline update, change consent, owner isolation and mutation audit",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft",
+        "description": "Discards only the authenticated member's draft for the selected pipeline. REST accepts a session or PAT. The delegated user needs change consent and permission to update the selected pipeline. The credential determines the draft owner.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "pipeline_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the pipeline"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Pipeline draft deleted"
+          },
+          {
+            "status": "400",
+            "description": "Invalid input (validation error, malformed slug)",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or delegated credential outside its organization",
             "mediaTypes": [
               "application/json"
             ]

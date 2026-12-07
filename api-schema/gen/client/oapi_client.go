@@ -32675,7 +32675,7 @@ type ClientInterface interface {
 
 	// DeletePipelineDraft Discard pipeline draft
 	//
-	// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Discards only the authenticated member's draft for the selected pipeline. REST accepts a session or PAT. The delegated user needs change consent and permission to update the selected pipeline. The credential determines the draft owner.
 	//
 	// Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `DeletePipelineDraft` operationId).
 	DeletePipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -38253,7 +38253,7 @@ func (c *Client) UpdateDataSourceRef(ctx context.Context, slug SlugParam, projec
 
 // DeletePipelineDraft Discard pipeline draft
 //
-// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Discards only the authenticated member's draft for the selected pipeline. REST accepts a session or PAT. The delegated user needs change consent and permission to update the selected pipeline. The credential determines the draft owner.
 //
 // Corresponds with DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft (the `DeletePipelineDraft` operationId).
 func (c *Client) DeletePipelineDraft(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -58440,7 +58440,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeletePipelineDraftWithResponse Discard pipeline draft
 	//
-	// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Discards only the authenticated member's draft for the selected pipeline. REST accepts a session or PAT. The delegated user needs change consent and permission to update the selected pipeline. The credential determines the draft owner.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -71616,6 +71616,8 @@ type DeletePipelineDraftResponse struct {
 	HTTPResponse *http.Response
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -71625,6 +71627,11 @@ type DeletePipelineDraftResponse struct {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r DeletePipelineDraftResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeletePipelineDraftResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -78803,7 +78810,7 @@ func (c *ClientWithResponses) UpdateDataSourceRefWithResponse(ctx context.Contex
 
 // DeletePipelineDraftWithResponse Discard pipeline draft
 //
-// Deletes the authenticated member's draft. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Discards only the authenticated member's draft for the selected pipeline. REST accepts a session or PAT. The delegated user needs change consent and permission to update the selected pipeline. The credential determines the draft owner.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -89488,6 +89495,13 @@ func ParseDeletePipelineDraftResponse(rsp *http.Response) (*DeletePipelineDraftR
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse

@@ -53629,6 +53629,15 @@ func (response DeletePipelineDraft400JSONResponse) VisitDeletePipelineDraftRespo
 	return ctx.JSON(&response)
 }
 
+type DeletePipelineDraft401JSONResponse ErrorResponse
+
+func (response DeletePipelineDraft401JSONResponse) VisitDeletePipelineDraftResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type DeletePipelineDraft403JSONResponse ErrorResponse
 
 func (response DeletePipelineDraft403JSONResponse) VisitDeletePipelineDraftResponse(ctx fiber.Ctx) error {

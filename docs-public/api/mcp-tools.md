@@ -859,6 +859,26 @@ REST responses
 - `403` Forbidden
 - `404` Pipeline draft not found
 
+## `delete_pipeline_draft`
+
+Discards only the authenticated member's draft for the selected pipeline. REST accepts a session or PAT. The delegated user needs change consent and permission to update the selected pipeline. The credential determines the draft owner.
+
+OpenAPI operation `deletePipelineDraft` uses `DELETE /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft`.
+
+REST responses
+
+- `204` Pipeline draft deleted
+- `400` Invalid input (validation error, malformed slug)
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Pipeline draft not found
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `list_pipeline_versions`
 
 Lists persisted versions for a pipeline, newest first. Supply any page parameter to request bounded results. Requests without page parameters retain the full list.
