@@ -57,7 +57,6 @@ func (s *service) ListOrganizationGitLabRepositories(ctx context.Context, org sl
 	}
 	if bound {
 		ctx = gitlaboauth.WithExpectedBaseURL(ctx, tokens.GitLabBaseURL)
-		ctx = gitlaboauth.WithExpectedRefreshAccount(ctx, grant.Account.ID)
 	}
 	// The fresh read also replays the requesting grant and the HTTP authorization decision.
 	version := RuntimeCredentialVersion(grant.Slug, grant.UpdatedAt)

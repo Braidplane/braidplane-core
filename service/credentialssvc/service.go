@@ -1331,6 +1331,12 @@ func (s *service) refreshGrantUnlocked(
 	}
 	if grant.Provider == "gitlab" && tokenSet.GitLabBaseURL != "" {
 		ctx = gitlaboauth.WithExpectedBaseURL(ctx, tokenSet.GitLabBaseURL)
+		if !providercall.HasCheck(ctx) {
+			if grant.Account.ID == "" || tokenSet.Account.ID != grant.Account.ID {
+				return CredentialGrant{}, ErrGitLabRepositoryGrantUnverified
+			}
+			ctx = gitlaboauth.WithExpectedRefreshAccount(ctx, grant.Account.ID)
+		}
 	}
 	if err := providercall.Check(ctx); err != nil {
 		return CredentialGrant{}, err

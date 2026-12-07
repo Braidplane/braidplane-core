@@ -345,6 +345,10 @@ func (c *Client) postForm(ctx context.Context, path string, form url.Values) (*h
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := c.client.Do(req)
 	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return nil, denied
+		}
 		return nil, xerror.Unavailable(xerror.DataSource).With(err)
 	}
 	return resp, nil
@@ -364,6 +368,10 @@ func (c *Client) get(ctx context.Context, path, accessToken string) (*http.Respo
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	resp, err := c.client.Do(req)
 	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return nil, denied
+		}
 		return nil, xerror.Unavailable(xerror.DataSource).With(err)
 	}
 	if resp.StatusCode < http.StatusMultipleChoices || (!providercall.HasCheck(ctx) && resp.StatusCode < http.StatusBadRequest) {

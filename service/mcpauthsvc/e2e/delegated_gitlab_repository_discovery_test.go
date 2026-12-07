@@ -189,6 +189,10 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	require.Equal(t, pagesBeforeRenewal, pageCalls.Load())
 
 	wrongRenewal.Store(true)
+	_, err = credentials.ResolveRuntimeCredential(ctx, credentialssvc.ResolveRuntimeCredentialParams{Owner: owner})
+	require.ErrorIs(t, err, gitlaboauth.ErrAccountChanged)
+	require.NoError(t, db.QueryRow(ctx, readStoredToken, credential).Scan(&after))
+	require.Equal(t, before, after, "native credential resolution must preserve the bound account")
 	require.Contains(t, request(t, http.MethodGet, path, nativeKey, "", http.StatusUnprocessableEntity), "DATA_SOURCE_UNAVAILABLE")
 	require.NoError(t, db.QueryRow(ctx, readStoredToken, credential).Scan(&after))
 	require.Equal(t, before, after, "a token from a different account must not replace the active grant")
@@ -196,7 +200,7 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	wrongRenewal.Store(false)
 	require.JSONEq(t, expected, request(t, http.MethodGet, path, nativeKey, "", http.StatusOK))
 	require.JSONEq(t, expected, mcpStructuredResult(t, modern(reader, tool, "{}", http.StatusOK)))
-	require.EqualValues(t, 2, refreshes.Load())
+	require.EqualValues(t, 3, refreshes.Load())
 
 	accountID.Store(43)
 	baseline := pageCalls.Load()
@@ -224,7 +228,7 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 
 	revokeBetweenPages.Store(true)
 	rejected = modern(reader, tool, "{}", http.StatusOK)
-	require.Contains(t, rejected, `"isError":true`)
+	requireMCPErrorCode(t, rejected, "AUTH_FORBIDDEN")
 	require.NotContains(t, rejected, "Fixture repository")
 	require.Equal(t, baseline+1, pageCalls.Load(), "revocation must stop the next provider page")
 }
