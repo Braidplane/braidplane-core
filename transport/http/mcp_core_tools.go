@@ -229,6 +229,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"resolve_notification", "resolveNotification", "200", "resolves a notification", "write consent, notification scope and actor attribution", nil},
 	{"list_roles", "listRoles", "200", "lists one page of roles and their permissions", "organization scope and separate authorization for archived roles", nil},
 	{"list_role_grants", "listRoleGrants", "200", "lists one page of additional role grants, optionally filtered by subject", "organization scope, subject filtering and paging parity", nil},
+	{"list_api_keys", "listAPIKeys", "200", "lists redacted API key metadata", "organization scope and the opted-in machine’s current role", nil},
+	{"get_api_key", "getAPIKey", "200", "reads metadata for one API key", "exact tenant and key scope with opted-in machine role parity", nil},
 	{"get_role", "getRole", "200", "reads a role and its assigned permissions", "exact role scope", nil},
 	{"list_role_permission_catalog", "listRolePermissionCatalog", "200", "lists permissions assignable to organization roles", "organization role scope", nil},
 	{
@@ -531,6 +533,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"resolveNotification":                {s.prepareMCPResolveNotification, notificationsWritable},
 		"listRoles":                          {s.prepareMCPListRoles, func() bool { return s.rolesService != nil }},
 		"listRoleGrants":                     {s.prepareMCPListRoleGrants, func() bool { return s.rolesService != nil }},
+		"listAPIKeys":                        {s.prepareMCPListAPIKeys, func() bool { return s.apiKeysService != nil }},
+		"getAPIKey":                          {s.prepareMCPGetAPIKey, func() bool { return s.apiKeysService != nil }},
 		"getRole":                            {s.prepareMCPGetRole, func() bool { return s.rolesService != nil }},
 		"listRolePermissionCatalog":          {s.prepareMCPListRolePermissionCatalog, func() bool { return s.rolesService != nil }},
 		"getOrganizationGitHubAppConnection": {s.prepareMCPGetOrganizationGitHubAppConnection, func() bool { return s.githubAppService != nil }},

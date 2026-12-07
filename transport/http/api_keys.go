@@ -15,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/apikeyssvc"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/patssvc"
 )
 
@@ -94,31 +95,32 @@ func (s *server) ListAPIKeys(
 		return err
 	}
 
-	var roleFilter *slug.Slug
-	if principal, ok := reqctx.GetAPIKeyPrincipal(c); ok {
-		roleFilter = &principal.Role
-	}
-	response, err := s.apiKeysService.ListAPIKeys(
-		c.Context(),
-		orgSlug,
-		roleFilter,
-		toAPIKeysListRequest(params),
-	)
+	response, err := s.listAPIKeyMetadata(c.Context(), orgSlug, apiKeyMutationRole(c), params)
 	if err != nil {
-		return mapServiceError(err)
+		return mapAPIKeyMutationError(err, model.Read)
 	}
+	return c.JSON(response)
+}
 
+func (s *server) listAPIKeyMetadata(ctx context.Context, org slug.Slug, nativeRole *slug.Slug, params api.ListAPIKeysParams) (api.APIKeyListResponse, error) {
+	role, err := apiKeyMetadataRole(ctx, nativeRole)
+	if err != nil {
+		return api.APIKeyListResponse{}, err
+	}
+	response, err := s.apiKeysService.ListAPIKeys(ctx, org, role, toAPIKeysListRequest(params))
+	if err != nil {
+		return api.APIKeyListResponse{}, err
+	}
 	apiKeys := make([]api.APIKey, 0, len(response.Items))
 	for _, key := range response.Items {
 		apiKeys = append(apiKeys, apiKeyToHTTP(key))
 	}
-
-	return c.JSON(api.APIKeyListResponse{
+	return api.APIKeyListResponse{
 		ApiKeys:    apiKeys,
 		HasMore:    response.HasMore,
 		NextCursor: response.NextCursor,
 		PrevCursor: response.PrevCursor,
-	})
+	}, nil
 }
 
 func (s *server) CreateAPIKey(c fiber.Ctx, slugParam api.SlugParam) error {
@@ -178,15 +180,37 @@ func (s *server) GetAPIKey(
 		return err
 	}
 
-	key, err := s.apiKeysService.GetAPIKey(c.Context(), orgSlug, apiKeySlug)
+	key, err := s.getAPIKeyMetadata(c.Context(), orgSlug, apiKeySlug, apiKeyMutationRole(c))
 	if err != nil {
-		return mapServiceError(err)
+		return mapAPIKeyMutationError(err, model.Read)
 	}
-	if err := canManageAPIKey(c, *key, model.Read); err != nil {
-		return err
-	}
+	return c.JSON(key)
+}
 
-	return c.JSON(apiKeyToHTTP(*key))
+func (s *server) getAPIKeyMetadata(ctx context.Context, org, keySlug slug.Slug, nativeRole *slug.Slug) (api.APIKey, error) {
+	role, err := apiKeyMetadataRole(ctx, nativeRole)
+	if err != nil {
+		return api.APIKey{}, err
+	}
+	key, err := s.apiKeysService.GetAPIKey(ctx, org, keySlug)
+	if err != nil {
+		return api.APIKey{}, err
+	}
+	if role != nil && key.Role != *role {
+		return api.APIKey{}, apikeyssvc.ErrAPIKeyRoleMismatch
+	}
+	return apiKeyToHTTP(*key), nil
+}
+
+func apiKeyMetadataRole(ctx context.Context, nativeRole *slug.Slug) (*slug.Slug, error) {
+	if authorization.DelegatedSource(ctx) != authorization.SourceDelegatedMachine {
+		return nativeRole, nil
+	}
+	role := authorization.AuthorizedDelegatedAPIKeyRole(ctx)
+	if role == "" {
+		return nil, apikeyssvc.ErrAPIKeyRoleMismatch
+	}
+	return &role, nil
 }
 
 func (s *server) UpdateAPIKey(
