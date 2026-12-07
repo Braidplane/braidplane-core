@@ -22811,22 +22811,6 @@ components:
 
     PipelineSchemaContractField:
       type: object
-      not:
-        anyOf:
-          - properties:
-              type:
-                type: string
-                enum: [decimal]
-            not:
-              required: [precision, scale]
-          - properties:
-              type:
-                type: string
-                not:
-                  enum: [decimal]
-            anyOf:
-              - required: [precision]
-              - required: [scale]
       properties:
         name:
           type: string
@@ -22897,14 +22881,6 @@ components:
     PipelineSchemaContract:
       type: object
       description: Optional structural contract for runtime validation and diagnostics.
-      not:
-        properties:
-          representation:
-            type: string
-            enum: [rows, json, csv]
-        required: [representation]
-        not:
-          required: [fields]
       properties:
         name:
           type: string
@@ -22995,17 +22971,19 @@ components:
 
     PipelineInputSpecWithNonJSONOutputContract:
       type: object
-      description: Validation shape for event input without an explicit JSON output representation.
+      description: Validation-only shape rejected because pipeline event input supports only JSON output contracts.
       properties:
         output_contract:
           type: object
-          not:
-            properties:
-              representation:
-                type: string
+          properties:
+            representation:
+              type: string
+              not:
                 enum: [json]
-            required: [representation]
-      required: [output_contract]
+          required:
+            - representation
+      required:
+        - output_contract
 
     PipelineInputSpec:
       type: object

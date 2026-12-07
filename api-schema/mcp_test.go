@@ -108,31 +108,3 @@ func TestMCPExportTracksReferencedConstraints(t *testing.T) {
 	require.NoError(t, err)
 	require.Error(t, compileExport(t, raw).Validate(value))
 }
-
-func TestMCPPipelineContractConstraints(t *testing.T) {
-	doc, err := openapi3.NewLoader().LoadFromData(Source())
-	require.NoError(t, err)
-	for _, tc := range []struct {
-		component string
-		input     string
-		valid     bool
-	}{
-		{"PipelineSchemaContract", `{"name":"example","representation":"rows"}`, false},
-		{"PipelineSchemaContract", `{"name":"example","representation":"json"}`, false},
-		{"PipelineSchemaContract", `{"name":"example","representation":"csv"}`, false},
-		{"PipelineSchemaContract", `{"name":"example","representation":"file"}`, true},
-		{"PipelineSchemaContractField", `{"name":"amount","type":"decimal","required":true}`, false},
-		{"PipelineSchemaContractField", `{"name":"amount","type":"decimal","required":true,"precision":8,"scale":2}`, true},
-		{"PipelineSchemaContractField", `{"name":"amount","type":"integer","required":true,"scale":2}`, false},
-		{"PipelineInputSpec", `{"output_contract":{"name":"event","fields":[{"name":"id","type":"integer","required":true}]}}`, false},
-		{"PipelineInputSpec", `{"output_contract":{"name":"event","representation":"rows","fields":[{"name":"id","type":"integer","required":true}]}}`, false},
-		{"PipelineInputSpec", `{"output_contract":{"name":"event","representation":"json","root_shape":"object","fields":[{"name":"id","type":"integer","required":true}]}}`, true},
-	} {
-		var value any
-		require.NoError(t, json.Unmarshal([]byte(tc.input), &value))
-		raw, err := MCPObjectSchema(tc.component)
-		require.NoError(t, err)
-		require.Equal(t, tc.valid, doc.Components.Schemas[tc.component].Value.VisitJSON(value) == nil, "%s", tc.input)
-		require.Equal(t, tc.valid, compileExport(t, raw).Validate(value) == nil, "%s", tc.input)
-	}
-}

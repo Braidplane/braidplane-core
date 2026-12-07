@@ -14746,9 +14746,11 @@ type PipelineInputSpec0 = interface{}
 // PipelineInputSpec1 defines model for PipelineInputSpec.1.
 type PipelineInputSpec1 = interface{}
 
-// PipelineInputSpecWithNonJSONOutputContract Validation shape for event input without an explicit JSON output representation.
+// PipelineInputSpecWithNonJSONOutputContract Validation-only shape rejected because pipeline event input supports only JSON output contracts.
 type PipelineInputSpecWithNonJSONOutputContract struct {
-	OutputContract map[string]interface{} `json:"output_contract"`
+	OutputContract struct {
+		Representation string `json:"representation"`
+	} `json:"output_contract"`
 }
 
 // PipelineInputStep defines model for PipelineInputStep.

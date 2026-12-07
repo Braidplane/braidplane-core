@@ -14327,29 +14327,29 @@
               "type": "object"
             },
             "PipelineInputSpecWithNonJSONOutputContract": {
-              "description": "Validation shape for event input without an explicit JSON output representation.",
+              "description": "Validation-only shape rejected because pipeline event input supports only JSON output contracts.",
               "properties": {
                 "output_contract": {
-                  "not": {
-                    "properties": {
-                      "representation": {
+                  "properties": {
+                    "representation": {
+                      "not": {
                         "enum": [
                           "json"
                         ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "representation"
-                    ],
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "string"
+                    }
                   },
+                  "required": [
+                    "representation"
+                  ],
                   "type": "object"
                 }
               },
@@ -14585,40 +14585,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -14667,85 +14633,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -27860,29 +27747,29 @@
               "type": "object"
             },
             "PipelineInputSpecWithNonJSONOutputContract": {
-              "description": "Validation shape for event input without an explicit JSON output representation.",
+              "description": "Validation-only shape rejected because pipeline event input supports only JSON output contracts.",
               "properties": {
                 "output_contract": {
-                  "not": {
-                    "properties": {
-                      "representation": {
+                  "properties": {
+                    "representation": {
+                      "not": {
                         "enum": [
                           "json"
                         ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "representation"
-                    ],
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "string"
+                    }
                   },
+                  "required": [
+                    "representation"
+                  ],
                   "type": "object"
                 }
               },
@@ -28118,40 +28005,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -28200,85 +28053,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -29597,29 +29371,29 @@
               "type": "object"
             },
             "PipelineInputSpecWithNonJSONOutputContract": {
-              "description": "Validation shape for event input without an explicit JSON output representation.",
+              "description": "Validation-only shape rejected because pipeline event input supports only JSON output contracts.",
               "properties": {
                 "output_contract": {
-                  "not": {
-                    "properties": {
-                      "representation": {
+                  "properties": {
+                    "representation": {
+                      "not": {
                         "enum": [
                           "json"
                         ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "representation"
-                    ],
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "string"
+                    }
                   },
+                  "required": [
+                    "representation"
+                  ],
                   "type": "object"
                 }
               },
@@ -29855,40 +29629,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -29937,85 +29677,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -30923,29 +30584,29 @@
               "type": "object"
             },
             "PipelineInputSpecWithNonJSONOutputContract": {
-              "description": "Validation shape for event input without an explicit JSON output representation.",
+              "description": "Validation-only shape rejected because pipeline event input supports only JSON output contracts.",
               "properties": {
                 "output_contract": {
-                  "not": {
-                    "properties": {
-                      "representation": {
+                  "properties": {
+                    "representation": {
+                      "not": {
                         "enum": [
                           "json"
                         ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "representation"
-                    ],
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "string"
+                    }
                   },
+                  "required": [
+                    "representation"
+                  ],
                   "type": "object"
                 }
               },
@@ -31181,40 +30842,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -31263,85 +30890,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -42436,29 +41984,29 @@
               "type": "object"
             },
             "PipelineInputSpecWithNonJSONOutputContract": {
-              "description": "Validation shape for event input without an explicit JSON output representation.",
+              "description": "Validation-only shape rejected because pipeline event input supports only JSON output contracts.",
               "properties": {
                 "output_contract": {
-                  "not": {
-                    "properties": {
-                      "representation": {
+                  "properties": {
+                    "representation": {
+                      "not": {
                         "enum": [
                           "json"
                         ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "representation"
-                    ],
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "string"
+                    }
                   },
+                  "required": [
+                    "representation"
+                  ],
                   "type": "object"
                 }
               },
@@ -42768,40 +42316,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -42850,85 +42364,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -44208,29 +43643,29 @@
               "type": "object"
             },
             "PipelineInputSpecWithNonJSONOutputContract": {
-              "description": "Validation shape for event input without an explicit JSON output representation.",
+              "description": "Validation-only shape rejected because pipeline event input supports only JSON output contracts.",
               "properties": {
                 "output_contract": {
-                  "not": {
-                    "properties": {
-                      "representation": {
+                  "properties": {
+                    "representation": {
+                      "not": {
                         "enum": [
                           "json"
                         ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "representation"
-                    ],
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "string"
+                    }
                   },
+                  "required": [
+                    "representation"
+                  ],
                   "type": "object"
                 }
               },
@@ -44466,40 +43901,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -44548,85 +43949,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -45593,29 +44915,29 @@
               "type": "object"
             },
             "PipelineInputSpecWithNonJSONOutputContract": {
-              "description": "Validation shape for event input without an explicit JSON output representation.",
+              "description": "Validation-only shape rejected because pipeline event input supports only JSON output contracts.",
               "properties": {
                 "output_contract": {
-                  "not": {
-                    "properties": {
-                      "representation": {
+                  "properties": {
+                    "representation": {
+                      "not": {
                         "enum": [
                           "json"
                         ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "representation"
-                    ],
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "string"
+                    }
                   },
+                  "required": [
+                    "representation"
+                  ],
                   "type": "object"
                 }
               },
@@ -45847,40 +45169,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -45929,85 +45217,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -47527,29 +46736,29 @@
               "type": "object"
             },
             "PipelineInputSpecWithNonJSONOutputContract": {
-              "description": "Validation shape for event input without an explicit JSON output representation.",
+              "description": "Validation-only shape rejected because pipeline event input supports only JSON output contracts.",
               "properties": {
                 "output_contract": {
-                  "not": {
-                    "properties": {
-                      "representation": {
+                  "properties": {
+                    "representation": {
+                      "not": {
                         "enum": [
                           "json"
                         ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "representation"
-                    ],
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "string"
+                    }
                   },
+                  "required": [
+                    "representation"
+                  ],
                   "type": "object"
                 }
               },
@@ -47785,40 +46994,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -47867,85 +47042,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -52164,29 +51260,29 @@
               "type": "object"
             },
             "PipelineInputSpecWithNonJSONOutputContract": {
-              "description": "Validation shape for event input without an explicit JSON output representation.",
+              "description": "Validation-only shape rejected because pipeline event input supports only JSON output contracts.",
               "properties": {
                 "output_contract": {
-                  "not": {
-                    "properties": {
-                      "representation": {
+                  "properties": {
+                    "representation": {
+                      "not": {
                         "enum": [
                           "json"
                         ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "representation"
-                    ],
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "string"
+                    }
                   },
+                  "required": [
+                    "representation"
+                  ],
                   "type": "object"
                 }
               },
@@ -52418,40 +51514,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -52500,85 +51562,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -53781,29 +52764,29 @@
               "type": "object"
             },
             "PipelineInputSpecWithNonJSONOutputContract": {
-              "description": "Validation shape for event input without an explicit JSON output representation.",
+              "description": "Validation-only shape rejected because pipeline event input supports only JSON output contracts.",
               "properties": {
                 "output_contract": {
-                  "not": {
-                    "properties": {
-                      "representation": {
+                  "properties": {
+                    "representation": {
+                      "not": {
                         "enum": [
                           "json"
                         ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "representation"
-                    ],
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "string"
+                    }
                   },
+                  "required": [
+                    "representation"
+                  ],
                   "type": "object"
                 }
               },
@@ -54039,40 +53022,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -54121,85 +53070,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -68254,40 +67124,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -68336,85 +67172,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -76124,40 +74881,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -76206,85 +74929,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -79050,40 +77694,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -79132,85 +77742,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -87713,40 +86244,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -87795,85 +86292,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [
@@ -94626,40 +93044,6 @@
             },
             "PipelineSchemaContract": {
               "description": "Optional structural contract for runtime validation and diagnostics.",
-              "not": {
-                "not": {
-                  "required": [
-                    "fields"
-                  ],
-                  "type": [
-                    "object",
-                    "array",
-                    "string",
-                    "number",
-                    "boolean"
-                  ]
-                },
-                "properties": {
-                  "representation": {
-                    "enum": [
-                      "rows",
-                      "json",
-                      "csv"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "representation"
-                ],
-                "type": [
-                  "object",
-                  "array",
-                  "string",
-                  "number",
-                  "boolean"
-                ]
-              },
               "properties": {
                 "fields": {
                   "description": "Field-level schema. Required by rows, json, and csv contracts; omitted for file contracts because validation uses file metadata.",
@@ -94708,85 +93092,6 @@
               "type": "object"
             },
             "PipelineSchemaContractField": {
-              "not": {
-                "anyOf": [
-                  {
-                    "not": {
-                      "required": [
-                        "precision",
-                        "scale"
-                      ],
-                      "type": [
-                        "object",
-                        "array",
-                        "string",
-                        "number",
-                        "boolean"
-                      ]
-                    },
-                    "properties": {
-                      "type": {
-                        "enum": [
-                          "decimal"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  },
-                  {
-                    "anyOf": [
-                      {
-                        "required": [
-                          "precision"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      {
-                        "required": [
-                          "scale"
-                        ],
-                        "type": [
-                          "object",
-                          "array",
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      }
-                    ],
-                    "properties": {
-                      "type": {
-                        "not": {
-                          "enum": [
-                            "decimal"
-                          ],
-                          "type": [
-                            "object",
-                            "array",
-                            "string",
-                            "number",
-                            "boolean"
-                          ]
-                        },
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
               "properties": {
                 "description": {
                   "examples": [

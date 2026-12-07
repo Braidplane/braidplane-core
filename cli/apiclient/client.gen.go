@@ -11264,7 +11264,9 @@ type PipelineInputSpec1 = interface{}
 
 // PipelineInputSpecWithNonJSONOutputContract defines model for PipelineInputSpecWithNonJSONOutputContract.
 type PipelineInputSpecWithNonJSONOutputContract struct {
-	OutputContract map[string]interface{} `json:"output_contract"`
+	OutputContract struct {
+		Representation string `json:"representation"`
+	} `json:"output_contract"`
 }
 
 // PipelineInputStep defines model for PipelineInputStep.
