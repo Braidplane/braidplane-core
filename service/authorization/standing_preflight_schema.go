@@ -38,6 +38,7 @@ func BindStandingPreflightSchemaJob(ctx context.Context, tx postgres.DBTX, worke
 		EnvironmentSlug: target.Environment, TriggerSlug: target.Trigger, PipelineSlug: target.Pipeline.String(),
 		TriggerRevision: target.Revision, ScheduledFireAt: pgtype.Timestamptz{Time: worker.ScheduledFireAt, Valid: true},
 		PreflightJobID: worker.JobID, Request: request,
+		RefreshScopeKey: DelegationScopeKey(principal.Source(), "refreshDataSourceSchema"),
 	})
 	if err != nil {
 		return xerror.Unexpected().With(err)
@@ -69,15 +70,18 @@ func CheckStandingPreflightSchemaJob(ctx context.Context, tx postgres.DBTX, jobI
 		return DelegatedPrincipal{}, xerror.Unexpected().With(err)
 	}
 	target := StandingTriggerTarget{
-		Org: row.OrgSlug, Project: row.ProjectSlug, Environment: row.EnvironmentSlug, Trigger: row.TriggerSlug,
+		Org: slug.Slug(row.OrgSlug), Project: slug.Slug(row.ProjectSlug), Environment: slug.Slug(row.EnvironmentSlug), Trigger: slug.Slug(row.TriggerSlug),
 		Revision: row.TriggerRevision, Pipeline: slug.Slug(row.PipelineSlug),
 	}
-	principal, err := CheckStandingPreflightSchemaAccess(ctx, tx, target, row.DataSourceSlug, int64(row.DataSourceID))
+	principal, err := CheckStandingPreflightSchemaAccess(ctx, tx, target, slug.Slug(row.DataSourceSlug), row.DataSourceID)
 	if err != nil {
 		return DelegatedPrincipal{}, err
 	}
 	if !standingSchemaActorMatches(request, principal.EventActor()) {
 		return DelegatedPrincipal{}, ErrQueuedDelegationDenied
+	}
+	if row.RefreshScopeKey.String != DelegationScopeKey(principal.Source(), "refreshDataSourceSchema") {
+		return DelegatedPrincipal{}, ErrQueuedAuthorityLost
 	}
 	return principal, nil
 }

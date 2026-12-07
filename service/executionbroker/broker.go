@@ -824,6 +824,10 @@ func (b *Broker) IntrospectSchema(
 		}
 	}
 
+	if request.StandingPreflight && request.DelegatedJobID <= 0 {
+		return nil, authorization.ErrQueuedAuthorityLost
+	}
+
 	kind := kindSchema
 	if jobID := request.DelegatedJobID; jobID != 0 {
 		if jobID != authorization.QueuedJobID(ctx) || !providercall.HasCheck(ctx) {
@@ -1880,12 +1884,16 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			var payload datasourcessvc.SchemaIntrospectionRequest
 			delegated := isDelegatedSchemaRequest(request.Kind)
 			if err := json.Unmarshal(plaintext, &payload); err != nil || (payload.DelegatedJobID > 0) != delegated ||
+				(payload.StandingPreflight && !delegated) ||
 				(delegated && request.Kind != delegatedSchemaKind(payload.DataSourceType, payload.ConfigJSON)) {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
 			}
 			if delegated {
 				execCtx = providercall.WithCheck(execCtx, func(ctx context.Context) error {
+					if payload.StandingPreflight {
+						return b.checkStandingSchema(ctx, id, claimToken)
+					}
 					return b.checkDelegatedSchema(ctx, id, claimToken)
 				})
 			}

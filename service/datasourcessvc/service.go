@@ -547,6 +547,7 @@ type ConnectionTestExecutor interface {
 // live connector schema read. Remote implementations must encrypt it before
 // persistence and must not place credentials in queue arguments.
 type SchemaIntrospectionRequest struct {
+	StandingPreflight   bool                 `json:"standing_preflight,omitempty"`
 	DelegatedJobID      int64                `json:"delegated_job_id,omitempty"`
 	CredentialReference string               `json:"credential_reference,omitempty"`
 	OrganizationSlug    slug.Slug            `json:"organization_slug"`

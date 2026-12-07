@@ -49,13 +49,15 @@ class InstallationDatabaseTest(unittest.TestCase):
         proposal_grant = "    public.claimed_proposal_authorization(uuid, uuid),\n"
         refresh_grant = "    public.claimed_proposal_refresh_authorization(uuid, uuid, text),\n"
         schema_grant = "    public.claimed_schema_authorization(uuid, uuid, text, text),\n"
+        standing_schema_grant = "    public.claimed_standing_schema_authorization(uuid, uuid, text, text, text, text, text, text),\n"
         query_grant = "    public.claimed_saved_query_authorization(uuid, uuid, text, text),\n"
         run_grant = "    public.claimed_pipeline_connector_authorization(uuid, uuid, bigint, text, text, text, text, timestamptz, boolean, text, text),\n"
         self.assertIn(proposal_grant, old_execution)
         self.assertIn(refresh_grant, old_execution)
         self.assertIn(schema_grant, old_execution)
         self.assertIn(query_grant, old_execution)
-        for capability in (proposal_grant, refresh_grant, schema_grant, query_grant, run_grant):
+        self.assertIn(standing_schema_grant, old_execution)
+        for capability in (proposal_grant, refresh_grant, schema_grant, standing_schema_grant, query_grant, run_grant):
             old_execution = old_execution.replace(capability, "")
         self.psql(old_execution)
         self.psql("SET ROLE braidplane_migrator;\n" + migrations[-1].read_text())
@@ -82,6 +84,7 @@ class InstallationDatabaseTest(unittest.TestCase):
             "claimed_proposal_authorization(uuid,uuid)", "snowflake_wif_ready(text,text,text,text)",
             "claimed_proposal_refresh_authorization(uuid,uuid,text)",
             "claimed_schema_authorization(uuid,uuid,text,text)",
+            "claimed_standing_schema_authorization(uuid,uuid,text,text,text,text,text,text)",
             "claimed_saved_query_authorization(uuid,uuid,text,text)",
             "claimed_pipeline_connector_authorization(uuid,uuid,bigint,text,text,text,text,timestamptz,boolean,text,text)",
             "begin_retained_file(uuid,uuid,text,bigint,timestamptz)",
@@ -104,6 +107,8 @@ class InstallationDatabaseTest(unittest.TestCase):
             self.assertEqual(target.stdout.strip(), "f", kind)
             unclaimed = self.psql("SET ROLE braidplane_executor; SELECT public.claimed_" + kind + "_authorization(NULL,NULL," + scopes + ") IS NULL;")
             self.assertEqual(unclaimed.stdout.strip().splitlines()[-1], "t", kind)
+        standing = self.psql("SET ROLE braidplane_executor; SELECT public.claimed_standing_schema_authorization(NULL,NULL,'','','','','','') IS NULL;")
+        self.assertEqual(standing.stdout.strip().splitlines()[-1], "t")
         run = self.psql("SET ROLE braidplane_executor; SELECT public.claimed_pipeline_connector_authorization(NULL,NULL,0,'','','','',NULL,false,'','') IS NULL;")
         self.assertEqual(run.stdout.strip().splitlines()[-1], "t")
         self.psql("SET ROLE braidplane_migrator; CREATE FUNCTION public.fixture_future_capability() RETURNS int LANGUAGE sql AS 'SELECT 1';")
@@ -122,6 +127,7 @@ class InstallationDatabaseTest(unittest.TestCase):
                     "SELECT gitlab_proposal_authority_matches(NULL, NULL)",
                     "SELECT * FROM delegated_proof_pending_creations",
                     "SELECT * FROM execution_pipeline_connector_targets", "SELECT * FROM queued_webhook_replay_provider_authorities",
+                    "SELECT * FROM owned_standing_preflight_schema_jobs", "SELECT * FROM standing_preflight_schema_jobs",
                     "SELECT * FROM github_app_installations", "SELECT * FROM github_app_repositories",
                     "SELECT * FROM organization_gitlab_connections", "SELECT * FROM credential_oauth_grants",
                     "SELECT * FROM delegated_pipeline_connector_attempts", "SELECT webhook_replay_provider_digest(NULL, '')",

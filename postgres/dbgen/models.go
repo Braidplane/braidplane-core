@@ -578,9 +578,10 @@ type ExecutionSavedQueryTarget struct {
 
 type ExecutionSchemaTarget struct {
 	RequestID            pgtype.UUID
-	JobID                int64
+	JobID                pgtype.Int8
 	CredentialUpdatedAt  pgtype.Timestamptz
 	GithubTokenExpiresAt pgtype.Timestamptz
+	StandingJobID        pgtype.Int8
 }
 
 type GithubAppInstallIntent struct {
@@ -867,6 +868,24 @@ type OrganizationRetentionRun struct {
 	StartedAt                pgtype.Timestamptz
 	CompletedAt              pgtype.Timestamptz
 	CreatedAt                pgtype.Timestamptz
+}
+
+type OwnedStandingPreflightSchemaJob struct {
+	JobID                int64
+	RequestArgs          []byte
+	OrganizationID       int32
+	RefreshScopeKey      pgtype.Text
+	OrgSlug              string
+	ProjectSlug          string
+	EnvironmentSlug      string
+	TriggerSlug          string
+	PipelineSlug         string
+	TriggerRevision      int64
+	TriggerID            int64
+	PipelineID           int64
+	ProjectEnvironmentID int64
+	DataSourceSlug       string
+	DataSourceID         int64
 }
 
 type Permission struct {
@@ -1978,6 +1997,7 @@ type StandingPreflightSchemaJob struct {
 	PreflightJobID    int64
 	DataSourceID      int64
 	RequestDigest     []byte
+	RefreshScopeKey   pgtype.Text
 }
 
 type StandingScheduleRetryOwner struct {
