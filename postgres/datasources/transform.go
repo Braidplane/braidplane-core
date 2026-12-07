@@ -31,6 +31,7 @@ func toDataSource(row dbgen.DataSource) *DataSource {
 	}
 
 	return &DataSource{
+		ID:                           row.ID,
 		OrganizationGitLabConnection: row.OrganizationGitlabConnectionID.Valid,
 		Slug:                         row.Slug,
 		Name:                         row.Name,

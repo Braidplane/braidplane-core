@@ -5366,6 +5366,7 @@ WITH target AS (
         ds.schema_import_error_code,
         ds.schema_import_error_message,
         ds.schema_import_attempt_id,
+        ds.schema_import_standing_job_id,
         ds.schema_import_started_at,
         ds.schema_import_finished_at
     FROM
@@ -5384,13 +5385,36 @@ updated AS (
         schema_import_error_code = NULL,
         schema_import_error_message = NULL,
         schema_import_attempt_id = sqlc.arg ('attempt_id'),
+        schema_import_standing_job_id = NULL,
         schema_import_started_at = sqlc.arg ('started_at')::timestamptz,
         schema_import_finished_at = NULL,
         updated_at = NOW()
     FROM target
     WHERE
         ds.id = target.id
-        AND target.schema_import_status <> 'importing'
+        AND (target.schema_import_status <> 'importing'
+            OR (target.schema_import_standing_job_id IS NOT NULL AND NOT EXISTS (
+                SELECT 1
+                FROM standing_preflight_schema_jobs binding
+                JOIN river_job child ON child.id = binding.job_id
+                JOIN pipeline_schedule_preflights preflight
+                    ON (preflight.pipeline_trigger_id, preflight.trigger_revision, preflight.scheduled_fire_at) =
+                        (binding.pipeline_trigger_id, binding.trigger_revision, binding.scheduled_fire_at)
+                JOIN pipeline_triggers trigger
+                    ON (trigger.id, trigger.revision) = (preflight.pipeline_trigger_id, preflight.trigger_revision)
+                JOIN river_job parent ON parent.id = binding.preflight_job_id AND parent.id = preflight.worker_job_id
+                WHERE binding.job_id = target.schema_import_standing_job_id AND binding.data_source_id = target.id
+                    AND preflight.completed_at IS NULL AND preflight.scheduled_fire_at > clock_timestamp()
+                    AND trigger.enabled AND trigger.trigger_type = 'schedule'
+                    AND child.args->>'attempt_id' = target.schema_import_attempt_id
+                    AND child.kind = 'data_source_schema_import' AND child.queue = 'data_source_schema_import_standing_v1'
+                    AND child.state IN ('available', 'running', 'scheduled', 'retryable')
+                    AND sha256(convert_to(child.args::text, 'UTF8')) = binding.request_digest
+                    AND NOT (child.metadata ? 'cancel_attempted_at')
+                    AND parent.kind = 'pipeline_schedule_preflight'
+                    AND parent.state IN ('available', 'running', 'scheduled', 'retryable')
+                    AND NOT (parent.metadata ? 'cancel_attempted_at')
+            )))
     RETURNING
         ds.slug,
         ds.schema_import_status,
@@ -15478,6 +15502,7 @@ WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.
     AND trigger.slug = sqlc.arg('trigger_slug') AND d.trigger_revision = sqlc.arg('trigger_revision');
 
 -- name: BindStandingPreflightSchemaJob :execrows
+WITH inserted AS (
 INSERT INTO standing_preflight_schema_jobs
     (job_id, pipeline_trigger_id, trigger_revision, scheduled_fire_at, preflight_job_id, data_source_id, request_digest, refresh_scope_key)
 SELECT child.id, pf.pipeline_trigger_id, pf.trigger_revision, pf.scheduled_fire_at, parent.id, ds.id,
@@ -15511,7 +15536,12 @@ WHERE org.slug = sqlc.arg('org_slug') AND project.slug = sqlc.arg('project_slug'
     AND child.args = sqlc.arg('request')::jsonb AND child.args->>'delegated' = 'true' AND child.args->>'standing_preflight' = 'true'
     AND child.args->>'organization_slug' = org.slug AND child.args->>'data_source_slug' = ds.slug
     AND ds.schema_import_status = 'importing' AND ds.schema_import_attempt_id = child.args->>'attempt_id'
-ON CONFLICT DO NOTHING;
+ON CONFLICT DO NOTHING
+RETURNING data_source_id, job_id
+)
+UPDATE data_sources source
+SET schema_import_standing_job_id = inserted.job_id
+FROM inserted WHERE source.id = inserted.data_source_id;
 
 -- name: HasStandingPreflightSchemaJob :one
 SELECT EXISTS (SELECT 1 FROM standing_preflight_schema_jobs WHERE job_id = sqlc.arg('job_id')::bigint);
