@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -46,6 +47,7 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	var omitInitialScopes, omitRenewedScopes, emptyRenewedScopes, nullRenewedScopes atomic.Bool
 	var widenRenewedScopes, changeRefreshSource atomic.Bool
 	var malformedRenewal, missingRenewalToken, expireDuringAccountCheck atomic.Bool
+	var truncatedRenewal, oversizedRenewal, junkAfterRenewal atomic.Bool
 	accountID.Store(42)
 	origin := ""
 	mock := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +93,19 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 						w.WriteHeader(http.StatusInternalServerError)
 						return
 					}
+				}
+				if truncatedRenewal.Swap(false) {
+					w.Header().Set("Content-Length", "512")
+					_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600}`, token)
+					return
+				}
+				if oversizedRenewal.Swap(false) {
+					_, _ = fmt.Fprint(w, strings.Repeat("x", 1<<20+1))
+					return
+				}
+				if junkAfterRenewal.Swap(false) {
+					_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600} junk`, token)
+					return
 				}
 				if malformedRenewal.Swap(false) {
 					_, _ = fmt.Fprint(w, `{"refresh_token":"synthetic-renewal"`)
@@ -463,7 +478,9 @@ WHERE c.organization_id=10 AND c.slug=$1`, credential).Scan(&status, &code, &pay
 			assertBlocked(fixtureGrant)
 		}
 
-		for _, invalidResponse := range []*atomic.Bool{&malformedRenewal, &missingRenewalToken, &expireDuringAccountCheck} {
+		for _, invalidResponse := range []*atomic.Bool{
+			&malformedRenewal, &missingRenewalToken, &truncatedRenewal, &oversizedRenewal, &junkAfterRenewal, &expireDuringAccountCheck,
+		} {
 			fixtureGrant = connect()
 			invalidResponse.Store(true)
 			requireMCPErrorCode(t, modern(writer, refreshTool, refreshArgs, http.StatusOK), "GITLAB_GRANT_RECONNECT_REQUIRED")

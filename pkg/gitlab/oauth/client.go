@@ -298,17 +298,22 @@ func webPort(target *url.URL) uint16 {
 }
 
 func (c *Client) exchange(ctx context.Context, form url.Values, lookupAccount bool) (TokenSet, error) {
+	refresh := form.Get("grant_type") == "refresh_token"
+	guardedRefresh := refresh && providercall.HasCheck(ctx)
 	resp, err := c.postForm(ctx, "/oauth/token", form)
 	if err != nil {
+		var incomplete providercall.SuccessfulResponseBodyError
+		if guardedRefresh && xerror.As(err, &incomplete) {
+			return TokenSet{}, ErrRefreshVerificationIncomplete.With(err)
+		}
 		return TokenSet{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusBadRequest || (providercall.HasCheck(ctx) && resp.StatusCode >= http.StatusMultipleChoices) {
 		return TokenSet{}, providerError(resp.StatusCode, resp.Body)
 	}
-	refresh := form.Get("grant_type") == "refresh_token"
 	responseError := xerror.Unavailable(xerror.DataSource)
-	if refresh && providercall.HasCheck(ctx) {
+	if guardedRefresh {
 		responseError = ErrRefreshVerificationIncomplete
 	}
 	var token struct {
@@ -317,7 +322,15 @@ func (c *Client) exchange(ctx context.Context, form url.Values, lookupAccount bo
 		ExpiresIn    int64           `json:"expires_in"`
 		Scope        json.RawMessage `json:"scope"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&token); err != nil {
+	const tokenResponseLimit = 64 * 1024
+	body, err := io.ReadAll(io.LimitReader(resp.Body, tokenResponseLimit+1))
+	if err != nil {
+		return TokenSet{}, responseError.With(err)
+	}
+	if len(body) > tokenResponseLimit {
+		return TokenSet{}, responseError.Detail("GitLab OAuth response exceeded the byte limit")
+	}
+	if err := json.Unmarshal(body, &token); err != nil {
 		return TokenSet{}, responseError.With(err)
 	}
 	if strings.TrimSpace(token.AccessToken) == "" {
