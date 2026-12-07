@@ -701,7 +701,7 @@ func (b *Broker) ListGitBranches(
 	if err != nil {
 		return nil, err
 	}
-	if response.Branches == nil {
+	if response.Branches == nil && (request.Delegated == nil || request.Delegated.GitOperation() == datasourcessvc.ListDataSourceBranchesOperation) {
 		return nil, xerror.Unexpected().Detail("execution worker returned no Git branches")
 	}
 	return response.Branches, nil
@@ -2080,10 +2080,10 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			}
 			if delegated {
 				execCtx = providercall.WithCheck(execCtx, func(ctx context.Context) error {
-					return b.checkDelegatedGitBranch(ctx, id, claimToken)
+					return b.checkDelegatedGitBranch(ctx, id, claimToken, payload.Delegated.GitOperation())
 				})
 			}
-			response.Branches, err = datasourcessvc.ExecuteGitBranchList(execCtx, payload)
+			response.Branches, err = datasourcessvc.ExecuteGitBranchList(execCtx, b.factory, payload)
 			if delegated {
 				if authorityErr := providercall.Check(execCtx); authorityErr != nil {
 					response.Branches, err = nil, authorityErr

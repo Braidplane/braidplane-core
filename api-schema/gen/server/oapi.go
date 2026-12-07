@@ -47603,11 +47603,56 @@ func (response SelectDataSourceProviderRepository400JSONResponse) VisitSelectDat
 	return ctx.JSON(&response)
 }
 
+type SelectDataSourceProviderRepository401JSONResponse ErrorResponse
+
+func (response SelectDataSourceProviderRepository401JSONResponse) VisitSelectDataSourceProviderRepositoryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type SelectDataSourceProviderRepository403JSONResponse ErrorResponse
+
+func (response SelectDataSourceProviderRepository403JSONResponse) VisitSelectDataSourceProviderRepositoryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type SelectDataSourceProviderRepository404JSONResponse ErrorResponse
 
 func (response SelectDataSourceProviderRepository404JSONResponse) VisitSelectDataSourceProviderRepositoryResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type SelectDataSourceProviderRepository409JSONResponse ErrorResponse
+
+func (response SelectDataSourceProviderRepository409JSONResponse) VisitSelectDataSourceProviderRepositoryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type SelectDataSourceProviderRepository429JSONResponse ErrorResponse
+
+func (response SelectDataSourceProviderRepository429JSONResponse) VisitSelectDataSourceProviderRepositoryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
+
+	return ctx.JSON(&response)
+}
+
+type SelectDataSourceProviderRepository503JSONResponse ErrorResponse
+
+func (response SelectDataSourceProviderRepository503JSONResponse) VisitSelectDataSourceProviderRepositoryResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }

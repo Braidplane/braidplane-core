@@ -154,25 +154,29 @@ func (s *server) prepareMCPGetDataSource(raw json.RawMessage) (MCPInvocation, er
 			if err != nil {
 				return nil, err
 			}
-			encoded, err := json.Marshal(response)
-			if err != nil {
-				return nil, err
-			}
-			mappingFailed := response.SchemaDiagnostic != nil && response.SchemaDiagnostic.Code == "SCHEMA_RESPONSE_MAPPING_FAILED"
-			if !mappingFailed && len(encoded) <= mcpMaxToolResultBytes {
-				return json.RawMessage(encoded), nil
-			}
-			kind := model.DataSourceType(response.Type)
-			if response.ConnectorId != nil {
-				kind = model.DataSourceType(*response.ConnectorId)
-			}
-			response.Schema, err = emptySchemaResponseForDataSourceType(kind)
-			if !mappingFailed {
-				response.SchemaIncluded = new(false)
-			}
-			return response, err
+			return boundedMCPDataSource(response)
 		},
 	}, nil
+}
+
+func boundedMCPDataSource(response api.DataSource) (any, error) {
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		return nil, err
+	}
+	mappingFailed := response.SchemaDiagnostic != nil && response.SchemaDiagnostic.Code == "SCHEMA_RESPONSE_MAPPING_FAILED"
+	if !mappingFailed && len(encoded) <= mcpMaxToolResultBytes {
+		return json.RawMessage(encoded), nil
+	}
+	kind := model.DataSourceType(response.Type)
+	if response.ConnectorId != nil {
+		kind = model.DataSourceType(*response.ConnectorId)
+	}
+	response.Schema, err = emptySchemaResponseForDataSourceType(kind)
+	if !mappingFailed {
+		response.SchemaIncluded = new(false)
+	}
+	return response, err
 }
 
 func (s *server) prepareMCPListDataSources(raw json.RawMessage) (MCPInvocation, error) {
@@ -258,6 +262,42 @@ func (s *server) prepareMCPListDataSourceBranches(raw json.RawMessage) (MCPInvoc
 				return nil, err
 			}
 			return s.listDataSourceBranches(ctx, org, target.Slug)
+		},
+	}, nil
+}
+
+func (s *server) mcpProviderRepositorySelectionAvailable() bool {
+	worker, ok := s.datasourcesService.(datasourcessvc.DelegatedGitBranchListing)
+	if !ok || !worker.SupportsDelegatedGitBranchListing() || s.connectorRegistry == nil || s.admissionService == nil {
+		return false
+	}
+	return (s.githubAppService != nil && s.connectorRegistry.Availability(model.DataSourceTypeGithub, "").Code == connector.Available) ||
+		(s.mcpGitLabRepositoryDiscoveryAvailable() && s.connectorRegistry.Availability(model.DataSourceTypeGitlab, "").Code == connector.Available)
+}
+
+func (s *server) prepareMCPSelectDataSourceProviderRepository(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	var args struct {
+		Body api.SelectProviderRepositoryRequest `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
+		AdditionalChecks: []MCPAdditionalCheck{{Action: model.Read, Target: target}},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "connector.connection_test"); err != nil {
+				return nil, err
+			}
+			response, err := s.selectDataSourceProviderRepository(ctx, org, target.Slug, args.Body.RepositoryId, reqctx.AuditActor(ctx))
+			if err != nil {
+				return nil, err
+			}
+			return boundedMCPDataSource(response)
 		},
 	}, nil
 }

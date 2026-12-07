@@ -318,9 +318,10 @@ type ListProviderRepositoriesParams struct {
 }
 
 type ResolveProviderRepositoryParams struct {
-	Owner        CredentialOwner `validate:"required"`
-	Provider     string          `validate:"required"`
-	RepositoryID string          `validate:"required"`
+	ExpectedVersion string
+	Owner           CredentialOwner `validate:"required"`
+	Provider        string          `validate:"required"`
+	RepositoryID    string          `validate:"required"`
 }
 
 type ResolveProviderRepositoryWithTokenParams struct {

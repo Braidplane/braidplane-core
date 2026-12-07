@@ -8,9 +8,11 @@ import (
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
@@ -18,11 +20,24 @@ import (
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 )
 
+const (
+	ListDataSourceBranchesOperation   = "listDataSourceBranches"
+	SelectProviderRepositoryOperation = "selectDataSourceProviderRepository"
+)
+
 type DelegatedGitBranchBinding struct {
+	Operation     string `json:"operation,omitempty"`
 	Authorization mcpauth.QueuedAuthorization
 	Source        slug.Slug
 	Config        json.RawMessage
 	Revision      int64
+}
+
+func (b DelegatedGitBranchBinding) GitOperation() string {
+	if b.Operation == "" {
+		return ListDataSourceBranchesOperation
+	}
+	return b.Operation
 }
 
 // DelegatedGitBranchListing reports whether the composition can use a guarded worker for branch reads.
@@ -41,14 +56,25 @@ func (d ServiceWithLogging) SupportsDelegatedGitBranchListing() bool {
 }
 
 func (s *service) listDelegatedGitBranches(ctx context.Context, org, source slug.Slug) ([]DataSourceBranch, error) {
-	if !s.SupportsDelegatedGitBranchListing() {
-		return nil, connector.ErrConnectorUnavailable
-	}
 	admitted, err := s.findRepoDataSource(ctx, org, source)
 	if err != nil {
 		return nil, err
 	}
-	if !admitted.IsActive || admitted.Credential == nil {
+	input := authorization.QueuedActorInput(authorization.Input{
+		Operation: ListDataSourceBranchesOperation, Action: model.Read, Resource: model.ResourceDataSources,
+		OrgSlug: &org, Target: model.AuthorizationTarget{Kind: "datasources", Slug: source},
+	}, authorization.DelegatedActor(ctx))
+	branches, err := s.runDelegatedGitRead(ctx, org, admitted, input, mcpauth.QueuedAuthorization{})
+	return branches, err
+}
+
+func (s *service) runDelegatedGitRead(ctx context.Context, org slug.Slug, admitted *repods.DataSource, input authorization.Input, expectedAuthorization mcpauth.QueuedAuthorization) ([]DataSourceBranch, error) {
+	probe := input.Operation == SelectProviderRepositoryOperation
+	source := admitted.Slug
+	if !s.SupportsDelegatedGitBranchListing() {
+		return nil, connector.ErrConnectorUnavailable
+	}
+	if (!probe && !admitted.IsActive) || admitted.Credential == nil {
 		return nil, authorization.ErrQueuedAuthorityLost
 	}
 	if err := s.connectorRegistry.Require(admitted.Type, storedConnectorMethod(admitted.Type, admitted.Credential)); err != nil {
@@ -56,14 +82,18 @@ func (s *service) listDelegatedGitBranches(ctx context.Context, org, source slug
 	}
 	configDigest := model.GitConfigurationHash(admitted.Config)
 	expectedVersion := credentialssvc.RuntimeCredentialVersion(admitted.Credential.Slug, admitted.Credential.UpdatedAt)
-	binding := &DelegatedGitBranchBinding{Source: source, Config: admitted.Config, Revision: admitted.ConnectionTestRevision}
-	input := authorization.QueuedActorInput(authorization.Input{
-		Operation: "listDataSourceBranches", Action: model.Read, Resource: model.ResourceDataSources,
-		OrgSlug: &org, Target: model.AuthorizationTarget{Kind: "datasources", Slug: source},
-	}, authorization.DelegatedActor(ctx))
+	binding := &DelegatedGitBranchBinding{
+		Operation: input.Operation, Authorization: expectedAuthorization, Source: source,
+		Config: admitted.Config, Revision: admitted.ConnectionTestRevision,
+	}
+	tested := admitted
 	check := func(ctx context.Context, version string, acceptRenewal bool) error {
 		return s.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-			currentBinding, err := authorization.DelegatedProviderBinding(ctx, tx, input)
+			authorize := authorization.DelegatedProviderBinding
+			if probe {
+				authorize = repositorySelectionBinding
+			}
+			currentBinding, err := authorize(ctx, tx, input)
 			if err != nil {
 				return err
 			}
@@ -82,6 +112,7 @@ func (s *service) listDelegatedGitBranches(ctx context.Context, org, source slug
 			}
 			binding.Authorization = currentBinding
 			binding.Revision = current.ConnectionTestRevision
+			tested = current
 			expectedVersion = version
 			return nil
 		})
@@ -89,12 +120,19 @@ func (s *service) listDelegatedGitBranches(ctx context.Context, org, source slug
 	if err := check(ctx, expectedVersion, false); err != nil {
 		return nil, err
 	}
-	verify := func(ctx context.Context) error { return check(ctx, expectedVersion, false) }
+	callerCtx := ctx
+	verify := func(ctx context.Context) error {
+		if err := providercall.Check(callerCtx); err != nil {
+			return err
+		}
+		return check(ctx, expectedVersion, false)
+	}
 	ctx = providercall.WithCheck(ctx, verify)
 	var auth *GitExecutionAuth
+	var err error
 	switch {
 	case gitBranchUsesSavedRemote(admitted.Type, admitted.Config):
-		if admitted.Credential.Kind != credentialssvc.CredentialKindStaticSecret.String() {
+		if probe || admitted.Credential.Kind != credentialssvc.CredentialKindStaticSecret.String() {
 			return nil, connector.ErrConnectorUnavailable
 		}
 		payload, err := s.resolveBoundStaticGitBranchCredential(ctx, org, admitted, expectedVersion)
@@ -103,13 +141,13 @@ func (s *service) listDelegatedGitBranches(ctx context.Context, org, source slug
 		}
 		auth = &GitExecutionAuth{DataSourceType: admitted.Type, CredentialsJSON: payload, CredentialReference: expectedVersion}
 	case admitted.Type == model.DataSourceTypeGithub:
-		ctx = WithGitHubFileRead(ctx, admitted.Config, expectedVersion, verify)
+		ctx = withGitHubFileRead(ctx, admitted.Config, expectedVersion, verify, probe)
 		auth, err = s.ResolveGitExecutionAuth(ctx, org, source)
 	case admitted.Type == model.DataSourceTypeGitlab:
-		ctx = WithGitLabFileRead(ctx, admitted.Config, expectedVersion, admitted.Credential.Account.ID,
+		ctx = withGitLabFileRead(ctx, admitted.Config, expectedVersion, admitted.Credential.Account.ID,
 			func(ctx context.Context, renewed string) error {
 				return check(ctx, renewed, renewed != expectedVersion)
-			})
+			}, probe)
 		auth, err = s.ResolveGitExecutionAuth(ctx, org, source)
 	default:
 		return nil, connector.ErrConnectorUnavailable
@@ -124,11 +162,38 @@ func (s *service) listDelegatedGitBranches(ctx context.Context, org, source slug
 	if authorityErr := providercall.Check(ctx); authorityErr != nil {
 		return nil, authorityErr
 	}
+	if probe && !executiondelivery.IsNotExecuted(err) &&
+		!xerror.Is(err, authorization.ErrQueuedAuthorityLost) && !xerror.Is(err, authorization.ErrQueuedDelegationDenied) &&
+		!xerror.Is(err, connector.ErrConnectorUnavailable) {
+		_, err = s.finalizeConnectionTest(ctx, org, tested, err, func(ctx context.Context, tx postgres.DBTX) error {
+			return verifyRepositorySelectionBinding(ctx, tx, input, binding.Authorization)
+		})
+	}
 	return branches, err
 }
 
+func repositorySelectionBinding(ctx context.Context, tx postgres.DBTX, input authorization.Input) (mcpauth.QueuedAuthorization, error) {
+	read := input
+	read.Action = model.Read
+	if _, err := authorization.DelegatedProviderBinding(ctx, tx, read); err != nil {
+		return mcpauth.QueuedAuthorization{}, err
+	}
+	return authorization.DelegatedProviderBinding(ctx, tx, input)
+}
+
+func verifyRepositorySelectionBinding(ctx context.Context, tx postgres.DBTX, input authorization.Input, admitted mcpauth.QueuedAuthorization) error {
+	current, err := repositorySelectionBinding(ctx, tx, input)
+	if err != nil {
+		return err
+	}
+	if current != admitted {
+		return authorization.ErrQueuedAuthorityLost
+	}
+	return nil
+}
+
 func sameGitBranchSource(admitted, current *repods.DataSource, version, configDigest string) bool {
-	return current != nil && current.Slug == admitted.Slug && current.Type == admitted.Type && current.IsActive &&
+	return current != nil && current.Slug == admitted.Slug && current.Type == admitted.Type && current.IsActive == admitted.IsActive &&
 		model.GitConfigurationHash(current.Config) == configDigest && current.Credential != nil &&
 		current.Credential.Kind == admitted.Credential.Kind && current.Credential.Status == "active" &&
 		current.Credential.RevokedAt == nil && current.Credential.Slug == admitted.Credential.Slug &&

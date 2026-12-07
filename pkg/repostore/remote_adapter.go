@@ -92,31 +92,8 @@ func (remoteGit) PushRemote(
 }
 
 func (gitRemoteAdapter) CheckRemote(ctx context.Context, repoURL string, env []string) error {
-	if err := validateRemoteRepoURLScheme(repoURL); err != nil {
-		return err
-	}
-
-	safeRepoURL := SanitizeRemoteURL(repoURL)
-
-	stderrMsg, err := runGitCommand(ctx, "", env, "ls-remote", "--exit-code", repoURL)
-	if err != nil {
-		if xerror.Is(err, errGitCommandOutputExceeded) {
-			return ErrRepositorySetup.Detail("git ls-remote output exceeded its byte limit").WithPublicDetail(
-				"The remote repository returned too much data",
-			)
-		}
-		if stderrMsg == "" {
-			stderrMsg = err.Error()
-		}
-		publicDetail := gitRemoteCommandPublicDetail("ls-remote", stderrMsg)
-		return ErrRepositorySetup.Detailf(
-			"git ls-remote %q: %s",
-			safeRepoURL,
-			sanitizeGitOutput(stderrMsg),
-		).WithPublicDetail(publicDetail)
-	}
-
-	return nil
+	_, err := readRemoteReferences(ctx, repoURL, env, false, false)
+	return err
 }
 
 func (gitRemoteAdapter) ListRemoteBranches(
@@ -124,14 +101,29 @@ func (gitRemoteAdapter) ListRemoteBranches(
 	repoURL string,
 	env []string,
 ) ([]RemoteBranch, error) {
-	if err := validateRemoteRepoURLScheme(repoURL); err != nil {
+	stdout, err := readRemoteReferences(ctx, repoURL, env, providercall.HasCheck(ctx), true)
+	if err != nil {
 		return nil, err
 	}
+	return parseRemoteBranches(stdout, gitRemoteBranchMax)
+}
 
+// CheckGuardedRemote tests the saved remote using the same read-only relay as branch listing.
+func CheckGuardedRemote(ctx context.Context, repoURL string, env []string) error {
+	if !providercall.HasCheck(ctx) {
+		return xerror.Unavailable(xerror.DataSource).Detail("guarded Git connection test requires provider authorization")
+	}
+	_, err := readRemoteReferences(ctx, repoURL, env, true, false)
+	return err
+}
+
+func readRemoteReferences(ctx context.Context, repoURL string, env []string, guarded, branches bool) (string, error) {
+	if err := validateRemoteRepoURLScheme(repoURL); err != nil {
+		return "", err
+	}
 	safeRepoURL := SanitizeRemoteURL(repoURL)
-
 	var relay *gitReadRelay
-	if providercall.HasCheck(ctx) {
+	if guarded {
 		var stop func()
 		var err error
 		policy, guardedSSH := ctx.Value(guardedSSHReadKey{}).(hostguard.DestinationPolicy)
@@ -143,51 +135,50 @@ func (gitRemoteAdapter) ListRemoteBranches(
 			relay, stop, err = startGitReadRelay(ctx, repoURL, env, transport)
 			env = gitReadRelayEnv()
 		default:
-			return nil, xerror.Unavailable(xerror.DataSource).Detail("guarded Git branch listing requires a guarded transport")
+			return "", xerror.Unavailable(xerror.DataSource).Detail("guarded Git read requires a guarded transport")
 		}
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		defer stop()
 		repoURL = relay.endpoint
 	}
 
-	stdoutMsg, stderrMsg, err := runGitCommandOutput(
-		ctx,
-		"",
-		env,
-		"ls-remote",
-		"--symref",
-		repoURL,
-		"HEAD",
-		"refs/heads/*",
-	)
+	args := []string{"ls-remote", "--exit-code", repoURL}
+	outputLimitDetail := "The remote repository returned too much data"
+	if branches {
+		args = []string{"ls-remote", "--symref", repoURL, "HEAD", "refs/heads/*"}
+		outputLimitDetail = "The remote repository returned too many branch references"
+	}
+	var stdout, stderr string
+	var err error
+	if branches {
+		stdout, stderr, err = runGitCommandOutput(ctx, "", env, args...)
+	} else {
+		stderr, err = runGitCommand(ctx, "", env, args...)
+	}
 	if relay != nil {
 		if failure := relay.err(); failure != nil {
-			return nil, failure
+			return "", failure
 		}
 		if err := providercall.Check(ctx); err != nil {
-			return nil, err
+			return "", err
 		}
 	}
 	if err != nil {
 		if xerror.Is(err, errGitCommandOutputExceeded) {
-			return nil, ErrRepositorySetup.Detail("git ls-remote output exceeded its byte limit").WithPublicDetail(
-				"The remote repository returned too many branch references",
-			)
+			return "", ErrRepositorySetup.Detail("git ls-remote output exceeded its byte limit").WithPublicDetail(outputLimitDetail)
 		}
-		if stderrMsg == "" {
-			stderrMsg = err.Error()
+		if stderr == "" {
+			stderr = err.Error()
 		}
-		publicDetail := gitRemoteCommandPublicDetail("ls-remote", stderrMsg)
-		return nil, ErrRepositorySetup.Detailf(
+		return "", ErrRepositorySetup.Detailf(
 			"git ls-remote %q: %s",
 			safeRepoURL,
-			sanitizeGitOutput(stderrMsg),
-		).WithPublicDetail(publicDetail)
+			sanitizeGitOutput(stderr),
+		).WithPublicDetail(gitRemoteCommandPublicDetail("ls-remote", stderr))
 	}
-
-	return parseRemoteBranches(stdoutMsg, gitRemoteBranchMax)
+	return stdout, nil
 }
 
 // parseRemoteBranches extracts branch names and the default HEAD target from git ls-remote output.

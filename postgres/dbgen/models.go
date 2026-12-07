@@ -513,6 +513,7 @@ type ExecutionGitBranchTarget struct {
 	GithubAccountID      pgtype.Int8
 	GithubTokenExpiresAt pgtype.Timestamptz
 	GitlabAccountID      pgtype.Text
+	Operation            string
 }
 
 type ExecutionPipelineConnectorTarget struct {

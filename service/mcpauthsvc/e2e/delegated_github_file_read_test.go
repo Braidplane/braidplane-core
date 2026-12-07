@@ -63,6 +63,7 @@ func checkDelegatedGitHubFileReads(t *testing.T, db *pgxpool.Pool, stack *dataso
 	apps *githubappsvc.Service, provider *githubFileReadProvider, schemaJobs producer.DataSourceSchemaImportProducer,
 	queries queriessvc.Service, queryExecutor *queriessvc.ConnectorExecutor,
 	pipelines pipelinesvc.Service, queuedExecutor *queriessvc.ConnectorExecutor,
+	branchExecutor *datasourcessvc.GitBranchExecutor, modern, compatibility mcpFixtureCall,
 	webhooks *pipelinewebhooksvc.Service, webhookCipher crypto.CredentialCipher,
 	request func(*testing.T, string, string, string, string, int) string, issueToken func(*testing.T, bool) string,
 ) {
@@ -587,4 +588,69 @@ WHERE run.worker_job_id=j.id AND run.project_environment_id=9721 AND run.run_slu
 			}
 		})
 	}
+
+	t.Run("repository selection", func(t *testing.T) {
+		grantRepositorySelectionRead(t, ctx, db, "github-schema-fixture")
+		var mints, requests atomic.Int32
+		provider.mint = func(installation int64, repos []int64) (githubappsvc.InstallationToken, error) {
+			mints.Add(1)
+			assert.Equal(t, installationID, installation)
+			assert.Equal(t, []int64{repositoryID}, repos)
+			return githubappsvc.InstallationToken{
+				Token: accessToken, ExpiresAt: time.Now().Add(time.Hour), ContentsPermission: "read",
+				RepositoryID: repositoryID, RepositoryName: repository, RepositoryDefaultBranch: "provider-default",
+			}, nil
+		}
+		t.Cleanup(func() { provider.mint = nil })
+		backend := &cgi.Handler{
+			Path: gitPath, Args: []string{"http-backend"},
+			Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=fixture"},
+		}
+		handler := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			login, secret, ok := r.BasicAuth()
+			assert.True(t, ok)
+			assert.Equal(t, "x-access-token", login)
+			assert.Equal(t, accessToken, secret)
+			requests.Add(1)
+			backend.ServeHTTP(w, r)
+		}))
+		t.Cleanup(handler.Close)
+		previous := http.DefaultTransport
+		http.DefaultTransport = handler.Client().Transport
+		t.Cleanup(func() { http.DefaultTransport = previous })
+		isolated, err := executionbroker.New(executorDB, cipher, dispatch, 6*time.Second,
+			connector.NewConnectorWithTransportPolicy(func(ctx context.Context, kind model.DataSourceType, raw, creds []byte) (connector.Connector, error) {
+				var config gitconnector.Config
+				var credentials gitconnector.Credentials
+				if err := json.Unmarshal(raw, &config); err != nil {
+					return nil, err
+				}
+				if err := json.Unmarshal(creds, &credentials); err != nil {
+					return nil, err
+				}
+				assert.Equal(t, model.DataSourceTypeGithub, kind)
+				assert.Equal(t, "https://github.com/"+repository+".git", config.RepoURL)
+				config.RepoURL, config.AllowPrivateHosts = handler.URL+"/fixture.git", true
+				return gitconnector.New(ctx, config, credentials)
+			}, true), logger, testutil.FakeOperationAdmission{})
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, isolated.Close()) })
+		*branchExecutor = broker
+		t.Cleanup(func() { *branchExecutor = nil })
+		const tool = "select_data_source_provider_repository"
+		const args = `{"path":{"ds_slug":"github-schema-fixture"},"body":{"repository_id":"24038"}}`
+		for _, principal := range []struct {
+			token string
+			call  mcpFixtureCall
+		}{{issueToken(t, false), modern}, {issueToken(t, true), compatibility}} {
+			result := mcpStructuredResult(t, verifyRepositorySelectionProbe(t, ctx, db, dispatch, isolated, func() string {
+				return principal.call(principal.token, tool, args, http.StatusOK)
+			}))
+			require.Contains(t, result, `"full_name":"schema-owner/schema-fixture"`)
+			require.Contains(t, result, `"is_active":true`)
+			require.NotContains(t, result, accessToken)
+		}
+		require.EqualValues(t, 2, mints.Load())
+		require.GreaterOrEqual(t, requests.Load(), int32(2))
+	})
 }

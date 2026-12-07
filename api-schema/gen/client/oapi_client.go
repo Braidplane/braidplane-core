@@ -31360,7 +31360,7 @@ type ClientInterface interface {
 
 	// SelectDataSourceProviderRepositoryWithBody Bind one verified provider repository to a data source
 	//
-	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Operator-provided demo connections cannot select a different repository.
+	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31369,7 +31369,7 @@ type ClientInterface interface {
 
 	// SelectDataSourceProviderRepository Bind one verified provider repository to a data source
 	//
-	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Operator-provided demo connections cannot select a different repository.
+	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -35203,7 +35203,7 @@ func (c *Client) ListDataSourceProviderRepositories(ctx context.Context, slug Sl
 
 // SelectDataSourceProviderRepositoryWithBody Bind one verified provider repository to a data source
 //
-// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Operator-provided demo connections cannot select a different repository.
+// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
 //
 // Takes any type of body and a specified content type.
 //
@@ -35222,7 +35222,7 @@ func (c *Client) SelectDataSourceProviderRepositoryWithBody(ctx context.Context,
 
 // SelectDataSourceProviderRepository Bind one verified provider repository to a data source
 //
-// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Operator-provided demo connections cannot select a different repository.
+// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -57373,7 +57373,7 @@ type ClientWithResponsesInterface interface {
 
 	// SelectDataSourceProviderRepositoryWithBodyWithResponse Bind one verified provider repository to a data source
 	//
-	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Operator-provided demo connections cannot select a different repository.
+	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57382,7 +57382,7 @@ type ClientWithResponsesInterface interface {
 
 	// SelectDataSourceProviderRepositoryWithResponse Bind one verified provider repository to a data source
 	//
-	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Operator-provided demo connections cannot select a different repository.
+	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -63865,8 +63865,18 @@ type SelectDataSourceProviderRepositoryResponse struct {
 	JSON200 *DataSource
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -63879,9 +63889,34 @@ func (r SelectDataSourceProviderRepositoryResponse) GetJSON400() *ErrorResponse 
 	return r.JSON400
 }
 
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r SelectDataSourceProviderRepositoryResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r SelectDataSourceProviderRepositoryResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r SelectDataSourceProviderRepositoryResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r SelectDataSourceProviderRepositoryResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r SelectDataSourceProviderRepositoryResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r SelectDataSourceProviderRepositoryResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -77674,7 +77709,7 @@ func (c *ClientWithResponses) ListDataSourceProviderRepositoriesWithResponse(ctx
 
 // SelectDataSourceProviderRepositoryWithBodyWithResponse Bind one verified provider repository to a data source
 //
-// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Operator-provided demo connections cannot select a different repository.
+// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77689,7 +77724,7 @@ func (c *ClientWithResponses) SelectDataSourceProviderRepositoryWithBodyWithResp
 
 // SelectDataSourceProviderRepositoryWithResponse Bind one verified provider repository to a data source
 //
-// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Operator-provided demo connections cannot select a different repository.
+// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -84708,12 +84743,47 @@ func ParseSelectDataSourceProviderRepositoryResponse(rsp *http.Response) (*Selec
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

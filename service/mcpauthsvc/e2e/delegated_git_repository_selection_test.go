@@ -1,0 +1,47 @@
+package e2e
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/service/executionbroker"
+)
+
+func grantRepositorySelectionRead(t *testing.T, ctx context.Context, db *pgxpool.Pool, role string) {
+	t.Helper()
+	_, err := db.Exec(ctx, "INSERT INTO permissions (resource,action) VALUES ('datasources','read') ON CONFLICT DO NOTHING")
+	require.NoError(t, err)
+	grant, err := db.Exec(ctx, `
+INSERT INTO role_permissions (role_id,permission_id) SELECT r.id,p.id FROM roles r CROSS JOIN permissions p
+WHERE r.organization_id=10 AND r.slug=$1 AND (p.resource,p.action)=('datasources','read')
+ON CONFLICT DO NOTHING`, role)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, grant.RowsAffected())
+}
+
+func verifyRepositorySelectionProbe(t *testing.T, ctx context.Context, db *pgxpool.Pool, dispatch proposalDispatchFixture, executor *executionbroker.Broker, call func() string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() {
+		select {
+		case id := <-dispatch:
+			err := waitForFixtureExecution(ctx, db, id.String())
+			if err == nil {
+				_, err = executor.Process(ctx, id)
+			}
+			finished <- err
+		case <-ctx.Done():
+			finished <- ctx.Err()
+		}
+	}()
+	response := call()
+	require.NotContains(t, response, `"isError":true`, response)
+	require.NoError(t, <-finished)
+	return response
+}

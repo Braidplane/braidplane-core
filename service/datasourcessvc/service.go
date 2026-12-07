@@ -31,6 +31,7 @@ import (
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	driftimpactrepo "github.com/Braidplane/braidplane-core/postgres/driftimpact"
 	"github.com/Braidplane/braidplane-core/postgres/githubapps"
+	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -369,16 +370,46 @@ func (s *service) SelectProviderRepository(
 	if current.Type != model.DataSourceTypeGitlab && current.Type != model.DataSourceTypeGithub {
 		return nil, ErrInvalidDataSourceType.Detail("provider repository selection requires a GitHub or GitLab data source")
 	}
+	delegated := authorization.DelegatedSource(ctx) != ""
+	var input authorization.Input
+	var authority mcpauth.QueuedAuthorization
+	var version string
+	if delegated {
+		if !s.SupportsDelegatedGitBranchListing() {
+			return nil, connector.ErrConnectorUnavailable
+		}
+		if current.Credential == nil || current.Credential.Status != "active" || current.Credential.RevokedAt != nil {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if err := s.connectorRegistry.Require(current.Type, storedConnectorMethod(current.Type, current.Credential)); err != nil {
+			return nil, err
+		}
+		version = credentialssvc.RuntimeCredentialVersion(current.Credential.Slug, current.Credential.UpdatedAt)
+		input = authorization.QueuedActorInput(authorization.Input{
+			Operation: SelectProviderRepositoryOperation, Action: model.Update, Resource: model.ResourceDataSources,
+			OrgSlug: &orgSlug, Target: model.AuthorizationTarget{Kind: "datasources", Slug: dsSlug},
+		}, authorization.DelegatedActor(ctx))
+		authority, err = postgres.InRead(postgres.WithoutTransaction(ctx), s.txm, func(ctx context.Context, tx postgres.DBTX) (mcpauth.QueuedAuthorization, error) {
+			return repositorySelectionBinding(ctx, tx, input)
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 	var repository ProviderRepository
 	if current.Type == model.DataSourceTypeGithub {
 		repository, err = s.githubRepository(ctx, orgSlug, params.RepositoryID)
 	} else {
 		var resolved credentialssvc.ProviderRepository
 		resolved, err = s.credentials.ResolveProviderRepository(ctx, credentialssvc.ResolveProviderRepositoryParams{
-			Owner:        dataSourceCredentialOwner(orgSlug, dsSlug),
-			Provider:     current.Type.String(),
-			RepositoryID: params.RepositoryID,
+			Owner:           dataSourceCredentialOwner(orgSlug, dsSlug),
+			Provider:        current.Type.String(),
+			RepositoryID:    params.RepositoryID,
+			ExpectedVersion: version,
 		})
+		if delegated && err == nil && resolved.CloneURL != resolved.WebURL+".git" {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
 		repository = providerRepositoryFromCredential(resolved)
 	}
 	if err != nil {
@@ -403,6 +434,20 @@ func (s *service) SelectProviderRepository(
 		return nil, xerror.Unexpected().With(err)
 	}
 
+	if delegated {
+		switch current.Type {
+		case model.DataSourceTypeGithub:
+			if _, _, valid := savedGitHubFileRepository(configJSON); !valid {
+				return nil, authorization.ErrQueuedAuthorityLost
+			}
+		case model.DataSourceTypeGitlab:
+			if _, _, valid := managedGitLabFileRepository(configJSON); !valid {
+				return nil, authorization.ErrQueuedAuthorityLost
+			}
+		}
+	}
+
+	var selected *repods.DataSource
 	err = s.txm.RunInTx(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 		if err := s.repo.LockDataSourceForUpdate(ctx, tx, orgSlug, dsSlug); err != nil {
 			return err
@@ -414,27 +459,51 @@ func (s *service) SelectProviderRepository(
 		if locked.ConnectionTestRevision != current.ConnectionTestRevision {
 			return ErrConnectionTestConflict
 		}
-		updated, err := s.repo.Update(ctx, tx, orgSlug, dsSlug, &repods.UpdateParams{ConfigJSON: configJSON})
+		if delegated {
+			if err := verifyRepositorySelectionBinding(ctx, tx, input, authority); err != nil {
+				return err
+			}
+			if !sameGitBranchSource(current, locked, version, model.GitConfigurationHash(current.Config)) {
+				return authorization.ErrQueuedAuthorityLost
+			}
+		}
+		name := locked.Name
+		if strings.TrimSpace(name) == "" {
+			name = repository.Name
+		}
+		selected, err = s.repo.Update(ctx, tx, orgSlug, dsSlug,
+			&repods.UpdateParams{Name: name, ConfigJSON: configJSON, ReadOnly: locked.ReadOnly, ReadOnlySet: true})
 		if err != nil {
 			return err
 		}
-		return s.recordDataSourceEvent(ctx, tx, orgSlug, actor, updated, model.EventActionUpdate)
+		return s.recordDataSourceEvent(ctx, tx, orgSlug, actor, selected, model.EventActionUpdate)
 	})
 	if err != nil {
 		return nil, xerror.Wrapf("store provider repository selection: %w", err)
 	}
 
-	repoDS, credentialsJSON, err := s.snapshotDataSourceAndCredentials(ctx, orgSlug, dsSlug)
-	if err != nil {
-		return nil, err
+	if delegated {
+		_, err = s.runDelegatedGitRead(ctx, orgSlug, selected, input, authority)
+		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) ||
+			xerror.Is(err, connector.ErrConnectorUnavailable) || executiondelivery.IsNotExecuted(err) {
+			return nil, err
+		}
+	} else {
+		repoDS, credentialsJSON, snapshotErr := s.snapshotDataSourceAndCredentials(ctx, orgSlug, dsSlug)
+		if snapshotErr != nil {
+			return nil, snapshotErr
+		}
+		_, err = s.testConnection(ctx, orgSlug, repoDS, credentialsJSON)
 	}
-	_, err = s.testConnection(ctx, orgSlug, repoDS, credentialsJSON)
 	if err != nil {
 		return nil, ErrInvalidInput.Detailf("selected provider repository failed connection testing: %w", err)
 	}
 	stored, err := s.findRepoDataSource(ctx, orgSlug, dsSlug)
 	if err != nil {
 		return nil, err
+	}
+	if delegated && model.GitConfigurationHash(stored.Config) != model.GitConfigurationHash(selected.Config) {
+		return nil, ErrConnectionTestConflict
 	}
 	return toDataSourceFromRepo(stored)
 }
@@ -586,10 +655,10 @@ type GitBranchExecutor interface {
 type localGitBranchExecutor struct{}
 
 func (localGitBranchExecutor) ListGitBranches(ctx context.Context, request GitBranchRequest) ([]DataSourceBranch, error) {
-	return ExecuteGitBranchList(ctx, request)
+	return ExecuteGitBranchList(ctx, connector.NewConnector, request)
 }
 
-func ExecuteGitBranchList(ctx context.Context, request GitBranchRequest) ([]DataSourceBranch, error) {
+func ExecuteGitBranchList(ctx context.Context, factory connector.NewConnectorFunc, request GitBranchRequest) ([]DataSourceBranch, error) {
 	if request.MaxResultBytes <= 0 || request.MaxResultItems <= 0 {
 		return nil, xerror.ExecutionUnavailable().Detail("Git branch result limits are required")
 	}
@@ -603,6 +672,20 @@ func ExecuteGitBranchList(ctx context.Context, request GitBranchRequest) ([]Data
 		if err := providercall.Check(ctx); err != nil {
 			return nil, err
 		}
+	}
+	if request.Delegated != nil && request.Delegated.GitOperation() == SelectProviderRepositoryOperation {
+		if factory == nil {
+			return nil, connector.ErrConnectorUnavailable
+		}
+		probe, err := factory(ctx, authInput.DataSourceType, authInput.ConfigJSON, authInput.CredentialsJSON)
+		if err != nil {
+			return nil, ErrConnectionFailed.With(err)
+		}
+		defer func() { _ = probe.Close() }()
+		if err := probe.TestConnection(ctx); err != nil {
+			return nil, ErrConnectionFailed.With(err)
+		}
+		return nil, nil
 	}
 	auth, err := PrepareGitExecutionAuth(ctx, authInput)
 	if err != nil {
@@ -821,7 +904,7 @@ func (s *service) TestExistingConnection(ctx context.Context, orgSlug, dsSlug sl
 		err = xerror.Wrapf("prepare data source connection test: %w", err)
 		// Revocation already updates the source and advances its test revision.
 		if repoDS != nil && xerror.Is(err, credentialssvc.ErrProviderRefreshUnavailable) {
-			_, err = s.finalizeConnectionTest(ctx, orgSlug, repoDS, err)
+			_, err = s.finalizeConnectionTest(ctx, orgSlug, repoDS, err, nil)
 		}
 		return err
 	}
@@ -2783,7 +2866,7 @@ func (s *service) testConnection(
 	if executiondelivery.IsNotExecuted(testErr) {
 		return ds, testErr
 	}
-	return s.finalizeConnectionTest(ctx, orgSlug, ds, testErr)
+	return s.finalizeConnectionTest(ctx, orgSlug, ds, testErr, nil)
 }
 
 func (s *service) finalizeConnectionTest(
@@ -2791,6 +2874,7 @@ func (s *service) finalizeConnectionTest(
 	orgSlug slug.Slug,
 	ds *repods.DataSource,
 	testErr error,
+	check func(context.Context, postgres.DBTX) error,
 ) (*repods.DataSource, error) {
 	finalizeBase := postgres.WithoutTransaction(context.WithoutCancel(ctx))
 	finalizeCtx, cancel := context.WithTimeout(finalizeBase, connectionTestFinalizeTimeout)
@@ -2799,6 +2883,11 @@ func (s *service) finalizeConnectionTest(
 
 	var finalized *repods.DataSource
 	finalizeErr := s.txm.RunInTx(finalizeCtx, func(ctx context.Context, tx postgres.DBTX) error {
+		if check != nil {
+			if err := check(ctx, tx); err != nil {
+				return err
+			}
+		}
 		var err error
 		if testErr != nil {
 			finalized, err = s.repo.MarkTestFailure(

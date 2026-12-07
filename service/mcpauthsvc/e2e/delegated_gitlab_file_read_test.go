@@ -49,6 +49,7 @@ import (
 func checkDelegatedGitLabFileReads(t *testing.T, db *pgxpool.Pool, stack *datasourcee2e.Stack, providers credentialssvc.ProviderRegistry,
 	schemaJobs producer.DataSourceSchemaImportProducer, queries queriessvc.Service, queryExecutor *queriessvc.ConnectorExecutor,
 	pipelines pipelinesvc.Service, queuedExecutor *queriessvc.ConnectorExecutor,
+	branchExecutor *datasourcessvc.GitBranchExecutor, modern, compatibility mcpFixtureCall,
 	webhooks *pipelinewebhooksvc.Service, webhookCipher crypto.CredentialCipher,
 	request func(*testing.T, string, string, string, string, int) string,
 	issueToken func(*testing.T, bool) string,
@@ -708,4 +709,91 @@ WHERE run.worker_job_id=j.id AND run.project_environment_id=9722 AND run.run_slu
 			require.Equal(t, revisionBefore+int64(tc.refreshes), revisionAfter)
 		})
 	}
+
+	t.Run("repository selection", func(t *testing.T) {
+		providerHandler.Store(&initial)
+		install, err := stack.Credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
+			Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentRotate,
+		})
+		require.NoError(t, err)
+		_, err = stack.Credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, "UPDATE data_sources SET read_only=true WHERE organization_id=10 AND slug='gitlab-schema-fixture'")
+		require.NoError(t, err)
+		grantRepositorySelectionRead(t, ctx, db, "gitlab-schema-fixture")
+		*branchExecutor = broker
+		t.Cleanup(func() { *branchExecutor = nil })
+		user, machine := issueToken(t, false), issueToken(t, true)
+		var contacts, probes atomic.Int32
+		var revokeAfterProject, wrongClone atomic.Bool
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/gitlab/api/v4/user":
+				assert.Equal(t, "Bearer "+initialAccess, r.Header.Get("Authorization"))
+				_, _ = fmt.Fprint(w, `{"id":36,"name":"Fixture Account","username":"fixture"}`)
+			case "/gitlab/api/v4/projects/42":
+				assert.Equal(t, "Bearer "+initialAccess, r.Header.Get("Authorization"))
+				contacts.Add(1)
+				if revokeAfterProject.Load() {
+					_, err := db.Exec(r.Context(), "UPDATE mcp_oauth_credentials SET expires_at=clock_timestamp() WHERE credential_hash=$1", oauthflow.HashState(machine))
+					assert.NoError(t, err)
+				}
+				clone := webURL + ".git"
+				if wrongClone.Load() {
+					clone = server.URL + "/gitlab/nested/unselected.git"
+				}
+				_, _ = fmt.Fprintf(w, `{"id":42,"name":"fixture","path_with_namespace":"nested/fixture","web_url":%q,"http_url_to_repo":%q,"default_branch":"saved-main"}`, webURL, clone)
+			case repoPath + "/info/refs", repoPath + "/git-upload-pack":
+				probes.Add(1)
+				login, secret, ok := r.BasicAuth()
+				assert.True(t, ok)
+				assert.Equal(t, "oauth2", login)
+				assert.Equal(t, initialAccess, secret)
+				backend.ServeHTTP(w, r)
+			default:
+				t.Errorf("unexpected GitLab request %q", r.URL.Path)
+				http.NotFound(w, r)
+			}
+		})
+		providerHandler.Store(&handler)
+		t.Cleanup(func() { providerHandler.Store(nil) })
+		const tool = "select_data_source_provider_repository"
+		const args = `{"path":{"ds_slug":"gitlab-schema-fixture"},"body":{"repository_id":"42"}}`
+		wrongClone.Store(true)
+		denied := modern(user, tool, args, http.StatusOK)
+		require.Contains(t, denied, "AUTH_FORBIDDEN")
+		require.Zero(t, probes.Load())
+		wrongClone.Store(false)
+		for _, principal := range []struct {
+			token string
+			call  mcpFixtureCall
+		}{{user, modern}, {machine, compatibility}} {
+			rest := verifyRepositorySelectionProbe(t, ctx, db, dispatch, isolated, func() string {
+				return request(t, http.MethodPut, path+"/provider-repository", principal.token, `{"repository_id":"42"}`, http.StatusOK)
+			})
+			mcp := mcpStructuredResult(t, verifyRepositorySelectionProbe(t, ctx, db, dispatch, isolated, func() string {
+				return principal.call(principal.token, tool, args, http.StatusOK)
+			}))
+			for _, body := range []string{rest, mcp} {
+				require.Contains(t, body, `"full_name":"nested/fixture"`)
+				require.Contains(t, body, `"is_active":true`)
+				require.Contains(t, body, `"read_only":true`)
+				require.Contains(t, body, `"name":"Managed GitLab schema fixture"`)
+				require.NotContains(t, body, initialAccess)
+			}
+		}
+		require.EqualValues(t, 9, contacts.Load())
+		require.GreaterOrEqual(t, probes.Load(), int32(4))
+		var revision int64
+		require.NoError(t, db.QueryRow(ctx, "SELECT connection_test_revision FROM data_sources WHERE organization_id=10 AND slug='gitlab-schema-fixture'").Scan(&revision))
+		before := probes.Load()
+		revokeAfterProject.Store(true)
+		denied = compatibility(machine, tool, args, http.StatusOK)
+		require.Contains(t, denied, "AUTH_FORBIDDEN")
+		require.Equal(t, before, probes.Load())
+		require.Empty(t, dispatch)
+		var after int64
+		require.NoError(t, db.QueryRow(ctx, "SELECT connection_test_revision FROM data_sources WHERE organization_id=10 AND slug='gitlab-schema-fixture'").Scan(&after))
+		require.Equal(t, revision, after)
+	})
 }

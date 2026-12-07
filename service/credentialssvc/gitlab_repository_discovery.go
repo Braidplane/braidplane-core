@@ -3,11 +3,14 @@ package credentialssvc
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
@@ -22,12 +25,59 @@ func (s *service) ListOrganizationGitLabRepositories(ctx context.Context, org sl
 }
 
 func (s *service) listGitLabRepositories(ctx context.Context, owner CredentialOwner) ([]ProviderRepository, error) {
+	guarded, provider, access, err := s.gitLabRepositoryAccess(ctx, owner, "", nil)
+	if err != nil {
+		return nil, err
+	}
+	repositories, err := provider.ListRepositories(guarded, access)
+	if err != nil {
+		return nil, err
+	}
+	if err := providercall.Check(guarded); err != nil {
+		return nil, err
+	}
+	return repositories, nil
+}
+
+func (s *service) resolveDelegatedGitLabRepository(ctx context.Context, params ResolveProviderRepositoryParams) (ProviderRepository, error) {
+	owner := params.Owner
+	if params.Provider != "gitlab" || owner.Kind != CredentialOwnerKindDataSource ||
+		owner.DataSourceSlug == "" || params.ExpectedVersion == "" {
+		return ProviderRepository{}, authorization.ErrQueuedDelegationDenied
+	}
+	id, err := strconv.ParseInt(params.RepositoryID, 10, 64)
+	if err != nil || id < 1 || strconv.FormatInt(id, 10) != params.RepositoryID {
+		return ProviderRepository{}, ErrInvalidInput.Detail("GitLab repository ID must be a positive integer")
+	}
+	input := authorization.QueuedActorInput(authorization.Input{
+		Operation: "selectDataSourceProviderRepository",
+		Action:    model.Update, Resource: model.ResourceDataSources, OrgSlug: &owner.OrgSlug,
+		Target: model.AuthorizationTarget{Kind: "datasources", Slug: owner.DataSourceSlug},
+	}, authorization.DelegatedActor(ctx))
+	guarded, provider, access, err := s.gitLabRepositoryAccess(ctx, owner, params.ExpectedVersion, &input)
+	if err != nil {
+		return ProviderRepository{}, err
+	}
+	repository, err := provider.ResolveRepository(guarded, access, params.RepositoryID)
+	if err != nil {
+		return ProviderRepository{}, err
+	}
+	if repository.ID != params.RepositoryID {
+		return ProviderRepository{}, authorization.ErrQueuedAuthorityLost
+	}
+	if err := providercall.Check(guarded); err != nil {
+		return ProviderRepository{}, err
+	}
+	return repository, nil
+}
+
+func (s *service) gitLabRepositoryAccess(ctx context.Context, owner CredentialOwner, expectedVersion string, input *authorization.Input) (context.Context, RepositoryProvider, string, error) {
 	provider, available := s.providers["gitlab"].(RepositoryProvider)
 	if !available {
-		return nil, ErrProviderNotConfigured
+		return ctx, nil, "", ErrProviderNotConfigured
 	}
 	if err := validateOAuthOwner(owner); err != nil {
-		return nil, err
+		return ctx, nil, "", err
 	}
 	resolve := ResolveRuntimeCredentialParams{Owner: owner}
 	load := func(ctx context.Context) (CredentialGrant, error) {
@@ -41,26 +91,51 @@ func (s *service) listGitLabRepositories(ctx context.Context, owner CredentialOw
 	}
 	grant, err := load(ctx)
 	if err != nil {
-		return nil, err
+		return ctx, nil, "", err
 	}
 	if grant.Status == CredentialStatusRevoked {
-		return nil, ErrProviderGrantRevoked
+		return ctx, nil, "", ErrProviderGrantRevoked
 	}
 	if grant.Status != CredentialStatusActive || grant.Provider != "gitlab" {
-		return nil, ErrCredentialNotFound
+		return ctx, nil, "", ErrCredentialNotFound
 	}
 	tokens, err := s.decryptTokenSet(grant)
 	if err != nil {
-		return nil, err
+		return ctx, nil, "", err
 	}
 	delegated := authorization.DelegatedSource(ctx) != ""
 	if tokens.GitLabBaseURL == "" || grant.Account.ID == "" || tokens.Account.ID != grant.Account.ID || !gitLabRepositoryReadScopes(grant.Scopes) {
-		return nil, ErrGitLabRepositoryGrantUnverified
+		return ctx, nil, "", ErrGitLabRepositoryGrantUnverified
 	}
 	ctx = gitlaboauth.WithExpectedBaseURL(ctx, tokens.GitLabBaseURL)
 	// The fresh read also replays the requesting grant and the HTTP authorization decision.
 	version := RuntimeCredentialVersion(grant.Slug, grant.UpdatedAt)
-	guarded := providercall.WithCheck(ctx, func(ctx context.Context) error {
+	if expectedVersion != "" && expectedVersion != version {
+		return ctx, nil, "", ErrRuntimeCredentialChanged
+	}
+	var binding mcpauth.QueuedAuthorization
+	callerCtx := ctx
+	guarded := providercall.WithCheck(callerCtx, func(ctx context.Context) error {
+		if err := providercall.Check(callerCtx); err != nil {
+			return err
+		}
+		if input != nil {
+			current, err := postgres.InRead(postgres.WithoutTransaction(ctx), s.txm, func(ctx context.Context, db postgres.DBTX) (mcpauth.QueuedAuthorization, error) {
+				read := *input
+				read.Action = model.Read
+				if _, err := authorization.DelegatedProviderBinding(ctx, db, read); err != nil {
+					return mcpauth.QueuedAuthorization{}, err
+				}
+				return authorization.DelegatedProviderBinding(ctx, db, *input)
+			})
+			if err != nil {
+				return err
+			}
+			if binding.GrantID != 0 && current != binding {
+				return authorization.ErrQueuedAuthorityLost
+			}
+			binding = current
+		}
 		current, err := load(ctx)
 		if err != nil {
 			return err
@@ -80,25 +155,18 @@ func (s *service) listGitLabRepositories(ctx context.Context, owner CredentialOw
 	}
 	runtime, err := s.ResolveRuntimeCredential(ctx, ResolveRuntimeCredentialParams{Owner: owner, ExpectedVersion: version, RequireUnexpired: delegated})
 	if err != nil {
-		return nil, err
+		return ctx, nil, "", err
 	}
 	access, err := repositoryAccessToken(runtime)
 	if err != nil {
-		return nil, err
+		return ctx, nil, "", err
 	}
 	version = runtime.Version
 	guarded = gitlaboauth.WithExpectedAccountID(guarded, grant.Account.ID)
 	if err := providercall.Check(guarded); err != nil {
-		return nil, err
+		return ctx, nil, "", err
 	}
-	repositories, err := provider.ListRepositories(guarded, access)
-	if err != nil {
-		return nil, err
-	}
-	if err := providercall.Check(guarded); err != nil {
-		return nil, err
-	}
-	return repositories, nil
+	return guarded, provider, access, nil
 }
 
 func gitLabRepositoryReadScopes(scopes []string) bool {

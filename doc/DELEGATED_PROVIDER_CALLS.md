@@ -66,6 +66,21 @@ source needs a verified repository binding before delegation can use it.
 The synthetic branch fixture checks REST and both MCP versions, Git HTTPS and
 SSH, and denial before a second provider request when delegated access expires.
 
+## Saved provider repository selection
+
+Repository selection requires current read and update authority on the exact
+saved source. Core verifies the selected GitHub App repository or GitLab
+project, stores the selection inactive, and tests it on the isolated connector
+executor. Each provider request checks the initiating grant and saved binding.
+A successful probe can activate only the tested revision. Core preserves the
+source name, base path, and read-only setting.
+
+GitLab selection uses the verified instance and account in the source's OAuth
+credential. Renew an expired credential in Core before retrying delegated
+selection. The synthetic GitHub and GitLab fixtures cover both MCP versions.
+The GitLab fixture also checks REST parity and denies the request if consent
+expires after provider lookup and before the Git probe.
+
 ## Stripe schema refresh
 
 The delegated worker builds Stripe's fixed catalog from the saved test or live

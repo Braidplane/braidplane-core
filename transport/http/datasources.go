@@ -365,6 +365,11 @@ func (s *server) SelectDataSourceProviderRepository(
 	if err := s.canOrg(c, orgSlug, model.Update, model.ResourceDataSources); err != nil {
 		return err
 	}
+	if authorization.DelegatedSource(c.Context()) != "" {
+		if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
+			return err
+		}
+	}
 	if err := chargeAuthorizedOrganizationAbuseControl(c, orgSlug.String(), "connector.connection_test", false); err != nil {
 		return err
 	}
@@ -375,17 +380,20 @@ func (s *server) SelectDataSourceProviderRepository(
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
-	dataSource, err := s.datasourcesService.SelectProviderRepository(
-		c.Context(),
-		orgSlug,
-		dsSlug,
-		s.eventActor(c),
-		datasourcessvc.SelectProviderRepositoryParams{RepositoryID: req.RepositoryId},
-	)
+	dataSource, err := s.selectDataSourceProviderRepository(c.Context(), orgSlug, dsSlug, req.RepositoryId, s.eventActor(c))
 	if err != nil {
-		return mapServiceError(err)
+		return mapServiceErrorContext(c.Context(), err)
 	}
-	return c.JSON(dataSourceToHTTP(dataSource, s.connectorRegistry))
+	return c.JSON(dataSource)
+}
+
+func (s *server) selectDataSourceProviderRepository(ctx context.Context, org, source slug.Slug, repository string, actor model.EventActor) (api.DataSource, error) {
+	dataSource, err := s.datasourcesService.SelectProviderRepository(ctx, org, source, actor,
+		datasourcessvc.SelectProviderRepositoryParams{RepositoryID: repository})
+	if err != nil {
+		return api.DataSource{}, err
+	}
+	return dataSourceReadResponse(ctx, dataSource, s.connectorRegistry)
 }
 
 func dataSourceSlugs(slugParam api.SlugParam, dsSlugParam api.DataSourceSlugParam) (slug.Slug, slug.Slug, error) {
