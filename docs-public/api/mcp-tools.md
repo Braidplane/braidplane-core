@@ -2972,6 +2972,35 @@ REST responses
 - `200` List of enabled project environments
 - `404` Organization or project not found
 
+## `list_my_organizations`
+
+Lists the authenticated user's current organization memberships. An account-only MCP grant can list the consenting user's memberships.
+
+OpenAPI operation `listOrganizations` uses `GET /organizations`.
+
+REST responses
+
+- `200` List of organizations
+
+**MCP structured result**
+
+```json
+{
+  "has_more": false,
+  "next_cursor": null,
+  "organizations": [
+    {
+      "created_at": "2025-10-04T10:30:00Z",
+      "member_role": "admin",
+      "name": "Acme Corp",
+      "slug": "acme-corp",
+      "updated_at": "2025-10-04T10:30:00Z"
+    }
+  ],
+  "prev_cursor": null
+}
+```
+
 ## `list_projects`
 
 Lists projects in the organization.

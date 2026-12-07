@@ -130,7 +130,7 @@ func TestMCPQueryStatementsNormalizeDeclaredIntegers(t *testing.T) {
 }
 
 func TestMCPAccountCatalogFiltersByGrantAndInstallation(t *testing.T) {
-	s := &server{usersService: &fakeUsersService{}, membersService: &fakeMembersService{}}
+	s := &server{usersService: &fakeUsersService{}, membersService: &fakeMembersService{}, orgService: &fakeOrgService{}}
 	definitions, err := s.coreMCPTools()
 	require.NoError(t, err)
 	entries, err := compileMCPCatalog(definitions)
@@ -140,11 +140,12 @@ func TestMCPAccountCatalogFiltersByGrantAndInstallation(t *testing.T) {
 		func(context.Context, postgres.DBTX) error { return nil })
 	list, err := listMCPTools(ctx, entries, "", mcpMaxResultBytes)
 	require.NoError(t, err)
-	require.Len(t, list.Tools, 2)
+	require.Len(t, list.Tools, 3)
 	require.Equal(t, "get_user_profile", list.Tools[0].Name)
-	require.Equal(t, "list_my_pending_member_invitations", list.Tools[1].Name)
+	require.Equal(t, "list_my_organizations", list.Tools[1].Name)
+	require.Equal(t, "list_my_pending_member_invitations", list.Tools[2].Name)
 	require.Empty(t, list.NextCursor)
-	s.membersService = nil
+	s.orgService, s.membersService = nil, nil
 	list, err = listMCPTools(ctx, entries, "", mcpMaxResultBytes)
 	require.NoError(t, err)
 	require.Len(t, list.Tools, 1)

@@ -4692,23 +4692,26 @@
     },
     {
       "id": "listOrganizations",
-      "status": "pending_policy",
-      "effects": "read",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "lists the account's current organization memberships",
+      "acceptance": "account-only consent, exact membership and REST pagination",
+      "tool": "list_my_organizations",
       "policy": {
         "method": "GET",
         "path": "/organizations",
         "scope": "pre-tenant",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated account"
         ],
         "permissions": [
           "organizations:read"
         ],
         "selectors": [
           "organizations:read=none"
-        ]
+        ],
+        "conditions": "Current membership of the authenticated account"
       }
     },
     {
@@ -84567,6 +84570,259 @@
             "mediaTypes": [
               "application/json"
             ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_my_organizations",
+      "operation": "listOrganizations",
+      "successStatus": "200",
+      "effect": "lists the account's current organization memberships",
+      "acceptance": "account-only consent, exact membership and REST pagination",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations",
+        "description": "Lists the authenticated user's current organization memberships. An account-only MCP grant can list the consenting user's memberships.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort."
+                },
+                "direction": {
+                  "allOf": [
+                    {
+                      "default": "next",
+                      "enum": [
+                        "next",
+                        "prev"
+                      ],
+                      "examples": [
+                        "next"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "order": {
+                  "allOf": [
+                    {
+                      "default": "desc",
+                      "enum": [
+                        "asc",
+                        "desc"
+                      ],
+                      "examples": [
+                        "desc"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "sort_by": {
+                  "allOf": [
+                    {
+                      "default": "organization_created_at",
+                      "enum": [
+                        "organization_created_at",
+                        "organization_updated_at",
+                        "organization_name"
+                      ],
+                      "examples": [
+                        "organization_created_at"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Field to sort by"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "MemberRole": {
+              "description": "Slug of the member's role within the organization. Default roles are 'admin' (full access) and 'viewer' (read-only).",
+              "examples": [
+                "viewer"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "Organization": {
+              "properties": {
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "name",
+                "slug",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "OrganizationWithRole": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/Organization"
+                },
+                {
+                  "properties": {
+                    "member_role": {
+                      "$ref": "#/$defs/MemberRole"
+                    }
+                  },
+                  "required": [
+                    "member_role"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "description": "Organization with the current user's membership role",
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Paginated list of organizations",
+          "properties": {
+            "has_more": {
+              "description": "Whether there are more results",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the next page",
+                  "examples": [
+                    "2026-02-15T10:30:00Z_abc123"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "organizations": {
+              "items": {
+                "$ref": "#/$defs/OrganizationWithRole"
+              },
+              "type": "array"
+            },
+            "prev_cursor": {
+              "anyOf": [
+                {
+                  "description": "Cursor for fetching the previous page",
+                  "examples": [
+                    "2026-02-15T10:10:00Z_xyz789"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "organizations",
+            "has_more"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "List of organizations",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "has_more": false,
+              "next_cursor": null,
+              "organizations": [
+                {
+                  "created_at": "2025-10-04T10:30:00Z",
+                  "member_role": "admin",
+                  "name": "Acme Corp",
+                  "slug": "acme-corp",
+                  "updated_at": "2025-10-04T10:30:00Z"
+                }
+              ],
+              "prev_cursor": null
+            }
           }
         ]
       }
