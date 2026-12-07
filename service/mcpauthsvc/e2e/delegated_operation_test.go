@@ -151,7 +151,7 @@ ON CONFLICT (resource,action) DO NOTHING;
 INSERT INTO role_permissions (role_id,permission_id)
 SELECT r.id,p.id FROM roles r CROSS JOIN permissions p
 WHERE (r.slug='visitor' AND (p.resource,p.action) IN (('organizations','read'),('api_keys','create'))) OR
-      (r.slug='editor' AND p.resource='projects' AND p.action IN ('read','update','delete'));
+      (r.slug='editor' AND p.resource='projects' AND p.action IN ('read','update'));
 INSERT INTO users (id,slug,email,role,verified_at) VALUES (18,'member','member@example.test','super_admin',now());
 INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (19,10,18,13),(29,20,18,23);
 INSERT INTO api_keys (id,organization_id,slug,name,token_hash,token_prefix,role_id,can_manage_api_keys)
