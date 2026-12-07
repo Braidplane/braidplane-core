@@ -368,6 +368,7 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if writeAdmission && policyInput.OrgSlug != nil && s.admissionService == nil {
 		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "This tool is unavailable on this installation")
 	}
+	auditOrganization = invocation.inventoryAuditOrganization
 	value, err := s.executeMCPInvocation(ctx, policyInput, invocation, writeAdmission)
 	if err != nil {
 		return safeMCPToolError(err)
@@ -406,7 +407,6 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if !validMCPValue(entry.output, output) {
 		return mcpToolError(apierror.CodeInternalServerError, "Tool result could not be returned")
 	}
-	auditOrganization = invocation.inventoryAuditOrganization
 	return mcpStructuredResult(output, req.ID, budget.response)
 }
 

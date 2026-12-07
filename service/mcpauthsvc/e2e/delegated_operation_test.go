@@ -595,6 +595,9 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 		require.Regexp(t, `"action":"listInventoryDataSources"[^
 ]*"outcome":"success"[^
 ]*"target_organization_slug":"first"`, auditLog)
+		require.Regexp(t, `"action":"listInventoryDeployments"[^
+]*"outcome":"error"[^
+]*"target_organization_slug":"first"`, auditLog)
 		require.Regexp(t, `"action":"listInventoryUsers"[^
 ]*"outcome":"error"[^
 ]*"actor_slug":"member"`, auditLog)
