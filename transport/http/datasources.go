@@ -241,7 +241,7 @@ func (s *server) dataSourceConnectionTestReview(ctx context.Context, org, ds slu
 	if !available {
 		return api.DataSourceConnectionTestReview{}, apierror.New(fiber.StatusServiceUnavailable, "CONNECTION_TEST_REVIEW_UNAVAILABLE", "The first-party connection test review is unavailable")
 	}
-	kind, method, err := s.datasourcesService.StoredConnectorMethod(ctx, org, ds)
+	kind, method, err := datasourcessvc.LookupStoredConnectorMethod(ctx, s.datasourcesService, org, ds)
 	if err != nil {
 		return api.DataSourceConnectionTestReview{}, err
 	}

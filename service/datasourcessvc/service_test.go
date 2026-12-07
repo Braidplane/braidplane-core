@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -498,7 +499,7 @@ func TestStoredConnectorMethodSkipsSchema(t *testing.T) {
 		return nil, xerror.Unexpected().Detail("schema cache unavailable")
 	}
 	service := newTestService(repo, schema, testutil.NewFakeEncryptor(), nil)
-	kind, method, err := service.StoredConnectorMethod(t.Context(), "acme", "saved-hubspot")
+	kind, method, err := LookupStoredConnectorMethod(t.Context(), NewServiceWithLogging(service, slog.Default()), "acme", "saved-hubspot")
 	require.NoError(t, err)
 	require.Equal(t, model.DataSourceTypeHubSpot, kind)
 	require.Equal(t, connector.MethodOAuth, method)

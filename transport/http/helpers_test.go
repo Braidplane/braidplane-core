@@ -1434,10 +1434,6 @@ func (f *fakeDataSourcesService) ResolveGitExecutionAuth(
 	return nil, errFakeDataSourcesServiceFnNotSet
 }
 
-func (*fakeDataSourcesService) StoredConnectorMethod(context.Context, slug.Slug, slug.Slug) (model.DataSourceType, string, error) {
-	return model.DataSourceTypeUnknown, "", errFakeDataSourcesServiceFnNotSet
-}
-
 type fakeDataSourceRefsService struct {
 	CreateDataSourceRefFn             func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.NewDataSourceRef, model.EventActor) (*model.DataSourceRef, error)
 	GetDataSourceRefFn                func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*model.DataSourceRef, error)

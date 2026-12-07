@@ -71,10 +71,6 @@ func (noopService) TestExistingConnection(context.Context, slug.Slug, slug.Slug)
 	return errNoopServiceUnavailable
 }
 
-func (noopService) StoredConnectorMethod(context.Context, slug.Slug, slug.Slug) (model.DataSourceType, string, error) {
-	return model.DataSourceTypeUnknown, "", ErrDataSourceNotFound
-}
-
 func (noopService) FindBySlug(_ context.Context, _, dsSlug slug.Slug) (*DataSource, error) {
 	// Return a default non-read-only DataSource so runners that look up a sink
 	// data source for the ReadOnly flag can proceed without error.

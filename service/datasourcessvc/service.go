@@ -124,7 +124,6 @@ type Service interface {
 	TestExistingConnection(ctx context.Context, orgSlug, dsSlug slug.Slug) error
 	GetSnowflakeOnboarding(ctx context.Context, orgSlug, dsSlug slug.Slug) (*SnowflakeOnboarding, error)
 	FindBySlug(ctx context.Context, orgSlug, dsSlug slug.Slug) (*DataSource, error)
-	StoredConnectorMethod(ctx context.Context, orgSlug, dsSlug slug.Slug) (model.DataSourceType, string, error)
 	ListByOrg(
 		ctx context.Context,
 		orgSlug slug.Slug,
@@ -1046,6 +1045,31 @@ func (s *service) normalizeGitHubCreate(
 		return nil, nil, xerror.Unexpected().With(err)
 	}
 	return runtimeConfig, runtimeCredentials, nil
+}
+
+// LookupStoredConnectorMethod uses the metadata-only lookup when the service supports it.
+func LookupStoredConnectorMethod(ctx context.Context, base Service, orgSlug, dsSlug slug.Slug) (model.DataSourceType, string, error) {
+	if reader, ok := base.(interface {
+		StoredConnectorMethod(context.Context, slug.Slug, slug.Slug) (model.DataSourceType, string, error)
+	}); ok {
+		return reader.StoredConnectorMethod(ctx, orgSlug, dsSlug)
+	}
+	source, err := base.FindBySlug(ctx, orgSlug, dsSlug)
+	if err != nil {
+		return model.DataSourceTypeUnknown, "", err
+	}
+	if source == nil {
+		return model.DataSourceTypeUnknown, "", ErrDataSourceNotFound
+	}
+	provider := ""
+	if source.Credential != nil {
+		provider = source.Credential.OAuth.Provider
+	}
+	return source.Type, connector.StoredMethod(source.Type, provider), nil
+}
+
+func (s ServiceWithLogging) StoredConnectorMethod(ctx context.Context, orgSlug, dsSlug slug.Slug) (model.DataSourceType, string, error) {
+	return LookupStoredConnectorMethod(ctx, s._base, orgSlug, dsSlug)
 }
 
 // StoredConnectorMethod reads the configured method without loading cached schema or resolving credentials.
