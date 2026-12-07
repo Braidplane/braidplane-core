@@ -23661,6 +23661,27 @@
             "description": "Role archived"
           },
           {
+            "status": "400",
+            "description": "The default role is protected and cannot be archived.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication is required.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Delete permission is required on the selected role.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
             "status": "404",
             "description": "Role not found",
             "mediaTypes": [

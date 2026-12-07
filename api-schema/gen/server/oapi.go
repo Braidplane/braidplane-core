@@ -55481,6 +55481,33 @@ func (response DeleteRole204Response) VisitDeleteRoleResponse(ctx fiber.Ctx) err
 	return nil
 }
 
+type DeleteRole400JSONResponse ErrorResponse
+
+func (response DeleteRole400JSONResponse) VisitDeleteRoleResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteRole401JSONResponse ErrorResponse
+
+func (response DeleteRole401JSONResponse) VisitDeleteRoleResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteRole403JSONResponse ErrorResponse
+
+func (response DeleteRole403JSONResponse) VisitDeleteRoleResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
 type DeleteRole404JSONResponse ErrorResponse
 
 func (response DeleteRole404JSONResponse) VisitDeleteRoleResponse(ctx fiber.Ctx) error {

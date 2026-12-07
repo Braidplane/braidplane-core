@@ -736,6 +736,9 @@ OpenAPI operation `deleteRole` uses `DELETE /organizations/{slug}/roles/{role_sl
 REST responses
 
 - `204` Role archived
+- `400` The default role is protected and cannot be archived.
+- `401` Authentication is required.
+- `403` Delete permission is required on the selected role.
 - `404` Role not found
 
 **MCP structured result**

@@ -4048,6 +4048,24 @@ paths:
       responses:
         '204':
           description: Role archived
+        '400':
+          description: The default role is protected and cannot be archived.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Delete permission is required on the selected role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Role not found
           content:
