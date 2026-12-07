@@ -289,14 +289,24 @@ type CompletionAuthoritySnapshot struct {
 }
 
 type CompletionAuthorizationFacts struct {
-	Upstream   AuthorizationFacts `json:"upstream"`
-	Trigger    AuthorizationFacts `json:"trigger"`
-	Downstream AuthorizationFacts `json:"downstream"`
+	Upstream       AuthorizationFacts `json:"upstream"`
+	Trigger        AuthorizationFacts `json:"trigger"`
+	Downstream     AuthorizationFacts `json:"downstream"`
+	DownstreamRead AuthorizationFacts `json:"downstream_read"`
+}
+
+type StandingCompletionOrigin struct {
+	TriggerID            int64
+	UpstreamPipelineID   int64
+	DownstreamPipelineID int64
+	UpstreamPipeline     slug.Slug
+	Actor                EventActor
 }
 
 // PipelineCompletionSnapshot is internal execution evidence, never a transport DTO.
 // It carries no credential or runtime input values.
 type PipelineCompletionSnapshot struct {
+	StandingOrigin        *StandingCompletionOrigin
 	ArtifactHandoff       *PipelineArtifactHandoff
 	ArtifactDeliveryID    uuid.UUID
 	ArtifactEnvironmentID int64

@@ -204,7 +204,26 @@ func SaveStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target
 // CheckStandingTriggerDelegation rechecks the originating grant or registration and
 // current policy for the trigger and deployed pipeline. An absent binding denies.
 func CheckStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget) (DelegatedPrincipal, error) {
-	return checkStandingTriggerDelegation(ctx, tx, target, nil)
+	return checkStandingTriggerDelegation(ctx, tx, target, nil, nil)
+}
+
+// CheckStandingCompletionDelegation requires the captured endpoints and the live trigger grant.
+func CheckStandingCompletionDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, completion model.StandingCompletionOrigin) (DelegatedPrincipal, error) {
+	if completion.TriggerID <= 0 || completion.UpstreamPipeline == "" ||
+		completion.UpstreamPipelineID <= 0 || completion.DownstreamPipelineID <= 0 {
+		return DelegatedPrincipal{}, ErrQueuedAuthorityLost
+	}
+	_, err := dbgen.New(tx).LockStandingCompletionRevision(ctx, dbgen.LockStandingCompletionRevisionParams{
+		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment, TriggerSlug: target.Trigger,
+		TriggerID: completion.TriggerID, TriggerRevision: target.Revision, PipelineID: completion.DownstreamPipelineID,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return DelegatedPrincipal{}, ErrQueuedAuthorityLost
+	}
+	if err != nil {
+		return DelegatedPrincipal{}, xerror.Unexpected().With(err)
+	}
+	return checkStandingTriggerDelegation(ctx, tx, target, nil, &completion)
 }
 
 // CheckStandingPreflightSchemaAccess checks a selected source under the same live
@@ -218,10 +237,10 @@ func CheckStandingPreflightSchemaAccess(ctx context.Context, tx postgres.DBTX, t
 		Target:           model.AuthorizationTarget{Kind: "datasources", Slug: source},
 		ExpectedTargetID: fmt.Sprintf("datasources:%d", sourceID),
 	}
-	return checkStandingTriggerDelegation(ctx, tx, target, &refresh)
+	return checkStandingTriggerDelegation(ctx, tx, target, &refresh, nil)
 }
 
-func checkStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, additional *Input) (DelegatedPrincipal, error) {
+func checkStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, additional *Input, completion *model.StandingCompletionOrigin) (DelegatedPrincipal, error) {
 	binding, err := dbgen.New(tx).FindStandingTriggerDelegation(ctx, dbgen.FindStandingTriggerDelegationParams{
 		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment,
 		TriggerSlug: target.Trigger, TriggerRevision: target.Revision, PipelineSlug: target.Pipeline.String(),
@@ -256,6 +275,21 @@ func checkStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, targe
 	}
 	trigger.Operation, execute.Operation = binding.Operation, binding.Operation
 	checks := []Input{trigger, execute}
+	if completion != nil {
+		if int64(binding.TriggerID) != completion.TriggerID || binding.PipelineID != completion.DownstreamPipelineID ||
+			binding.Operation != "updatePipelineTrigger" {
+			return DelegatedPrincipal{}, ErrQueuedAuthorityLost
+		}
+		upstream := Input{
+			Operation: binding.Operation, Resource: model.ResourcePipelines, Action: model.Read,
+			Target:           model.AuthorizationTarget{Kind: "pipelines", ProjectSlug: target.Project, Slug: completion.UpstreamPipeline},
+			ExpectedTargetID: fmt.Sprintf("pipelines:%d", completion.UpstreamPipelineID),
+		}
+		downstream := upstream
+		downstream.Target.Slug = target.Pipeline
+		downstream.ExpectedTargetID = execute.ExpectedTargetID
+		checks = append(checks, upstream, downstream)
+	}
 	if additional != nil {
 		childScope := DelegationScopeKey(principal.Source(), additional.Operation)
 		if childScope == "" || !slices.Contains(binding.OperationScopeKeys, childScope) {

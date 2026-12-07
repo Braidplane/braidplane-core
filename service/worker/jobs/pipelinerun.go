@@ -16,11 +16,13 @@ const (
 	PipelineRunQueue                = "pipeline_run"
 	LegacyDelegatedPipelineRunQueue = "pipeline_run_delegated"
 	DelegatedPipelineRunQueue       = "pipeline_run_delegated_v2"
+	StandingCompletionRunQueue      = "pipeline_run_completion_standing_v1"
 )
 
 // PipelineRunExecutionArgs is the durable River payload for one manually started run.
 type PipelineRunExecutionArgs struct {
 	Delegated                  bool                              `json:"delegated,omitempty"`
+	StandingCompletion         bool                              `json:"standing_completion,omitempty"`
 	CompletionSnapshotID       int                               `json:"completion_snapshot_id,omitempty"`
 	ScheduledAt                time.Time                         `json:"scheduled_at,omitempty"`
 	DeploymentResolutionDigest *string                           `json:"deployment_resolution_digest,omitempty"`

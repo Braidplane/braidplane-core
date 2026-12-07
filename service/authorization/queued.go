@@ -61,6 +61,13 @@ type QueuedPublication struct {
 	Verify     func(context.Context, postgres.DBTX) error
 }
 
+type standingCompletionPublication func(context.Context, postgres.DBTX) error
+
+// WithStandingCompletionPublication guards writes by the claimed completion job and its live origin.
+func WithStandingCompletionPublication(ctx context.Context, verify func(context.Context, postgres.DBTX) error) context.Context {
+	return context.WithValue(ctx, queuedPublicationKey{}, standingCompletionPublication(verify))
+}
+
 func WithQueuedJobID(ctx context.Context, jobID int64) context.Context {
 	return context.WithValue(ctx, queuedJobIDKey{}, jobID)
 }
@@ -87,7 +94,7 @@ func WithQueuedPublication(ctx context.Context, publication QueuedPublication) c
 // HasQueuedPublication identifies runtime work bound to an original delegated job.
 func HasQueuedPublication(ctx context.Context) bool {
 	switch ctx.Value(queuedPublicationKey{}).(type) {
-	case QueuedPublication, standingSchedulePublication:
+	case QueuedPublication, standingSchedulePublication, standingCompletionPublication:
 		return true
 	default:
 		return false
@@ -114,6 +121,17 @@ func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay, standi
 }
 
 func RunQueuedPublication(ctx context.Context, txm postgres.TransactionManager, write func(context.Context, postgres.DBTX) error) error {
+	if verify, ok := ctx.Value(queuedPublicationKey{}).(standingCompletionPublication); ok {
+		return txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+			if verify == nil {
+				return ErrQueuedDelegationDenied
+			}
+			if err := verify(ctx, tx); err != nil {
+				return err
+			}
+			return write(ctx, tx)
+		})
+	}
 	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingSchedulePublication); ok {
 		return txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 			var principal DelegatedPrincipal
