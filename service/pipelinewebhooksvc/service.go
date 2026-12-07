@@ -531,6 +531,9 @@ func (s *Service) ExecuteDelivery(ctx context.Context, args jobs.PipelineWebhook
 	if delivery.Resuming {
 		run, err = s.executor.GetRun(ctx, delivery.Receiver.OrgSlug, delivery.Receiver.ProjectSlug, delivery.Receiver.EnvironmentSlug, runSlug.String())
 		if err != nil {
+			if args.Standing && xerror.Is(err, pipelinesvc.ErrPipelineRunNotFound) {
+				return authorization.ErrQueuedAuthorityLost
+			}
 			return xerror.Wrapf("load webhook attempt for finalization: %w", err)
 		}
 		if run == nil || (run.Metadata.Status != "succeeded" && run.Metadata.Status != "failed" && run.Metadata.Status != "canceled") {

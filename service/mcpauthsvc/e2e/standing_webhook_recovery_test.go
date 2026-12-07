@@ -115,12 +115,13 @@ VALUES ('pipeline_webhook_delivery','pipeline_webhook_standing',
 	cipher, err := crypto.NewCredentialKeyring("fixture", map[string][]byte{"fixture": make([]byte, 32)}, nil)
 	require.NoError(t, err)
 	for _, tt := range []struct {
-		name, reason      string
-		expired, disabled bool
+		name, reason                  string
+		expired, disabled, deletedRun bool
 	}{
-		{"uncertain", "provider_outcome_uncertain", false, false},
-		{"expired", "execution_envelope_expired", true, false},
-		{"disabled", "queued_authority_unavailable", false, true},
+		{name: "uncertain", reason: "provider_outcome_uncertain"},
+		{name: "expired", reason: "execution_envelope_expired", expired: true},
+		{name: "disabled", reason: "queued_authority_unavailable", disabled: true},
+		{name: "pipeline_deleted_during_finalization", reason: "queued_authority_unavailable", deletedRun: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -153,13 +154,19 @@ VALUES ('pipeline_webhook_delivery','pipeline_webhook_standing',
 					require.Zero(t, connectorJob)
 					require.False(t, replay)
 					require.False(t, standing)
+					if tt.deletedRun {
+						_, err := caseTx.Exec(ctx, `UPDATE pipeline_specs SET deleted_at=now()
+WHERE (project_id, slug)=(SELECT project_id, pipeline_slug FROM pipeline_runs WHERE id=$1)`, runID)
+						require.NoError(t, err)
+						return nil, pipelinesvc.ErrPipelineRunNotFound
+					}
 					return &pipelinesvc.PipelineRunDetail{
 						Metadata: pipelinesvc.PipelineRunMetadata{Status: "canceled"},
 						Timeline: pipelinerun.RunTimeline{Failure: &pipelinerun.FailureContext{OutcomeUncertain: true}},
 					}, nil
 				},
 				cancel: func(job int64, cause error) error {
-					require.True(t, tt.expired || tt.disabled)
+					require.True(t, tt.expired || tt.disabled || tt.deletedRun)
 					require.Equal(t, finalizer, job)
 					require.ErrorIs(t, cause, authorization.ErrQueuedAuthorityLost)
 					return nil
@@ -173,7 +180,7 @@ VALUES ('pipeline_webhook_delivery','pipeline_webhook_standing',
 					Standing: true, FinalizeOnly: true, ReceiverID: target.ReceiverID, DeliveryID: target.DeliveryID, RunAttempt: 1,
 				},
 			})
-			if tt.disabled {
+			if tt.disabled || tt.deletedRun {
 				require.ErrorAs(t, err, new(*river.JobCancelError))
 			} else {
 				require.NoError(t, err)
