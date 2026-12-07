@@ -228,7 +228,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_pipeline_triggers", "listPipelineTriggers", "200", "lists the selected environment's trigger definitions", "environment scope and read authority on both endpoints of completion triggers", nil},
 	{"get_pipeline_trigger", "getPipelineTrigger", "200", "reads a trigger definition without issuing credentials", "exact trigger scope and read authority on both endpoints of completion triggers", nil},
 	{
-		"create_pipeline_trigger", "createPipelineTrigger", "201", "creates a schedule or disabled completion trigger", "exact environment and target pipeline authority and a rechecked originating grant for enabled schedules",
+		"create_pipeline_trigger", "createPipelineTrigger", "201", "creates a schedule or ordinary completion trigger", "exact environment and pipeline authority and a rechecked originating grant for enabled triggers",
 		[]apischema.MCPFieldOmission{
 			{Component: "NewPipelineTrigger", Property: "webhook", FromInput: true},
 			{Component: "PipelineTriggerIssuanceResponse", Property: "webhook_secret"},

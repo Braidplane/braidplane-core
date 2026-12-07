@@ -29,7 +29,7 @@ func bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, e
 			return ErrDelegatedTriggerActivation.WithPublicDetail("Configure an enabled webhook signing key in Core before enabling this webhook.")
 		}
 	case model.PipelineTriggerTypeCompletion:
-		if operation != "updatePipelineTrigger" || !standingCompletionConfig(trigger.CompletionConfig) {
+		if !standingCompletionConfig(trigger.CompletionConfig) {
 			return ErrDelegatedTriggerActivation
 		}
 	default:
