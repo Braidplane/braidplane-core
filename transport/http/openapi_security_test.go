@@ -39,10 +39,9 @@ func TestOpenAPISecurityMatchesRuntimeRoutes(t *testing.T) {
 		"updateUserPassword":               true,
 		"deleteRevokedPersonalAccessToken": true,
 
-		"disconnectOrganizationGitHubAppConnection": true,
-		"startOrganizationGitHubAppInstall":         true,
-		"authorizeOrganizationGitHubAppConnection":  true,
-		"deleteRevokedAPIKey":                       true,
+		"startOrganizationGitHubAppInstall":        true,
+		"authorizeOrganizationGitHubAppConnection": true,
+		"deleteRevokedAPIKey":                      true,
 	}
 	require.Equal(t, "__Host-session_id", document.Components.SecuritySchemes["SessionAuth"].Value.Name)
 	require.Equal(t, "cookie", document.Components.SecuritySchemes["SessionAuth"].Value.In)

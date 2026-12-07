@@ -1483,10 +1483,9 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Disconnect the managed GitHub App installation
+      description: Requires organization update access from a signed-in user or an approved delegated user. Removes the organization’s saved connection in Braidplane without contacting GitHub.
       tags: [organizations]
       operationId: disconnectOrganizationGitHubAppConnection
-      security:
-        - SessionAuth: []
       parameters:
         - $ref: '#/components/parameters/SlugParam'
       responses:

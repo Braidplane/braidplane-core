@@ -131,6 +131,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Rename the organization"
 		case "getOrganizationGitHubAppConnection":
 			operation = "View the organization's saved GitHub App connection"
+		case "disconnectOrganizationGitHubAppConnection":
+			operation = "Disconnect the organization's saved GitHub App connection"
 		case "getOrganizationGitLabConnection":
 			operation = "View the organization's saved GitLab connection"
 		case "revokeMemberInvitation":

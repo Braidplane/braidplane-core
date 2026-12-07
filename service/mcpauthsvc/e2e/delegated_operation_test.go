@@ -263,11 +263,11 @@ WHERE credential_hash = ANY($1)`, []string{
 	providerFixtures := credentialssvc.ProviderRegistry{}
 	sourceStack := datasourcee2e.NewStack(t, db, providerFixtures)
 	githubReadProvider := &githubFileReadProvider{}
-	githubApps, err := githubappsvc.New(txm, githubapps.New(), githubReadProvider, eventtest.NewProducer(nil), "")
+	eventsService := eventssvc.New(txm, events.New(), nil)
+	githubApps, err := githubappsvc.New(txm, githubapps.New(), githubReadProvider, eventtest.NewProducer(eventsService), "")
 	require.NoError(t, err)
 	var schemaIntrospection func(context.Context) (*sqlconnector.Schema, error)
 	var testDataSourceConnection func(context.Context) error
-	eventsService := eventssvc.New(txm, events.New(), nil)
 	sourceUpdateAudit := &dataSourceUpdateAudit{EventProducer: eventtest.NewProducer(eventsService)}
 	dataSources := sourceStack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{
 		EventProducer:        sourceUpdateAudit,
@@ -397,7 +397,7 @@ WHERE credential_hash = ANY($1)`, []string{
 		require.Equal(t, wantStatus, resp.StatusCode, "%s %s: %s", method, path, data)
 		if wantStatus == http.StatusUnauthorized {
 			challenge := `Bearer resource_metadata="https://api.example.test/.well-known/oauth-protected-resource/mcp"`
-			if strings.Contains(string(data), jobs.ErrPipelineProposalAuthorityDenied.Code()) {
+			if token == nativeKey || strings.Contains(string(data), jobs.ErrPipelineProposalAuthorityDenied.Code()) {
 				challenge = ""
 			}
 			require.Equal(t, challenge, resp.Header.Get("WWW-Authenticate"))
@@ -849,6 +849,12 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 	t.Run("provider connection status uses retained organization metadata", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		checkOrganizationConnectionReads(t, db, readOnly, machineToken, nativeKey, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+	})
+	t.Run("GitHub App disconnect uses approved organization authority", func(t *testing.T) {
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkGitHubAppDisconnect(t, db, reader, writer, machineToken, nativeKey, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {

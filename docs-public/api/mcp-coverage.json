@@ -2067,22 +2067,25 @@
     },
     {
       "id": "disconnectOrganizationGitHubAppConnection",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "disconnects the saved GitHub App installation in Braidplane",
+      "acceptance": "organization user update with required audit and no provider call",
+      "tool": "disconnect_organization_github_app_connection",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}/github-app-connection",
         "scope": "tenant",
         "principals": [
-          "session"
+          "session",
+          "delegated user"
         ],
         "permissions": [
           "organizations:update"
         ],
         "selectors": [
           "organizations:update=organization"
-        ]
+        ],
+        "conditions": "Disconnects the saved installation in Core without contacting GitHub"
       }
     },
     {
@@ -56759,6 +56762,57 @@
           {
             "status": "404",
             "description": "Organization, environment, or environment secret not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "disconnect_organization_github_app_connection",
+      "operation": "disconnectOrganizationGitHubAppConnection",
+      "successStatus": "204",
+      "effect": "disconnects the saved GitHub App installation in Braidplane",
+      "acceptance": "organization user update with required audit and no provider call",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}/github-app-connection",
+        "description": "Requires organization update access from a signed-in user or an approved delegated user. Removes the organization’s saved connection in Braidplane without contacting GitHub.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Connection revoked in Braidplane"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization not found",
             "mediaTypes": [
               "application/json"
             ]

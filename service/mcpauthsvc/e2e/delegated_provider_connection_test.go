@@ -60,3 +60,65 @@ DELETE FROM credentials WHERE organization_id=10 AND slug='synthetic-gitlab';`)
 		require.NotContains(t, response, "synthetic encrypted bytes")
 	}
 }
+
+func checkGitHubAppDisconnect(t *testing.T, db *pgxpool.Pool, reader, writer, machine, nativeKey string,
+	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
+) {
+	t.Helper()
+	const (
+		tool = "disconnect_organization_github_app_connection"
+		path = "/organizations/first/github-app-connection"
+	)
+	exec := func(statement string) {
+		t.Helper()
+		_, err := db.Exec(t.Context(), statement)
+		require.NoError(t, err)
+	}
+	exec(`
+INSERT INTO github_app_installations(organization_id, installation_id, account_id, account_login, account_type, repository_selection)
+VALUES (10, 3681, 3682, 'synthetic-first', 'Organization', 'selected'),
+       (20, 3683, 3684, 'synthetic-second', 'Organization', 'selected');
+INSERT INTO roles (id,organization_id,name,slug) VALUES (3681,10,'GitHub connection writer','github-connection-writer');
+INSERT INTO permissions (resource,action) VALUES ('organizations','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 3681,id FROM permissions WHERE resource='organizations' AND action='update';
+`)
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `
+DELETE FROM authorization_scoped_grants WHERE role_id=3681;
+DELETE FROM github_app_installations WHERE installation_id IN (3681,3683);
+DELETE FROM events WHERE organization_id=10 AND entity_slug='first' AND metadata->>'change'='disconnected';`)
+		require.NoError(t, err)
+	})
+	state := func(local, foreign bool) {
+		t.Helper()
+		var localDisconnected, foreignDisconnected bool
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT (SELECT deleted_at IS NOT NULL FROM github_app_installations WHERE installation_id=3681),
+ (SELECT deleted_at IS NOT NULL FROM github_app_installations WHERE installation_id=3683)`).Scan(&localDisconnected, &foreignDisconnected))
+		require.Equal(t, local, localDisconnected)
+		require.Equal(t, foreign, foreignDisconnected)
+	}
+	requireMCPErrorCode(t, modern(writer, tool, `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+	exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,3681,'organization','organizations',10),(10,NULL,15,3681,'organization','organizations',10)`)
+	request(t, http.MethodDelete, path, reader, "", http.StatusForbidden)
+	request(t, http.MethodDelete, path, machine, "", http.StatusForbidden)
+	request(t, http.MethodDelete, path, nativeKey, "", http.StatusUnauthorized)
+	request(t, http.MethodDelete, "/organizations/second/github-app-connection", writer, "", http.StatusUnauthorized)
+	requireMCPErrorCode(t, modern(reader, tool, `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+	requireMCPErrorCode(t, modern(machine, tool, `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+	requireMCPErrorCode(t, modern(writer, tool, `{"path":{"slug":"second"}}`, http.StatusOK), "VALIDATION_FAILED")
+	state(false, false)
+
+	for _, call := range []mcpFixtureCall{modern, legacy} {
+		require.JSONEq(t, `{}`, mcpStructuredResult(t, call(writer, tool, `{}`, http.StatusOK)))
+		state(true, false)
+		exec(`UPDATE github_app_installations SET deleted_at=NULL WHERE installation_id=3681`)
+	}
+	request(t, http.MethodDelete, path, writer, "", http.StatusNoContent)
+	state(true, false)
+	var userEvents, allEvents int
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE actor_type='user' AND actor_slug='member'), count(*)
+FROM events WHERE organization_id=10 AND entity_slug='first' AND event_class='security_audit' AND metadata->>'change'='disconnected'`).Scan(&userEvents, &allEvents))
+	require.Equal(t, 3, userEvents)
+	require.Equal(t, userEvents, allEvents)
+}
