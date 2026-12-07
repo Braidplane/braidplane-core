@@ -58,7 +58,7 @@ createMemberInvitation,credential_boundary,Invitation management,offers organiza
 createNotificationConnection,tool,,,,
 createODCSContract,tool,,,,
 createODCSRevision,tool,,,,
-createOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+createOrganization,tool,,,,
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,tool,,,,
 createPipelineTrigger,partial_tool,,creates a schedule or ordinary completion trigger; enabled revisions and subsequent runs retain their originating authorization,,Webhook creation needs first-party delivery of its one-time secret. Artifact handoff completion needs its own authorized execution path.

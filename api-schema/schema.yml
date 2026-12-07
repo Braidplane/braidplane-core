@@ -920,7 +920,12 @@ paths:
   /organizations:
     post:
       summary: Create an organization
-      description: Creates a new organization. The authenticated user is added as an admin member.
+      description: >-
+        Creates a new organization with default roles and environments. The authenticated user becomes its admin.
+        Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken.
+        For MCP, choose Read and make changes when authorizing account-only access. If a response is lost,
+        check list_my_organizations before retrying. Authorize the new organization separately to use its
+        organization-scoped tools.
       tags:
         - organizations
       operationId: createOrganization
@@ -945,8 +950,26 @@ paths:
                 slug: "acme-corp"
                 created_at: "2025-10-04T10:30:00Z"
                 updated_at: "2025-10-04T10:30:00Z"
+        '400':
+          description: Invalid organization details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: Organization already exists
+          description: Organization slug conflict
           content:
             application/json:
               schema:

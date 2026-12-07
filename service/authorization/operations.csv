@@ -20,7 +20,7 @@ declineMemberInvitation,POST,/member-invitations/decline,self,"session, PAT",pro
 acceptMyMemberInvitation,POST,/member-invitations/:slug/:invitation_slug/accept,self,"session, PAT",profile:update,profile:update; verified recipient,profile:update=none
 declineMyMemberInvitation,POST,/member-invitations/:slug/:invitation_slug/decline,self,"session, PAT, delegated account",profile:update,profile:update; verified recipient; delegated account change consent,profile:update=none
 listOrganizations,GET,/organizations,pre-tenant,"session, PAT, delegated account",organizations:read,Current membership of the authenticated account,organizations:read=none
-createOrganization,POST,/organizations,pre-tenant,"session, PAT",organizations:create,,organizations:create=none
+createOrganization,POST,/organizations,pre-tenant,"session, PAT, delegated account",organizations:create,Account change consent authorizes workspace creation and native admin bootstrap,organizations:create=none
 deleteOrganization,DELETE,/organizations/:slug,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:delete,Exact organization confirmation and existing deletion blockers,organizations:delete=organization
 getOrganization,GET,/organizations/:slug,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:read,,organizations:read=organization
 updateOrganization,PUT,/organizations/:slug,tenant,"session, PAT, API key, delegated user, delegated machine",organizations:update,,organizations:update=organization

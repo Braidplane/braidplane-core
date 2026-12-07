@@ -163,17 +163,19 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 `)
 	require.NoError(t, err)
 	const (
-		issuer                       = "https://issuer.example.test/oauth"
-		resource                     = "https://api.example.test/mcp"
-		clientID                     = "console"
-		redirect                     = "https://client.example.test/callback"
-		verifier                     = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
-		first                        = "/organizations/first"
-		second                       = "/organizations/second"
-		projectPath                  = "/projects/visible"
-		nativeKey                    = "synthetic-native-api-key"
-		nativeProfileToken           = "synthetic-native-profile-token"
-		profileSubject     slug.Slug = "profile-recipient"
+		issuer                            = "https://issuer.example.test/oauth"
+		resource                          = "https://api.example.test/mcp"
+		clientID                          = "console"
+		redirect                          = "https://client.example.test/callback"
+		verifier                          = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+		first                             = "/organizations/first"
+		second                            = "/organizations/second"
+		projectPath                       = "/projects/visible"
+		nativeKey                         = "synthetic-native-api-key"
+		nativeProfileToken                = "synthetic-native-profile-token"
+		profileSubject          slug.Slug = "profile-recipient"
+		nativeOrganizationToken           = "synthetic-native-organization-token"
+		organizationOwner       slug.Slug = "organization-creator"
 	)
 	txm := postgres.NewTransactionManager(db)
 	deployment, err := mcpauthsvc.New(issuer, resource, []mcpauthsvc.Client{{ID: clientID, Name: "Console", RedirectURIs: []string{redirect}}})
@@ -197,6 +199,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 			require.ElementsMatch(t, []string{
 				"Decline pending invitations addressed to your verified email",
 				"Edit your profile details",
+				"Create organizations and become their administrator",
 			}, prompt.ChangeOperations)
 		} else {
 			require.Subset(t, prompt.ReadOperations, []string{
@@ -270,7 +273,6 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	environmentRepo := environments.NewRepository()
 	admission := &observedAdmission{Service: admissionsvc.New(txm, orgRepo)}
 	audit := &projectAudit{}
-	orgService := orgsvc.New(txm, orgRepo, nil, nil, nil, audit, admission)
 	projectService := projectssvc.New(txm, projectRepo, orgRepo, environmentRepo, nil, nil, nil, nil, audit)
 	queueClient, err := queue.NewEnqueueOnly(db)
 	require.NoError(t, err)
@@ -333,6 +335,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	apiKeyService := apikeyssvc.New(txm, apiKeyRepository, roleService, eventtest.NewProducer(eventsService))
 	invitationAudit := &projectAudit{}
 	memberService := memberssvc.New(txm, members.NewRepository(), memberinvitations.NewRepository(), orgRepo, roleService, usersService, nil, invitationAudit, "", nil)
+	orgService := orgsvc.New(txm, orgRepo, environmentService, memberService, roleService, audit, admission)
 	retentionService := retentionsvc.New(txm, retention.New(), nil)
 	slackTest := newQueuedSlackTest(t, db)
 	type lifecycleEvent struct {
@@ -396,6 +399,10 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 			}
 			if c.Get(fiber.HeaderAuthorization) == "Bearer "+nativeProfileToken {
 				reqctx.SetUserPrincipal(c, reqctx.UserPrincipal{Slug: profileSubject, Source: reqctx.UserPrincipalSourcePersonalAccessToken})
+				return next(c)
+			}
+			if c.Get(fiber.HeaderAuthorization) == "Bearer "+nativeOrganizationToken {
+				reqctx.SetUserPrincipal(c, reqctx.UserPrincipal{Slug: organizationOwner, Source: reqctx.UserPrincipalSourcePersonalAccessToken})
 				return next(c)
 			}
 			return authenticate(c, next)
@@ -631,6 +638,67 @@ WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash
 			require.Contains(t, legacyRead, legacyAvatar)
 			legacyClear := mcpStructuredResult(t, call(writer, tool, `{"body":{"avatar_url":""}}`, http.StatusOK))
 			require.NotContains(t, legacyClear, "avatar_url")
+		}
+	})
+	t.Run("account separately consents to create an organization without tenant authority", func(t *testing.T) {
+		_, err := db.Exec(t.Context(), `INSERT INTO users (id,slug,email,role,verified_at)
+VALUES (6241,$1,'organization-creator@example.test','user',now())`, organizationOwner)
+		require.NoError(t, err)
+		const modernOrg = "mcp-new-org-modern"
+		const legacyOrg = "mcp-new-org-legacy"
+		const restOrg = "mcp-new-org-rest"
+		createdOrganizations := []string{modernOrg, legacyOrg, restOrg}
+		auditStart := len(audit.actors)
+		t.Cleanup(func() {
+			audit.actors = audit.actors[:auditStart]
+			ctx := context.WithoutCancel(t.Context())
+			_, err := db.Exec(ctx, `DELETE FROM organizations WHERE slug=ANY($1)`, createdOrganizations)
+			require.NoError(t, err)
+			_, err = db.Exec(ctx, `DELETE FROM users WHERE id=6241`)
+			require.NoError(t, err)
+		})
+		readOnly := issueBrowserToken(t, organizationOwner, "", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueBrowserToken(t, organizationOwner, "", mcpauthsvc.ConsentReadWrite).AccessToken
+		const tool = "create_organization"
+		for _, fixture := range []struct{ protocol, body, slug string }{
+			{"2026-07-28", `{"name":"MCP New Org Modern"}`, modernOrg},
+			{"2025-11-25", `{"name":"MCP new organization on legacy","slug":"mcp-new-org-legacy"}`, legacyOrg},
+		} {
+			call := newMCPFixtureCallForVersion(t, server, tokens, fixture.protocol)
+			args := `{"body":` + fixture.body + `}`
+			for _, token := range []string{readOnly, userToken, machineToken} {
+				requireMCPErrorCode(t, call(token, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+			}
+			requireMCPErrorCode(t, call(writer, tool, `{"body":{"name":"Foreign owner","user_slug":"member"}}`, http.StatusOK), "VALIDATION_FAILED")
+			result := mcpStructuredResult(t, call(writer, tool, args, http.StatusOK))
+			require.Contains(t, result, fmt.Sprintf(`"slug":%q`, fixture.slug))
+			requireMCPErrorCode(t, call(writer, "get_organization", `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+			organizationGrant := issueBrowserToken(t, organizationOwner, slug.Slug(fixture.slug), mcpauthsvc.ConsentReadOnly).AccessToken
+			result = mcpStructuredResult(t, call(organizationGrant, "get_organization", `{}`, http.StatusOK))
+			require.Contains(t, result, fmt.Sprintf(`"slug":%q`, fixture.slug))
+		}
+		call := newMCPFixtureCallForVersion(t, server, tokens, "2026-07-28")
+		collision := mcpStructuredResult(t, call(writer, tool, `{"body":{"name":"MCP collision fixture","slug":"first"}}`, http.StatusOK))
+		var organization api.Organization
+		require.NoError(t, json.Unmarshal([]byte(collision), &organization))
+		require.Regexp(t, `^first-[a-z0-9]{6}$`, organization.Slug)
+		createdOrganizations = append(createdOrganizations, organization.Slug)
+		listed := mcpStructuredResult(t, call(writer, "list_my_organizations", `{}`, http.StatusOK))
+		require.Contains(t, listed, fmt.Sprintf(`"slug":%q`, organization.Slug))
+		require.Contains(t, request(t, http.MethodPost, "/organizations", nativeOrganizationToken,
+			`{"name":"MCP new organization on REST","slug":"mcp-new-org-rest"}`, http.StatusCreated), fmt.Sprintf(`"slug":%q`, restOrg))
+		var admins, environments int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT
+  (SELECT count(*) FROM organizations o JOIN organization_members m ON m.organization_id=o.id
+   JOIN roles r ON r.id=m.role_id AND r.organization_id=o.id WHERE o.slug=ANY($1) AND m.user_id=6241 AND r.slug='admin'),
+  (SELECT count(*) FROM environments e JOIN organizations o ON o.id=e.organization_id WHERE o.slug=ANY($1))`,
+			createdOrganizations).Scan(&admins, &environments))
+		require.Len(t, createdOrganizations, 4)
+		require.Equal(t, len(createdOrganizations), admins)
+		require.Equal(t, len(createdOrganizations)*len(model.DefaultEnvironmentDefinitions()), environments)
+		require.Len(t, audit.actors[auditStart:], len(createdOrganizations))
+		for _, actor := range audit.actors[auditStart:] {
+			require.Equal(t, model.UserEventActor(organizationOwner), actor)
 		}
 	})
 	t.Run("account organization listing follows present membership and pagination", func(t *testing.T) {

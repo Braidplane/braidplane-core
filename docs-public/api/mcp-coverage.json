@@ -1278,23 +1278,26 @@
     },
     {
       "id": "createOrganization",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "creates an organization and adds the consenting user as its administrator",
+      "acceptance": "exact account change consent, native default roles and environments, required audit, and separate organization consent",
+      "tool": "create_organization",
       "policy": {
         "method": "POST",
         "path": "/organizations",
         "scope": "pre-tenant",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated account"
         ],
         "permissions": [
           "organizations:create"
         ],
         "selectors": [
           "organizations:create=none"
-        ]
+        ],
+        "conditions": "Account change consent authorizes workspace creation and native admin bootstrap"
       }
     },
     {
@@ -86740,6 +86743,172 @@
           {
             "status": "404",
             "description": "Organization or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "create_organization",
+      "operation": "createOrganization",
+      "successStatus": "201",
+      "effect": "creates an organization and adds the consenting user as its administrator",
+      "acceptance": "exact account change consent, native default roles and environments, required audit, and separate organization consent",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations",
+        "description": "Creates a new organization with default roles and environments. The authenticated user becomes its admin. Use the slug returned by Core. Core may append a suffix if the requested or generated slug is taken. For MCP, choose Read and make changes when authorizing account-only access. If a response is lost, check list_my_organizations before retrying. Authorize the new organization separately to use its organization-scoped tools.",
+        "inputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "NewOrganization": {
+              "additionalProperties": false,
+              "description": "Request to create a new organization",
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Optional slug (auto-generated from name if not provided using lowercase and hyphens)"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/NewOrganization"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "name",
+            "slug",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "name": "Acme Corp",
+          "slug": "acme-corp"
+        },
+        "responses": [
+          {
+            "status": "201",
+            "description": "Organization created",
+            "mediaTypes": [
+              "application/json"
+            ],
+            "example": {
+              "created_at": "2025-10-04T10:30:00Z",
+              "name": "Acme Corp",
+              "slug": "acme-corp",
+              "updated_at": "2025-10-04T10:30:00Z"
+            }
+          },
+          {
+            "status": "400",
+            "description": "Invalid organization details",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Permission denied",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Organization slug conflict",
             "mediaTypes": [
               "application/json"
             ]

@@ -166,10 +166,11 @@ func TestMCPAccountCatalogFiltersByGrantAndInstallation(t *testing.T) {
 	writer := authorization.WithDelegatedPrincipal(t.Context(), principal, authorization.DelegationScopeKeys(principal.Source()), revalidate)
 	list, err = listMCPTools(writer, entries, "", mcpMaxResultBytes)
 	require.NoError(t, err)
-	require.Len(t, list.Tools, 5)
-	require.Equal(t, "decline_my_member_invitation", list.Tools[0].Name)
-	require.Equal(t, "update_user_profile", list.Tools[4].Name)
-	i := slices.IndexFunc(entries, func(entry mcpCatalogEntry) bool { return entry.Name == list.Tools[0].Name })
+	require.Len(t, list.Tools, 6)
+	require.Equal(t, "create_organization", list.Tools[0].Name)
+	require.Equal(t, "decline_my_member_invitation", list.Tools[1].Name)
+	require.Equal(t, "update_user_profile", list.Tools[5].Name)
+	i := slices.IndexFunc(entries, func(entry mcpCatalogEntry) bool { return entry.Name == "decline_my_member_invitation" })
 	require.GreaterOrEqual(t, i, 0)
 	request := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 		Arguments: json.RawMessage(`{"path":{"slug":"first","invitation_slug":"invited"}}`),
