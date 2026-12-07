@@ -10512,6 +10512,15 @@ type EnvironmentSecretListResponse struct {
 	PrevCursor *string `json:"prev_cursor,omitempty"`
 }
 
+// EnvironmentSecretReview defines model for EnvironmentSecretReview.
+type EnvironmentSecretReview struct {
+	// Protected Whether the form requires confirmation with the exact environment slug.
+	Protected bool `json:"protected"`
+
+	// ReviewUrl Signed-in Core form for the selected environment secret key.
+	ReviewUrl string `json:"review_url"`
+}
+
 // Error Structured error information with i18n support
 type Error struct {
 	// Code Machine-readable error code for i18n translation
@@ -30730,6 +30739,9 @@ type ServerInterface interface {
 	// UpsertEnvironmentSecret Upsert an environment secret
 	// (PUT /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key})
 	UpsertEnvironmentSecret(c fiber.Ctx, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam) error
+	// PrepareEnvironmentSecret Prepare first-party environment secret review
+	// (GET /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}/review)
+	PrepareEnvironmentSecret(c fiber.Ctx, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam) error
 	// ListEvents List organization events
 	// (GET /organizations/{slug}/events)
 	ListEvents(c fiber.Ctx, slug SlugParam, params ListEventsParams) error
@@ -35745,6 +35757,51 @@ func (siw *ServerInterfaceWrapper) UpsertEnvironmentSecret(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.UpsertEnvironmentSecret(c, slug, environmentSlug, environmentSecretKey)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// PrepareEnvironmentSecret operation middleware
+func (siw *ServerInterfaceWrapper) PrepareEnvironmentSecret(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "environment_slug" -------------
+	var environmentSlug EnvironmentSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment_slug", c.Params("environment_slug"), &environmentSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter environment_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "environment_secret_key" -------------
+	var environmentSecretKey EnvironmentSecretKeyParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment_secret_key", c.Params("environment_secret_key"), &environmentSecretKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter environment_secret_key: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PrepareEnvironmentSecret(c, slug, environmentSlug, environmentSecretKey)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -43877,6 +43934,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Put(options.BaseURL+"/organizations/:slug/environments/:environment_slug/secrets/:environment_secret_key", wrapper.UpsertEnvironmentSecret)
 
+	router.Get(options.BaseURL+"/organizations/:slug/environments/:environment_slug/secrets/:environment_secret_key/review", wrapper.PrepareEnvironmentSecret)
+
 	router.Get(options.BaseURL+"/organizations/:slug/events", wrapper.ListEvents)
 
 	router.Delete(options.BaseURL+"/organizations/:slug/github-app-connection", wrapper.DisconnectOrganizationGitHubAppConnection)
@@ -48424,6 +48483,70 @@ type UpsertEnvironmentSecret404JSONResponse ErrorResponse
 func (response UpsertEnvironmentSecret404JSONResponse) VisitUpsertEnvironmentSecretResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareEnvironmentSecretRequestObject struct {
+	Slug                 SlugParam                 `json:"slug"`
+	EnvironmentSlug      EnvironmentSlugParam      `json:"environment_slug"`
+	EnvironmentSecretKey EnvironmentSecretKeyParam `json:"environment_secret_key"`
+}
+
+type PrepareEnvironmentSecretResponseObject interface {
+	VisitPrepareEnvironmentSecretResponse(ctx fiber.Ctx) error
+}
+
+type PrepareEnvironmentSecret200JSONResponse EnvironmentSecretReview
+
+func (response PrepareEnvironmentSecret200JSONResponse) VisitPrepareEnvironmentSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareEnvironmentSecret400JSONResponse ErrorResponse
+
+func (response PrepareEnvironmentSecret400JSONResponse) VisitPrepareEnvironmentSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareEnvironmentSecret401JSONResponse ErrorResponse
+
+func (response PrepareEnvironmentSecret401JSONResponse) VisitPrepareEnvironmentSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareEnvironmentSecret403JSONResponse ErrorResponse
+
+func (response PrepareEnvironmentSecret403JSONResponse) VisitPrepareEnvironmentSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareEnvironmentSecret404JSONResponse ErrorResponse
+
+func (response PrepareEnvironmentSecret404JSONResponse) VisitPrepareEnvironmentSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareEnvironmentSecret503JSONResponse ErrorResponse
+
+func (response PrepareEnvironmentSecret503JSONResponse) VisitPrepareEnvironmentSecretResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }
@@ -56737,6 +56860,9 @@ type StrictServerInterface interface {
 	// UpsertEnvironmentSecret Upsert an environment secret
 	// (PUT /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key})
 	UpsertEnvironmentSecret(ctx context.Context, request UpsertEnvironmentSecretRequestObject) (UpsertEnvironmentSecretResponseObject, error)
+	// PrepareEnvironmentSecret Prepare first-party environment secret review
+	// (GET /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}/review)
+	PrepareEnvironmentSecret(ctx context.Context, request PrepareEnvironmentSecretRequestObject) (PrepareEnvironmentSecretResponseObject, error)
 	// ListEvents List organization events
 	// (GET /organizations/{slug}/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
@@ -60548,6 +60674,35 @@ func (sh *strictHandler) UpsertEnvironmentSecret(ctx fiber.Ctx, slug SlugParam, 
 		return err
 	} else if validResponse, ok := response.(UpsertEnvironmentSecretResponseObject); ok {
 		if err := validResponse.VisitUpsertEnvironmentSecretResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PrepareEnvironmentSecret operation middleware
+func (sh *strictHandler) PrepareEnvironmentSecret(ctx fiber.Ctx, slug SlugParam, environmentSlug EnvironmentSlugParam, environmentSecretKey EnvironmentSecretKeyParam) error {
+	var request PrepareEnvironmentSecretRequestObject
+
+	request.Slug = slug
+	request.EnvironmentSlug = environmentSlug
+	request.EnvironmentSecretKey = environmentSecretKey
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PrepareEnvironmentSecret(ctx.Context(), request.(PrepareEnvironmentSecretRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrepareEnvironmentSecret")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PrepareEnvironmentSecretResponseObject); ok {
+		if err := validResponse.VisitPrepareEnvironmentSecretResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

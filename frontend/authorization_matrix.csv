@@ -168,6 +168,8 @@ POST,/orgs/:slug/data-sources/:dsSlug/bigquery/oauth,"session, workspace","getDa
 POST,/orgs/:slug/data-sources/parse-uri,"session, workspace",local: parse submitted connection URI
 POST,/orgs/:slug/data-sources/test-connection,"session, workspace","getOrganizationGitHubAppConnection, listConnectorDescriptors, listDataSources, listEvents, listOrganizationGitLabRepositories, listProjectEnvironments, listProjects, testDataSourceConnection"
 POST,/orgs/:slug/data-sources/:dsSlug/test-connection,"session, workspace","getDataSource, testStoredDataSourceConnection"
+GET,/orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review,"session, workspace","prepareEnvironmentSecret, local: review the exact secret write"
+POST,/orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review,"session, workspace","upsertEnvironmentSecret, local: submit the exact secret write"
 GET,/orgs/:slug/data-sources/:dsSlug/test-connection/review,"session, workspace","prepareStoredDataSourceConnectionTest, local: review the exact saved connection"
 POST,/orgs/:slug/data-sources/:dsSlug/test-connection/review,"session, workspace","testStoredDataSourceConnection, local: show a safe result for the confirmed test"
 POST,/orgs/:slug/data-sources/:dsSlug/update,"session, workspace","getDataSource, listConnectorDescriptors, updateDataSource"

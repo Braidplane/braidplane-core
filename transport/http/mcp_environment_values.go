@@ -152,6 +152,25 @@ func (s *server) prepareMCPGetEnvironmentSecret(raw json.RawMessage) (MCPInvocat
 	}, nil
 }
 
+func (s *server) prepareMCPEnvironmentSecretReview(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Path mcpEnvironmentKeyPath `json:"path"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	target, err := mcpEnvironmentKeyTarget(args.Path.Environment, args.Path.Secret, "environment_secrets_upsert")
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceEnvironments, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.environmentSecretReview(ctx, org, target)
+		},
+	}, nil
+}
+
 func mcpEnvironmentKeyTarget(rawEnv, key, kind string) (model.AuthorizationTarget, error) {
 	env, err := slug.New(rawEnv)
 	if err != nil {

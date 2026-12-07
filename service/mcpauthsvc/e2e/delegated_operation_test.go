@@ -425,6 +425,11 @@ WHERE credential_hash = ANY($1)`, []string{
 	t.Run("MCP resource uses the same scoped authorization as REST", func(t *testing.T) {
 		checkMCPResource(t, server, tokens, userToken, machineToken, accountToken, nativeKey, machineTokens.RefreshToken, request)
 	})
+	t.Run("environment secret review keeps plaintext in first-party form", func(t *testing.T) {
+		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkEnvironmentSecretReview(t, db, server, tokens, writer, machineToken, readOnly, request)
+	})
 	t.Run("MCP environment catalog and project runtime selection", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		auditStart := len(audit.actors)

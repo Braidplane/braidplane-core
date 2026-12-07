@@ -1,4 +1,6 @@
 id,status,workflow,effects,sensitive_channel,acceptance
+UI GET /orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review,workflow_stage,Environment secret review,checks permission for one secret key and displays the protected environment status,first-party browser,Verify signed-in session and exact key authority
+UI POST /orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review,workflow_stage,Environment secret review,saves the write-only secret for the reviewed key,first-party browser,Verify session and CSRF and protected confirmation without returning the plaintext
 UI GET /orgs/:slug/data-sources/:dsSlug/test-connection/review,workflow_stage,Stored data source connection test,confirms the selected saved connection,first-party browser,Verify exact update permission without provider contact
 UI ANY /api/mcp,workflow_stage,MCP access and setup,forward the fixed MCP resource path to Core,MCP protocol,Verify that only the exact HTTPS resource path reaches delegated bearer authentication
 UI DELETE /oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients/:client_id,workflow_stage,MCP access and setup,require CSRF proof plus api_keys:delete on the key bound to the client,first-party browser,Verify route guards and the browser-side effect
@@ -219,6 +221,7 @@ listSecurityAuditEvents,tool,,read,,
 patchUsersProfile,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 prepareDataSourceSetup,tool,,,,
 prepareProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+prepareEnvironmentSecret,tool,,,,
 prepareStoredDataSourceConnectionTest,tool,,,,
 previewODCSRevisionImpact,tool,,,,
 previewPipelineDeployment,tool,,,,
@@ -284,7 +287,7 @@ updateSuccessfulRunRecency,tool,,,,
 updateUserPassword,credential_boundary,Account security,changes the password and invalidates prior sessions,authenticated Core session and current password,Verify a delegated credential cannot change the password
 upsertDataSourceBinding,tool,,,,
 upsertEnvironmentRuntimeVariable,tool,,,,
-upsertEnvironmentSecret,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
+upsertEnvironmentSecret,workflow_stage,Environment secret review,creates or replaces one encrypted secret,prepare_environment_secret opens the first-party secret form,Verify exact native write authority and no plaintext in MCP
 upsertRuntimeVariableDefinition,tool,,,,
 validatePipeline,tool,,,,
 verifyEmail,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
