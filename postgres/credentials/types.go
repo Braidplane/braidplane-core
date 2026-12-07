@@ -141,7 +141,7 @@ type Repository interface {
 	CreatePipelineWebhookCredential(ctx context.Context, tx postgres.DBTX, owner PipelineWebhookOwner, record CredentialRecord, rotatedAt time.Time) (CredentialRecord, int, error)
 	LockPipelineWebhookCredentialOwner(ctx context.Context, tx postgres.DBTX, owner PipelineWebhookOwner) error
 	RevokePipelineWebhookCredentials(ctx context.Context, tx postgres.DBTX, owner PipelineWebhookOwner, revokedAt time.Time) error
-	ResolvePipelineWebhookCredential(ctx context.Context, tx postgres.DBTX, owner PipelineWebhookOwner, keyVersion int) (CredentialRecord, error)
+	ResolvePipelineWebhookCredential(ctx context.Context, tx postgres.DBTX, owner PipelineWebhookOwner, receiverID string, triggerRevision int64, keyVersion int) (CredentialRecord, error)
 	CreateOAuthInstall(ctx context.Context, tx postgres.DBTX, install CredentialInstall) (CredentialInstall, error)
 	FindOAuthInstallByState(ctx context.Context, tx postgres.DBTX, provider, stateHash string, now time.Time) (CredentialInstall, error)
 	ConsumeOAuthInstall(ctx context.Context, tx postgres.DBTX, provider, stateHash string, now time.Time) (CredentialInstall, error)
