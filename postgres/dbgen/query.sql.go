@@ -30567,18 +30567,37 @@ func (q *Queries) LockStandingWebhookFinalization(ctx context.Context, arg LockS
 }
 
 const lockStandingWebhookIntakeReceiver = `-- name: LockStandingWebhookIntakeReceiver :one
-SELECT pt.id
-FROM pipeline_triggers pt
-JOIN project_environments pe ON (pe.id, pe.project_id) = (pt.project_environment_id, pt.project_id)
-JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
-JOIN organizations o ON o.id = pe.organization_id
-JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
-WHERE o.slug = $1 AND p.slug = $2
-    AND e.slug = $3 AND pt.slug = $4
-    AND pt.receiver_id = $5 AND pt.revision = $6
-    AND pt.trigger_type = 'webhook' AND pt.enabled AND pt.disabled_at IS NULL
-    AND NOT e.protected AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
-FOR SHARE OF pt
+WITH owner AS MATERIALIZED (
+    SELECT pt.id, origin.issuer, origin.audience, origin.user_grant_id, origin.machine_client_id
+    FROM pipeline_triggers pt
+    JOIN project_environments pe ON (pe.id, pe.project_id) = (pt.project_environment_id, pt.project_id)
+    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+    JOIN organizations o ON o.id = pe.organization_id
+    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+    JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) = (pt.id, pt.revision)
+    JOIN pipeline_webhook_secret_versions pws ON (pws.pipeline_trigger_id, pws.project_id, pws.organization_id) = (pt.id, p.id, o.id)
+    JOIN credentials c ON (c.id, c.organization_id) = (pws.credential_id, o.id)
+    WHERE o.slug = $1 AND p.slug = $2
+        AND e.slug = $3 AND pt.slug = $4
+        AND pt.receiver_id = $5 AND pt.revision = $6
+        AND pt.trigger_type = 'webhook' AND pt.enabled AND pt.disabled_at IS NULL
+        AND NOT e.protected AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+        AND pws.key_version = $7 AND pws.enabled AND pws.disabled_at IS NULL
+        AND c.kind = 'static_secret' AND c.credential_type = 'pipeline_webhook' AND c.status = 'active' AND c.revoked_at IS NULL
+    FOR SHARE OF pt, origin, pws, c
+), user_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_grants g ON (g.grant_id, g.issuer, g.audience) = (owner.user_grant_id, owner.issuer, owner.audience)
+    WHERE g.revoked_at IS NULL
+    FOR SHARE OF g
+), machine_origin AS MATERIALIZED (
+    SELECT owner.id FROM owner
+    JOIN mcp_oauth_machine_clients m ON (m.client_id, m.issuer, m.audience) = (owner.machine_client_id, owner.issuer, owner.audience)
+    JOIN api_keys k ON k.id = m.api_key_id
+    WHERE m.revoked_at IS NULL AND k.revoked_at IS NULL
+    FOR SHARE OF m, k
+)
+SELECT id FROM user_origin UNION ALL SELECT id FROM machine_origin
 `
 
 type LockStandingWebhookIntakeReceiverParams struct {
@@ -30588,6 +30607,7 @@ type LockStandingWebhookIntakeReceiverParams struct {
 	TriggerSlug     slug.Slug
 	ReceiverID      pgtype.Text
 	TriggerRevision int64
+	KeyVersion      int32
 }
 
 // The intake path locks the project environment before locking the exact receiver.
@@ -30599,6 +30619,7 @@ func (q *Queries) LockStandingWebhookIntakeReceiver(ctx context.Context, arg Loc
 		arg.TriggerSlug,
 		arg.ReceiverID,
 		arg.TriggerRevision,
+		arg.KeyVersion,
 	)
 	var id int
 	err := row.Scan(&id)

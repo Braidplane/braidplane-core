@@ -153,7 +153,7 @@ func (s *Service) Accept(ctx context.Context, request AcceptRequest) (Acceptance
 	digest := sha256.Sum256(request.Body)
 	digestText := hex.EncodeToString(digest[:])
 	duplicate, err := inWebhookIntakeTx(ctx, s.txm, receiver.StandingDelegated, func(ctx context.Context, tx postgres.DBTX) (pipelinewebhooks.DuplicateResult, error) {
-		if _, err := s.checkStandingWebhookIntake(ctx, tx, request.ReceiverID, receiver); err != nil {
+		if _, err := s.checkStandingWebhookIntake(ctx, tx, request.ReceiverID, receiver, keyVersion); err != nil {
 			return pipelinewebhooks.DuplicateResult{}, err
 		}
 		return s.repo.RecordDuplicate(ctx, tx, request.ReceiverID, request.DeliveryID, digestText, receivedAt, standingRevision)
@@ -189,7 +189,7 @@ func (s *Service) Accept(ctx context.Context, request AcceptRequest) (Acceptance
 	}
 	runSlug := deliveryRunSlug(request.ReceiverID, request.DeliveryID)
 	accepted, err := inWebhookIntakeTx(ctx, s.txm, receiver.StandingDelegated, func(ctx context.Context, tx postgres.DBTX) (pipelinewebhooks.AcceptResult, error) {
-		principal, err := s.checkStandingWebhookIntake(ctx, tx, request.ReceiverID, receiver)
+		principal, err := s.checkStandingWebhookIntake(ctx, tx, request.ReceiverID, receiver, keyVersion)
 		if err != nil {
 			return pipelinewebhooks.AcceptResult{}, err
 		}
@@ -233,7 +233,7 @@ func (s *Service) Accept(ctx context.Context, request AcceptRequest) (Acceptance
 
 func (s *Service) rejectVerified(ctx context.Context, request AcceptRequest, receiver pipelinewebhooks.Receiver, keyVersion int, digest string, receivedAt time.Time, reason string, rejection error) error {
 	result, err := inWebhookIntakeTx(ctx, s.txm, receiver.StandingDelegated, func(ctx context.Context, tx postgres.DBTX) (pipelinewebhooks.AcceptResult, error) {
-		if _, err := s.checkStandingWebhookIntake(ctx, tx, request.ReceiverID, receiver); err != nil {
+		if _, err := s.checkStandingWebhookIntake(ctx, tx, request.ReceiverID, receiver, keyVersion); err != nil {
 			return pipelinewebhooks.AcceptResult{}, err
 		}
 		operation := deliveryRunSlug(request.ReceiverID, request.DeliveryID)

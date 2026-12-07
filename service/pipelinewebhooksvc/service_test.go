@@ -638,7 +638,7 @@ func (f *fakeWebhookRepository) ResolveReceiver(context.Context, postgres.DBTX, 
 	return f.receiver, nil
 }
 
-func (f *fakeWebhookRepository) LockStandingIntakeReceiver(context.Context, postgres.DBTX, string, pipelinewebhooks.Receiver) error {
+func (f *fakeWebhookRepository) LockStandingIntakeReceiver(context.Context, postgres.DBTX, string, pipelinewebhooks.Receiver, int) error {
 	return nil
 }
 
