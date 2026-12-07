@@ -1280,7 +1280,8 @@ AND (entity_slug,actor_type,actor_slug) IN (
 	})
 	t.Run("GitLab repository discovery checks its issuer account and live delegation", func(t *testing.T) {
 		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
-		checkGitLabRepositoryDiscovery(t, db, sourceStack.Credentials, providerFixtures, reader, machineToken, nativeKey, request,
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkGitLabRepositoryDiscovery(t, db, sourceStack.Credentials, providerFixtures, admission, reader, writer, machineToken, nativeKey, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("GitLab disconnect rechecks authority before provider revocation", func(t *testing.T) {

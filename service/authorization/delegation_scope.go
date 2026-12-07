@@ -184,6 +184,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Disconnect the organization's saved GitHub App connection"
 		case "getOrganizationGitLabConnection":
 			operation = "View the organization's saved GitLab connection"
+		case "listDataSourceProviderRepositories":
+			operation = "List repositories available to a data source you can update"
 		case "listOrganizationGitLabRepositories":
 			operation = "List repositories visible to the shared GitLab connection"
 		case "disconnectOrganizationGitLabConnection":

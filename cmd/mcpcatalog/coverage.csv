@@ -171,7 +171,7 @@ listAlertPolicySourceMetadata,tool,,,,
 listConnectorDescriptors,tool,,,,
 listDataSourceBindings,tool,,,,
 listDataSourceBranches,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
-listDataSourceProviderRepositories,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
+listDataSourceProviderRepositories,partial_tool,,reads saved GitHub bindings or discovers GitLab repositories through the attached grant,,Expired GitLab credentials need authorized Core renewal before delegated discovery can retry
 listDataSourceRefs,tool,,,,
 listDataSources,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listDriftImpactReports,tool,,read,,

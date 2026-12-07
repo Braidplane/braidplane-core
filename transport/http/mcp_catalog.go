@@ -70,6 +70,7 @@ type MCPInvocation struct {
 	AdditionalChecks          []MCPAdditionalCheck
 	Execute                   func(context.Context, slug.Slug) (any, error)
 	inspectOwnPermissions     bool
+	skipWriteAdmission        bool
 	projectDataSourceBindings bool
 	auditDenied               func(context.Context, authorization.Input)
 }
@@ -347,7 +348,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	if policyInput.Source == authorization.SourceDelegatedAccount {
 		policyInput.OrgSlug, policyInput.ResourceOwnerSlug = nil, &principal.User
 	}
-	writeAdmission := !invocation.inspectOwnPermissions && (invocation.Action != model.Read || invocation.CheckWriteAdmission)
+	writeAdmission := !invocation.inspectOwnPermissions && (invocation.CheckWriteAdmission ||
+		invocation.Action != model.Read && !invocation.skipWriteAdmission)
 	if writeAdmission && policyInput.OrgSlug != nil && s.admissionService == nil {
 		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "This tool is unavailable on this installation")
 	}
@@ -374,6 +376,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 				message = "The query returned more data than MCP can deliver. If you have query history read permission, check the Core REST history for a retained result."
 			case "listOrganizationGitLabRepositories":
 				message = "Use the authorized Core REST GitLab repository list for an inventory that exceeds the MCP response limit. The list supports up to 1,000 repositories."
+			case "listDataSourceProviderRepositories":
+				message = "Use the authorized Core REST repository list for this data source when its inventory exceeds the MCP response limit."
 			case "listAlertDeliveryAttempts":
 				message = "Split notification_slugs or lower limit_per_notification and retry"
 			case "exportSecurityAuditEvents":
