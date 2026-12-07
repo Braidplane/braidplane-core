@@ -7013,7 +7013,10 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-previews:
     post:
       summary: Preview an exact read-only observation
-      description: Explicit user-scoped read-only Proof observation control. Unavailable unless live observations are enabled.
+      description: >-
+        Preview the exact candidate, target and limits without scheduling a job or contacting a provider.
+        Requires live observations to be enabled. MCP returns review information only. Use the authorized
+        REST preview and confirmation for the one-time intent token.
       tags: [pipelines]
       operationId: prepareProofObservation
       parameters:
@@ -19679,14 +19682,27 @@ components:
           $ref: '#/components/schemas/ProofObservationTarget'
 
     ProofObservationPreview:
+      description: The opaque confirmation token expires within one minute, is bound to this user, and must not be logged or retained.
+      allOf:
+        - $ref: '#/components/schemas/ProofObservationPreviewMetadata'
+        - type: object
+          required: [intent_token]
+          properties:
+            intent_token:
+              type: string
+              maxLength: 16384
+              minLength: 1
+
+    ProofObservationPreviewOperation:
+      type: string
+      enum: [hubspot.contact_metadata, bigquery.table_metadata, google_workspace.worksheet_metadata, google_workspace.file_metadata, postgres.table_metadata, mysql.table_metadata, s3.object_metadata, mongodb.collection_metadata]
+      x-enum-varnames: [ProofObservationOperationContactMetadata, ProofObservationOperationTableMetadata, ProofObservationOperationWorksheetMetadata, ProofObservationOperationFileMetadata, ProofObservationOperationPostgresTableMetadata, ProofObservationOperationMySQLTableMetadata, ProofObservationOperationS3ObjectMetadata, ProofObservationOperationMongoDBCollectionMetadata]
+
+    ProofObservationPreviewMetadata:
       type: object
-      description: Review the exact candidate, target, credential version and limits before confirming. Preparation performs no provider call and reserves no job. The opaque token expires within one minute, is bound to this user, and must not be logged or retained.
-      required: [intent_token, request_digest, candidate, claim, operation, target, data_source_slug, credential_version, policy_version, expires_at, evidence_expires_at, metadata_expires_at, rate_window_seconds, timeout_seconds, max_rows, max_bytes, max_requests]
+      description: The exact candidate, target, credential version and limits. Preparation performs no provider call and reserves no job.
+      required: [request_digest, candidate, claim, operation, target, data_source_slug, credential_version, policy_version, expires_at, evidence_expires_at, metadata_expires_at, rate_window_seconds, timeout_seconds, max_rows, max_bytes, max_requests]
       properties:
-        intent_token:
-          type: string
-          maxLength: 16384
-          minLength: 1
         request_digest:
           type: string
           pattern: '^sha256:[a-f0-9]{64}$'
@@ -19695,9 +19711,7 @@ components:
         claim:
           $ref: '#/components/schemas/ProofClaimIdentity'
         operation:
-          type: string
-          enum: [hubspot.contact_metadata, bigquery.table_metadata, google_workspace.worksheet_metadata, google_workspace.file_metadata, postgres.table_metadata, mysql.table_metadata, s3.object_metadata, mongodb.collection_metadata]
-          x-enum-varnames: [ProofObservationOperationContactMetadata, ProofObservationOperationTableMetadata, ProofObservationOperationWorksheetMetadata, ProofObservationOperationFileMetadata, ProofObservationOperationPostgresTableMetadata, ProofObservationOperationMySQLTableMetadata, ProofObservationOperationS3ObjectMetadata, ProofObservationOperationMongoDBCollectionMetadata]
+          $ref: '#/components/schemas/ProofObservationPreviewOperation'
         metadata_expires_at:
           type: string
           format: date-time

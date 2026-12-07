@@ -5398,27 +5398,37 @@
     },
     {
       "id": "prepareProofObservation",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "previews the exact observation without contacting a provider or scheduling a job",
+      "sensitiveChannel": "opaque confirmation token stays in authorized Core preview",
+      "acceptance": "exact environment and organization data source authority with a redacted confirmation token",
+      "pendingVariant": "Confirmation of an exact delegated preview needs a first-party review handoff that keeps the intent token out of MCP",
+      "tool": "preview_proof_observation",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-previews",
         "scope": "tenant",
         "principals": [
           "session",
-          "PAT"
+          "PAT",
+          "delegated user"
         ],
         "permissions": [
           "pipelines:execute",
           "pipelines:read",
-          "datasources:read"
+          "datasources:read",
+          "environments:read",
+          "queries:read"
         ],
         "selectors": [
           "pipelines:execute=project_environments",
           "pipelines:read=project_environments",
-          "datasources:read=organization"
-        ]
+          "datasources:read=organization|binding.data_source_bindings|datasources",
+          "environments:read=project_environments",
+          "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
+          "queries:read=queries"
+        ],
+        "conditions": "Delegated preview checks exact saved inputs and native REST issues confirmation tokens"
       }
     },
     {
@@ -69043,6 +69053,1050 @@
           {
             "status": "503",
             "description": "Proof observation control or its audit is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "preview_proof_observation",
+      "operation": "prepareProofObservation",
+      "successStatus": "200",
+      "effect": "previews the exact observation without contacting a provider or scheduling a job",
+      "acceptance": "exact environment and organization data source authority with a redacted confirmation token",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-previews",
+        "description": "Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.",
+        "inputSchema": {
+          "$defs": {
+            "ProofBigQueryTarget": {
+              "additionalProperties": false,
+              "properties": {
+                "connector_type": {
+                  "enum": [
+                    "bigquery"
+                  ],
+                  "type": "string"
+                },
+                "dataset_id": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "project_id": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "table_id": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connector_type",
+                "project_id",
+                "dataset_id",
+                "table_id"
+              ],
+              "type": "object"
+            },
+            "ProofDriveFileTarget": {
+              "additionalProperties": false,
+              "properties": {
+                "connector_type": {
+                  "enum": [
+                    "google_workspace"
+                  ],
+                  "type": "string"
+                },
+                "file_id": {
+                  "description": "Stable file ID for read/update or folder ID for create/list. Only metadata is observed.",
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "type": "string"
+                },
+                "operation": {
+                  "enum": [
+                    "read",
+                    "create",
+                    "update",
+                    "list",
+                    "export"
+                  ],
+                  "type": "string"
+                },
+                "resource": {
+                  "enum": [
+                    "file",
+                    "document",
+                    "presentation"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connector_type",
+                "resource",
+                "file_id",
+                "operation"
+              ],
+              "type": "object"
+            },
+            "ProofHubSpotTarget": {
+              "additionalProperties": false,
+              "properties": {
+                "account_id": {
+                  "format": "int64",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "connector_type": {
+                  "enum": [
+                    "hubspot"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connector_type",
+                "account_id"
+              ],
+              "type": "object"
+            },
+            "ProofMongoDBTarget": {
+              "additionalProperties": false,
+              "description": "Name-filtered collection metadata on the bound data source. No documents are counted or sampled.",
+              "properties": {
+                "collection": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "connector_type": {
+                  "enum": [
+                    "mongodb"
+                  ],
+                  "type": "string"
+                },
+                "database": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "host": {
+                  "maxLength": 253,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "port": {
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "connector_type",
+                "host",
+                "port",
+                "database",
+                "collection"
+              ],
+              "type": "object"
+            },
+            "ProofMySQLTarget": {
+              "additionalProperties": false,
+              "description": "Selected table on the bound data source. Host, port and database must match its configuration; native metadata does not execute the pipeline's SQL.",
+              "properties": {
+                "connector_type": {
+                  "enum": [
+                    "mysql"
+                  ],
+                  "type": "string"
+                },
+                "database": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "host": {
+                  "maxLength": 253,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "port": {
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "schema": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "table": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connector_type",
+                "host",
+                "port",
+                "database",
+                "schema",
+                "table"
+              ],
+              "type": "object"
+            },
+            "ProofObservationPreviewInput": {
+              "additionalProperties": false,
+              "properties": {
+                "candidate_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "step_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "target": {
+                  "$ref": "#/$defs/ProofObservationTarget"
+                }
+              },
+              "required": [
+                "candidate_slug",
+                "step_slug",
+                "target"
+              ],
+              "type": "object"
+            },
+            "ProofObservationTarget": {
+              "description": "Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ProofHubSpotTarget"
+                },
+                {
+                  "$ref": "#/$defs/ProofBigQueryTarget"
+                },
+                {
+                  "$ref": "#/$defs/ProofWorkspaceTarget"
+                },
+                {
+                  "$ref": "#/$defs/ProofPostgresTarget"
+                },
+                {
+                  "$ref": "#/$defs/ProofMySQLTarget"
+                },
+                {
+                  "$ref": "#/$defs/ProofS3Target"
+                },
+                {
+                  "$ref": "#/$defs/ProofMongoDBTarget"
+                }
+              ]
+            },
+            "ProofPostgresTarget": {
+              "additionalProperties": false,
+              "description": "Selected table on the bound data source. Host, port and database must match its configuration; native metadata does not execute the pipeline's SQL.",
+              "properties": {
+                "connector_type": {
+                  "enum": [
+                    "postgres"
+                  ],
+                  "type": "string"
+                },
+                "database": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "host": {
+                  "maxLength": 253,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "port": {
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "schema": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "table": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connector_type",
+                "host",
+                "port",
+                "database",
+                "schema",
+                "table"
+              ],
+              "type": "object"
+            },
+            "ProofS3Target": {
+              "additionalProperties": false,
+              "description": "Exact object on the bound S3 data source. Only HEAD metadata is read; the object body is never downloaded.",
+              "properties": {
+                "bucket": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "connector_type": {
+                  "enum": [
+                    "s3"
+                  ],
+                  "type": "string"
+                },
+                "endpoint": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "key": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "region": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connector_type",
+                "endpoint",
+                "region",
+                "bucket",
+                "key"
+              ],
+              "type": "object"
+            },
+            "ProofWorksheetTarget": {
+              "additionalProperties": false,
+              "properties": {
+                "connector_type": {
+                  "enum": [
+                    "google_workspace"
+                  ],
+                  "type": "string"
+                },
+                "range": {
+                  "maxLength": 64,
+                  "pattern": "^[A-Z]+[1-9][0-9]*:[A-Z]+[1-9][0-9]*$",
+                  "type": "string"
+                },
+                "resource": {
+                  "enum": [
+                    "spreadsheet"
+                  ],
+                  "type": "string"
+                },
+                "spreadsheet_id": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "type": "string"
+                },
+                "worksheet_id": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "connector_type",
+                "resource",
+                "spreadsheet_id",
+                "worksheet_id",
+                "range"
+              ],
+              "type": "object"
+            },
+            "ProofWorkspaceTarget": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ProofWorksheetTarget"
+                },
+                {
+                  "$ref": "#/$defs/ProofDriveFileTarget"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/ProofObservationPreviewInput"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "environment_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the environment"
+                },
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ProofBigQueryTarget": {
+              "additionalProperties": false,
+              "properties": {
+                "connector_type": {
+                  "enum": [
+                    "bigquery"
+                  ],
+                  "type": "string"
+                },
+                "dataset_id": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "project_id": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "table_id": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connector_type",
+                "project_id",
+                "dataset_id",
+                "table_id"
+              ],
+              "type": "object"
+            },
+            "ProofCandidateIdentity": {
+              "additionalProperties": false,
+              "description": "Exact tenant, target, Git candidate, compiled pipeline, binding, capability, compiler, and policy identity.",
+              "properties": {
+                "binding_fingerprint": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "capability_fingerprint": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "change_request_id": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "compiler_version": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "head_sha": {
+                  "pattern": "^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$",
+                  "type": "string"
+                },
+                "organization_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "pipeline_path": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "policy_version": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "provider_connection_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "repository_id": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "spec_hash": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "target_ref": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "organization_slug",
+                "project_slug",
+                "environment_slug",
+                "provider_connection_slug",
+                "repository_id",
+                "change_request_id",
+                "head_sha",
+                "target_ref",
+                "pipeline_path",
+                "spec_hash",
+                "binding_fingerprint",
+                "capability_fingerprint",
+                "compiler_version",
+                "policy_version"
+              ],
+              "type": "object"
+            },
+            "ProofClaimFamily": {
+              "description": "Bounded connector-neutral family of an evaluated pipeline promise.",
+              "enum": [
+                "source_identity",
+                "destination_identity",
+                "access_capability",
+                "fields_types",
+                "cursor_checkpoint",
+                "delete_behavior",
+                "write_mode",
+                "coercion",
+                "idempotency",
+                "replay",
+                "drift_impact"
+              ],
+              "type": "string"
+            },
+            "ProofClaimIdentity": {
+              "additionalProperties": false,
+              "description": "Stable family and canonical semantic path within one immutable pipeline version.",
+              "properties": {
+                "family": {
+                  "$ref": "#/$defs/ProofClaimFamily"
+                },
+                "pipeline_version_hash": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "semantic_path": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "pattern": "^/",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "family",
+                "pipeline_version_hash",
+                "semantic_path"
+              ],
+              "type": "object"
+            },
+            "ProofDriveFileTarget": {
+              "additionalProperties": false,
+              "properties": {
+                "connector_type": {
+                  "enum": [
+                    "google_workspace"
+                  ],
+                  "type": "string"
+                },
+                "file_id": {
+                  "description": "Stable file ID for read/update or folder ID for create/list. Only metadata is observed.",
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "type": "string"
+                },
+                "operation": {
+                  "enum": [
+                    "read",
+                    "create",
+                    "update",
+                    "list",
+                    "export"
+                  ],
+                  "type": "string"
+                },
+                "resource": {
+                  "enum": [
+                    "file",
+                    "document",
+                    "presentation"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connector_type",
+                "resource",
+                "file_id",
+                "operation"
+              ],
+              "type": "object"
+            },
+            "ProofHubSpotTarget": {
+              "additionalProperties": false,
+              "properties": {
+                "account_id": {
+                  "format": "int64",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "connector_type": {
+                  "enum": [
+                    "hubspot"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connector_type",
+                "account_id"
+              ],
+              "type": "object"
+            },
+            "ProofMongoDBTarget": {
+              "additionalProperties": false,
+              "description": "Name-filtered collection metadata on the bound data source. No documents are counted or sampled.",
+              "properties": {
+                "collection": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "connector_type": {
+                  "enum": [
+                    "mongodb"
+                  ],
+                  "type": "string"
+                },
+                "database": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "host": {
+                  "maxLength": 253,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "port": {
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "connector_type",
+                "host",
+                "port",
+                "database",
+                "collection"
+              ],
+              "type": "object"
+            },
+            "ProofMySQLTarget": {
+              "additionalProperties": false,
+              "description": "Selected table on the bound data source. Host, port and database must match its configuration; native metadata does not execute the pipeline's SQL.",
+              "properties": {
+                "connector_type": {
+                  "enum": [
+                    "mysql"
+                  ],
+                  "type": "string"
+                },
+                "database": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "host": {
+                  "maxLength": 253,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "port": {
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "schema": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "table": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connector_type",
+                "host",
+                "port",
+                "database",
+                "schema",
+                "table"
+              ],
+              "type": "object"
+            },
+            "ProofObservationPreviewOperation": {
+              "enum": [
+                "hubspot.contact_metadata",
+                "bigquery.table_metadata",
+                "google_workspace.worksheet_metadata",
+                "google_workspace.file_metadata",
+                "postgres.table_metadata",
+                "mysql.table_metadata",
+                "s3.object_metadata",
+                "mongodb.collection_metadata"
+              ],
+              "type": "string"
+            },
+            "ProofObservationTarget": {
+              "description": "Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ProofHubSpotTarget"
+                },
+                {
+                  "$ref": "#/$defs/ProofBigQueryTarget"
+                },
+                {
+                  "$ref": "#/$defs/ProofWorkspaceTarget"
+                },
+                {
+                  "$ref": "#/$defs/ProofPostgresTarget"
+                },
+                {
+                  "$ref": "#/$defs/ProofMySQLTarget"
+                },
+                {
+                  "$ref": "#/$defs/ProofS3Target"
+                },
+                {
+                  "$ref": "#/$defs/ProofMongoDBTarget"
+                }
+              ]
+            },
+            "ProofPostgresTarget": {
+              "additionalProperties": false,
+              "description": "Selected table on the bound data source. Host, port and database must match its configuration; native metadata does not execute the pipeline's SQL.",
+              "properties": {
+                "connector_type": {
+                  "enum": [
+                    "postgres"
+                  ],
+                  "type": "string"
+                },
+                "database": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "host": {
+                  "maxLength": 253,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "port": {
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "schema": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "table": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connector_type",
+                "host",
+                "port",
+                "database",
+                "schema",
+                "table"
+              ],
+              "type": "object"
+            },
+            "ProofS3Target": {
+              "additionalProperties": false,
+              "description": "Exact object on the bound S3 data source. Only HEAD metadata is read; the object body is never downloaded.",
+              "properties": {
+                "bucket": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "connector_type": {
+                  "enum": [
+                    "s3"
+                  ],
+                  "type": "string"
+                },
+                "endpoint": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "key": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "region": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "connector_type",
+                "endpoint",
+                "region",
+                "bucket",
+                "key"
+              ],
+              "type": "object"
+            },
+            "ProofWorksheetTarget": {
+              "additionalProperties": false,
+              "properties": {
+                "connector_type": {
+                  "enum": [
+                    "google_workspace"
+                  ],
+                  "type": "string"
+                },
+                "range": {
+                  "maxLength": 64,
+                  "pattern": "^[A-Z]+[1-9][0-9]*:[A-Z]+[1-9][0-9]*$",
+                  "type": "string"
+                },
+                "resource": {
+                  "enum": [
+                    "spreadsheet"
+                  ],
+                  "type": "string"
+                },
+                "spreadsheet_id": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "type": "string"
+                },
+                "worksheet_id": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "connector_type",
+                "resource",
+                "spreadsheet_id",
+                "worksheet_id",
+                "range"
+              ],
+              "type": "object"
+            },
+            "ProofWorkspaceTarget": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ProofWorksheetTarget"
+                },
+                {
+                  "$ref": "#/$defs/ProofDriveFileTarget"
+                }
+              ]
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "The exact candidate, target, credential version and limits. Preparation performs no provider call and reserves no job.",
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/ProofCandidateIdentity"
+            },
+            "claim": {
+              "$ref": "#/$defs/ProofClaimIdentity"
+            },
+            "credential_version": {
+              "type": "string"
+            },
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "evidence_expires_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "expires_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "max_bytes": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "max_requests": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "max_rows": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "metadata_expires_at": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "operation": {
+              "$ref": "#/$defs/ProofObservationPreviewOperation"
+            },
+            "policy_version": {
+              "type": "string"
+            },
+            "rate_window_seconds": {
+              "type": "integer"
+            },
+            "request_digest": {
+              "pattern": "^sha256:[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "target": {
+              "$ref": "#/$defs/ProofObservationTarget"
+            },
+            "timeout_seconds": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "request_digest",
+            "candidate",
+            "claim",
+            "operation",
+            "target",
+            "data_source_slug",
+            "credential_version",
+            "policy_version",
+            "expires_at",
+            "evidence_expires_at",
+            "metadata_expires_at",
+            "rate_window_seconds",
+            "timeout_seconds",
+            "max_rows",
+            "max_bytes",
+            "max_requests"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Observation control result",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authenticated user required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Observation not authorized",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Observation control or selected resource not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Observation budget exhausted",
             "mediaTypes": [
               "application/json"
             ]

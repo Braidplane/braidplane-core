@@ -91,6 +91,22 @@ func TestMCPCompositionAndReferenceBoundaries(t *testing.T) {
 	}
 }
 
+func TestMCPProofPreviewKeepsWorkspaceDiscriminatorAliases(t *testing.T) {
+	raw, err := MCPObjectSchema("ProofObservationPreviewInput")
+	require.NoError(t, err)
+	schema := compileExport(t, raw)
+	for _, resource := range []string{"file", "document", "presentation", "spreadsheet", "unknown"} {
+		sample := map[string]any{"candidate_slug": "candidate", "step_slug": "step", "target": map[string]any{
+			"connector_type": "google_workspace", "resource": resource, "file_id": "file1", "operation": "read",
+		}}
+		if resource == "spreadsheet" || resource == "unknown" {
+			require.Error(t, schema.Validate(sample))
+		} else {
+			require.NoError(t, schema.Validate(sample))
+		}
+	}
+}
+
 func TestMCPExportTracksReferencedConstraints(t *testing.T) {
 	components := map[string]map[string]any{
 		"Root": {"type": "object", "properties": map[string]any{

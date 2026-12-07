@@ -18103,7 +18103,7 @@ type ProofObservationPolicyInput struct {
 	TimeoutSeconds     int   `json:"timeout_seconds"`
 }
 
-// ProofObservationPreview Review the exact candidate, target, credential version and limits before confirming. Preparation performs no provider call and reserves no job. The opaque token expires within one minute, is bound to this user, and must not be logged or retained.
+// ProofObservationPreview The opaque confirmation token expires within one minute, is bound to this user, and must not be logged or retained.
 type ProofObservationPreview struct {
 	// Candidate Exact tenant, target, Git candidate, compiled pipeline, binding, capability, compiler, and policy identity.
 	Candidate ProofCandidateIdentity `json:"candidate"`
@@ -18133,9 +18133,6 @@ type ProofObservationPreview struct {
 	TimeoutSeconds int                    `json:"timeout_seconds"`
 }
 
-// ProofObservationPreviewOperation defines model for ProofObservationPreview.Operation.
-type ProofObservationPreviewOperation string
-
 // ProofObservationPreviewInput defines model for ProofObservationPreviewInput.
 type ProofObservationPreviewInput struct {
 	// CandidateSlug URL-friendly identifier
@@ -18151,6 +18148,38 @@ type ProofObservationPreviewInput struct {
 	// Target Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.
 	Target ProofObservationTarget `json:"target"`
 }
+
+// ProofObservationPreviewMetadata The exact candidate, target, credential version and limits. Preparation performs no provider call and reserves no job.
+type ProofObservationPreviewMetadata struct {
+	// Candidate Exact tenant, target, Git candidate, compiled pipeline, binding, capability, compiler, and policy identity.
+	Candidate ProofCandidateIdentity `json:"candidate"`
+
+	// Claim Stable family and canonical semantic path within one immutable pipeline version.
+	Claim             ProofClaimIdentity `json:"claim"`
+	CredentialVersion string             `json:"credential_version"`
+
+	// DataSourceSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	DataSourceSlug    Slug                             `json:"data_source_slug"`
+	EvidenceExpiresAt time.Time                        `json:"evidence_expires_at"`
+	ExpiresAt         time.Time                        `json:"expires_at"`
+	MaxBytes          int64                            `json:"max_bytes"`
+	MaxRequests       int64                            `json:"max_requests"`
+	MaxRows           int64                            `json:"max_rows"`
+	MetadataExpiresAt time.Time                        `json:"metadata_expires_at"`
+	Operation         ProofObservationPreviewOperation `json:"operation"`
+	PolicyVersion     string                           `json:"policy_version"`
+	RateWindowSeconds int                              `json:"rate_window_seconds"`
+	RequestDigest     string                           `json:"request_digest"`
+
+	// Target Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.
+	Target         ProofObservationTarget `json:"target"`
+	TimeoutSeconds int                    `json:"timeout_seconds"`
+}
+
+// ProofObservationPreviewOperation defines model for ProofObservationPreviewOperation.
+type ProofObservationPreviewOperation string
 
 // ProofObservationTarget Exact connector-owned metadata resource. Selectors from another variant are rejected. No records or pipeline operations are executed.
 type ProofObservationTarget struct {

@@ -2,7 +2,6 @@ package apischema
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 	"sync"
 
@@ -186,25 +185,29 @@ func mcpLocalDiscriminator(schema map[string]any, raw any) bool {
 	property, _ := discriminator["propertyName"].(string)
 	mapping, _ := discriminator["mapping"].(map[string]any)
 	branches, _ := schema["oneOf"].([]any)
-	if property == "" || len(branches) == 0 || len(mapping) != len(branches) {
+	if property == "" || len(branches) == 0 || len(mapping) < len(branches) {
 		return false
 	}
-	refs := make([]string, 0, len(branches))
+	mapped := make(map[string]bool, len(branches))
 	for _, branch := range branches {
 		object, _ := branch.(map[string]any)
 		ref, _ := object["$ref"].(string)
-		if !strings.HasPrefix(ref, "#/components/schemas/") || slices.Contains(refs, ref) {
+		if _, exists := mapped[ref]; !strings.HasPrefix(ref, "#/components/schemas/") || exists {
 			return false
 		}
-		refs = append(refs, ref)
+		mapped[ref] = false
 	}
 	for _, value := range mapping {
 		ref, _ := value.(string)
-		index := slices.Index(refs, ref)
-		if index == -1 {
+		if _, exists := mapped[ref]; !exists {
 			return false
 		}
-		refs = slices.Delete(refs, index, index+1)
+		mapped[ref] = true
+	}
+	for _, covered := range mapped {
+		if !covered {
+			return false
+		}
 	}
 	return true
 }
