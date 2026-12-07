@@ -36,7 +36,7 @@ bootstrapPipelineCheckpoints,pending_policy,,product state change,,Map delegated
 cancelProofObservation,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 comparePipelineDeployment,tool,,,,
 compareRuntimeVariables,tool,,,,
-compileObservedProofReceipt,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+compileObservedProofReceipt,tool,,,,
 compileOperationalProofReceipt,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 compilePipelineVersion,tool,,,,
 completeOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries

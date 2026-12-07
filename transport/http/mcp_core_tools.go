@@ -228,6 +228,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"restore_query", "restoreQuery", "204", "restores a saved query and retains its execution history", "exact query scope, write consent and execution history", nil},
 	{"get_proof_observation_policy", "getProofObservationPolicy", "200", "reads the observation policy for one project environment", "audited delegated user with exact environment scope", nil},
 	{"get_proof_observation", "getProofObservation", "200", "reads retained observation job status", "audited delegated user with exact observation scope", nil},
+	{"compile_observed_proof_receipt", "compileObservedProofReceipt", "200", "compiles an immutable receipt and may queue its configured check publication", "exact environment and authorized evidence with rechecked delegated publication", nil},
 	{"create_query", "createQuery", "201", "saves a query definition for one data source", "exact source create authority and saved definition parity", nil},
 	{"update_query", "updateQuery", "200", "replaces a saved query definition", "exact query update authority and replacement parity", nil},
 	{"get_effective_permissions", effectivePermissionsOperation, "200", "lists the current delegated principal's usable permissions for a selected target", "self-only policy evaluation against verified scope and current bindings", nil},
@@ -418,6 +419,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getPipelineRunProgress":             {s.prepareMCPRunProgress, func() bool { return s.pipelinesService != nil }},
 		"getProofObservationPolicy":          {s.prepareMCPGetProofObservationPolicy, proofObservationsAvailable},
 		"getProofObservation":                {s.prepareMCPGetProofObservation, proofObservationsAvailable},
+		"compileObservedProofReceipt":        {s.prepareMCPCompileObservedProofReceipt, func() bool { return proofObservationsAvailable() && s.admissionService != nil }},
 		effectivePermissionsOperation:        {prepareMCPEffectivePermissions, func() bool { return s.authorizationService != nil }},
 		"listConnectorDescriptors":           {s.prepareMCPConnectorDescriptors, func() bool { return s.connectorRegistry != nil }},
 		"prepareDataSourceSetup": {s.prepareMCPDataSourceSetup, func() bool {
