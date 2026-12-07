@@ -680,6 +680,10 @@ FROM mcp_oauth_credentials c WHERE c.grant_id=g.grant_id AND c.credential_hash=$
 			{model.APIKeyEventActor("worker"), model.EventActionDelete},
 			{model.UserEventActor("member"), model.EventActionDelete},
 			{model.APIKeyEventActor("worker"), model.EventActionDelete},
+			{model.UserEventActor("member"), model.EventActionCreate},
+			{model.APIKeyEventActor("worker"), model.EventActionCreate},
+			{model.UserEventActor("member"), model.EventActionUpdate},
+			{model.APIKeyEventActor("worker"), model.EventActionUpdate},
 		}, notificationEvents)
 	})
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {

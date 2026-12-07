@@ -10120,6 +10120,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Missing alert_policies:create on the organization, project, or project environment or alert_destinations:read on a destination
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization, project, environment, or destination not found
           content:
@@ -10180,6 +10192,18 @@ paths:
                 $ref: '#/components/schemas/AlertPolicy'
         '400':
           description: Invalid alert policy update
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or organization access unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Missing alert_policies:update on the selected policy and any new parent scope or alert_destinations:read on a destination
           content:
             application/json:
               schema:
