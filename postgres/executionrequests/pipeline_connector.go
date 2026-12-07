@@ -31,11 +31,14 @@ type PipelineConnectorTarget struct {
 }
 
 type PipelineConnectorAuthorization struct {
-	Pipeline       model.AuthorizationFacts `json:"pipeline"`
-	Delivery       model.AuthorizationFacts `json:"delivery"`
-	StandingCreate model.AuthorizationFacts `json:"standing_create"`
-	StandingUpdate model.AuthorizationFacts `json:"standing_update"`
-	StandingScope  string                   `json:"standing_scope"`
+	Pipeline                     model.AuthorizationFacts `json:"pipeline"`
+	Delivery                     model.AuthorizationFacts `json:"delivery"`
+	StandingCreate               model.AuthorizationFacts `json:"standing_create"`
+	StandingUpdate               model.AuthorizationFacts `json:"standing_update"`
+	StandingCompletion           model.AuthorizationFacts `json:"standing_completion"`
+	StandingCompletionUpstream   model.AuthorizationFacts `json:"standing_completion_upstream"`
+	StandingCompletionDownstream model.AuthorizationFacts `json:"standing_completion_downstream"`
+	StandingScope                string                   `json:"standing_scope"`
 }
 
 func (Repository) BindDelegatedPipelineConnector(ctx context.Context, tx postgres.DBTX, id uuid.UUID, t PipelineConnectorTarget) (bool, error) {

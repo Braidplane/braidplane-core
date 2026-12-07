@@ -61,11 +61,14 @@ type QueuedPublication struct {
 	Verify     func(context.Context, postgres.DBTX) error
 }
 
-type standingCompletionPublication func(context.Context, postgres.DBTX) error
+type standingCompletionPublication struct {
+	jobID  int64
+	verify func(context.Context, postgres.DBTX) error
+}
 
 // WithStandingCompletionPublication guards writes by the claimed completion job and its live origin.
-func WithStandingCompletionPublication(ctx context.Context, verify func(context.Context, postgres.DBTX) error) context.Context {
-	return context.WithValue(ctx, queuedPublicationKey{}, standingCompletionPublication(verify))
+func WithStandingCompletionPublication(ctx context.Context, jobID int64, verify func(context.Context, postgres.DBTX) error) context.Context {
+	return context.WithValue(ctx, queuedPublicationKey{}, standingCompletionPublication{jobID: jobID, verify: verify})
 }
 
 func WithQueuedJobID(ctx context.Context, jobID int64) context.Context {
@@ -117,6 +120,9 @@ func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay, standi
 	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingWebhookPublication); ok {
 		return standing.jobID, false, true
 	}
+	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingCompletionPublication); ok {
+		return standing.jobID, false, true
+	}
 	if id := QueuedPublicationJob(ctx, "replayPipelineWebhookDelivery"); id > 0 {
 		return id, true, false
 	}
@@ -124,12 +130,12 @@ func QueuedConnectorJob(ctx context.Context) (jobID int64, webhookReplay, standi
 }
 
 func RunQueuedPublication(ctx context.Context, txm postgres.TransactionManager, write func(context.Context, postgres.DBTX) error) error {
-	if verify, ok := ctx.Value(queuedPublicationKey{}).(standingCompletionPublication); ok {
+	if standing, ok := ctx.Value(queuedPublicationKey{}).(standingCompletionPublication); ok {
 		return txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-			if verify == nil {
+			if standing.jobID <= 0 || standing.verify == nil {
 				return ErrQueuedDelegationDenied
 			}
-			if err := verify(ctx, tx); err != nil {
+			if err := standing.verify(ctx, tx); err != nil {
 				return err
 			}
 			return write(ctx, tx)

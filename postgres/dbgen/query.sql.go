@@ -1250,7 +1250,7 @@ WHERE req.id = $8::uuid AND req.state = 'pending'
                     AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
                     AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
     AND origin.organization_id = req.organization_id::text AND origin.project_id = run.project_id::text
-    AND COALESCE(origin.related_kind IN ('standing_create', 'standing_update'), false) = $9::boolean
+    AND COALESCE(origin.related_kind IN ('standing_create', 'standing_update', 'standing_completion'), false) = $9::boolean
     AND run.status = 'running'
     AND source.slug = $10 AND source.type = $11
     AND source.is_active AND source.deleted_at IS NULL AND source.read_only = $12
@@ -19117,41 +19117,11 @@ func (q *Queries) HasOtherAccountDeletionMember(ctx context.Context, arg HasOthe
 }
 
 const hasOwnedStandingCompletionRun = `-- name: HasOwnedStandingCompletionRun :one
-WITH request AS MATERIALIZED (
-    SELECT $3::jsonb AS args
-)
 SELECT EXISTS (
-    SELECT 1 FROM river_job job
-    JOIN pipeline_runs run ON run.worker_job_id = job.id
-    JOIN project_environments pe ON (pe.id, pe.project_id) = (run.project_environment_id, run.project_id)
-    JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
-    JOIN organizations o ON o.id = pe.organization_id
-    JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
-    JOIN pipeline_completion_snapshots snapshot ON (snapshot.organization_id, snapshot.project_environment_id, snapshot.child_run_slug) =
-        (o.id, pe.id, run.source_root_run_slug)
-    CROSS JOIN request
-    WHERE job.id = $1::bigint AND job.kind = 'pipeline_run_execution'
-        AND job.queue = 'pipeline_run_completion_standing_v1' AND job.state = 'running'
-        AND NOT (job.metadata ? 'cancel_attempted_at') AND job.args = request.args
-        AND request.args @> '{"standing_completion":true}'::jsonb
-        AND (o.slug, p.slug, e.slug, run.pipeline_slug, run.run_slug) =
-            (request.args->>'organization_slug', request.args->>'project_slug', request.args->>'environment_slug',
-                request.args->>'pipeline_slug', request.args->>'run_slug')
-        AND run.source_type = 'completion' AND run.status IN ('queued', 'running')
-        AND snapshot.id = $2::bigint AND snapshot.state = 'accepted'
-        AND snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb
-        AND (run.pipeline_slug, run.pipeline_version_id, run.pipeline_version_spec_hash, run.deployment_id, run.deployment_resolution_digest) =
-            (snapshot.downstream_pipeline_slug, snapshot.selected_version_id, snapshot.selected_version_hash,
-                snapshot.selected_deployment_id, snapshot.selected_resolution_digest)
-        AND (
-            (run.source_attempt_number = 1 AND run.run_slug = snapshot.child_run_slug AND snapshot.execution_args = request.args)
-            OR (run.source_attempt_number > 1 AND EXISTS (
-                SELECT 1 FROM pipeline_trigger_retry_attempts retry
-                WHERE (retry.project_environment_id, retry.root_run_slug, retry.run_slug, retry.attempt_number, retry.retry_of_run_slug) =
-                    (run.project_environment_id, run.source_root_run_slug, run.run_slug, run.source_attempt_number, run.source_retry_of_run_slug)
-                    AND retry.source_type = 'completion' AND retry.completion_execution_args = request.args
-            ))
-        )
+    SELECT 1 FROM owned_standing_completion_attempts owned
+    JOIN river_job job ON job.id = owned.job_id
+    WHERE owned.job_id = $1::bigint AND owned.snapshot_id = $2::bigint
+        AND owned.execution_args = $3::jsonb
     FOR SHARE OF job
 )
 `

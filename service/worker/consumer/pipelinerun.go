@@ -48,6 +48,9 @@ func (w *pipelineRunExecutionWorker) Work(
 		if (job.Queue == jobs.DelegatedPipelineRunQueue || job.Queue == jobs.LegacyDelegatedPipelineRunQueue) && !job.Args.Delegated {
 			return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
 		}
+		if (job.Queue == jobs.StandingCompletionRunQueue) != job.Args.StandingCompletion {
+			return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
+		}
 		ctx = authorization.WithQueuedJobID(ctx, job.ID)
 		ctx = authorization.WithQueuedJobQueue(ctx, job.Queue)
 	}

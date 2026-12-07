@@ -189,3 +189,39 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+
+-- The worker and connector dispatcher use the same immutable ownership evidence.
+CREATE VIEW public.owned_standing_completion_attempts WITH (security_invoker = true) AS
+SELECT job.id AS job_id, run.id AS run_id, snapshot.id AS snapshot_id, job.args AS execution_args
+FROM river_job job
+JOIN pipeline_runs run ON run.worker_job_id = job.id
+JOIN project_environments pe ON (pe.id, pe.project_id) = (run.project_environment_id, run.project_id)
+JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
+JOIN pipeline_completion_snapshots snapshot ON (snapshot.organization_id, snapshot.project_environment_id, snapshot.child_run_slug) =
+    (o.id, pe.id, run.source_root_run_slug)
+WHERE job.kind = 'pipeline_run_execution'
+    AND job.queue = 'pipeline_run_completion_standing_v1' AND job.state = 'running'
+    AND NOT (job.metadata ? 'cancel_attempted_at')
+    AND job.args @> jsonb_build_object('standing_completion', true, 'completion_snapshot_id', snapshot.id)
+    AND COALESCE(job.args->'delegated', 'false'::jsonb) = 'false'::jsonb
+    AND (o.slug, p.slug, e.slug, run.pipeline_slug, run.run_slug) =
+        (job.args->>'organization_slug', job.args->>'project_slug', job.args->>'environment_slug',
+            job.args->>'pipeline_slug', job.args->>'run_slug')
+    AND run.source_type = 'completion' AND run.status IN ('queued', 'running')
+    AND snapshot.state = 'accepted' AND snapshot.artifact_delivery_id IS NULL
+    AND snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb
+    AND (run.pipeline_slug, run.pipeline_version_id, run.pipeline_version_spec_hash, run.deployment_id, run.deployment_resolution_digest) =
+        (snapshot.downstream_pipeline_slug, snapshot.selected_version_id, snapshot.selected_version_hash,
+            snapshot.selected_deployment_id, snapshot.selected_resolution_digest)
+    AND (
+        (run.source_attempt_number = 1 AND run.run_slug = snapshot.child_run_slug AND snapshot.execution_args = job.args)
+        OR (run.source_attempt_number > 1 AND EXISTS (
+            SELECT 1 FROM pipeline_trigger_retry_attempts retry
+            WHERE (retry.project_environment_id, retry.root_run_slug, retry.run_slug, retry.attempt_number, retry.retry_of_run_slug) =
+                (run.project_environment_id, run.source_root_run_slug, run.run_slug, run.source_attempt_number, run.source_retry_of_run_slug)
+                AND retry.source_type = 'completion' AND retry.completion_execution_args = job.args
+        ))
+    );
+REVOKE ALL ON public.owned_standing_completion_attempts FROM PUBLIC;

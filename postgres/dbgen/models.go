@@ -871,6 +871,13 @@ type OrganizationRetentionRun struct {
 	CreatedAt                pgtype.Timestamptz
 }
 
+type OwnedStandingCompletionAttempt struct {
+	JobID         int64
+	RunID         int64
+	SnapshotID    int64
+	ExecutionArgs []byte
+}
+
 type OwnedStandingPreflightSchemaJob struct {
 	JobID                int64
 	RequestArgs          []byte

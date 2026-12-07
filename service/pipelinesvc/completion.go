@@ -119,7 +119,7 @@ func (s *service) executeStandingCompletionPipelineRun(ctx context.Context, args
 		}
 		return nil
 	}
-	work := authorization.WithStandingCompletionPublication(ctx, func(ctx context.Context, db postgres.DBTX) error {
+	work := authorization.WithStandingCompletionPublication(ctx, jobID, func(ctx context.Context, db postgres.DBTX) error {
 		if err := verifyOwner(ctx, db); err != nil {
 			return err
 		}

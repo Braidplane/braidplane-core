@@ -2,14 +2,19 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
@@ -17,10 +22,12 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	internaluuid "github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/credentials"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/postgres/pipelines"
@@ -30,13 +37,91 @@ import (
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
+	"github.com/Braidplane/braidplane-core/service/worker/consumer"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
+
+const completionFixtureMaterialization = `{"targets":[{"data_source":"completion-connector"}]}`
 
 type completionPersistenceValidator struct{}
 
 func (completionPersistenceValidator) ValidateCompletionExecutionContext(context.Context, slug.Slug, slug.Slug, slug.Slug, *model.PipelineCompletionSnapshot) error {
 	return nil
+}
+
+func assertStandingCompletionConnectorClaim(ctx context.Context, t *testing.T, pool *pgxpool.Pool, org slug.Slug, environmentID, jobID int64, scope string, machine bool) {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, tx.Rollback(context.WithoutCancel(ctx))) }()
+
+	requestID, claimID := internaluuid.New(), internaluuid.New()
+	_, err = tx.Exec(ctx, `WITH saved AS (
+    INSERT INTO credentials (organization_id,slug,kind,credential_type,status,encrypted_payload)
+    SELECT id,'completion-connector-key','static_secret','http','active','synthetic'::bytea FROM organizations WHERE slug=$1
+    RETURNING id,organization_id
+), source AS (
+    INSERT INTO data_sources (organization_id,credential_id,slug,name,type,config,is_active)
+    SELECT organization_id,id,'completion-connector','Synthetic completion source','http','{}',true FROM saved
+    RETURNING id,organization_id
+)
+INSERT INTO execution_requests (id,claim_token,organization_id,data_source_id,kind,request_ciphertext,deadline_at,expires_at)
+SELECT $2,$3,organization_id,id,'delegated_pipeline_connector','synthetic',now()+interval '10 minutes',now()+interval '1 hour' FROM source`, org, requestID.String(), claimID.String())
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `UPDATE pipeline_runs SET status='running' WHERE worker_job_id=$1 AND project_environment_id=$2`, jobID, environmentID)
+	require.NoError(t, err)
+	digest := sha256.Sum256([]byte("{}"))
+	target := executionrequests.PipelineConnectorTarget{
+		JobID: jobID, Source: "completion-connector", Credential: "completion-connector-key", Type: model.DataSourceTypeHTTP,
+		ConfigDigest: hex.EncodeToString(digest[:]),
+	}
+	require.NoError(t, tx.QueryRow(ctx, `SELECT source.connection_test_revision, source.read_only, credential.updated_at
+FROM data_sources source JOIN credentials credential ON credential.id=source.credential_id
+JOIN organizations org ON org.id=source.organization_id WHERE org.slug=$1 AND source.slug=$2`, org, target.Source).
+		Scan(&target.ConnectionRevision, &target.ReadOnly, &target.CredentialRevision))
+	requests := executionrequests.Repository{}
+	bound, err := requests.BindDelegatedPipelineConnector(ctx, tx, requestID, target)
+	require.NoError(t, err)
+	require.False(t, bound, "a token-bound request cannot borrow a standing completion origin")
+	target.StandingSchedule = true
+	bound, err = requests.BindDelegatedPipelineConnector(ctx, tx, requestID, target)
+	require.NoError(t, err)
+	require.True(t, bound)
+	_, err = tx.Exec(ctx, `UPDATE execution_requests SET state='running', lease_expires_at=now()+interval '1 minute' WHERE id=$1`, requestID.String())
+	require.NoError(t, err)
+	readClaim := func(claim internaluuid.UUID) executionrequests.PipelineConnectorAuthorization {
+		t.Helper()
+		facts, err := requests.ClaimedPipelineConnectorAuthorization(ctx, tx, requestID, claim, target, "standing", "standing")
+		require.NoError(t, err)
+		return facts
+	}
+	facts := readClaim(claimID)
+	require.Equal(t, scope, facts.StandingScope)
+	allowed, err := authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourcePipelines, facts.Pipeline)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	allowed, err = authorization.CanWithResolvedFacts(ctx, model.Update, model.ResourcePipelineTriggers, facts.StandingCompletion)
+	require.NoError(t, err)
+	require.True(t, allowed)
+	for _, read := range []model.AuthorizationFacts{facts.StandingCompletionUpstream, facts.StandingCompletionDownstream} {
+		require.Equal(t, facts.Pipeline.PrincipalID, read.PrincipalID)
+		allowed, err := authorization.CanWithResolvedFacts(ctx, model.Read, model.ResourcePipelines, read)
+		require.NoError(t, err)
+		require.True(t, allowed)
+	}
+	require.False(t, readClaim(internaluuid.New()).Pipeline.Valid)
+	if machine {
+		_, err := tx.Exec(ctx, `DELETE FROM role_permissions rp USING roles r,organizations o,permissions p
+WHERE rp.role_id=r.id AND r.organization_id=o.id AND rp.permission_id=p.id
+AND o.slug=$1 AND r.slug='standing-completion-machine' AND (p.resource,p.action)=('pipelines','read')`, org)
+		require.NoError(t, err)
+		facts := readClaim(claimID)
+		for _, read := range []model.AuthorizationFacts{facts.StandingCompletionUpstream, facts.StandingCompletionDownstream} {
+			allowed, err := authorization.CanWithResolvedFacts(ctx, model.Read, model.ResourcePipelines, read)
+			require.NoError(t, err)
+			require.False(t, allowed)
+		}
+	}
 }
 
 func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
@@ -68,7 +153,7 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 	// These bytes isolate SQL snapshot identity. Actual materialization validation
 	// is covered with the real pipeline service in deployment_resolution_test.
 	exec(`INSERT INTO pipeline_compiled_plans(project_id,pipeline_slug,digest,authored_spec_hash,format_version,materialization) SELECT project_id,'downstream','compiled-v2','hash-v2',1,'compiled'::bytea FROM project_environments WHERE id=$1`, env)
-	exec(`INSERT INTO pipeline_deployment_resolutions(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization) SELECT project_id,id,'downstream','compiled-v2','resolution-v2','materialized-v2'::bytea FROM project_environments WHERE id=$1`, env)
+	exec(`INSERT INTO pipeline_deployment_resolutions(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization) SELECT project_id,id,'downstream','compiled-v2','resolution-v2',$2::bytea FROM project_environments WHERE id=$1`, env, []byte(completionFixtureMaterialization))
 	exec(`INSERT INTO pipeline_deployments(project_id,project_environment_id,pipeline_slug,current_version_id,current_resolution_digest,deployed_by_actor_type) SELECT pe.project_id,pe.id,'downstream',v.id,'resolution-v2','user' FROM project_environments pe JOIN pipeline_versions v ON v.project_id=pe.project_id AND v.pipeline_slug='downstream' AND v.spec_hash='hash-v2' WHERE pe.id=$1`, env)
 	txm := postgres.NewTransactionManager(pool)
 	svc := pipelinetriggersvc.New(true, txm, pipelinetriggers.NewRepository(), completionPersistenceValidator{}, eventtest.NewProducer(nil), nil)
@@ -300,6 +385,7 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 		repo := pipelinetriggers.NewRepository()
 		dispatcher, err := pipelinetriggersvc.NewCompletionDispatcher(true, txm, repo, svc, executor, producer)
 		require.NoError(t, err)
+		worker := consumer.NewPipelineRunExecutionWorker(dispatcher, slog.New(slog.DiscardHandler))
 		for _, fixture := range bindings {
 			t.Run(fixture.name, func(t *testing.T) {
 				exec(t, `INSERT INTO pipeline_trigger_delegations(
@@ -370,6 +456,7 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 				var runState string
 				require.NoError(t, pool.QueryRow(ctx, `SELECT status FROM pipeline_runs WHERE worker_job_id=$1`, jobID).Scan(&runState))
 				require.Equal(t, "queued", runState)
+				assertStandingCompletionConnectorClaim(ctx, t, pool, org, env, jobID, fixture.scope, fixture.client != nil)
 				if fixture.client != nil {
 					exec(t, `DELETE FROM role_permissions rp USING roles r,organizations o,permissions p
 						WHERE rp.role_id=r.id AND r.organization_id=o.id AND rp.permission_id=p.id
@@ -391,7 +478,10 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 				fixture.revoke(t)
 				_, err = svc.CheckCompletionSnapshot(ctx, org, project, environment, id)
 				require.ErrorContains(t, err, "authority_revoked", "already queued work must recheck its origin")
-				require.ErrorIs(t, dispatcher.ExecuteQueuedPipelineRun(workerCtx, args), authorization.ErrQueuedAuthorityLost)
+				job := &river.Job[jobs.PipelineRunExecutionArgs]{JobRow: &rivertype.JobRow{ID: jobID, Queue: queue}, Args: args}
+				var canceled *river.JobCancelError
+				require.ErrorAs(t, worker.Work(ctx, job), &canceled)
+				require.ErrorIs(t, canceled, authorization.ErrQueuedAuthorityLost)
 				require.NoError(t, pool.QueryRow(ctx, `SELECT status FROM pipeline_runs WHERE worker_job_id=$1`, jobID).Scan(&runState))
 				require.Equal(t, "canceled", runState)
 				revoked := closeRoot("standing-revoked-" + fixture.name)
@@ -696,7 +786,7 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "hash-v2", snapshot.VersionHash)
 	require.Equal(t, "resolution-v2", snapshot.ResolutionDigest)
-	require.Equal(t, []byte("materialized-v2"), snapshot.Materialization)
+	require.JSONEq(t, completionFixtureMaterialization, string(snapshot.Materialization))
 	require.EqualValues(t, 1, snapshot.DeploymentRevision)
 	inspected, err := pipelineruns.New().ListCompletionDecisions(ctx, pool, org, project, environment, "select-v2")
 	require.NoError(t, err)
