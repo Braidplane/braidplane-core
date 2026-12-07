@@ -369,6 +369,8 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 				message = "Split notification_slugs or lower limit_per_notification and retry"
 			case "exportSecurityAuditEvents":
 				message = errMCPAuditExportTooLarge.Message()
+			case "getSnowflakeOnboarding":
+				message = "Use the authorized Snowflake onboarding REST endpoint to retrieve the full script."
 			}
 		}
 		return mcpToolError("MCP_RESULT_TOO_LARGE", message)

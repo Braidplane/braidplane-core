@@ -31415,7 +31415,7 @@ type ClientInterface interface {
 
 	// GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 	//
-	// Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.
+	// Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding (the `GetSnowflakeOnboarding` operationId).
 	GetSnowflakeOnboarding(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35390,7 +35390,7 @@ func (c *Client) GetCachedDataSourceSchemaPage(ctx context.Context, slug SlugPar
 
 // GetSnowflakeOnboarding Get Snowflake workload identity onboarding
 //
-// Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.
+// Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding (the `GetSnowflakeOnboarding` operationId).
 func (c *Client) GetSnowflakeOnboarding(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57083,7 +57083,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetSnowflakeOnboardingWithResponse Get Snowflake workload identity onboarding
 	//
-	// Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.
+	// Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -64140,6 +64140,10 @@ type GetSnowflakeOnboardingResponse struct {
 	JSON200 *SnowflakeOnboarding
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 }
@@ -64152,6 +64156,16 @@ func (r GetSnowflakeOnboardingResponse) GetJSON200() *SnowflakeOnboarding {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r GetSnowflakeOnboardingResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetSnowflakeOnboardingResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetSnowflakeOnboardingResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -76810,7 +76824,7 @@ func (c *ClientWithResponses) GetCachedDataSourceSchemaPageWithResponse(ctx cont
 
 // GetSnowflakeOnboardingWithResponse Get Snowflake workload identity onboarding
 //
-// Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.
+// Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -84054,6 +84068,20 @@ func ParseGetSnowflakeOnboardingResponse(rsp *http.Response) (*GetSnowflakeOnboa
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse

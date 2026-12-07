@@ -1590,7 +1590,7 @@ REST responses
 
 ## `get_snowflake_onboarding`
 
-Returns public identity claims, lifecycle state, and a deterministic SQL script for the customer administrator to review and run. Braidplane never executes this script. Verify using the stored connection test; disable using is_active false on the data source.
+Requires read permission on the selected data source. Returns the saved identity claims, lifecycle state, and SQL for the customer administrator to review and run in Snowflake. Verify using the stored connection test. Set is_active to false on the data source to disable the connection.
 
 OpenAPI operation `getSnowflakeOnboarding` uses `GET /organizations/{slug}/data-sources/{ds_slug}/snowflake-onboarding`.
 
@@ -1598,6 +1598,8 @@ REST responses
 
 - `200` Snowflake onboarding instructions
 - `400` Connection lacks valid onboarding settings or selected objects
+- `401` The credentials do not authorize access to this organization
+- `403` Read permission is required on the selected data source
 - `404` Data source not found or customer workload identity is not enabled for this connection
 
 ## `get_environment`

@@ -2,7 +2,10 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/snowflakewif"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
@@ -67,9 +71,29 @@ WHERE organization_id=10 AND data_source_id=(SELECT id FROM data_sources WHERE o
 		require.Contains(t, body, "Snowflake connection verification failed")
 		require.NotContains(t, body, canary)
 		require.Contains(t, call(token, tool, `{"path":{"ds_slug":"snowflake-onboarding-sibling"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		request(t, http.MethodGet, "/organizations/first/data-sources/"+sibling+"/snowflake-onboarding", token, "", http.StatusForbidden)
 		request(t, http.MethodGet, "/organizations/second"+path, token, "", http.StatusUnauthorized)
 	}
 	require.Contains(t, request(t, http.MethodGet, "/organizations/first"+path, native, "", http.StatusOK), canary)
+
+	longIdentifier := strings.Repeat("<", 255)
+	grants := make([]snowflakewif.ObjectGrant, 100)
+	for i := range grants {
+		grants[i] = snowflakewif.ObjectGrant{Name: longIdentifier[:252] + fmt.Sprintf("%03d", i), Privilege: "SELECT"}
+	}
+	configJSON, err := json.Marshal(map[string]any{
+		"account": "fixture-account", "warehouse": longIdentifier, "database": longIdentifier,
+		"schema": longIdentifier, "role": longIdentifier, "wif_objects": grants,
+	})
+	require.NoError(t, err)
+	_, err = db.Exec(t.Context(), `UPDATE data_sources SET config=$1::jsonb WHERE organization_id=10 AND slug=$2`, configJSON, source)
+	require.NoError(t, err)
+	rest := request(t, http.MethodGet, "/organizations/first"+path, user, "", http.StatusOK)
+	require.Greater(t, len(rest), 600*1024)
+	for _, call := range []mcpFixtureCall{modern, legacy} {
+		body := mcpStructuredResult(t, call(user, tool, args, http.StatusOK))
+		require.JSONEq(t, rest, body)
+	}
 
 	server.WithSnowflakeWorkloadIdentity(false)
 	t.Cleanup(func() { server.WithSnowflakeWorkloadIdentity(true) })
