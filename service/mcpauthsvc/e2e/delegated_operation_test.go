@@ -1106,6 +1106,9 @@ AND (entity_slug,actor_type,actor_slug) IN (
 		checkAPIKeyRevocation(t, db, tokens, resource, reader, userToken, machineToken, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"), &afterResolve)
 	})
+	t.Run("organization deletion requires exact confirmation and preserves blockers", func(t *testing.T) {
+		checkMCPOrganizationDeletion(t, db, server, tokens, admission, clientID, resource, issueBrowserToken, request)
+	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens, admission)

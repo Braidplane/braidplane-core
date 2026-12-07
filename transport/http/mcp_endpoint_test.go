@@ -32,6 +32,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
+	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 )
 
@@ -628,4 +629,16 @@ func TestMCPStructuredResultFitsWireBudget(t *testing.T) {
 	encoded, err := json.Marshal(result)
 	require.NoError(t, err)
 	require.Less(t, len(encoded), mcpMaxResultBytes)
+}
+
+func TestMCPOrganizationDeletionErrors(t *testing.T) {
+	for _, err := range []*xerror.Error{orgsvc.ErrDeletionBlocked, orgsvc.ErrDeletionConflict} {
+		result := safeMCPToolError(err)
+		require.True(t, result.IsError)
+		var response struct {
+			Code string `json:"code"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &response))
+		require.Equal(t, err.Code(), response.Code)
+	}
 }

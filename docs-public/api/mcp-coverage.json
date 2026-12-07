@@ -1808,9 +1808,10 @@
     },
     {
       "id": "deleteOrganization",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "tool",
+      "effects": "permanently deletes the confirmed organization once deletion blockers are cleared",
+      "acceptance": "exact organization consent and policy, typed slug confirmation and native deletion blockers",
+      "tool": "delete_organization",
       "policy": {
         "method": "DELETE",
         "path": "/organizations/{slug}",
@@ -1818,14 +1819,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "organizations:delete"
         ],
         "selectors": [
           "organizations:delete=organization"
-        ]
+        ],
+        "conditions": "Exact organization confirmation and existing deletion blockers"
       }
     },
     {
@@ -93748,6 +93752,75 @@
           {
             "status": "404",
             "description": "Organization or environment not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete_organization",
+      "operation": "deleteOrganization",
+      "successStatus": "204",
+      "effect": "permanently deletes the confirmed organization once deletion blockers are cleared",
+      "acceptance": "exact organization consent and policy, typed slug confirmation and native deletion blockers",
+      "contract": {
+        "method": "DELETE",
+        "path": "/organizations/{slug}",
+        "description": "Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "properties": {
+                "confirmation": {
+                  "description": "The exact organization slug.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "confirmation"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Organization deleted"
+          },
+          {
+            "status": "400",
+            "description": "Invalid confirmation"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required"
+          },
+          {
+            "status": "403",
+            "description": "Forbidden"
+          },
+          {
+            "status": "404",
+            "description": "Organization not found"
+          },
+          {
+            "status": "409",
+            "description": "Clear the listed deletion blockers before retrying. If processing changed during this request, retry the deletion. The error code distinguishes ORGANIZATION_DELETION_BLOCKED from ORGANIZATION_DELETION_CONFLICT.",
             "mediaTypes": [
               "application/json"
             ]

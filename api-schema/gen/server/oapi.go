@@ -44859,12 +44859,13 @@ func (response DeleteOrganization404Response) VisitDeleteOrganizationResponse(ct
 	return nil
 }
 
-type DeleteOrganization409Response struct {
-}
+type DeleteOrganization409JSONResponse ErrorResponse
 
-func (response DeleteOrganization409Response) VisitDeleteOrganizationResponse(ctx fiber.Ctx) error {
+func (response DeleteOrganization409JSONResponse) VisitDeleteOrganizationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(409)
-	return nil
+
+	return ctx.JSON(&response)
 }
 
 type GetOrganizationRequestObject struct {

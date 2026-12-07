@@ -3330,6 +3330,27 @@ REST responses
 }
 ```
 
+## `delete_organization`
+
+Permanently removes the organization, its memberships and settings. Remove projects and data sources first. Unresolved processing blocks deletion. Pending Snowflake workload identity cleanup also blocks deletion; retry after cleanup completes. This also removes the organization's security audit history. Minimal legal-acceptance evidence is retained independently. Delegated callers need organizations:delete for the authorized organization and must confirm its exact slug. Users must choose Read and make changes during consent.
+
+OpenAPI operation `deleteOrganization` uses `DELETE /organizations/{slug}`.
+
+REST responses
+
+- `204` Organization deleted
+- `400` Invalid confirmation
+- `401` Authentication required
+- `403` Forbidden
+- `404` Organization not found
+- `409` Clear the listed deletion blockers before retrying. If processing changed during this request, retry the deletion. The error code distinguishes ORGANIZATION_DELETION_BLOCKED from ORGANIZATION_DELETION_CONFLICT.
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `update_organization`
 
 Updates the organization identified by its slug. Full replacement of mutable fields.

@@ -441,6 +441,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},
 	},
 	{"update_environment", "updateEnvironment", "200", "updates environment metadata while preserving its protection setting", "scoped metadata update, confirmation and protection invariants", nil},
+	{"delete_organization", "deleteOrganization", "204", "permanently deletes the confirmed organization once deletion blockers are cleared", "exact organization consent and policy, typed slug confirmation and native deletion blockers", nil},
 	{"update_organization", "updateOrganization", "204", "changes the organization display name", "delegated write scope and admission parity", nil},
 	{"upsert_environment_runtime_variable", "upsertEnvironmentRuntimeVariable", "200", "sets a non-secret runtime variable override", "creation and existing variable scope with protected confirmation", nil},
 	{"upsert_runtime_variable_definition", "upsertRuntimeVariableDefinition", "200", "sets an organization definition and optional non-secret default", "definition scope and confirmation of protected environments", nil},
@@ -653,6 +654,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 			_, ok := s.dataSourceSetupAuthority()
 			return ok
 		}},
+		"deleteOrganization":               {s.prepareMCPDeleteOrganization, func() bool { return orgsAvailable() && s.admissionService != nil }},
 		"updateOrganization":               {s.prepareMCPUpdateOrganization, func() bool { return s.orgService != nil && s.admissionService != nil }},
 		"createEnvironment":                {s.prepareMCPCreateEnvironment, environmentsWritable},
 		"disableProjectEnvironment":        {s.prepareMCPDisableProjectEnvironment, environmentsWritable},
@@ -748,6 +750,24 @@ func (s *server) prepareMCPListProjects(raw json.RawMessage) (MCPInvocation, err
 		Action: model.Read, Resource: model.ResourceProjects,
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
 			return s.listProjects(ctx, org, args.Query.ListProjectsParams)
+		},
+	}, nil
+}
+
+func (s *server) prepareMCPDeleteOrganization(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Body api.DeleteOrganizationJSONBody `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Delete, Resource: model.ResourceOrganizations,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := validateOrganizationDeletionConfirmation(org, args.Body); err != nil {
+				return nil, err
+			}
+			return struct{}{}, s.orgService.DeleteOrganization(ctx, org)
 		},
 	}, nil
 }

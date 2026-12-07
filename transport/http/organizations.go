@@ -59,13 +59,20 @@ func (s *server) DeleteOrganization(c fiber.Ctx, slugParam api.SlugParam) error 
 	if err := c.Bind().Body(&request); err != nil {
 		return apierror.InvalidRequestBody()
 	}
-	if request.Confirmation != orgSlug.String() {
-		return apierror.ValidationFailed("type the organization slug to confirm deletion")
+	if err := validateOrganizationDeletionConfirmation(orgSlug, request); err != nil {
+		return err
 	}
 	if err := s.orgService.DeleteOrganization(c.Context(), orgSlug); err != nil {
 		return mapServiceError(err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func validateOrganizationDeletionConfirmation(org slug.Slug, request api.DeleteOrganizationJSONBody) error {
+	if request.Confirmation != org.String() {
+		return apierror.ValidationFailed("type the organization slug to confirm deletion")
+	}
+	return nil
 }
 
 func (s *server) CreateOrganization(c fiber.Ctx) error {
