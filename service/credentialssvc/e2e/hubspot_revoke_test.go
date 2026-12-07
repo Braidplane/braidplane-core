@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -29,9 +30,11 @@ func TestHubSpotRevokePersistsProviderConfirmation(t *testing.T) {
 		name           string
 		providerStatus int
 		wantError      error
+		refuseDispatch bool
 	}{
 		{name: "confirmed", providerStatus: http.StatusNoContent},
 		{name: "unconfirmed", providerStatus: http.StatusServiceUnavailable, wantError: credentialssvc.ErrProviderRevokeUnconfirmed},
+		{name: "authority lost before provider dispatch", wantError: credentialssvc.ErrProviderRevokeUnconfirmed, refuseDispatch: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var revokeCalls atomic.Int32
@@ -83,7 +86,19 @@ func TestHubSpotRevokePersistsProviderConfirmation(t *testing.T) {
 			require.Positive(t, storedGrantTokenPayloadLen(t, pool, org, source))
 
 			tag := completed.Credential.GrantETag(owner)
-			first, err := svc.Revoke(t.Context(), credentialssvc.RevokeParams{Owner: owner, ExpectedETag: &tag})
+			ctx := t.Context()
+			var checks atomic.Int32
+			if tc.refuseDispatch {
+				ctx = postgres.WithTransactionChecks(ctx)
+				postgres.AddTransactionCheck(ctx, func(context.Context, postgres.DBTX) error {
+					// The initial read, local revocation, and preflight pass before the provider transport rechecks.
+					if checks.Add(1) >= 4 {
+						return credentialssvc.ErrOAuthIntentConflict
+					}
+					return nil
+				})
+			}
+			first, err := svc.Revoke(ctx, credentialssvc.RevokeParams{Owner: owner, ExpectedETag: &tag})
 			require.ErrorIs(t, err, tc.wantError)
 			require.Equal(t, credentialssvc.CredentialStatusRevoked, first.Status)
 			require.Zero(t, storedGrantTokenPayloadLen(t, pool, org, source))
@@ -95,7 +110,12 @@ func TestHubSpotRevokePersistsProviderConfirmation(t *testing.T) {
 			again, err := svc.Revoke(t.Context(), credentialssvc.RevokeParams{Owner: owner})
 			require.ErrorIs(t, err, tc.wantError)
 			require.Equal(t, first.OAuth.FailureCode, again.OAuth.FailureCode)
-			require.EqualValues(t, 1, revokeCalls.Load())
+			if tc.refuseDispatch {
+				require.EqualValues(t, 4, checks.Load())
+				require.Zero(t, revokeCalls.Load())
+			} else {
+				require.EqualValues(t, 1, revokeCalls.Load())
+			}
 		})
 	}
 }

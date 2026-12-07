@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -101,7 +102,7 @@ func New(config Config, secret, redirectURI, destination string, allowPrivateHos
 	transport.DialContext = hostguard.NewDestinationPolicy(allowPrivateHosts).DialContext
 	config.Scopes = append([]string(nil), config.Scopes...)
 	return &Client{config: config, secret: secret, redirectURI: redirectURI, client: &http.Client{
-		Transport: transport, Timeout: 30 * time.Second,
+		Transport: providercall.HTTPTransport{Base: transport}, Timeout: 30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
 }

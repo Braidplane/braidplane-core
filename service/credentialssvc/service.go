@@ -884,7 +884,7 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 	}
 	provider, providerErr := s.providerForGrant(grant, tokenSet)
 	providerCtx := postgres.WithoutTransaction(ctx)
-	if providerErr == nil && grant.Owner.Kind == CredentialOwnerKindOrganizationGitLab {
+	if providerErr == nil && (grant.Owner.Kind == CredentialOwnerKindOrganizationGitLab || params.ExpectedETag != nil) {
 		callerCtx := providerCtx
 		providerCtx = providercall.WithCheck(callerCtx, func(ctx context.Context) error {
 			if err := providercall.Check(callerCtx); err != nil {
