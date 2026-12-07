@@ -55,6 +55,9 @@ func assertStandingCompletionConnectorClaim(ctx context.Context, t *testing.T, p
 	require.NoError(t, err)
 	defer func() { require.NoError(t, tx.Rollback(context.WithoutCancel(ctx))) }()
 
+	// Relax the fixture's immutability trigger inside this rolled-back transaction to exercise both ownership checks.
+	_, err = tx.Exec(ctx, `ALTER TABLE pipeline_runs DISABLE TRIGGER pipeline_runs_reject_deployment_rewrite`)
+	require.NoError(t, err)
 	requestID, claimID := internaluuid.New(), internaluuid.New()
 	_, err = tx.Exec(ctx, `WITH saved AS (
     INSERT INTO credentials (organization_id,slug,kind,credential_type,status,encrypted_payload)
@@ -110,6 +113,19 @@ JOIN organizations org ON org.id=source.organization_id WHERE org.slug=$1 AND so
 		require.True(t, allowed)
 	}
 	require.False(t, readClaim(internaluuid.New()).Pipeline.Valid)
+	var owner dbgen.HasOwnedStandingCompletionRunParams
+	owner.JobID = jobID
+	require.NoError(t, tx.QueryRow(ctx, `SELECT snapshot_id, execution_args FROM standing_completion_job_bindings WHERE job_id=$1`, jobID).
+		Scan(&owner.SnapshotID, &owner.ExecutionArgs))
+	_, err = tx.Exec(ctx, `UPDATE pipeline_runs SET deployment_revision=deployment_revision+1 WHERE worker_job_id=$1`, jobID)
+	require.NoError(t, err)
+	owned, err := dbgen.New(tx).HasOwnedStandingCompletionRun(ctx, owner)
+	require.NoError(t, err)
+	require.False(t, owned, "the worker cannot change the captured deployment revision")
+	require.False(t, readClaim(claimID).Pipeline.Valid, "the provider claim cannot change the captured deployment revision")
+	_, err = tx.Exec(ctx, `UPDATE pipeline_runs SET deployment_revision=deployment_revision-1 WHERE worker_job_id=$1`, jobID)
+	require.NoError(t, err)
+	require.True(t, readClaim(claimID).Pipeline.Valid)
 	if machine {
 		_, err := tx.Exec(ctx, `DELETE FROM role_permissions rp USING roles r,organizations o,permissions p
 WHERE rp.role_id=r.id AND r.organization_id=o.id AND rp.permission_id=p.id
@@ -122,6 +138,30 @@ AND o.slug=$1 AND r.slug='standing-completion-machine' AND (p.resource,p.action)
 			require.False(t, allowed)
 		}
 	}
+	var runSlug string
+	require.NoError(t, tx.QueryRow(ctx, `SELECT run_slug FROM pipeline_runs WHERE worker_job_id=$1`, jobID).Scan(&runSlug))
+	_, err = tx.Exec(ctx, `UPDATE river_job SET state='completed', finalized_at=now() WHERE id=$1`, jobID)
+	require.NoError(t, err)
+	interrupted := func(want bool) {
+		t.Helper()
+		rows, err := dbgen.New(tx).ListInterruptedPipelineRunsForSystem(ctx, postgres.ToTimestamptz(time.Now().Add(time.Hour)))
+		require.NoError(t, err)
+		for _, row := range rows {
+			if row.OrgSlug == org && row.RunSlug == runSlug {
+				require.True(t, want, "misrouted attempts must not reach reconciliation")
+				require.True(t, row.Delegated)
+				return
+			}
+		}
+		require.False(t, want, "exact interrupted standing attempt must reach reconciliation")
+	}
+	interrupted(true)
+	_, err = tx.Exec(ctx, `UPDATE river_job SET queue=$2 WHERE id=$1`, jobID, jobs.PipelineRunQueue)
+	require.NoError(t, err)
+	interrupted(false)
+	_, err = tx.Exec(ctx, `UPDATE river_job SET queue=$2, args=args-'standing_completion' WHERE id=$1`, jobID, jobs.StandingCompletionRunQueue)
+	require.NoError(t, err)
+	interrupted(false)
 }
 
 func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {

@@ -211,9 +211,10 @@ WHERE job.kind = 'pipeline_run_execution'
     AND run.source_type = 'completion' AND run.status IN ('queued', 'running')
     AND snapshot.state = 'accepted' AND snapshot.artifact_delivery_id IS NULL
     AND snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb
-    AND (run.pipeline_slug, run.pipeline_version_id, run.pipeline_version_spec_hash, run.deployment_id, run.deployment_resolution_digest) =
+    AND (run.pipeline_slug, run.pipeline_version_id, run.pipeline_version_spec_hash,
+        run.deployment_id, run.deployment_revision, run.deployment_resolution_digest) =
         (snapshot.downstream_pipeline_slug, snapshot.selected_version_id, snapshot.selected_version_hash,
-            snapshot.selected_deployment_id, snapshot.selected_resolution_digest)
+            snapshot.selected_deployment_id, snapshot.selected_deployment_revision, snapshot.selected_resolution_digest)
     AND (
         (run.source_attempt_number = 1 AND run.run_slug = snapshot.child_run_slug AND snapshot.execution_args = job.args)
         OR (run.source_attempt_number > 1 AND EXISTS (

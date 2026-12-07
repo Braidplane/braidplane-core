@@ -148,7 +148,7 @@ func (s *service) executeStandingCompletionPipelineRun(ctx context.Context, args
 		if err := verifyOwner(ctx, db); err != nil {
 			return err
 		}
-		return s.completeQueuedRunFailure(ctx, args, s.executionClock.Now().UTC(), authorization.ErrQueuedAuthorityLost)
+		return s.completeQueuedRunFailure(ctx, args, s.executionClock.Now().UTC(), err)
 	}); recordErr != nil {
 		return recordErr
 	}

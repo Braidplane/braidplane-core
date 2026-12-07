@@ -14008,6 +14008,10 @@ WHERE snapshot.id = sqlc.arg('snapshot_id')::bigint AND snapshot.state = 'accept
     AND snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb
     AND (run.project_environment_id, run.source_root_run_slug) = (snapshot.project_environment_id, snapshot.child_run_slug)
     AND run.run_slug = sqlc.arg('run_slug')::text AND run.source_type = 'completion' AND run.status = 'queued'
+    AND (run.pipeline_slug, run.pipeline_version_id, run.pipeline_version_spec_hash,
+        run.deployment_id, run.deployment_revision, run.deployment_resolution_digest) =
+        (snapshot.downstream_pipeline_slug, snapshot.selected_version_id, snapshot.selected_version_hash,
+            snapshot.selected_deployment_id, snapshot.selected_deployment_revision, snapshot.selected_resolution_digest)
     AND NOT (run.timeline ? 'revision')
     AND ((run.source_attempt_number = 1 AND run.run_slug = snapshot.child_run_slug
             AND snapshot.execution_args = sqlc.arg('execution_args')::jsonb)
@@ -14317,7 +14321,7 @@ WHERE pr.project_environment_id = pe.id
 -- Queue state fences recovery; silence or an absent queue row never proves worker loss.
 SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     pr.run_slug, job.state::text AS job_state,
-    (job.queue IN ('pipeline_run_delegated', 'pipeline_run_delegated_v2', 'pipeline_run_completion_standing_v1',
+    (standing_completion.run_id IS NOT NULL OR job.queue IN ('pipeline_run_delegated', 'pipeline_run_delegated_v2',
         'pipeline_webhook_replay_delegated', 'pipeline_webhook_replay_delegated_v2') OR EXISTS (
         SELECT 1 FROM queued_delegated_authorizations authority WHERE authority.job_id = job.id
     ) OR (job.kind = 'pipeline_schedule_fire_execution' AND pr.source_type = 'schedule'
@@ -14351,11 +14355,23 @@ SELECT o.slug AS org_slug, p.slug AS project_slug, e.slug AS environment_slug,
     ))::boolean AS delegated
 FROM pipeline_runs pr
 JOIN river_job job ON job.id = pr.worker_job_id
+LEFT JOIN standing_completion_job_bindings standing_completion ON (standing_completion.run_id, standing_completion.job_id) = (pr.id, job.id)
 JOIN project_environments pe ON pe.id = pr.project_environment_id
 JOIN projects p ON p.id = pe.project_id
 JOIN organizations o ON o.id = p.organization_id
 JOIN environments e ON e.id = pe.environment_id
 WHERE pr.status IN ('queued', 'running')
+    AND ((standing_completion.run_id IS NOT NULL AND pr.status = 'running') OR (
+        job.queue <> 'pipeline_run_completion_standing_v1'
+        AND COALESCE(job.args->'standing_completion', 'false'::jsonb) = 'false'::jsonb
+        AND NOT EXISTS (
+            SELECT 1 FROM pipeline_completion_snapshots snapshot
+            WHERE pr.source_type = 'completion'
+                AND (snapshot.organization_id, snapshot.project_environment_id, snapshot.child_run_slug) =
+                    (o.id, pe.id, pr.source_root_run_slug)
+                AND snapshot.trigger_configuration->'standing_delegated' = 'true'::jsonb
+        )
+    ))
     AND job.state IN ('available', 'retryable', 'scheduled', 'completed', 'cancelled', 'discarded')
     AND (job.state IN ('completed', 'cancelled', 'discarded') OR (pr.status = 'running' AND job.attempt > 0))
     AND GREATEST(pr.started_at, COALESCE((pr.timeline->>'worker_observed_at')::timestamptz, pr.started_at)) < sqlc.arg('cutoff')::timestamptz
