@@ -423,6 +423,49 @@ DELETE FROM pipeline_specs WHERE project_id=11 AND slug='another-drift-pipeline'
 	denied(t, machine, "get_pipeline_draft", pipelineArgs)
 	draftSpec := strings.Replace(spec, "Synthetic catalog spec", "Delegated member draft", 1)
 	draftBody := `{"spec":` + strings.Replace(draftSpec, `"slug":"catalog",`, "", 1) + `}`
+	t.Run("member draft save through MCP", func(t *testing.T) {
+		const tool = "save_pipeline_draft"
+		modern := newMCPFixtureCall(t, server, tokens)
+		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		stale := strings.TrimSuffix(draftBody, "}") + `,"expected_spec_hash":"` + strings.Repeat("b", 64) + `"}`
+		baseline := `,"expected_spec_hash":"` + strings.Repeat("a", 64) + `"`
+		requireMCPErrorCode(t, modern(writer, tool, withBody(pipelineArgs, stale), http.StatusOK), "PIPELINE_DRAFT_CONFLICT")
+		request(t, http.MethodGet, draft, user, "", http.StatusNotFound)
+		duplicate := strings.TrimSuffix(stale, "}") + baseline + `}`
+		requireMCPErrorCode(t, modern(writer, tool, withBody(pipelineArgs, duplicate), http.StatusOK), "VALIDATION_FAILED")
+		requireMCPErrorCode(t, legacy(machine, tool, withBody(pipelineArgs, draftBody), http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, modern(user, tool, withBody(pipelineArgs, draftBody), http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, modern(writer, tool, withBody(strings.Replace(pipelineArgs, `"visible"`, `"hidden"`, 1), draftBody), http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, modern(writer, tool, withBody(withPath(pipelineArgs, "member_slug", "catalog-other"), draftBody), http.StatusOK), "VALIDATION_FAILED")
+
+		// Drafts preserve work that still needs validation, including incomplete contracts.
+		for _, contract := range []string{
+			`{"name":"orders","representation":"rows"}`,
+			`{"name":"orders","representation":"rows","fields":[{"name":"amount","type":"decimal","required":true}]}`,
+			`{"name":"orders","representation":"rows","fields":[{"name":"amount","type":"integer","required":true,"validations":{"min":1.0,"max":1e2,"enum":[1.0]}},{"name":"price","type":"decimal","required":true,"precision":18.0,"scale":2e0},{"name":"order_id","type":"string","required":true,"validations":{"min_length":1.0}}]}`,
+		} {
+			incomplete := strings.Replace(draftBody, `"operation_type":"sql"`, `"operation_type":"sql","output_contract":`+contract, 1)
+			restInput := strings.NewReplacer(`"precision":18.0`, `"precision":18`, `"scale":2e0`, `"scale":2`, `"min_length":1.0`, `"min_length":1`).Replace(incomplete)
+			rest := request(t, http.MethodPut, draft, writer, restInput, http.StatusOK)
+			var saved api.PipelineDraftResponse
+			require.NoError(t, json.Unmarshal([]byte(rest), &saved))
+			receipt := mcpStructuredResult(t, modern(writer, tool, withBody(pipelineArgs, incomplete), http.StatusOK))
+			require.JSONEq(t, fmt.Sprintf(`{"pipeline_slug":"catalog","draft_spec_hash":%q}`, saved.Draft.DraftSpecHash), receipt)
+		}
+
+		large := strings.Replace(strings.TrimSuffix(draftBody, "}")+baseline+`}`, `"operation_type":"sql"`, `"operation_type":"sql","parameters":{"fixture":"`+strings.Repeat("<", 18_000)+`"}`, 1)
+		modernReceipt := mcpStructuredResult(t, modern(writer, tool, withBody(pipelineArgs, large), http.StatusOK))
+		legacyReceipt := mcpStructuredResult(t, legacy(writer, tool, withBody(pipelineArgs, large), http.StatusOK))
+		require.JSONEq(t, modernReceipt, legacyReceipt)
+		saved := request(t, http.MethodGet, draft, user, "", http.StatusOK)
+		require.Greater(t, len(saved), 96*1024)
+		var result api.PipelineDraftResponse
+		require.NoError(t, json.Unmarshal([]byte(saved), &result))
+		require.JSONEq(t, fmt.Sprintf(`{"pipeline_slug":"catalog","draft_spec_hash":%q}`, result.Draft.DraftSpecHash), modernReceipt)
+		requireMCPErrorCode(t, legacy(writer, tool, withBody(pipelineArgs, stale), http.StatusOK), "PIPELINE_DRAFT_CONFLICT")
+		require.JSONEq(t, saved, request(t, http.MethodGet, draft, user, "", http.StatusOK))
+		request(t, http.MethodDelete, draft, writer, "", http.StatusNoContent)
+	})
 	request(t, http.MethodPut, draft, user, draftBody, http.StatusForbidden)
 	request(t, http.MethodPut, draft, machine, draftBody, http.StatusForbidden)
 	request(t, http.MethodPut, hidden+pipeline+"/draft", writer, draftBody, http.StatusForbidden)

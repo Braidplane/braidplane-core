@@ -73,7 +73,7 @@ func TestMCPSchemaBoundsNumbers(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, validMCPValue(schema, []byte(`{"values":[1.0,1e2]}`)))
 	require.False(t, validMCPValue(schema, []byte(`{"values":[1.5]}`)))
-	args, err := mcpToolArguments(schema, json.RawMessage(`{"values":[2],"values":[1.0,1e2]}`), false)
+	args, err := mcpToolArguments(schema, json.RawMessage(`{"values":[2],"values":[1.0,1e2]}`), "")
 	require.NoError(t, err)
 	require.JSONEq(t, `{"values":[1,100]}`, string(args))
 	require.Equal(t, 1, strings.Count(string(args), `"values"`))
@@ -105,7 +105,7 @@ func TestMCPQueryStatementsNormalizeDeclaredIntegers(t *testing.T) {
 				{`{"type":"http","method":"GET","path":"/fixture","pagination":{"records_path":"items","cursor_param":"cursor","next_cursor_path":"next","max_pages":2.0,"timeout_seconds":3.0}}`, []string{`"max_pages":2`, `"timeout_seconds":3`}},
 			} {
 				raw := fmt.Appendf(nil, `{"path":%s,"body":{"name":"Fixture","query_statement":%s}}`, path, test.statement)
-				bound, err := mcpToolArguments(schema, raw, true)
+				bound, err := mcpToolArguments(schema, raw, tool.Operation)
 				require.NoError(t, err, "%s", test.statement)
 				var args struct {
 					Body api.NewQuery `json:"body"`
@@ -121,7 +121,7 @@ func TestMCPQueryStatementsNormalizeDeclaredIntegers(t *testing.T) {
 			}
 			postPage := `{"type":"http","method":"POST","path":"/fixture","pagination":{"records_path":"items","cursor_param":"cursor","next_cursor_path":"next","max_pages":2,"timeout_seconds":3}}`
 			invalid := fmt.Appendf(nil, `{"path":%s,"body":{"name":"Fixture","query_statement":%s}}`, path, postPage)
-			_, err = mcpToolArguments(schema, invalid, true)
+			_, err = mcpToolArguments(schema, invalid, tool.Operation)
 			require.Error(t, err)
 		})
 	}

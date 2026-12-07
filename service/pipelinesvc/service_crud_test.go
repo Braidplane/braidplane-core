@@ -23,6 +23,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
@@ -1593,6 +1594,28 @@ func TestService_SaveDraft_ReturnsDraftDetailOnSuccess(t *testing.T) {
 	require.NotNil(t, detail)
 	require.Equal(t, pipeline.Metadata.Slug, detail.PipelineSlug)
 	require.Equal(t, pipeline, detail.Spec)
+}
+
+func TestService_SaveDraft_AbortsWriteWhenDraftReadbackFails(t *testing.T) {
+	t.Parallel()
+
+	pipeline := testPipelineSpec()
+	readErr := xerror.Unexpected().Detail("synthetic draft readback failure")
+	store := &fakeServicePipelineStore{
+		findDraftFn: func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*pipelinesrepo.PipelineDraft, error) {
+			return nil, readErr
+		},
+	}
+	tx := &recordingPipelineGitTxManager{}
+	svc, ok := newCRUDTestService(t, store).(*service)
+	require.True(t, ok)
+	svc.txm = tx
+	member := slug.Slug("member-a")
+
+	draft, err := svc.SaveDraft(t.Context(), "acme", defaultProjectSlug, pipeline.Metadata.Slug, member, model.UserEventActor(member), pipeline, nil)
+	require.ErrorIs(t, err, readErr)
+	require.Nil(t, draft)
+	require.ErrorIs(t, tx.rollbackErr, readErr)
 }
 
 func TestService_DeleteDraft_DelegatesSuccess(t *testing.T) {

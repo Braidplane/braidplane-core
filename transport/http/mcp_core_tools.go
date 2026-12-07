@@ -90,6 +90,15 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 	if tool.Operation == "getProjectRepositorySetup" {
 		return apischema.MCPOptionalOperationResult(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 	}
+	if tool.Operation == "savePipelineDraft" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineDraftSaveReceipt")
+		contract.Description += " The MCP tool returns the pipeline slug and draft hash. Use `get_pipeline_draft` to read the draft, or the authorized REST draft endpoint if the draft exceeds the MCP result limit. On `PIPELINE_DRAFT_CONFLICT`, read the current pipeline version, reapply your edits to its spec, and retry with that version's hash."
+		return contract, err
+	}
 	return apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 }
 
@@ -185,6 +194,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline_compiled_plan", "getPipelineCompiledPlan", "200", "reads the identity and status of a retained plan", "exact pipeline and plan digest with retained content redacted", nil},
 	{"compile_pipeline_version", "compilePipelineVersion", "200", "compiles and retains a plan for an exact authored pipeline version", "exact version, write consent, and independently authorized persisted inputs", nil},
 	{"get_successful_run_recency", "getSuccessfulRunRecency", "200", "reads recency status for the selected deployed pipeline", "exact deployment record and current expectation parity", nil},
+	{"save_pipeline_draft", "savePipelineDraft", "200", "saves the delegated member's pipeline draft", "exact pipeline update, change consent, owner isolation and stale-base rejection", nil},
 	{"get_pipeline_operational_capabilities", "getPipelineOperationalCapabilities", "200", "reads operational capability metadata", "organization scope and installed capability parity", nil},
 	{"format_pipeline_spec", "formatPipelineSpec", "200", "formats a supplied pipeline spec without deploying or executing it", "organization scope and REST formatting parity", nil},
 	{"compare_deployment_candidate", "comparePipelineDeployment", "200", "compares candidate and deployed specs without deploying or executing", "deployed and authored pipeline checks and comparison digests", nil},
@@ -372,6 +382,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"getPipelineCompiledPlan":            {s.prepareMCPGetCompiledPlan, func() bool { return s.compiledPlansService != nil }},
 		"compilePipelineVersion":             {s.prepareMCPCompilePipelineVersion, func() bool { return s.compiledPlansService != nil && s.admissionService != nil }},
 		"getSuccessfulRunRecency":            {s.prepareMCPGetSuccessfulRunRecency, func() bool { return s.runRecencyService != nil }},
+		"savePipelineDraft":                  {s.prepareMCPSavePipelineDraft, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"getPipelineOperationalCapabilities": {s.prepareMCPOperationalCapabilities, func() bool { return s.runRecencyService != nil }},
 		"formatPipelineSpec":                 {s.prepareMCPFormatPipelineSpec, func() bool { return s.admissionService != nil }},
 		"createProject":                      {s.prepareMCPCreateProject, projectWritesAvailable},

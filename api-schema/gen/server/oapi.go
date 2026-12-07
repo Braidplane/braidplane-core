@@ -53740,6 +53740,15 @@ func (response SavePipelineDraft400JSONResponse) VisitSavePipelineDraftResponse(
 	return ctx.JSON(&response)
 }
 
+type SavePipelineDraft401JSONResponse ErrorResponse
+
+func (response SavePipelineDraft401JSONResponse) VisitSavePipelineDraftResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type SavePipelineDraft403JSONResponse ErrorResponse
 
 func (response SavePipelineDraft403JSONResponse) VisitSavePipelineDraftResponse(ctx fiber.Ctx) error {

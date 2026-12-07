@@ -32689,7 +32689,7 @@ type ClientInterface interface {
 
 	// SavePipelineDraftWithBody Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32698,7 +32698,7 @@ type ClientInterface interface {
 
 	// SavePipelineDraft Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -38287,7 +38287,7 @@ func (c *Client) GetPipelineDraft(ctx context.Context, slug SlugParam, projectSl
 
 // SavePipelineDraftWithBody Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38306,7 +38306,7 @@ func (c *Client) SavePipelineDraftWithBody(ctx context.Context, slug SlugParam, 
 
 // SavePipelineDraft Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58458,7 +58458,7 @@ type ClientWithResponsesInterface interface {
 
 	// SavePipelineDraftWithBodyWithResponse Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58467,7 +58467,7 @@ type ClientWithResponsesInterface interface {
 
 	// SavePipelineDraftWithResponse Save pipeline draft
 	//
-	// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+	// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -71749,6 +71749,8 @@ type SavePipelineDraftResponse struct {
 	JSON200 *PipelineDraftResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -71765,6 +71767,11 @@ func (r SavePipelineDraftResponse) GetJSON200() *PipelineDraftResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r SavePipelineDraftResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r SavePipelineDraftResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -78847,7 +78854,7 @@ func (c *ClientWithResponses) GetPipelineDraftWithResponse(ctx context.Context, 
 
 // SavePipelineDraftWithBodyWithResponse Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78862,7 +78869,7 @@ func (c *ClientWithResponses) SavePipelineDraftWithBodyWithResponse(ctx context.
 
 // SavePipelineDraftWithResponse Save pipeline draft
 //
-// Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+// Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -89610,6 +89617,13 @@ func ParseSavePipelineDraftResponse(rsp *http.Response) (*SavePipelineDraftRespo
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse

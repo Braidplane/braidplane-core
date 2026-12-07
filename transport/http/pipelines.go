@@ -743,20 +743,7 @@ func (s *server) SavePipelineDraft(
 		return apierror.InvalidRequestBody()
 	}
 
-	pipeline, err := pipelineFromUpdateBodyPermissive(c.Body(), pipelineSlug)
-	if err != nil {
-		return mapServiceError(err)
-	}
-	draft, err := s.pipelinesService.SaveDraft(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		pipelineSlug,
-		userSlug,
-		s.eventActor(c),
-		pipeline,
-		req.ExpectedSpecHash,
-	)
+	draft, err := s.savePipelineDraft(c.Context(), orgSlug, projectSlug, pipelineSlug, userSlug, s.eventActor(c), c.Body(), req.ExpectedSpecHash)
 	if err != nil {
 		if response, ok := toAPIPipelineDraftConflictResponse(err); ok {
 			return c.Status(fiber.StatusConflict).JSON(response)
@@ -774,6 +761,14 @@ func (s *server) SavePipelineDraft(
 	}
 
 	return c.JSON(api.PipelineDraftResponse{Draft: apiDraft})
+}
+
+func (s *server) savePipelineDraft(ctx context.Context, org, project, pipeline, owner slug.Slug, actor model.EventActor, body []byte, expectedSpecHash *string) (*pipelinesvc.PipelineDraftDetail, error) {
+	spec, err := pipelineFromUpdateBodyPermissive(body, pipeline)
+	if err != nil {
+		return nil, err
+	}
+	return s.pipelinesService.SaveDraft(ctx, org, project, pipeline, owner, actor, spec, expectedSpecHash)
 }
 
 // PublishPipelineDraft queues a Git proposal without mutating the canonical materialization.

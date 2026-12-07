@@ -1011,6 +1011,21 @@ REST responses
 - `403` Forbidden
 - `404` Organization, project, environment, or pipeline not found
 
+## `save_pipeline_draft`
+
+Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving. The MCP tool returns the pipeline slug and draft hash. Use `get_pipeline_draft` to read the draft, or the authorized REST draft endpoint if the draft exceeds the MCP result limit. On `PIPELINE_DRAFT_CONFLICT`, read the current pipeline version, reapply your edits to its spec, and retry with that version's hash.
+
+OpenAPI operation `savePipelineDraft` uses `PUT /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/draft`.
+
+REST responses
+
+- `200` Pipeline draft saved
+- `400` Invalid input (validation error, malformed JSON)
+- `401` Authentication required or delegated credential outside its organization
+- `403` Forbidden
+- `404` Pipeline not found
+- `409` Drafts are not supported for this pipeline or the caller is editing a stale version
+
 ## `get_pipeline_operational_capabilities`
 
 Shared availability metadata for API, CLI and UI discovery. Availability never grants permission.

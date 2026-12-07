@@ -247,7 +247,7 @@ rotateAPIKey,credential_boundary,Core authority management,product state change,
 rotateDataSourceProviderGrant,workflow_stage,Provider grant rotation,starts replacement provider consent,Core and the provider consent page,Verify exact source update permission and keep the active grant until replacement consent completes
 rotatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 rotatePipelineWebhookSecret,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
-savePipelineDraft,pending_adapter,,product state change,,Verify exact target and REST parity before enabling the MCP adapter
+savePipelineDraft,tool,,,,
 selectDataSourceProviderRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 setDataSourceProofConfiguration,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 setPipelineExecutionControl,tool,,,,
