@@ -257,7 +257,7 @@ startOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product 
 startOrganizationGitLabAuthorization,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startProviderConnectorInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startProviderDataSourceInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
-testAlertDestination,pending_adapter,,queued work or provider effects,,Verify exact target and REST parity before enabling the MCP adapter
+testAlertDestination,tool,,,,
 testDataSourceConnection,workflow_stage,Data source setup,tests draft connection settings without creating a source,prepare_data_source_setup opens the Core form,Verify a draft test keeps credentials in the authorized setup path and creates no source
 testStoredDataSourceConnection,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
 updateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate

@@ -99,6 +99,15 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 		contract.Description += " Oversized results retain the validation verdict and any stored record identifiers, with details_truncated set. Use get_pipeline_validation_result or get_drift_impact_report to check the retained record when an identifier is present."
 		return contract, err
 	}
+	if tool.Operation == "testAlertDestination" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("AlertDestinationTestMCPReceipt")
+		contract.Description += " The MCP receipt includes the number of recipients without per-delivery job metadata."
+		return contract, err
+	}
 	if tool.Operation == "listNotificationConnections" {
 		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, "connections")
 	}
@@ -137,6 +146,7 @@ var mcpDelegatedProposalOmissions = []apischema.MCPFieldOmission{
 var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_alert_destinations", "listAlertDestinations", "200", "lists authorized alert destinations", "organization scope and legacy configuration redaction", nil},
 	{"get_alert_destination", "getAlertDestination", "200", "reads one alert destination", "exact destination scope and legacy configuration redaction", nil},
+	{"test_alert_destination", "testAlertDestination", "202", "queues an ephemeral test notification to the selected saved destination", "exact destination update, shared organization rate limit and worker authorization", nil},
 	{"list_alert_policies", "listAlertPolicies", "200", "lists authorized alert policies", "organization scope and page parity", nil},
 	{"get_alert_policy", "getAlertPolicy", "200", "reads one alert policy", "exact policy scope", nil},
 	{"list_alert_policy_source_metadata", "listAlertPolicySourceMetadata", "200", "lists source selector metadata for alert policies", "independent event read scope for observed source references", nil},
@@ -342,6 +352,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listProofConfigurations":             {s.prepareMCPListProofConfigurations, proofConfigurationAvailable},
 		"listAlertDestinations":               {s.prepareMCPListAlertDestinations, notificationsAvailable},
 		"getAlertDestination":                 {s.prepareMCPGetAlertDestination, notificationsAvailable},
+		"testAlertDestination":                {s.prepareMCPTestAlertDestination, notificationsWritable},
 		"listAlertPolicies":                   {s.prepareMCPListAlertPolicies, notificationsAvailable},
 		"getAlertPolicy":                      {s.prepareMCPGetAlertPolicy, notificationsAvailable},
 		"listAlertPolicySourceMetadata":       {s.prepareMCPListAlertPolicySourceMetadata, func() bool { return s.eventsService != nil }},

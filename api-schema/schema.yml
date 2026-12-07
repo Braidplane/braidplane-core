@@ -9850,7 +9850,14 @@ paths:
   /organizations/{slug}/alert-destinations/{alert_destination_slug}/test:
     post:
       summary: Test an alert destination
-      description: Enqueues a test notification through one enabled tenant-scoped alert destination. Trusted adapters can pass a scoped delegated user with change consent or a scoped delegated machine. Each delegated attempt rechecks the initiating grant, its original access credential, and the saved destination. Test attempts are ephemeral and do not create notification records or alert delivery diagnostics.
+      description: >-
+        Queues a test notification to the selected enabled alert destination.
+        Requires alert_destinations:update on that destination. Delegated users also
+        need change consent, and registered machines need an active grant.
+        For delegated tests, the worker rechecks the originating credential and
+        saved destination before delivery. The result confirms queue acceptance.
+        Test deliveries are ephemeral and create no retained notification or
+        delivery diagnostic.
       tags:
         - notifications
       operationId: testAlertDestination
@@ -9870,6 +9877,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Permission to test the selected alert destination is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or alert destination not found
           content:
@@ -9878,6 +9897,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
           description: Alert destination type does not support test delivery
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Test notification rate limit reached
           content:
             application/json:
               schema:
@@ -24928,6 +24953,26 @@ components:
         - kind
         - queue
         - state
+
+    AlertDestinationTestMCPReceipt:
+      type: object
+      description: Bounded acknowledgement of an alert destination test accepted for asynchronous delivery.
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [accepted]
+        destination_slug:
+          $ref: '#/components/schemas/Slug'
+        destination_type:
+          $ref: '#/components/schemas/AlertDestinationType'
+        recipient_count:
+          type: integer
+          minimum: 1
+        diagnostics_persisted:
+          type: boolean
+          description: The ephemeral test creates no notification record or alert delivery attempt.
+      required: [status, destination_slug, destination_type, recipient_count, diagnostics_persisted]
 
     AlertDestinationTestResponse:
       type: object

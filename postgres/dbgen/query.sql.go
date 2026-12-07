@@ -35102,6 +35102,66 @@ func (q *Queries) SaveCompletionRetryExecution(ctx context.Context, arg SaveComp
 	return result.RowsAffected(), nil
 }
 
+const saveFreshQueuedDelegatedAuthorizations = `-- name: SaveFreshQueuedDelegatedAuthorizations :execrows
+WITH requested AS (
+    SELECT args, count(*) AS matching_jobs
+    FROM jsonb_array_elements($11::jsonb) AS payload(args)
+    GROUP BY args
+), inserted AS (
+    SELECT job.id, job.args, count(*) OVER (PARTITION BY job.args) AS matching_jobs
+    FROM river_job job
+    WHERE job.id = ANY($12::bigint[])
+        AND job.kind <> 'pipeline_webhook_delivery' AND job.args->>'delegated' = 'true'
+)
+INSERT INTO queued_delegated_authorizations (
+    job_id, cleanup_job_id, grant_id, credential_hash, issuer, audience, principal_id,
+    organization_id, target_id, project_id, environment_id,
+    additional_targets_digest, operation_scope_key, request_digest
+) SELECT
+    j.id, j.id, $1, $2,
+    $3, $4, $5,
+    $6, $7, $8,
+    $9, '', $10,
+    encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
+FROM inserted j JOIN requested r ON j.args = r.args AND j.matching_jobs = r.matching_jobs
+`
+
+type SaveFreshQueuedDelegatedAuthorizationsParams struct {
+	GrantID           int64
+	CredentialHash    string
+	Issuer            string
+	Audience          string
+	PrincipalID       string
+	OrganizationID    string
+	TargetID          string
+	ProjectID         string
+	EnvironmentID     string
+	OperationScopeKey string
+	Requests          []byte
+	JobIds            []int64
+}
+
+func (q *Queries) SaveFreshQueuedDelegatedAuthorizations(ctx context.Context, arg SaveFreshQueuedDelegatedAuthorizationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveFreshQueuedDelegatedAuthorizations,
+		arg.GrantID,
+		arg.CredentialHash,
+		arg.Issuer,
+		arg.Audience,
+		arg.PrincipalID,
+		arg.OrganizationID,
+		arg.TargetID,
+		arg.ProjectID,
+		arg.EnvironmentID,
+		arg.OperationScopeKey,
+		arg.Requests,
+		arg.JobIds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const saveHTTPOAuthApp = `-- name: SaveHTTPOAuthApp :one
 WITH target AS (
     UPDATE data_sources ds

@@ -93,6 +93,11 @@ func newMCPFixtureCall(t *testing.T, server *transport.Server, tokens *mcpauthsv
 
 func newMCPFixtureCallForVersion(t *testing.T, server *transport.Server, tokens *mcpauthsvc.TokenService, version string) func(string, string, string, int) string {
 	t.Helper()
+	return newMCPFixtureCallWithTimeout(t, server, tokens, version, 5*time.Second)
+}
+
+func newMCPFixtureCallWithTimeout(t *testing.T, server *transport.Server, tokens *mcpauthsvc.TokenService, version string, timeout time.Duration) func(string, string, string, int) string {
+	t.Helper()
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware(), TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
 	limiter := httpsecurity.NewMemoryAbuseLimiter()
 	app.Use(httpsecurity.MCPResourcePath, transport.NewMCPOrganizationAbuseMiddleware(nil, limiter, 100, time.Minute))
@@ -115,7 +120,7 @@ func newMCPFixtureCallForVersion(t *testing.T, server *transport.Server, tokens 
 			req.Header.Set("Mcp-Method", "tools/call")
 			req.Header.Set("Mcp-Name", name)
 		}
-		res, err := app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
+		res, err := app.Test(req, fiber.TestConfig{Timeout: timeout, FailOnTimeout: true})
 		require.NoError(t, err)
 		defer func() { require.NoError(t, res.Body.Close()) }()
 		raw, err := io.ReadAll(res.Body)

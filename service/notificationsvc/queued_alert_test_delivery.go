@@ -57,23 +57,59 @@ func (s *service) enqueueDelegatedAlertTest(ctx context.Context, tx postgres.DBT
 		DestinationSlug: destination.Slug, DestinationType: destination.Type,
 		RecipientCount: size, EnqueuedJobs: make([]AlertDestinationTestJob, 0, size),
 	}
+	requests := make([]queue.EnqueueRequest, 0, size)
+	payloads := make([]jobs.AlertTestArgs, 0, size)
+	base := jobs.AlertTestArgs{
+		Delegated: true, OrganizationSlug: destination.OrgSlug, DestinationSlug: destination.Slug,
+		DestinationHash: hash, CredentialRevision: credentialRevision, Actor: actor,
+	}
 	for index := range size {
-		args := jobs.AlertTestArgs{
-			Delegated: true, OrganizationSlug: destination.OrgSlug, DestinationSlug: destination.Slug,
-			DestinationHash: hash, CredentialRevision: credentialRevision, Actor: actor, RecipientIndex: index,
-		}
-		job, err := s.alertTestQueue.EnqueueTx(ctx, tx, queue.EnqueueRequest{
-			Args: args, Queue: jobs.DelegatedAlertTestQueue, InitiatingAccount: actor.UserSlugValue(),
-		})
-		if err != nil {
-			return nil, err
-		}
-		if err := authorization.SaveQueuedDelegation(ctx, tx, job.ID, delegatedAlertTestInput(args), args); err != nil {
-			return nil, err
-		}
+		args := base
+		args.RecipientIndex = index
+		requests = append(requests, queue.EnqueueRequest{Args: args, Queue: jobs.DelegatedAlertTestQueue})
+		payloads = append(payloads, args)
+	}
+	inserted, err := s.enqueueDelegatedAlertTestJobs(ctx, tx, requests, payloads, base)
+	if err != nil {
+		return nil, err
+	}
+	for _, job := range inserted {
 		result.EnqueuedJobs = append(result.EnqueuedJobs, AlertDestinationTestJob{Kind: job.Kind, Queue: job.Queue, State: job.State})
 	}
 	return result, nil
+}
+
+func (s *service) enqueueDelegatedAlertTestJobs(ctx context.Context, tx postgres.DBTX, requests []queue.EnqueueRequest, payloads []jobs.AlertTestArgs, base jobs.AlertTestArgs) ([]queue.QueuedJob, error) {
+	account := base.Actor.UserSlugValue()
+	input := delegatedAlertTestInput(base)
+	if batch, ok := s.alertTestQueue.(queue.BatchEnqueuer); ok {
+		inserted, err := batch.EnqueueBatchTx(ctx, tx, account, requests)
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]int64, 0, len(inserted))
+		for _, job := range inserted {
+			ids = append(ids, job.ID)
+		}
+		if err := authorization.SaveFreshQueuedDelegations(ctx, tx, ids, input, payloads); err != nil {
+			return nil, err
+		}
+		return inserted, nil
+	}
+
+	inserted := make([]queue.QueuedJob, 0, len(requests))
+	for i, request := range requests {
+		request.InitiatingAccount = account
+		job, err := s.alertTestQueue.EnqueueTx(ctx, tx, request)
+		if err != nil {
+			return nil, err
+		}
+		if err := authorization.SaveQueuedDelegation(ctx, tx, job.ID, input, payloads[i]); err != nil {
+			return nil, err
+		}
+		inserted = append(inserted, job)
+	}
+	return inserted, nil
 }
 
 type pinnedConnectionProvider interface {

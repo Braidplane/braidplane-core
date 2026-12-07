@@ -306,7 +306,9 @@ WHERE credential_hash = ANY($1)`, []string{
 		}
 		notificationEvents = append(notificationEvents, lifecycleEvent{actor, record.Action})
 	})
-	notificationService := newNotificationCatalog(txm, enqueuer, slackTest.adapter, notificationAudit)
+	notificationBatchQueue, ok := enqueuer.(queue.BatchEnqueuer)
+	require.True(t, ok)
+	notificationService := newNotificationCatalog(txm, reversedNotificationQueue{notificationBatchQueue}, slackTest.adapter, notificationAudit)
 	eventsService := eventssvc.New(txm, events.New(), nil)
 	gitJobs, err := workerproducer.NewPipelineGitProducer(enqueuer)
 	require.NoError(t, err)
@@ -2268,7 +2270,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		checkIsolatedPipelineSinks(t, db, pipelineService, sourceStack, dataSources, providerFixtures, request, issueUserToken, &queuedConnectorExecutor, &executePipelineQuery)
 	})
 	t.Run("queued alert destination tests", func(t *testing.T) {
-		checkQueuedAlertTests(t, db, notificationService, slackTest, request, issueUserToken, machineToken)
+		checkQueuedAlertTests(t, db, notificationService, slackTest, request, issueUserToken, machineToken, server, tokens)
 	})
 	t.Run("invitations and remote cleanup require native authority", func(t *testing.T) {
 		token := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
