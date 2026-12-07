@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -397,7 +398,36 @@ VALUES (10,19,941,'resource','projects',11);
 			t.Helper()
 			token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 			body := `{"metadata":{"slug":"` + name + `","name":"Synthetic proposal"},"steps":[{"kind":"query","slug":"read","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
-			require.Contains(t, request(t, http.MethodPost, creationPath, token, body, http.StatusOK), "publish_queued")
+			switch name {
+			case "creation-allowed", "creation-denied":
+				version := "2026-07-28"
+				if name == "creation-denied" {
+					version = "2025-11-25"
+				}
+				call := newMCPFixtureCallForVersion(t, server, tokens, version)
+				args := `{"path":{"project_slug":"visible"},"body":` + body + `}`
+				const tool = "create_pipeline_proposal"
+				reader := issueToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+				require.Contains(t, call(reader, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+				require.Contains(t, call(machineToken, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+				result := mcpStructuredResult(t, call(token, tool, args, http.StatusOK))
+				var receipt struct {
+					Creation string `json:"creation_slug"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(result), &receipt))
+				require.NotEmpty(t, receipt.Creation)
+				require.JSONEq(t, fmt.Sprintf(`{"creation_slug":%q,"project_slug":"visible","pipeline_slug":%q,"status":"publish_queued"}`, receipt.Creation, name), result)
+				getArgs := fmt.Sprintf(`{"path":{"project_slug":"visible","creation_slug":%q}}`, receipt.Creation)
+				require.Contains(t, call(token, "get_pipeline_creation_proposal", getArgs, http.StatusOK), "AUTH_FORBIDDEN")
+				exec(t, `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+SELECT 10,19,941,'resource','pipeline_creations',authorization_id
+FROM pipeline_creation_proposals WHERE organization_id=10 AND project_id=11 AND slug=$1`, receipt.Creation)
+				found := mcpStructuredResult(t, call(token, "get_pipeline_creation_proposal", getArgs, http.StatusOK))
+				require.Contains(t, found, "publish_queued")
+			default:
+				require.Contains(t, request(t, http.MethodPost, creationPath, token, body, http.StatusOK), "publish_queued")
+			}
 			job := &river.Job[jobs.PipelineGitPublishProposalArgs]{JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 3}}
 			require.NoError(t, db.QueryRow(t.Context(), `SELECT j.id,j.args,j.queue FROM river_job j
 				JOIN pipeline_creation_proposals p ON j.args->>'publish_attempt_id'=p.publish_attempt_id

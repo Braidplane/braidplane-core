@@ -132,6 +132,15 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 		contract.Description += " The MCP tool returns the pipeline slug and draft hash. Use `get_pipeline_draft` to read the draft, or the authorized REST draft endpoint if the draft exceeds the MCP result limit. On `PIPELINE_DRAFT_CONFLICT`, read the current pipeline version, reapply your edits to its spec, and retry with that version's hash."
 		return contract, err
 	}
+	if tool.Operation == "createPipelineProposal" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineCreationMCPReceipt")
+		contract.Description += " With pipeline read permission, use get_pipeline_creation_proposal and the returned creation_slug to follow the saved proposal. Use the authorized REST detail endpoint if the full definition exceeds the MCP result limit."
+		return contract, err
+	}
 	if tool.Operation == "replayPipelineWebhookDelivery" {
 		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
 		if err != nil {
@@ -197,6 +206,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		"get_project_repository_setup_attempt", "getProjectRepositorySetupAttempt", "200", "reads one retained repository setup attempt", "exact setup scope and redacted provider URLs",
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
 	},
+	{"create_pipeline_proposal", "createPipelineProposal", "200", "queues or resumes a proposal to create a Git-authored pipeline", "exact project scope, initiating user consent, original provider authority and bounded status receipt", nil},
 	{
 		"abandon_project_repository_setup", "abandonProjectRepositorySetup", "200", "archives an exact incomplete setup attempt and keeps existing repository resources", "organization, project and attempt update authority, preservation consent and redacted provider URLs",
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
@@ -341,6 +351,10 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	queryWritesAvailable := func() bool { return queriesAvailable() && s.admissionService != nil }
 	repositorySetupAvailable := func() bool { return s.repositorySetupService != nil }
 	pipelineCreationsAvailable := func() bool { return s.pipelineCreationsService != nil }
+	pipelineCreationQueueAvailable := func() bool {
+		_, available := s.pipelineCreationsService.(mcpPipelineCreationQueue)
+		return available && s.admissionService != nil
+	}
 	triggersAvailable := func() bool { return s.pipelineTriggersService != nil }
 	webhooksAvailable := func() bool { return s.pipelineWebhookService != nil }
 	pipelinesAvailable := func() bool { return s.pipelinesService != nil }
@@ -421,6 +435,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listPipelineValidationResults":      {s.prepareMCPListPipelineValidationResults, pipelinesAvailable},
 		"getPipelineValidationResult":        {s.prepareMCPGetPipelineValidationResult, pipelinesAvailable},
 		"listPipelineCreationProposals":      {s.prepareMCPListPipelineCreationProposals, pipelineCreationsAvailable},
+		"createPipelineProposal":             {s.prepareMCPCreatePipelineProposal, pipelineCreationQueueAvailable},
 		"getPipelineCreationProposal":        {s.prepareMCPGetPipelineCreationProposal, pipelineCreationsAvailable},
 		"listPipelines":                      {s.prepareMCPListPipelines, pipelinesAvailable},
 		"getProjectReadiness":                {s.prepareMCPReadiness, func() bool { return readinessAvailable() && s.projectsService != nil }},

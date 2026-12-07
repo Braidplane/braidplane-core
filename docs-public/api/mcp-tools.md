@@ -631,6 +631,21 @@ REST responses
 - `200` Safe attempt details scoped to this project
 - `404` Attempt not found in this project
 
+## `create_pipeline_proposal`
+
+Queues a creation proposal without creating a canonical pipeline or version. Requires pipelines:create on the selected project. REST accepts a session or PAT. A delegated user needs change consent and the corresponding operation scope. Queued work rechecks that grant and its original access credential before execution and result publication. Repeating the same definition by its initiating user resumes the saved proposal. Review and merge through the provider, then reconcile Git before deploying. Refuses an existing pipeline or target file. With pipeline read permission, use get_pipeline_creation_proposal and the returned creation_slug to follow the saved proposal. Use the authorized REST detail endpoint if the full definition exceeds the MCP result limit.
+
+OpenAPI operation `createPipelineProposal` uses `POST /organizations/{slug}/projects/{project_slug}/pipeline-creations`.
+
+REST responses
+
+- `200` Saved creation proposal; not yet a canonical pipeline
+- `400` Invalid definition or missing repository prerequisites
+- `401` A valid authenticated principal is required
+- `403` Permission or user principal required
+- `409` Existing pipeline or conflicting creation proposal
+- `429` Pipeline Git operation rate limit exceeded
+
 ## `abandon_project_repository_setup`
 
 Archives the exact incomplete attempt without deleting its repository or connection.

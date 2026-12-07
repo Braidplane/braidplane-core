@@ -109,6 +109,28 @@ func NewCreationService(txm postgres.TransactionManager, repo creationRepository
 }
 
 func (s *CreationService) Create(ctx context.Context, org, project, member slug.Slug, actor model.EventActor, spec *pipelinespec.Pipeline) (*CreationProposal, error) {
+	saved, err := s.create(ctx, org, project, member, actor, spec)
+	if err != nil {
+		return nil, err
+	}
+	return creationDetail(project, saved)
+}
+
+type CreationReceipt struct {
+	Slug, Project, Pipeline slug.Slug
+	Status                  string
+}
+
+// QueueCreation returns the saved identity and state without loading the full definition again.
+func (s *CreationService) QueueCreation(ctx context.Context, org, project, member slug.Slug, actor model.EventActor, spec *pipelinespec.Pipeline) (CreationReceipt, error) {
+	saved, err := s.create(ctx, org, project, member, actor, spec)
+	if err != nil {
+		return CreationReceipt{}, err
+	}
+	return CreationReceipt{Slug: saved.Slug, Project: project, Pipeline: saved.PipelineSlug, Status: saved.Status}, nil
+}
+
+func (s *CreationService) create(ctx context.Context, org, project, member slug.Slug, actor model.EventActor, spec *pipelinespec.Pipeline) (*pipelinecreations.Row, error) {
 	if err := authorizeProposalMember(member, actor); err != nil {
 		return nil, err
 	}
@@ -218,10 +240,7 @@ func (s *CreationService) Create(ctx context.Context, org, project, member slug.
 		_, err = s.events.EnqueueRequired(ctx, tx, org, actor, pipelineEvent{securityAudit: true, projectSlug: project, pipelineSlug: spec.Metadata.Slug, action: model.EventActionUpdate, metadata: map[string]any{"mutation": "pipeline_creation_proposed", "creation_slug": saved.Slug.String(), "source_path": previous.Path}})
 		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	return creationDetail(project, saved)
+	return saved, err
 }
 
 func (s *CreationService) Get(ctx context.Context, org, project, owner, creation slug.Slug) (*CreationProposal, error) {
