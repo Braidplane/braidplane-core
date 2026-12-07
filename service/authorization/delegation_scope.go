@@ -17,8 +17,11 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 				continue
 			}
 			if source == SourceDelegatedAccount {
-				if op.class != "self" || !strings.HasPrefix(op.route, "GET ") || len(op.selectors) != 1 ||
-					!slices.Equal(op.selectors["profile:read"], []string{"none"}) {
+				profileRead := op.class == "self" && strings.HasPrefix(op.route, "GET ") &&
+					slices.Equal(op.selectors["profile:read"], []string{"none"})
+				organizationList := id == "listOrganizations" && op.class == "pre-tenant" &&
+					op.route == "GET /organizations" && slices.Equal(op.selectors["organizations:read"], []string{"none"})
+				if len(op.selectors) != 1 || (!profileRead && !organizationList) {
 					continue
 				}
 			} else if !op.hasDelegatedTarget() {
@@ -138,6 +141,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View your profile, including your email address"
 		case "listMyMemberInvitations":
 			operation = "List pending invitations addressed to your verified email"
+		case "listOrganizations":
+			operation = "List the organizations you belong to"
 		case "getOrganization":
 			operation = "View the organization"
 		case "updateOrganization":

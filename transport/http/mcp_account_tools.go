@@ -55,3 +55,27 @@ func (s *server) prepareMCPListMyMemberInvitations(raw json.RawMessage) (MCPInvo
 		},
 	}, nil
 }
+
+func (s *server) prepareMCPListMyOrganizations(raw json.RawMessage) (MCPInvocation, error) {
+	var args struct {
+		Query struct {
+			api.ListOrganizationsParams
+			Limit *mcpPageLimit `json:"limit"`
+		} `json:"query"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	params := args.Query.ListOrganizationsParams
+	params.Limit = (*api.LimitParam)(args.Query.Limit)
+	return MCPInvocation{
+		Action: model.Read, Resource: model.ResourceOrganizations,
+		Execute: func(ctx context.Context, _ slug.Slug) (any, error) {
+			user, err := mcpAccountOwner(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return s.listOrganizations(ctx, user, params)
+		},
+	}, nil
+}

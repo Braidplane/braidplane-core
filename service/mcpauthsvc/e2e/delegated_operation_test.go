@@ -190,6 +190,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 			require.ElementsMatch(t, []string{
 				"View your profile, including your email address",
 				"List pending invitations addressed to your verified email",
+				"List the organizations you belong to",
 			}, prompt.ReadOperations)
 			require.Empty(t, prompt.ChangeOperations)
 		} else {
@@ -517,6 +518,58 @@ VALUES (6021,10,'own-pending-invitation','account-reader@example.test',13,'synth
 			call(accountToken, "get_user_profile", `{}`, http.StatusUnauthorized)
 		}
 		request(t, http.MethodGet, first+projectPath, token, "", http.StatusUnauthorized)
+	})
+	t.Run("account organization listing follows present membership and pagination", func(t *testing.T) {
+		_, err := db.Exec(t.Context(), `
+INSERT INTO users (id,slug,email,role,verified_at)
+VALUES (6151,'directory-reader','directory-reader@example.test','user',now());
+INSERT INTO organizations (id,slug,name) VALUES (6151,'unjoined-workspace','Unjoined workspace');
+INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (6151,10,6151,13),(6152,20,6151,23);
+`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM organization_members WHERE id IN (6151,6152);
+DELETE FROM users WHERE id=6151; DELETE FROM organizations WHERE id=6151;`)
+			require.NoError(t, err)
+		})
+		token := issueBrowserToken(t, "directory-reader", "", mcpauthsvc.ConsentReadOnly).AccessToken
+		old := issueBrowserToken(t, "directory-reader", "", mcpauthsvc.ConsentReadOnly).AccessToken
+		_, err = db.Exec(t.Context(), `UPDATE mcp_oauth_grants SET operation_scope_keys = array_remove(operation_scope_keys,$1)
+WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$2)`,
+			authorization.DelegationScopeKey(authorization.SourceDelegatedAccount, "listOrganizations"), oauthflow.HashState(old))
+		require.NoError(t, err)
+		const tool = "list_my_organizations"
+		list := func(call mcpFixtureCall, args string) api.OrganizationListResponse {
+			t.Helper()
+			var result api.OrganizationListResponse
+			raw := mcpStructuredResult(t, call(token, tool, args, http.StatusOK))
+			require.NoError(t, json.Unmarshal([]byte(raw), &result))
+			return result
+		}
+		calls := []mcpFixtureCall{newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")}
+		for _, call := range calls {
+			const firstArgs = `{"query":{"limit":1,"sort_by":"organization_name","order":"asc"}}`
+			page := list(call, firstArgs)
+			require.Len(t, page.Organizations, 1)
+			require.Equal(t, "first", page.Organizations[0].Slug)
+			require.True(t, page.HasMore)
+			require.NotNil(t, page.NextCursor)
+			next := list(call, fmt.Sprintf(`{"query":{"limit":1,"sort_by":"organization_name","order":"asc","cursor":%q}}`, *page.NextCursor))
+			require.Len(t, next.Organizations, 1)
+			require.Equal(t, "second", next.Organizations[0].Slug)
+			require.False(t, next.HasMore)
+			requireMCPErrorCode(t, call(old, tool, `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+			requireMCPErrorCode(t, call(userToken, tool, `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+			requireMCPErrorCode(t, call(machineToken, tool, `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+			requireMCPErrorCode(t, call(token, tool, `{"user_slug":"member"}`, http.StatusOK), "VALIDATION_FAILED")
+		}
+		_, err = db.Exec(t.Context(), `DELETE FROM organization_members WHERE id=6152`)
+		require.NoError(t, err)
+		for _, call := range calls {
+			result := list(call, `{}`)
+			require.Len(t, result.Organizations, 1)
+			require.Equal(t, "first", result.Organizations[0].Slug)
+		}
 	})
 	t.Run("MCP environment catalog and project runtime selection", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken

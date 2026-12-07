@@ -30728,7 +30728,7 @@ type ClientInterface interface {
 
 	// ListOrganizations List user's organizations
 	//
-	// Lists all organizations the authenticated user is a member of.
+	// Lists the authenticated user's current organization memberships. An account-only MCP grant can list the consenting user's memberships.
 	//
 	// Corresponds with GET /organizations (the `ListOrganizations` operationId).
 	ListOrganizations(ctx context.Context, params *ListOrganizationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33840,7 +33840,7 @@ func (c *Client) DeclineMyMemberInvitation(ctx context.Context, slug SlugParam, 
 
 // ListOrganizations List user's organizations
 //
-// Lists all organizations the authenticated user is a member of.
+// Lists the authenticated user's current organization memberships. An account-only MCP grant can list the consenting user's memberships.
 //
 // Corresponds with GET /organizations (the `ListOrganizations` operationId).
 func (c *Client) ListOrganizations(ctx context.Context, params *ListOrganizationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -56392,7 +56392,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListOrganizationsWithResponse List user's organizations
 	//
-	// Lists all organizations the authenticated user is a member of.
+	// Lists the authenticated user's current organization memberships. An account-only MCP grant can list the consenting user's memberships.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -75861,7 +75861,7 @@ func (c *ClientWithResponses) DeclineMyMemberInvitationWithResponse(ctx context.
 
 // ListOrganizationsWithResponse List user's organizations
 //
-// Lists all organizations the authenticated user is a member of.
+// Lists the authenticated user's current organization memberships. An account-only MCP grant can list the consenting user's memberships.
 //
 // Returns a wrapper object for the known response body format(s).
 //

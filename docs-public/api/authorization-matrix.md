@@ -29,10 +29,11 @@ Listing a project's drift and impact reports without a pipeline filter requires 
 ## Account-only MCP access
 
 Choose **Use account-only access** during browser consent to let the client
-read your profile and list pending invitations sent to your verified email.
-The grant only includes those two reads and carries no workspace access. To
-revoke it, open **MCP connections** under account security, choose
-**Account-only connections**, and disconnect the client.
+read your profile, list your current organization memberships and see pending
+invitations sent to your verified email. Accessing resources inside a workspace
+requires a separate workspace grant. Open **MCP connections** under account
+security, choose **Account-only connections**, and disconnect the client to
+revoke access.
 
 ## Delegated data source reads
 

@@ -20,12 +20,18 @@ func (s *server) ListOrganizations(c fiber.Ctx, params api.ListOrganizationsPara
 		return err
 	}
 
-	listReq := toOrganizationListRequest(params)
-
 	userSlug := reqctx.GetUserSlug(c, s.sessionStore)
-	orgs, err := s.orgService.ListOrganizations(c.Context(), userSlug, listReq)
+	response, err := s.listOrganizations(c.Context(), userSlug, params)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	return c.JSON(response)
+}
+
+func (s *server) listOrganizations(ctx context.Context, user slug.Slug, params api.ListOrganizationsParams) (api.OrganizationListResponse, error) {
+	orgs, err := s.orgService.ListOrganizations(ctx, user, toOrganizationListRequest(params))
+	if err != nil {
+		return api.OrganizationListResponse{}, err
 	}
 
 	apiOrgs := make([]api.OrganizationWithRole, 0, len(orgs.Items))
@@ -33,12 +39,12 @@ func (s *server) ListOrganizations(c fiber.Ctx, params api.ListOrganizationsPara
 		apiOrgs = append(apiOrgs, orgWithRoleToHTTP(org))
 	}
 
-	return c.JSON(api.OrganizationListResponse{
+	return api.OrganizationListResponse{
 		Organizations: apiOrgs,
 		HasMore:       orgs.HasMore,
 		NextCursor:    orgs.NextCursor,
 		PrevCursor:    orgs.PrevCursor,
-	})
+	}, nil
 }
 
 func (s *server) DeleteOrganization(c fiber.Ctx, slugParam api.SlugParam) error {

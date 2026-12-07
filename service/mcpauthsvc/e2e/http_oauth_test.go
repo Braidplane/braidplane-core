@@ -246,6 +246,7 @@ VALUES (15,10,'worker','Worker','synthetic-machine','synthetic',13);
 		require.Equal(t, authorization.SourceDelegatedAccount, principal.Source())
 		require.True(t, authorization.DelegatedOperationInScope(ctx, "getUsersProfile"))
 		require.True(t, authorization.DelegatedOperationInScope(ctx, "listMyMemberInvitations"))
+		require.True(t, authorization.DelegatedOperationInScope(ctx, "listOrganizations"))
 		require.False(t, authorization.DelegatedOperationInScope(ctx, "getProject"))
 
 		grants := browser(t, http.MethodGet, "/oauth/grants?account_only=1", cookie, nil, http.StatusOK)

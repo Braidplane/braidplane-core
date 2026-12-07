@@ -258,7 +258,8 @@ func classify(policy map[string]binding, rows [][]string, tools []corehttp.MCPPu
 			return nil, xerror.Unexpected().Detailf("unknown MCP coverage status %q for %s", status, id)
 		}
 		account := slices.Contains(mapping.Principals, "delegated account")
-		if account && (delegated || mapping.Scope != "self" || authorization.DelegationScopeKey(authorization.SourceDelegatedAccount, id) == "") {
+		accountScope := mapping.Scope == "self" || (id == "listOrganizations" && mapping.Scope == "pre-tenant")
+		if account && (delegated || !accountScope || authorization.DelegationScopeKey(authorization.SourceDelegatedAccount, id) == "") {
 			return nil, xerror.Unexpected().Detailf("invalid delegated account policy for %s", id)
 		}
 		if status == "credential_boundary" && (delegated || account) {

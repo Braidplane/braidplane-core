@@ -933,7 +933,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     get:
       summary: List user's organizations
-      description: Lists all organizations the authenticated user is a member of.
+      description: Lists the authenticated user's current organization memberships. An account-only MCP grant can list the consenting user's memberships.
       tags:
         - organizations
       operationId: listOrganizations
