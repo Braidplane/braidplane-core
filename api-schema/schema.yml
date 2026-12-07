@@ -7386,7 +7386,7 @@ paths:
 
     put:
       summary: Save pipeline draft
-      description: Saves the authenticated member's proposal working state for an existing Git-authored pipeline. The canonical version stays unchanged. REST accepts a session or PAT. A trusted adapter can pass a scoped delegated user with change consent. Organization API keys receive AUTH_USER_PRINCIPAL_REQUIRED.
+      description: Saves the authenticated member's draft for the selected Git-authored pipeline. Incomplete draft definitions are preserved for later validation. REST accepts a session or PAT. A delegated user needs change consent and permission to update that pipeline. Supply the canonical version hash the edit was based on to check that version before saving.
       tags:
         - pipelines
       operationId: savePipelineDraft
@@ -7409,6 +7409,12 @@ paths:
                 $ref: '#/components/schemas/PipelineDraftResponse'
         '400':
           description: Invalid input (validation error, malformed JSON)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or delegated credential outside its organization
           content:
             application/json:
               schema:
@@ -18464,6 +18470,19 @@ components:
           example: 6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8
       required:
         - spec
+
+    PipelineDraftSaveReceipt:
+      type: object
+      description: Identifies the member draft returned by a successful MCP save.
+      additionalProperties: false
+      required: [pipeline_slug, draft_spec_hash]
+      properties:
+        pipeline_slug:
+          $ref: '#/components/schemas/Slug'
+        draft_spec_hash:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Hash of the saved draft specification.
 
     PublishPipelineDraftRequest:
       type: object

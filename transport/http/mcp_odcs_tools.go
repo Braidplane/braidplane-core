@@ -31,8 +31,10 @@ type mcpODCSArgs[Query any] struct {
 	Query Query           `json:"query"`
 }
 
-func validateRawMCPODCSBody(operation string, raw json.RawMessage) error {
+func validateRawMCPArguments(operation string, raw json.RawMessage) error {
 	switch operation {
+	case "savePipelineDraft":
+		return odcs.CheckRequestJSON(raw)
 	case "createODCSContract", "updateODCSContract", "createODCSRevision", "previewODCSRevisionImpact", "compilePipelineVersion":
 		var args struct {
 			Body json.RawMessage `json:"body"`

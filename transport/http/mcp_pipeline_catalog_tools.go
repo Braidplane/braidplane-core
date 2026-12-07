@@ -295,3 +295,35 @@ func (s *server) prepareMCPFormatPipelineSpec(raw json.RawMessage) (MCPInvocatio
 	invocation.CheckWriteAdmission = true
 	return invocation, nil
 }
+
+type mcpPipelineDraftSaveReceipt struct {
+	PipelineSlug  string `json:"pipeline_slug"`
+	DraftSpecHash string `json:"draft_spec_hash"`
+}
+
+func (s *server) prepareMCPSavePipelineDraft(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[json.RawMessage, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	var body struct {
+		ExpectedSpecHash *string `json:"expected_spec_hash"`
+	}
+	if err := json.Unmarshal(args.Body, &body); err != nil {
+		return MCPInvocation{}, err
+	}
+	path := args.Path
+	invocation := path.read("pipelines", path.Pipeline, func(ctx context.Context, org slug.Slug) (any, error) {
+		owner := executiondelivery.InitiatingUser(ctx)
+		if owner == "" {
+			return nil, apierror.UserPrincipalRequired()
+		}
+		draft, err := s.savePipelineDraft(ctx, org, path.Project, path.Pipeline, owner, reqctx.AuditActor(ctx), args.Body, body.ExpectedSpecHash)
+		if err != nil {
+			return nil, err
+		}
+		return mcpPipelineDraftSaveReceipt{PipelineSlug: draft.PipelineSlug.String(), DraftSpecHash: draft.DraftSpecHash}, nil
+	})
+	invocation.Action = model.Update
+	return invocation, nil
+}

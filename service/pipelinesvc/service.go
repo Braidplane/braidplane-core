@@ -1801,7 +1801,7 @@ func (s *service) SaveDraft(
 		)
 	}
 
-	if err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*PipelineDraftDetail, error) {
 		if err := s.pipelineStore.SaveDraft(
 			ctx,
 			orgSlug,
@@ -1810,9 +1810,9 @@ func (s *service) SaveDraft(
 			pipeline,
 			expectedSpecHash,
 		); err != nil {
-			return err
+			return nil, err
 		}
-		return s.recordPipelineEventWithMetadata(
+		if err := s.recordPipelineEventWithMetadata(
 			ctx,
 			tx,
 			orgSlug,
@@ -1821,12 +1821,12 @@ func (s *service) SaveDraft(
 			pipelineSlug,
 			model.EventActionUpdate,
 			map[string]any{"mutation": "draft_saved"},
-		)
-	}); err != nil {
-		return nil, err
-	}
-
-	return s.GetDraft(ctx, orgSlug, projectSlug, pipelineSlug, memberSlug)
+		); err != nil {
+			return nil, err
+		}
+		// Read the saved draft while the upsert still holds its row lock.
+		return s.GetDraft(ctx, orgSlug, projectSlug, pipelineSlug, memberSlug)
+	})
 }
 
 func (s *service) PublishDraft(
