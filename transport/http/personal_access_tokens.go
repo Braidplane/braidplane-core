@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -22,13 +23,17 @@ func (s *server) ListPersonalAccessTokens(
 		return err
 	}
 
-	response, err := s.patsService.ListPersonalAccessTokens(
-		c.Context(),
-		principal.Slug,
-		toPersonalAccessTokensListRequest(params),
-	)
+	response, err := s.listPersonalAccessTokens(c.Context(), principal.Slug, params)
 	if err != nil {
 		return mapServiceError(err)
+	}
+	return c.JSON(response)
+}
+
+func (s *server) listPersonalAccessTokens(ctx context.Context, user slug.Slug, params api.ListPersonalAccessTokensParams) (api.PersonalAccessTokenListResponse, error) {
+	response, err := s.patsService.ListPersonalAccessTokens(ctx, user, toPersonalAccessTokensListRequest(params))
+	if err != nil {
+		return api.PersonalAccessTokenListResponse{}, err
 	}
 
 	tokens := make([]api.PersonalAccessToken, 0, len(response.Items))
@@ -36,12 +41,12 @@ func (s *server) ListPersonalAccessTokens(
 		tokens = append(tokens, personalAccessTokenToHTTP(token))
 	}
 
-	return c.JSON(api.PersonalAccessTokenListResponse{
+	return api.PersonalAccessTokenListResponse{
 		PersonalAccessTokens: tokens,
 		HasMore:              response.HasMore,
 		NextCursor:           response.NextCursor,
 		PrevCursor:           response.PrevCursor,
-	})
+	}, nil
 }
 
 func (s *server) CreatePersonalAccessToken(c fiber.Ctx) error {
@@ -84,12 +89,19 @@ func (s *server) GetPersonalAccessToken(
 		return err
 	}
 
-	token, err := s.patsService.GetPersonalAccessToken(c.Context(), userSlug, patSlug)
+	token, err := s.getPersonalAccessToken(c.Context(), userSlug, patSlug)
 	if err != nil {
 		return mapServiceError(err)
 	}
+	return c.JSON(token)
+}
 
-	return c.JSON(personalAccessTokenToHTTP(*token))
+func (s *server) getPersonalAccessToken(ctx context.Context, user, tokenSlug slug.Slug) (api.PersonalAccessToken, error) {
+	token, err := s.patsService.GetPersonalAccessToken(ctx, user, tokenSlug)
+	if err != nil {
+		return api.PersonalAccessToken{}, err
+	}
+	return personalAccessTokenToHTTP(*token), nil
 }
 
 // UpdatePersonalAccessToken updates safe PAT metadata for the authenticated session user.

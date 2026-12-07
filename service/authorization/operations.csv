@@ -255,10 +255,10 @@ getUsersProfile,GET,/users/profile,self,"session, PAT, delegated account",profil
 patchUsersProfile,PATCH,/users/profile,self,"session, PAT, delegated account",profile:update,Delegated changes require account change consent; MFA changes still require a session authenticated in the past five minutes,profile:update=none profile:update@mfa=none
 requestAccountDeletion,POST,/users/profile/deletion,self,session,profile:delete,,profile:delete=none
 updateUserPassword,PUT,/users/profile/password,self,session,profile:update,,profile:update=none
-listPersonalAccessTokens,GET,/users/profile/personal-access-tokens,self,"session, management-enabled PAT",profile:read,,profile:read=none
+listPersonalAccessTokens,GET,/users/profile/personal-access-tokens,self,"session, management-enabled PAT, delegated account",profile:read,Account consent for own token metadata,profile:read=none
 createPersonalAccessToken,POST,/users/profile/personal-access-tokens,self,"session, management-enabled PAT",profile:update,PAT callers cannot set the new token management flag,profile:update=none
-deletePersonalAccessToken,DELETE,/users/profile/personal-access-tokens/:pat_slug,self,"session, management-enabled PAT",profile:update,,profile:update=none
-getPersonalAccessToken,GET,/users/profile/personal-access-tokens/:pat_slug,self,"session, management-enabled PAT",profile:read,,profile:read=none
+deletePersonalAccessToken,DELETE,/users/profile/personal-access-tokens/:pat_slug,self,"session, management-enabled PAT, delegated account",profile:update,Account change consent for revocation of an owned token,profile:update=none
+getPersonalAccessToken,GET,/users/profile/personal-access-tokens/:pat_slug,self,"session, management-enabled PAT, delegated account",profile:read,Account consent for own token metadata,profile:read=none
 updatePersonalAccessToken,PUT,/users/profile/personal-access-tokens/:pat_slug,self,"session, management-enabled PAT",profile:update,PAT callers cannot change the token management flag,profile:update=none
 deleteRevokedPersonalAccessToken,POST,/users/profile/personal-access-tokens/:pat_slug/delete,self,session,profile:update,,profile:update=none
 rotatePersonalAccessToken,POST,/users/profile/personal-access-tokens/:pat_slug/rotate,self,"session, management-enabled PAT",profile:update,,profile:update=none

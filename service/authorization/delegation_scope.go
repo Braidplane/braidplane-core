@@ -28,7 +28,9 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 				profileUpdate := id == "patchUsersProfile" && op.class == "self" && op.route == "PATCH /users/profile" &&
 					len(op.selectors) == 2 && slices.Equal(op.selectors["profile:update"], []string{"none"}) &&
 					slices.Equal(op.selectors["profile:update@mfa"], []string{"none"})
-				if !profileUpdate && (len(op.selectors) != 1 || (!profileRead && !accountOrganizations && !invitationDecline)) {
+				patRevoke := id == "deletePersonalAccessToken" && op.class == "self" &&
+					op.route == "DELETE /users/profile/personal-access-tokens/:pat_slug" && slices.Equal(op.selectors["profile:update"], []string{"none"})
+				if !profileUpdate && (len(op.selectors) != 1 || (!profileRead && !accountOrganizations && !invitationDecline && !patRevoke)) {
 					continue
 				}
 			} else if !op.hasDelegatedTarget() {
@@ -156,6 +158,12 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View your profile, including your email address"
 		case "patchUsersProfile":
 			operation = "Edit your profile details"
+		case "listPersonalAccessTokens":
+			operation = "List personal access token metadata"
+		case "getPersonalAccessToken":
+			operation = "View details of one of your personal access tokens"
+		case "deletePersonalAccessToken":
+			operation = "Revoke your personal access tokens"
 		case "listMyMemberInvitations":
 			operation = "List pending invitations addressed to your verified email"
 		case "declineMyMemberInvitation":

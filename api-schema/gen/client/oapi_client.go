@@ -33273,7 +33273,7 @@ type ClientInterface interface {
 
 	// ListPersonalAccessTokens List personal access tokens
 	//
-	// Lists safe personal access token metadata for the authenticated user. A PAT must have personal access token management enabled. Raw tokens and token hashes are never returned.
+	// Lists safe personal access token metadata for the authenticated user. REST requests using a PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent to view personal access token metadata. Raw tokens and token hashes are never returned.
 	//
 	// Corresponds with GET /users/profile/personal-access-tokens (the `ListPersonalAccessTokens` operationId).
 	ListPersonalAccessTokens(ctx context.Context, params *ListPersonalAccessTokensParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33298,14 +33298,14 @@ type ClientInterface interface {
 
 	// DeletePersonalAccessToken Revoke a personal access token
 	//
-	// Revokes a personal access token owned by the authenticated user. A PAT must have personal access token management enabled.
+	// Revokes one personal access token owned by the authenticated user. The revoked token can no longer authenticate, and its metadata remains available. REST requests using a PAT require personal access token management to be enabled on that PAT. For MCP, choose Read and make changes when authorizing account-only access.
 	//
 	// Corresponds with DELETE /users/profile/personal-access-tokens/{pat_slug} (the `DeletePersonalAccessToken` operationId).
 	DeletePersonalAccessToken(ctx context.Context, patSlug PATSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPersonalAccessToken Get a personal access token
 	//
-	// Returns safe personal access token metadata for the authenticated user. A PAT must have personal access token management enabled. Raw tokens and token hashes are never returned.
+	// Returns safe metadata for one personal access token owned by the authenticated user. REST requests using a PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent to view personal access token metadata. Raw tokens and token hashes are never returned.
 	//
 	// Corresponds with GET /users/profile/personal-access-tokens/{pat_slug} (the `GetPersonalAccessToken` operationId).
 	GetPersonalAccessToken(ctx context.Context, patSlug PATSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -39553,7 +39553,7 @@ func (c *Client) UpdateUserPassword(ctx context.Context, body UpdateUserPassword
 
 // ListPersonalAccessTokens List personal access tokens
 //
-// Lists safe personal access token metadata for the authenticated user. A PAT must have personal access token management enabled. Raw tokens and token hashes are never returned.
+// Lists safe personal access token metadata for the authenticated user. REST requests using a PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent to view personal access token metadata. Raw tokens and token hashes are never returned.
 //
 // Corresponds with GET /users/profile/personal-access-tokens (the `ListPersonalAccessTokens` operationId).
 func (c *Client) ListPersonalAccessTokens(ctx context.Context, params *ListPersonalAccessTokensParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -39608,7 +39608,7 @@ func (c *Client) CreatePersonalAccessToken(ctx context.Context, body CreatePerso
 
 // DeletePersonalAccessToken Revoke a personal access token
 //
-// Revokes a personal access token owned by the authenticated user. A PAT must have personal access token management enabled.
+// Revokes one personal access token owned by the authenticated user. The revoked token can no longer authenticate, and its metadata remains available. REST requests using a PAT require personal access token management to be enabled on that PAT. For MCP, choose Read and make changes when authorizing account-only access.
 //
 // Corresponds with DELETE /users/profile/personal-access-tokens/{pat_slug} (the `DeletePersonalAccessToken` operationId).
 func (c *Client) DeletePersonalAccessToken(ctx context.Context, patSlug PATSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -39625,7 +39625,7 @@ func (c *Client) DeletePersonalAccessToken(ctx context.Context, patSlug PATSlugP
 
 // GetPersonalAccessToken Get a personal access token
 //
-// Returns safe personal access token metadata for the authenticated user. A PAT must have personal access token management enabled. Raw tokens and token hashes are never returned.
+// Returns safe metadata for one personal access token owned by the authenticated user. REST requests using a PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent to view personal access token metadata. Raw tokens and token hashes are never returned.
 //
 // Corresponds with GET /users/profile/personal-access-tokens/{pat_slug} (the `GetPersonalAccessToken` operationId).
 func (c *Client) GetPersonalAccessToken(ctx context.Context, patSlug PATSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -59265,7 +59265,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListPersonalAccessTokensWithResponse List personal access tokens
 	//
-	// Lists safe personal access token metadata for the authenticated user. A PAT must have personal access token management enabled. Raw tokens and token hashes are never returned.
+	// Lists safe personal access token metadata for the authenticated user. REST requests using a PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent to view personal access token metadata. Raw tokens and token hashes are never returned.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -59292,7 +59292,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeletePersonalAccessTokenWithResponse Revoke a personal access token
 	//
-	// Revokes a personal access token owned by the authenticated user. A PAT must have personal access token management enabled.
+	// Revokes one personal access token owned by the authenticated user. The revoked token can no longer authenticate, and its metadata remains available. REST requests using a PAT require personal access token management to be enabled on that PAT. For MCP, choose Read and make changes when authorizing account-only access.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -59301,7 +59301,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetPersonalAccessTokenWithResponse Get a personal access token
 	//
-	// Returns safe personal access token metadata for the authenticated user. A PAT must have personal access token management enabled. Raw tokens and token hashes are never returned.
+	// Returns safe metadata for one personal access token owned by the authenticated user. REST requests using a PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent to view personal access token metadata. Raw tokens and token hashes are never returned.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -80736,7 +80736,7 @@ func (c *ClientWithResponses) UpdateUserPasswordWithResponse(ctx context.Context
 
 // ListPersonalAccessTokensWithResponse List personal access tokens
 //
-// Lists safe personal access token metadata for the authenticated user. A PAT must have personal access token management enabled. Raw tokens and token hashes are never returned.
+// Lists safe personal access token metadata for the authenticated user. REST requests using a PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent to view personal access token metadata. Raw tokens and token hashes are never returned.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -80781,7 +80781,7 @@ func (c *ClientWithResponses) CreatePersonalAccessTokenWithResponse(ctx context.
 
 // DeletePersonalAccessTokenWithResponse Revoke a personal access token
 //
-// Revokes a personal access token owned by the authenticated user. A PAT must have personal access token management enabled.
+// Revokes one personal access token owned by the authenticated user. The revoked token can no longer authenticate, and its metadata remains available. REST requests using a PAT require personal access token management to be enabled on that PAT. For MCP, choose Read and make changes when authorizing account-only access.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -80796,7 +80796,7 @@ func (c *ClientWithResponses) DeletePersonalAccessTokenWithResponse(ctx context.
 
 // GetPersonalAccessTokenWithResponse Get a personal access token
 //
-// Returns safe personal access token metadata for the authenticated user. A PAT must have personal access token management enabled. Raw tokens and token hashes are never returned.
+// Returns safe metadata for one personal access token owned by the authenticated user. REST requests using a PAT require personal access token management to be enabled on that PAT. MCP requires account-only consent to view personal access token metadata. Raw tokens and token hashes are never returned.
 //
 // Returns a wrapper object for the known response body format(s).
 //

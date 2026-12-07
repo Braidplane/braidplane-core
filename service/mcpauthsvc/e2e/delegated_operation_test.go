@@ -46,6 +46,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/members"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
+	"github.com/Braidplane/braidplane-core/postgres/pats"
 	"github.com/Braidplane/braidplane-core/postgres/permissions"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinecreations"
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
@@ -75,6 +76,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
+	"github.com/Braidplane/braidplane-core/service/patssvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/pipelineschedulesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -193,6 +195,8 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 		if org == "" {
 			require.ElementsMatch(t, []string{
 				"View your profile, including your email address",
+				"List personal access token metadata",
+				"View details of one of your personal access tokens",
 				"List pending invitations addressed to your verified email",
 				"List the organizations you belong to",
 			}, prompt.ReadOperations)
@@ -200,6 +204,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 				"Decline pending invitations addressed to your verified email",
 				"Edit your profile details",
 				"Create organizations and become their administrator",
+				"Revoke your personal access tokens",
 			}, prompt.ChangeOperations)
 		} else {
 			require.Subset(t, prompt.ReadOperations, []string{
@@ -384,8 +389,9 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	repositorySetupService, err := projectssvc.NewRepositorySetupService(txm, repositorysetups.New(), projectService, dataSources,
 		new(pipelinegit.ManagedRepositoryBootstrapper), new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
 	require.NoError(t, err)
+	personalTokens := patssvc.New(txm, pats.NewRepository())
 	server := transport.NewServer(usersService, nil, nil, nil, policy, orgService, admission, projectService,
-		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, apiKeyService, nil, sourceStack.Credentials, dataSources,
+		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, apiKeyService, personalTokens, sourceStack.Credentials, dataSources,
 		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofReceiptService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
 		"https://api.example.test", "", false, false, nil).WithSnowflakeWorkloadIdentity(true)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
@@ -403,6 +409,20 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 			}
 			if c.Get(fiber.HeaderAuthorization) == "Bearer "+nativeOrganizationToken {
 				reqctx.SetUserPrincipal(c, reqctx.UserPrincipal{Slug: organizationOwner, Source: reqctx.UserPrincipalSourcePersonalAccessToken})
+				return next(c)
+			}
+			if token, isPAT := strings.CutPrefix(c.Get(fiber.HeaderAuthorization), "Bearer "); isPAT && strings.HasPrefix(token, patssvc.TokenPrefix) {
+				principal, err := personalTokens.Authenticate(c.Context(), token)
+				if xerror.Is(err, patssvc.ErrInvalidToken) {
+					return apierror.Unauthorized()
+				}
+				if err != nil {
+					return apierror.InternalServerError()
+				}
+				reqctx.SetUserPrincipal(c, reqctx.UserPrincipal{
+					Slug: principal.UserSlug, Source: reqctx.UserPrincipalSourcePersonalAccessToken,
+					PersonalAccessTokenSlug: principal.PersonalAccessTokenSlug, CanManagePersonalAccessTokens: principal.CanManagePersonalAccessTokens,
+				})
 				return next(c)
 			}
 			return authenticate(c, next)
@@ -498,6 +518,9 @@ DELETE FROM projects WHERE id IN (6021,6022,6023); DELETE FROM roles WHERE id=60
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		checkEnvironmentSecretReview(t, db, server, tokens, writer, machineToken, readOnly, request)
+	})
+	t.Run("account personal token metadata and revocation stay bound to the owner", func(t *testing.T) {
+		checkAccountPersonalAccessTokens(t, db, server, tokens, personalTokens, issueBrowserToken, request, userToken, machineToken)
 	})
 	t.Run("account grant reads only the consenting user and pending invitations", func(t *testing.T) {
 		_, err := db.Exec(t.Context(), `
