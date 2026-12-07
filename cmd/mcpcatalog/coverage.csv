@@ -77,7 +77,7 @@ deleteDataSourceBinding,tool,,,,
 deleteDataSourceRef,tool,,,,
 deleteEnvironment,tool,,,,
 deleteEnvironmentRuntimeVariable,tool,,,,
-deleteEnvironmentSecret,tool,,,revokes the stored credential without disclosing its value,
+deleteEnvironmentSecret,tool,,,,
 deleteOrganization,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
 deletePersonalAccessToken,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 deletePipelineDraft,tool,,,,

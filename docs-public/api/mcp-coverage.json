@@ -1722,7 +1722,6 @@
       "id": "deleteEnvironmentSecret",
       "status": "tool",
       "effects": "deletes one environment secret and revokes its stored credential",
-      "sensitiveChannel": "revokes the stored credential without disclosing its value",
       "acceptance": "exact secret scope, protected confirmation and audit attribution",
       "tool": "delete_environment_secret",
       "policy": {
