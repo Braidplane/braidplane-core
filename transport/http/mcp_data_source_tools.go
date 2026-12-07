@@ -240,9 +240,13 @@ func mcpDataSourceTarget(raw json.RawMessage) (model.AuthorizationTarget, error)
 	return model.AuthorizationTarget{Kind: "datasources", Slug: source}, err
 }
 
+func (s *server) isolatedGitReadsAvailable() bool {
+	worker, ok := s.datasourcesService.(datasourcessvc.DelegatedGitBranchListing)
+	return ok && worker.SupportsDelegatedGitBranchListing() && s.connectorRegistry != nil
+}
+
 func (s *server) mcpGitBranchListingAvailable() bool {
-	listing, ok := s.datasourcesService.(datasourcessvc.DelegatedGitBranchListing)
-	if !ok || !listing.SupportsDelegatedGitBranchListing() || s.connectorRegistry == nil {
+	if !s.isolatedGitReadsAvailable() {
 		return false
 	}
 	return s.connectorRegistry.Availability(model.DataSourceTypeGit, "").Code == connector.Available ||
@@ -267,8 +271,7 @@ func (s *server) prepareMCPListDataSourceBranches(raw json.RawMessage) (MCPInvoc
 }
 
 func (s *server) mcpProviderRepositorySelectionAvailable() bool {
-	worker, ok := s.datasourcesService.(datasourcessvc.DelegatedGitBranchListing)
-	if !ok || !worker.SupportsDelegatedGitBranchListing() || s.connectorRegistry == nil || s.admissionService == nil {
+	if !s.isolatedGitReadsAvailable() || s.admissionService == nil {
 		return false
 	}
 	return (s.githubAppService != nil && s.connectorRegistry.Availability(model.DataSourceTypeGithub, "").Code == connector.Available) ||
@@ -298,6 +301,27 @@ func (s *server) prepareMCPSelectDataSourceProviderRepository(raw json.RawMessag
 				return nil, err
 			}
 			return boundedMCPDataSource(response)
+		},
+	}, nil
+}
+
+func (s *server) mcpGitLabConnectionAttachmentAvailable() bool {
+	return s.isolatedGitReadsAvailable() && s.admissionService != nil && s.mcpGitLabRepositoryDiscoveryAvailable() &&
+		s.connectorRegistry.Availability(model.DataSourceTypeGitlab, "").Code == connector.Available
+}
+
+func (s *server) prepareMCPAttachDataSourceOrganizationGitLabConnection(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "credential.mutation"); err != nil {
+				return nil, err
+			}
+			return struct{}{}, s.datasourcesService.AttachOrganizationGitLabConnection(ctx, org, target.Slug, reqctx.AuditActor(ctx))
 		},
 	}, nil
 }

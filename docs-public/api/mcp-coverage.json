@@ -688,9 +688,11 @@
     },
     {
       "id": "attachDataSourceOrganizationGitLabConnection",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "attaches the shared GitLab connection to an exact saved source",
+      "acceptance": "guarded lookup and connection test under exact datasources:update authority",
+      "pendingVariant": "Expired organization credentials need authorized Core renewal before a retry.",
+      "tool": "attach_data_source_organization_gitlab_connection",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/gitlab-connection",
@@ -698,14 +700,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:update"
         ],
         "selectors": [
           "datasources:update=datasources"
-        ]
+        ],
+        "conditions": "Exact source and saved repository with a confirmed shared GitLab grant"
       }
     },
     {
@@ -62446,6 +62451,125 @@
           {
             "status": "404",
             "description": "Organization or connection not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "default",
+            "description": "Request failed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "attach_data_source_organization_gitlab_connection",
+      "operation": "attachDataSourceOrganizationGitLabConnection",
+      "successStatus": "204",
+      "effect": "attaches the shared GitLab connection to an exact saved source",
+      "acceptance": "guarded lookup and connection test under exact datasources:update authority",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/gitlab-connection",
+        "description": "Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "204",
+            "description": "Data source attached"
+          },
+          {
+            "status": "400",
+            "description": "Invalid request, stale repository configuration, expired GitLab credential, or unavailable provider configuration",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Required organization or data-source permissions missing",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization, source, or connection not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Configuration changed concurrently; reload and retry",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "A dependency could not complete the guarded connection test",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Credential mutation limit exceeded",
             "mediaTypes": [
               "application/json"
             ]

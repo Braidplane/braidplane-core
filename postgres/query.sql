@@ -16154,7 +16154,10 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_git_branch
     AND ds.deleted_at IS NULL AND ds.type = sqlc.arg('source_type')::text
     AND ((sqlc.arg('operation')::text = 'listDataSourceBranches' AND ds.is_active)
         OR (sqlc.arg('operation')::text = 'selectDataSourceProviderRepository'
-            AND ds.type IN ('github', 'gitlab') AND COALESCE(btrim(ds.config #>> '{repository,id}'), '') <> ''))
+            AND ds.type IN ('github', 'gitlab') AND COALESCE(btrim(ds.config #>> '{repository,id}'), '') <> '')
+        OR (sqlc.arg('operation')::text = 'attachDataSourceOrganizationGitLabConnection'
+            AND ds.type = 'gitlab' AND ds.organization_gitlab_connection_id IS NOT NULL
+            AND COALESCE(btrim(ds.config #>> '{repository,id}'), '') <> ''))
     AND ds.config = sqlc.arg('config')::jsonb AND ds.connection_test_revision = sqlc.arg('connection_revision')::bigint
     AND c.slug = sqlc.arg('credential_slug')::text AND c.updated_at = sqlc.arg('credential_updated_at')::timestamptz
     AND c.status = 'active' AND c.revoked_at IS NULL;

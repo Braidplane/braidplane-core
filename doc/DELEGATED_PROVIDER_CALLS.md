@@ -81,6 +81,15 @@ selection. The synthetic GitHub and GitLab fixtures cover both MCP versions.
 The GitLab fixture also checks REST parity and denies the request if consent
 expires after provider lookup and before the Git probe.
 
+## Attaching a shared GitLab connection
+
+Attachment checks current update permission on the saved source and verifies its
+exact project through the organization's GitLab OAuth grant. Core pins the
+shared credential revision, saved project revision and GitLab instance across lookup and attachment.
+It preserves the source's project and read-only setting. The isolated executor
+tests the new binding before Core activates the source. Renew an expired shared
+credential in Core before retrying attachment.
+
 ## Stripe schema refresh
 
 The delegated worker builds Stripe's fixed catalog from the saved test or live

@@ -464,7 +464,7 @@ func (s *service) SelectProviderRepository(
 			return ErrConnectionTestConflict
 		}
 		if delegated {
-			if err := verifyRepositorySelectionBinding(ctx, tx, input, authority); err != nil {
+			if err := verifyRepositoryProbeBinding(ctx, tx, input, authority); err != nil {
 				return err
 			}
 			if !sameGitBranchSource(current, locked, version, model.GitConfigurationHash(current.Config)) {
@@ -677,7 +677,7 @@ func ExecuteGitBranchList(ctx context.Context, factory connector.NewConnectorFun
 			return nil, err
 		}
 	}
-	if request.Delegated != nil && request.Delegated.GitOperation() == SelectProviderRepositoryOperation {
+	if request.Delegated != nil && request.Delegated.IsConnectionProbe() {
 		if factory == nil {
 			return nil, connector.ErrConnectorUnavailable
 		}

@@ -23,6 +23,7 @@ import (
 const (
 	ListDataSourceBranchesOperation   = "listDataSourceBranches"
 	SelectProviderRepositoryOperation = "selectDataSourceProviderRepository"
+	AttachGitLabConnectionOperation   = "attachDataSourceOrganizationGitLabConnection"
 )
 
 type DelegatedGitBranchBinding struct {
@@ -38,6 +39,15 @@ func (b DelegatedGitBranchBinding) GitOperation() string {
 		return ListDataSourceBranchesOperation
 	}
 	return b.Operation
+}
+
+func (b DelegatedGitBranchBinding) IsConnectionProbe() bool {
+	switch b.GitOperation() {
+	case SelectProviderRepositoryOperation, AttachGitLabConnectionOperation:
+		return true
+	default:
+		return false
+	}
 }
 
 // DelegatedGitBranchListing reports whether the composition can use a guarded worker for branch reads.
@@ -69,7 +79,7 @@ func (s *service) listDelegatedGitBranches(ctx context.Context, org, source slug
 }
 
 func (s *service) runDelegatedGitRead(ctx context.Context, org slug.Slug, admitted *repods.DataSource, input authorization.Input, expectedAuthorization mcpauth.QueuedAuthorization) ([]DataSourceBranch, error) {
-	probe := input.Operation == SelectProviderRepositoryOperation
+	probe := (DelegatedGitBranchBinding{Operation: input.Operation}).IsConnectionProbe()
 	source := admitted.Slug
 	if !s.SupportsDelegatedGitBranchListing() {
 		return nil, connector.ErrConnectorUnavailable
@@ -90,7 +100,7 @@ func (s *service) runDelegatedGitRead(ctx context.Context, org slug.Slug, admitt
 	check := func(ctx context.Context, version string, acceptRenewal bool) error {
 		return s.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 			authorize := authorization.DelegatedProviderBinding
-			if probe {
+			if input.Operation == SelectProviderRepositoryOperation {
 				authorize = repositorySelectionBinding
 			}
 			currentBinding, err := authorize(ctx, tx, input)
@@ -166,7 +176,7 @@ func (s *service) runDelegatedGitRead(ctx context.Context, org slug.Slug, admitt
 		!xerror.Is(err, authorization.ErrQueuedAuthorityLost) && !xerror.Is(err, authorization.ErrQueuedDelegationDenied) &&
 		!xerror.Is(err, connector.ErrConnectorUnavailable) {
 		_, err = s.finalizeConnectionTest(ctx, org, tested, err, func(ctx context.Context, tx postgres.DBTX) error {
-			return verifyRepositorySelectionBinding(ctx, tx, input, binding.Authorization)
+			return verifyRepositoryProbeBinding(ctx, tx, input, binding.Authorization)
 		})
 	}
 	return branches, err
@@ -189,7 +199,7 @@ func (s *service) guardRepositorySource(ctx context.Context, org slug.Slug, sour
 			return err
 		}
 		return s.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-			if err := verifyRepositorySelectionBinding(ctx, tx, input, authority); err != nil {
+			if err := verifyRepositoryProbeBinding(ctx, tx, input, authority); err != nil {
 				return err
 			}
 			current, err := s.repo.FindBySlug(ctx, tx, org, source.Slug)
@@ -205,8 +215,12 @@ func (s *service) guardRepositorySource(ctx context.Context, org slug.Slug, sour
 	})
 }
 
-func verifyRepositorySelectionBinding(ctx context.Context, tx postgres.DBTX, input authorization.Input, admitted mcpauth.QueuedAuthorization) error {
-	current, err := repositorySelectionBinding(ctx, tx, input)
+func verifyRepositoryProbeBinding(ctx context.Context, tx postgres.DBTX, input authorization.Input, admitted mcpauth.QueuedAuthorization) error {
+	authorize := authorization.DelegatedProviderBinding
+	if input.Operation == SelectProviderRepositoryOperation {
+		authorize = repositorySelectionBinding
+	}
+	current, err := authorize(ctx, tx, input)
 	if err != nil {
 		return err
 	}

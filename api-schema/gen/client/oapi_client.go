@@ -31232,7 +31232,7 @@ type ClientInterface interface {
 
 	// AttachDataSourceOrganizationGitLabConnection Explicitly attach an existing GitLab source to its organization's shared connection
 	//
-	// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction.
+	// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/gitlab-connection (the `AttachDataSourceOrganizationGitLabConnection` operationId).
 	AttachDataSourceOrganizationGitLabConnection(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -34915,7 +34915,7 @@ func (c *Client) UpdateDataSourceCredentials(ctx context.Context, slug SlugParam
 
 // AttachDataSourceOrganizationGitLabConnection Explicitly attach an existing GitLab source to its organization's shared connection
 //
-// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction.
+// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
 //
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/gitlab-connection (the `AttachDataSourceOrganizationGitLabConnection` operationId).
 func (c *Client) AttachDataSourceOrganizationGitLabConnection(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57221,7 +57221,7 @@ type ClientWithResponsesInterface interface {
 
 	// AttachDataSourceOrganizationGitLabConnectionWithResponse Explicitly attach an existing GitLab source to its organization's shared connection
 	//
-	// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction.
+	// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -62856,6 +62856,10 @@ type AttachDataSourceOrganizationGitLabConnectionResponse struct {
 	JSON404 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *ErrorResponse
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *ErrorResponse
 }
@@ -62883,6 +62887,16 @@ func (r AttachDataSourceOrganizationGitLabConnectionResponse) GetJSON404() *Erro
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r AttachDataSourceOrganizationGitLabConnectionResponse) GetJSON409() *ErrorResponse {
 	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r AttachDataSourceOrganizationGitLabConnectionResponse) GetJSON422() *ErrorResponse {
+	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r AttachDataSourceOrganizationGitLabConnectionResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -77461,7 +77475,7 @@ func (c *ClientWithResponses) UpdateDataSourceCredentialsWithResponse(ctx contex
 
 // AttachDataSourceOrganizationGitLabConnectionWithResponse Explicitly attach an existing GitLab source to its organization's shared connection
 //
-// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction.
+// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -83952,6 +83966,20 @@ func ParseAttachDataSourceOrganizationGitLabConnectionResponse(rsp *http.Respons
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest ErrorResponse

@@ -250,12 +250,22 @@ func (s *service) AttachOrganizationGitLabConnection(ctx context.Context, params
 	}
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		// Serialize attachment with organization rotation before locking the source.
-		current, err := s.repo.LockOAuthGrantIntent(ctx, tx, repocredentials.ResolveRuntimeCredentialParams{OwnerKind: repocredentials.OwnerKindOrganizationGitLab, OrgSlug: params.OrganizationSlug})
+		owner := repocredentials.ResolveRuntimeCredentialParams{OwnerKind: repocredentials.OwnerKindOrganizationGitLab, OrgSlug: params.OrganizationSlug}
+		current, err := s.repo.LockOAuthGrantIntent(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
 		if current.CredentialSlug != params.ExpectedCredentialSlug || current.Status != CredentialStatusActive.String() {
 			return ErrOAuthIntentConflict
+		}
+		if params.ExpectedCredentialVersion != "" {
+			grant, err := s.repo.FindOAuthGrant(ctx, tx, owner)
+			if err != nil {
+				return err
+			}
+			if RuntimeCredentialVersion(grant.Slug, grant.UpdatedAt) != params.ExpectedCredentialVersion {
+				return ErrRuntimeCredentialChanged
+			}
 		}
 		return s.repo.AttachOrganizationGitLabConnection(ctx, tx, params.OrganizationSlug, params.DataSourceSlug, params.ExpectedCredentialSlug, params.ExpectedRepositoryID)
 	})

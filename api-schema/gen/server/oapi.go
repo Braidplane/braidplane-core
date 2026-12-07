@@ -46792,6 +46792,24 @@ func (response AttachDataSourceOrganizationGitLabConnection409JSONResponse) Visi
 	return ctx.JSON(&response)
 }
 
+type AttachDataSourceOrganizationGitLabConnection422JSONResponse ErrorResponse
+
+func (response AttachDataSourceOrganizationGitLabConnection422JSONResponse) VisitAttachDataSourceOrganizationGitLabConnectionResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
+type AttachDataSourceOrganizationGitLabConnection429JSONResponse ErrorResponse
+
+func (response AttachDataSourceOrganizationGitLabConnection429JSONResponse) VisitAttachDataSourceOrganizationGitLabConnectionResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
+
+	return ctx.JSON(&response)
+}
+
 type AttachDataSourceOrganizationGitLabConnectiondefaultJSONResponse struct {
 	Body       ErrorResponse
 	StatusCode int

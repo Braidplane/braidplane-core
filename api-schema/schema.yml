@@ -1371,7 +1371,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/gitlab-connection:
     post:
       summary: Explicitly attach an existing GitLab source to its organization's shared connection
-      description: Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction.
+      description: Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
       operationId: attachDataSourceOrganizationGitLabConnection
       tags: [data-sources]
       parameters:
@@ -1381,7 +1381,7 @@ paths:
         '204':
           description: Data source attached
         '400':
-          description: Invalid request or stale repository/target configuration
+          description: Invalid request, stale repository configuration, expired GitLab credential, or unavailable provider configuration
           content:
             application/json:
               schema:
@@ -1406,6 +1406,18 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Configuration changed concurrently; reload and retry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Credential mutation limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: A dependency could not complete the guarded connection test
           content:
             application/json:
               schema:

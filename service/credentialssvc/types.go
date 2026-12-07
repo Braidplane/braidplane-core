@@ -228,10 +228,11 @@ type (
 		Provider         string    `validate:"required"`
 	}
 	AttachOrganizationGitLabConnectionParams struct {
-		OrganizationSlug       slug.Slug `validate:"required"`
-		DataSourceSlug         slug.Slug `validate:"required"`
-		ExpectedRepositoryID   string    `validate:"required"`
-		ExpectedCredentialSlug slug.Slug `validate:"required"`
+		OrganizationSlug          slug.Slug `validate:"required"`
+		DataSourceSlug            slug.Slug `validate:"required"`
+		ExpectedRepositoryID      string    `validate:"required"`
+		ExpectedCredentialSlug    slug.Slug `validate:"required"`
+		ExpectedCredentialVersion string
 	}
 )
 
@@ -318,6 +319,7 @@ type ListProviderRepositoriesParams struct {
 }
 
 type ResolveProviderRepositoryParams struct {
+	AttachSource    slug.Slug
 	ExpectedVersion string
 	Owner           CredentialOwner `validate:"required"`
 	Provider        string          `validate:"required"`
