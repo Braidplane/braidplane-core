@@ -1876,6 +1876,21 @@ REST responses
 - `200` Runtime variable details
 - `404` Organization, environment, or runtime variable not found
 
+## `prepare_environment_secret`
+
+Returns a signed-in Core form for one environment secret key. The caller needs permission to write that key. Enter the secret value only in the Core browser form.
+
+OpenAPI operation `prepareEnvironmentSecret` uses `GET /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}/review`.
+
+REST responses
+
+- `200` First-party secret form and protected environment status
+- `400` Invalid organization, environment, or key
+- `401` Authentication required
+- `403` Write permission on the selected key is required
+- `404` The selected environment or key scope is unavailable
+- `503` The first-party secret form is unavailable on this installation
+
 ## `get_environment_secret_metadata`
 
 Returns safe metadata for one write-only environment secret. Plaintext secret values are never returned.
@@ -3007,6 +3022,44 @@ REST responses
 - `403` Forbidden
 - `404` Pipeline, version, or environment not found
 - `409` Deployment precondition failed
+
+## `bootstrap_pipeline_checkpoints`
+
+Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. MCP callers also need read access to any saved inputs resolved for the deployment. Delegated users need change consent, and registered machines need an active grant.
+
+
+OpenAPI operation `bootstrapPipelineCheckpoints` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:bootstrap-checkpoints`.
+
+REST responses
+
+- `204` Initial checkpoints committed
+- `400` Invalid source seeds or environment confirmation
+- `401` Unauthorized
+- `403` Forbidden
+- `404` Deployment or source not found
+- `409` The checkpoint is already initialized, or the deployment or its source binding changed. Check the current deployment and binding before retrying.
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "protected_environment_confirmation": "stg",
+    "request_slug": "users-initial-checkpoint",
+    "source_seeds": {
+      "fetch-users": {
+        "value": "2026-05-01T00:00:00Z"
+      }
+    }
+  }
+}
+```
+
+**MCP structured result**
+
+```json
+{}
+```
 
 ## `execute_pipeline`
 

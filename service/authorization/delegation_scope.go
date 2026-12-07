@@ -229,6 +229,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Delete non-secret runtime variable definitions"
 		case "listEnvironmentSecrets":
 			operation = "List environment secret names and descriptions"
+		case "prepareEnvironmentSecret":
+			operation = "Open a signed-in Core form for one authorized environment secret key"
 		case "getEnvironmentSecret":
 			operation = "View the name and description of an environment secret"
 		case "deleteEnvironmentSecret":
@@ -301,6 +303,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List deployments in a project environment"
 		case "getPipelineDeployment":
 			operation = "View a pipeline deployment and its active version"
+		case "bootstrapPipelineCheckpoints":
+			operation = "Initialize incremental source checkpoints for a deployed pipeline"
 		case "executePipeline":
 			operation = "Start a run or backfill of a deployed pipeline"
 		case "comparePipelineDeployment":

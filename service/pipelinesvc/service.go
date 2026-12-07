@@ -4017,7 +4017,7 @@ func (s *service) executeResolvedVersion(
 		}
 	}
 	ctx = executiondelivery.WithInitiatingUser(ctx, actor.UserSlugValue())
-	pipeline, deploymentRaw, err := s.executionPipeline(ctx, orgSlug, projectSlug, environmentSlug, version, resolutionDigest)
+	pipeline, deploymentRaw, err := s.executionPipeline(ctx, orgSlug, projectSlug, environmentSlug, version, resolutionDigest, nil)
 	if err != nil {
 		return nil, xerror.Wrapf("decode pipeline version %s: %w", version.SpecHash, err)
 	}

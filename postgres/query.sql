@@ -9339,6 +9339,23 @@ WHERE o.slug = sqlc.arg('org_slug')
     AND pe.deleted_at IS NULL
     AND pd.pipeline_slug = sqlc.arg('pipeline_slug');
 
+-- name: LockCheckpointBootstrapDeployment :one
+SELECT pd.id, pd.revision, pd.current_version_id, pd.current_resolution_digest, e.protected
+FROM pipeline_deployments pd
+JOIN project_environments pe ON pe.id = pd.project_environment_id
+JOIN projects p ON p.id = pe.project_id
+JOIN organizations o ON o.id = p.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+JOIN pipeline_specs ps ON ps.project_id = p.id AND ps.slug = pd.pipeline_slug
+WHERE o.slug = sqlc.arg('org_slug')
+    AND p.slug = sqlc.arg('project_slug')
+    AND e.slug = sqlc.arg('environment_slug')
+    AND pd.pipeline_slug = sqlc.arg('pipeline_slug')
+    AND ps.deleted_at IS NULL
+    AND e.deleted_at IS NULL
+    AND pe.deleted_at IS NULL
+FOR SHARE OF pd, pe, e, ps;
+
 -- name: ListPipelineDeployments :many
 SELECT
     pd.*,
@@ -15853,7 +15870,7 @@ WITH locked_ref AS MATERIALIZED (
         AND ps.slug = sqlc.arg('pipeline_slug') AND ref.slug = sqlc.arg('reference_slug')
     FOR NO KEY UPDATE OF ref NOWAIT
 )
-SELECT ds.slug
+SELECT ds.slug, b.updated_at
 FROM locked_ref ref
 JOIN data_source_bindings b ON b.data_source_ref_id = ref.id AND b.pipeline_spec_id = ref.pipeline_spec_id
     AND b.project_id = ref.project_id AND b.organization_id = ref.organization_id

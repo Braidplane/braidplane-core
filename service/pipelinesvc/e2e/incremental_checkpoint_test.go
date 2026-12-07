@@ -54,6 +54,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
+	"github.com/Braidplane/braidplane-core/service/protectedenv"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/Braidplane/braidplane-core/service/rolessvc"
 	"github.com/Braidplane/braidplane-core/service/userssvc"
@@ -1121,6 +1122,67 @@ func TestPipelineServiceBootstrapInitialCheckpoints(t *testing.T) {
 	first, second := <-outcomes, <-outcomes
 	require.NotEqual(t, first == nil, second == nil, "exactly one concurrent bootstrap must succeed")
 	require.Equal(t, 1, countIncrementalCheckpointsByStatus(t, pool, org, incrementalCheckpointProjectSlug, incrementalCheckpointEnvironmentSlug, concurrentPipeline.Metadata.Slug, "committed"))
+}
+
+func TestCheckpointBootstrapRejectsChangesBeforeCommit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires real PostgreSQL")
+	}
+	ctx := t.Context()
+	pool := openE2EPool(t)
+	seeds := map[slug.Slug]json.RawMessage{"fetch-users": json.RawMessage(`{"value":"2026-05-24T10:00:00Z"}`)}
+	for _, tc := range []struct {
+		name      string
+		mutation  string
+		wantError error
+	}{
+		{
+			name: "protection",
+			mutation: `UPDATE environments SET protected=true FROM organizations o
+WHERE organization_id=o.id AND o.slug=$1 AND environments.slug=$2`,
+			wantError: protectedenv.ErrConfirmationRequired,
+		},
+		{
+			name: "deployment",
+			mutation: `UPDATE pipeline_deployments pd SET revision=pd.revision+1
+FROM projects p, organizations o, project_environments pe, environments e
+WHERE p.id=pd.project_id AND o.id=p.organization_id AND o.slug=$1 AND pe.id=pd.project_environment_id
+  AND pe.environment_id=e.id AND e.slug=$2 AND pd.pipeline_slug='checkpoint-race'`,
+			wantError: pipelinesvc.ErrPipelineDeploymentConflict,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			org := must.Slug(fmt.Sprintf("bootstrap-race-%d", time.Now().UnixNano()))
+			member := createIncrementalCheckpointServiceOrgProject(t, pool, org) //nolint:contextcheck // Existing fixture setup also owns its cleanup context.
+			events := &bootstrapEventRecorder{}
+			executor := &incrementalCheckpointServiceQueryExecutor{}
+			svc, store := newIncrementalCheckpointService(t, pool, executor, eventtest.NewProducer(events), noopPipelineRunProducer{})
+			pipeline := incrementalCheckpointServicePipeline("checkpoint-race")
+			createAndDeployIncrementalCheckpointPipeline(t, ctx, svc, store, org, member, pipeline)
+			tx, err := pool.Begin(ctx)
+			require.NoError(t, err)
+			defer func() { _ = tx.Rollback(ctx) }()
+			mutated, err := tx.Exec(ctx, tc.mutation, org, incrementalCheckpointEnvironmentSlug)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, mutated.RowsAffected())
+			bootstrapCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			completed := make(chan error, 1)
+			go func() {
+				completed <- svc.BootstrapCheckpoints(bootstrapCtx, org, incrementalCheckpointProjectSlug, incrementalCheckpointEnvironmentSlug, pipeline.Metadata.Slug, "bootstrap-race", nil, model.UserEventActor(member), nil, seeds)
+			}()
+			require.Eventually(t, func() bool {
+				var waiting bool
+				err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+AND state='active' AND wait_event_type='Lock' AND query LIKE '%LockCheckpointBootstrapDeployment%')`).Scan(&waiting)
+				return err == nil && waiting
+			}, 3*time.Second, 10*time.Millisecond)
+			require.NoError(t, tx.Commit(ctx))
+			require.ErrorIs(t, <-completed, tc.wantError)
+			require.Zero(t, countIncrementalCheckpointsByStatus(t, pool, org, incrementalCheckpointProjectSlug, incrementalCheckpointEnvironmentSlug, pipeline.Metadata.Slug, "committed")) //nolint:contextcheck // Read fixture state independently of the timed bootstrap request.
+			require.Empty(t, executor.checkpointInputs)
+		})
+	}
 }
 
 func TestRecoveredCheckpointCannotSupersedeANewerCommit(t *testing.T) {

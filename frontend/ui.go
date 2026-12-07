@@ -392,6 +392,8 @@ func (r *Router) RegisterRoutes(app *fiber.App, presentation RoutePresentation) 
 		r.handleTestExistingDataSourceConnectionSubmit,
 	)
 	protected.Get(storedConnectionTestReviewRoute, r.handleStoredConnectionTestReview)
+	protected.Get(environmentSecretReviewRoute, r.handleEnvironmentSecretReview)
+	protected.Post(environmentSecretReviewRoute, r.handleEnvironmentSecretReview)
 	protected.Post(storedConnectionTestReviewRoute, r.handleStoredConnectionTestReview)
 	protected.Post("/orgs/:slug/data-sources/:dsSlug/update", r.handleUpdateDataSourceSubmit)
 	protected.Post(

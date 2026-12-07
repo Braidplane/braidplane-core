@@ -3094,6 +3094,54 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/environments/{environment_slug}/secrets/{environment_secret_key}/review:
+    get:
+      summary: Prepare first-party environment secret review
+      description: Returns a signed-in Core form for one environment secret key. The caller needs permission to write that key. Enter the secret value only in the Core browser form.
+      operationId: prepareEnvironmentSecret
+      tags: [environments]
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/EnvironmentSlugParam'
+        - $ref: '#/components/parameters/EnvironmentSecretKeyParam'
+      responses:
+        '200':
+          description: First-party secret form and protected environment status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvironmentSecretReview'
+        '400':
+          description: Invalid organization, environment, or key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Write permission on the selected key is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The selected environment or key scope is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: The first-party secret form is unavailable on this installation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/data-source-refs:
     post:
       summary: Create a logical data source ref
@@ -9052,7 +9100,13 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:bootstrap-checkpoints:
     post:
       summary: Bootstrap initial incremental checkpoints
-      description: Atomically seeds initial committed source progress without executing the pipeline. Existing committed progress is never reset; repeated requests return a conflict. Requires pipeline update permission and protected-environment confirmation.
+      description: >
+        Atomically seeds initial committed source progress without executing the
+        pipeline. Repeated requests return a conflict and preserve committed
+        progress. Requires pipelines:update on the selected deployed pipeline
+        and any required protected-environment confirmation. MCP callers also
+        need read access to any saved inputs resolved for the deployment.
+        Delegated users need change consent, and registered machines need an active grant.
       tags: [pipelines]
       operationId: bootstrapPipelineCheckpoints
       parameters:
@@ -9081,6 +9135,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -9094,7 +9154,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: Source checkpoint already initialized
+          description: The checkpoint is already initialized, or the deployment or its source binding changed. Check the current deployment and binding before retrying.
           content:
             application/json:
               schema:
@@ -13886,6 +13946,18 @@ components:
       maxLength: 2000
       example: "API token used by this runtime environment"
 
+    EnvironmentSecretReview:
+      type: object
+      additionalProperties: false
+      required: [review_url, protected]
+      properties:
+        review_url:
+          type: string
+          format: uri
+          description: Signed-in Core form for the selected environment secret key.
+        protected:
+          type: boolean
+          description: Whether the form requires confirmation with the exact environment slug.
     UpsertEnvironmentSecret:
       type: object
       description: Request to create or replace a write-only environment secret for an organization runtime environment.
