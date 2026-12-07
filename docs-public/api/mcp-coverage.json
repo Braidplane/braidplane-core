@@ -7356,7 +7356,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/alert-destinations/{alert_destination_slug}/test",
-        "description": "Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic.",
+        "description": "Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic. The MCP receipt includes the number of recipients without per-delivery job metadata.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -7398,36 +7398,6 @@
         },
         "outputSchema": {
           "$defs": {
-            "AlertDestinationTestJob": {
-              "additionalProperties": false,
-              "description": "Safe queue metadata for one enqueued test delivery job.",
-              "properties": {
-                "kind": {
-                  "examples": [
-                    "email_send"
-                  ],
-                  "type": "string"
-                },
-                "queue": {
-                  "examples": [
-                    "email"
-                  ],
-                  "type": "string"
-                },
-                "state": {
-                  "examples": [
-                    "queued"
-                  ],
-                  "type": "string"
-                }
-              },
-              "required": [
-                "kind",
-                "queue",
-                "state"
-              ],
-              "type": "object"
-            },
             "AlertDestinationType": {
               "description": "Alert destination adapter type",
               "enum": [
@@ -7453,7 +7423,7 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
-          "description": "Result returned after an alert destination test is accepted for asynchronous delivery.",
+          "description": "Bounded acknowledgement of an alert destination test accepted for asynchronous delivery.",
           "properties": {
             "destination_slug": {
               "$ref": "#/$defs/Slug"
@@ -7462,28 +7432,15 @@
               "$ref": "#/$defs/AlertDestinationType"
             },
             "diagnostics_persisted": {
-              "description": "False for the current ephemeral test path; no notification record or alert delivery attempt is created.",
-              "examples": [
-                false
-              ],
+              "description": "The ephemeral test creates no notification record or alert delivery attempt.",
               "type": "boolean"
             },
-            "enqueued_jobs": {
-              "items": {
-                "$ref": "#/$defs/AlertDestinationTestJob"
-              },
-              "type": "array"
-            },
             "recipient_count": {
-              "examples": [
-                2
-              ],
               "minimum": 1,
               "type": "integer"
             },
             "status": {
-              "description": "Test request acceptance state. Provider execution is asynchronous.",
-              "examples": [
+              "enum": [
                 "accepted"
               ],
               "type": "string"
@@ -7494,8 +7451,7 @@
             "destination_slug",
             "destination_type",
             "recipient_count",
-            "diagnostics_persisted",
-            "enqueued_jobs"
+            "diagnostics_persisted"
           ],
           "type": "object"
         },

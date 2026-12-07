@@ -111,6 +111,30 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 VALUES (10,15,981,'resource','alert_destinations',982);
 `)
 	require.NoError(t, err)
+	t.Run("large mailing list receipt", func(t *testing.T) {
+		const count = 1500
+		_, err := db.Exec(t.Context(), `
+			UPDATE alert_destinations SET non_secret_config = (
+			    SELECT jsonb_build_object('recipients', jsonb_agg(format('recipient-%s@example.test', n)))
+			    FROM generate_series(1, $1::integer) n)
+			WHERE id = 981`, count)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `UPDATE alert_destinations
+			    SET non_secret_config='{"recipients":["a@example.test","b@example.test"]}' WHERE id=981`)
+			require.NoError(t, err)
+		})
+		token := issueToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		call := newMCPFixtureCallWithTimeout(t, server, tokens, "2026-07-28", 15*time.Second)
+		body := mcpStructuredResult(t, call(token, "test_alert_destination", `{"path":{"alert_destination_slug":"queued-email-alert"}}`, http.StatusOK))
+		require.JSONEq(t, `{"status":"accepted","destination_slug":"queued-email-alert","destination_type":"email","recipient_count":1500,"diagnostics_persisted":false}`, body)
+		var enqueued int
+		require.NoError(t, db.QueryRow(t.Context(), `
+			SELECT count(*) FROM river_job job JOIN queued_delegated_authorizations authority ON authority.job_id=job.id
+			WHERE job.kind='alert_destination_test' AND authority.credential_hash=$1`,
+			oauthflow.HashState(token)).Scan(&enqueued))
+		require.Equal(t, count, enqueued)
+	})
 	tester, ok := service.(consumer.DelegatedAlertTester)
 	require.True(t, ok)
 	for _, name := range []string{
@@ -133,8 +157,10 @@ VALUES (10,15,981,'resource','alert_destinations',982);
 			request(t, http.MethodPost, path, reader, "", http.StatusForbidden)
 			request(t, http.MethodPost, strings.Replace(path, "/first/", "/second/", 1), token, "", http.StatusUnauthorized)
 			var result string
+			fromMCP := false
 			switch name {
 			case "email recipients", "slack success", "revoked after release":
+				fromMCP = true
 				const tool = "test_alert_destination"
 				protocol := "2026-07-28"
 				if name == "slack success" {
@@ -156,7 +182,11 @@ VALUES (10,15,981,'resource','alert_destinations',982);
 			require.Equal(t, destination, received.DestinationSlug)
 			require.Equal(t, count, received.RecipientCount)
 			require.False(t, received.DiagnosticsPersisted)
-			require.Len(t, received.EnqueuedJobs, count)
+			if fromMCP {
+				require.NotContains(t, result, "enqueued_jobs")
+			} else {
+				require.Len(t, received.EnqueuedJobs, count)
+			}
 			require.NotContains(t, result, "@example.test")
 			require.NotContains(t, result, "synthetic-alert-secret")
 			rows, err := db.Query(t.Context(), `

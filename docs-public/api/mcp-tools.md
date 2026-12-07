@@ -74,7 +74,7 @@ REST responses
 
 ## `test_alert_destination`
 
-Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic.
+Queues a test notification to the selected enabled alert destination. Requires alert_destinations:update on that destination. Delegated users also need change consent, and registered machines need an active grant. For delegated tests, the worker rechecks the originating credential and saved destination before delivery. The result confirms queue acceptance. Test deliveries are ephemeral and create no retained notification or delivery diagnostic. The MCP receipt includes the number of recipients without per-delivery job metadata.
 
 OpenAPI operation `testAlertDestination` uses `POST /organizations/{slug}/alert-destinations/{alert_destination_slug}/test`.
 

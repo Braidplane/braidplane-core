@@ -87,6 +87,15 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 		contract.Description += " Oversized results retain the validation verdict and any stored record identifiers, with details_truncated set. Use get_pipeline_validation_result or get_drift_impact_report to check the retained record when an identifier is present."
 		return contract, err
 	}
+	if tool.Operation == "testAlertDestination" {
+		contract, err := apischema.MCPOperationSchema(tool.Operation, tool.SuccessStatus, tool.Omissions...)
+		if err != nil {
+			return apischema.MCPOperationContract{}, err
+		}
+		contract.OutputSchema, err = apischema.MCPObjectSchema("AlertDestinationTestMCPReceipt")
+		contract.Description += " The MCP receipt includes the number of recipients without per-delivery job metadata."
+		return contract, err
+	}
 	if tool.Operation == "listNotificationConnections" {
 		return apischema.MCPArrayOperationSchema(tool.Operation, tool.SuccessStatus, "connections")
 	}

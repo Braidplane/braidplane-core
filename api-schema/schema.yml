@@ -24901,6 +24901,26 @@ components:
         - queue
         - state
 
+    AlertDestinationTestMCPReceipt:
+      type: object
+      description: Bounded acknowledgement of an alert destination test accepted for asynchronous delivery.
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [accepted]
+        destination_slug:
+          $ref: '#/components/schemas/Slug'
+        destination_type:
+          $ref: '#/components/schemas/AlertDestinationType'
+        recipient_count:
+          type: integer
+          minimum: 1
+        diagnostics_persisted:
+          type: boolean
+          description: The ephemeral test creates no notification record or alert delivery attempt.
+      required: [status, destination_slug, destination_type, recipient_count, diagnostics_persisted]
+
     AlertDestinationTestResponse:
       type: object
       description: Result returned after an alert destination test is accepted for asynchronous delivery.

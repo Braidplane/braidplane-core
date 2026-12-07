@@ -61,12 +61,30 @@ func (s *server) prepareMCPGetAlertDestination(raw json.RawMessage) (MCPInvocati
 	})
 }
 
+type mcpAlertTestReceipt struct {
+	Status               string                     `json:"status"`
+	DestinationSlug      slug.Slug                  `json:"destination_slug"`
+	DestinationType      model.AlertDestinationType `json:"destination_type"`
+	RecipientCount       int                        `json:"recipient_count"`
+	DiagnosticsPersisted bool                       `json:"diagnostics_persisted"`
+}
+
 func (s *server) prepareMCPTestAlertDestination(raw json.RawMessage) (MCPInvocation, error) {
-	return prepareMCPAlertOperation(raw, model.Update, model.ResourceAlertDestinations, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, destination slug.Slug, _ struct{}) (api.AlertDestinationTestResponse, error) {
+	return prepareMCPAlertOperation(raw, model.Update, model.ResourceAlertDestinations, func(ctx context.Context, principal notificationsvc.AlertManagementPrincipal, org, destination slug.Slug, _ struct{}) (mcpAlertTestReceipt, error) {
 		if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "notification.delivery_test"); err != nil {
-			return api.AlertDestinationTestResponse{}, err
+			return mcpAlertTestReceipt{}, err
 		}
-		return s.testAlertDestination(ctx, principal, org, destination)
+		result, err := s.testAlertDestination(ctx, principal, org, destination)
+		if err != nil {
+			return mcpAlertTestReceipt{}, err
+		}
+		return mcpAlertTestReceipt{
+			Status:               "accepted",
+			DestinationSlug:      result.DestinationSlug,
+			DestinationType:      result.DestinationType,
+			RecipientCount:       result.RecipientCount,
+			DiagnosticsPersisted: result.DiagnosticsPersisted,
+		}, nil
 	})
 }
 
