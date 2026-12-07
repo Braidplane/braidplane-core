@@ -2785,6 +2785,44 @@ REST responses
 - `403` Forbidden
 - `404` Pipeline, version, or environment not found
 
+## `bootstrap_pipeline_checkpoints`
+
+Atomically seeds initial committed source progress without executing the pipeline. Repeated requests return a conflict and preserve committed progress. Requires pipelines:update on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant.
+
+
+OpenAPI operation `bootstrapPipelineCheckpoints` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:bootstrap-checkpoints`.
+
+REST responses
+
+- `204` Initial checkpoints committed
+- `400` Invalid source seeds or environment confirmation
+- `401` Unauthorized
+- `403` Forbidden
+- `404` Deployment or source not found
+- `409` Source checkpoint already initialized
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "protected_environment_confirmation": "stg",
+    "request_slug": "users-initial-checkpoint",
+    "source_seeds": {
+      "fetch-users": {
+        "value": "2026-05-01T00:00:00Z"
+      }
+    }
+  }
+}
+```
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `execute_pipeline`
 
 Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.

@@ -8955,7 +8955,12 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:bootstrap-checkpoints:
     post:
       summary: Bootstrap initial incremental checkpoints
-      description: Atomically seeds initial committed source progress without executing the pipeline. Existing committed progress is never reset; repeated requests return a conflict. Requires pipeline update permission and protected-environment confirmation.
+      description: >
+        Atomically seeds initial committed source progress without executing the
+        pipeline. Repeated requests return a conflict and preserve committed
+        progress. Requires pipelines:update on the selected deployed pipeline
+        and any required protected-environment confirmation. Delegated users also
+        need change consent, and registered machines need an active grant.
       tags: [pipelines]
       operationId: bootstrapPipelineCheckpoints
       parameters:
@@ -8980,6 +8985,12 @@ paths:
           description: Initial checkpoints committed
         '400':
           description: Invalid source seeds or environment confirmation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
           content:
             application/json:
               schema:
