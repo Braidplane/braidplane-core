@@ -6609,9 +6609,9 @@
     {
       "id": "updatePipelineTrigger",
       "status": "partial_tool",
-      "effects": "replaces a trigger definition and can enable a schedule under the calling grant",
-      "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules",
-      "pendingVariant": "Webhook and completion activation need future worker reauthorization.",
+      "effects": "replaces a trigger definition and can enable a schedule or an existing webhook under the calling grant",
+      "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules and webhooks",
+      "pendingVariant": "Completion activation needs future worker reauthorization.",
       "tool": "update_pipeline_trigger",
       "policy": {
         "method": "PUT",
@@ -6634,7 +6634,7 @@
           "pipelines:execute=deployed_pipelines",
           "pipelines:read=pipelines"
         ],
-        "conditions": "Delegated updates bind enabled schedule revisions to their OAuth origin and require exact schedule or webhook execute authority or read access on both completion endpoints"
+        "conditions": "Delegated activation of a schedule or webhook binds the revision to its OAuth origin and requires execute authority on the selected deployment. Delegated completion edits require read access on both endpoints."
       }
     },
     {
@@ -30427,12 +30427,12 @@
       "name": "update_pipeline_trigger",
       "operation": "updatePipelineTrigger",
       "successStatus": "200",
-      "effect": "replaces a trigger definition and can enable a schedule under the calling grant",
-      "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules",
+      "effect": "replaces a trigger definition and can enable a schedule or an existing webhook under the calling grant",
+      "acceptance": "exact trigger and target pipeline authority and a rechecked originating grant for enabled schedules and webhooks",
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}",
-        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated webhooks must stay disabled. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.",
+        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook retains its captured deployment after redeployment. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. Keep the completion trigger and its execution grant disabled.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -31076,7 +31076,10 @@
                       ],
                       "properties": {
                         "type": {
-                          "const": "schedule"
+                          "enum": [
+                            "schedule",
+                            "webhook"
+                          ]
                         }
                       }
                     },

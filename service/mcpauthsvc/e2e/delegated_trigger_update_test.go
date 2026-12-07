@@ -125,6 +125,7 @@ func checkDisabledTriggerCreates(t *testing.T, db *pgxpool.Pool, writer, machine
 		return fmt.Sprintf(`{"path":{"project_slug":"visible","environment_slug":"catalog-qa"},"body":%s}`, body)
 	}
 	scheduleDefinition := schedule
+	webhookDefinition := webhook
 	schedule = withSlug("disabled-create-schedule", scheduleDefinition)
 	completion = withSlug("disabled-create-completion", completion)
 	webhook = withSlug("disabled-create-webhook", webhook)
@@ -280,5 +281,47 @@ WHERE tr.project_environment_id=71 AND tr.slug='standing-create-machine' AND d.t
 		require.Equal(t, deploymentID, pinnedID)
 		require.Equal(t, deploymentRevision, pinnedRevision)
 		require.Equal(t, digest, pinnedDigest)
+
+		webhookBody := strings.Replace(webhookDefinition, `"enabled":false`, `"enabled":true`, 1)
+		webhookArgs := func(body string) string {
+			return fmt.Sprintf(`{"path":{"project_slug":"visible","environment_slug":"catalog-qa","pipeline_trigger_slug":"synthetic-webhook"},"body":%s}`, body)
+		}
+		requireMCPErrorCode(t, call(writer, "update_pipeline_trigger", webhookArgs(webhookBody), http.StatusOK), "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE")
+		exec(`
+WITH credential AS (
+    INSERT INTO credentials (organization_id,slug,kind,credential_type,status,encrypted_payload)
+    VALUES (10,'standing-activation-key','static_secret','pipeline_webhook','active','synthetic'::bytea) RETURNING id
+)
+INSERT INTO pipeline_webhook_secret_versions (organization_id,project_id,pipeline_trigger_id,credential_id,key_version)
+SELECT 10,11,121,id,1 FROM credential;
+INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,15,3981,'resource','pipeline_triggers',121);
+`)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), `
+DELETE FROM pipeline_webhook_secret_versions WHERE pipeline_trigger_id=121 AND key_version=1;
+DELETE FROM credentials WHERE organization_id=10 AND slug='standing-activation-key';`)
+			require.NoError(t, err)
+		})
+		exec(`UPDATE environments SET protected=true WHERE id=(SELECT environment_id FROM project_environments WHERE id=71)`)
+		requireMCPErrorCode(t, call(writer, "update_pipeline_trigger", webhookArgs(webhookBody), http.StatusOK), "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE")
+		exec(`UPDATE environments SET protected=false WHERE id=(SELECT environment_id FROM project_environments WHERE id=71)`)
+		enabledWebhook := mcpStructuredResult(t, call(writer, "update_pipeline_trigger", webhookArgs(webhookBody), http.StatusOK))
+		pinnedWebhookBody := strings.Replace(webhookBody, `"mode":"latest_deployed"`, fmt.Sprintf(`"mode":"pinned","pinned_version_hash":%q`, deployedHash), 1)
+		pinnedWebhook := mcpStructuredResult(t, legacyCall(machine, "update_pipeline_trigger", webhookArgs(pinnedWebhookBody), http.StatusOK))
+		for _, result := range []string{enabledWebhook, pinnedWebhook} {
+			require.Contains(t, result, `"enabled":true`)
+			require.Contains(t, result, "synthetic_local_receiver_1234567890")
+			require.NotContains(t, result, `"webhook_secret"`)
+		}
+		require.NoError(t, db.QueryRow(ctx, `
+SELECT count(*) FROM pipeline_trigger_delegations d
+JOIN pipeline_triggers tr ON tr.id=d.pipeline_trigger_id
+WHERE tr.id=121 AND d.operation='updatePipelineTrigger' AND (
+    (d.trigger_revision=tr.revision-1 AND d.user_grant_id IS NOT NULL AND d.machine_client_id IS NULL)
+    OR (d.trigger_revision=tr.revision AND d.user_grant_id IS NULL AND d.machine_client_id IS NOT NULL
+        AND d.pinned_deployment_id=$1 AND d.pinned_deployment_revision=$2 AND d.pinned_resolution_digest=$3))
+`, deploymentID, deploymentRevision, digest).Scan(&origins))
+		require.Equal(t, 2, origins)
 	})
 }

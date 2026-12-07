@@ -141,7 +141,7 @@ func (s *service) CreatePipelineTrigger(
 			return err
 		}
 		created = toModelTrigger(repoTrigger)
-		if err := bindDelegatedSchedule(ctx, tx, orgSlug, projectSlug, environmentSlug, created, "createPipelineTrigger"); err != nil {
+		if err := bindDelegatedTrigger(ctx, tx, orgSlug, projectSlug, environmentSlug, created, "createPipelineTrigger"); err != nil {
 			return err
 		}
 		if created.Type == model.PipelineTriggerTypeWebhook {
@@ -418,7 +418,7 @@ func (s *service) UpdatePipelineTrigger(
 			return err
 		}
 		updated = toModelTrigger(repoTrigger)
-		if err := bindDelegatedSchedule(ctx, tx, orgSlug, projectSlug, environmentSlug, updated, "updatePipelineTrigger"); err != nil {
+		if err := bindDelegatedTrigger(ctx, tx, orgSlug, projectSlug, environmentSlug, updated, "updatePipelineTrigger"); err != nil {
 			return err
 		}
 		return s.recordPipelineTriggerEvent(
@@ -442,8 +442,8 @@ func delegatedTriggerDefinition(ctx context.Context, kind model.PipelineTriggerT
 	if authorization.DelegatedSource(ctx) == "" {
 		return ctx, nil
 	}
-	// shortcut: admit webhook and completion activation once their workers recheck the originating grant
-	if enabled && kind != model.PipelineTriggerTypeSchedule || completion != nil && completion.ExecutionGrantEnabled {
+	// shortcut: admit completion activation once its workers recheck the originating grant
+	if enabled && kind != model.PipelineTriggerTypeSchedule && kind != model.PipelineTriggerTypeWebhook || completion != nil && completion.ExecutionGrantEnabled {
 		return ctx, ErrDelegatedTriggerActivation
 	}
 	return postgres.WithConsistentSnapshot(ctx), nil
