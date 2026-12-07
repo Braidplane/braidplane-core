@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,6 +112,14 @@ JOIN organizations org ON org.id=source.organization_id WHERE org.slug=$1 AND so
 	allowed, err = authorization.CanWithResolvedFacts(ctx, model.Update, model.ResourcePipelineTriggers, facts.StandingCompletion)
 	require.NoError(t, err)
 	require.True(t, allowed)
+	if machine {
+		require.Equal(t, fmt.Sprintf("project_environments:%d", environmentID), facts.StandingCompletion.TargetID)
+		allowed, err = authorization.CanWithResolvedFacts(ctx, model.Create, model.ResourcePipelineTriggers, facts.StandingCompletion)
+		require.NoError(t, err)
+		require.True(t, allowed)
+	} else {
+		require.True(t, strings.HasPrefix(facts.StandingCompletion.TargetID, "pipeline_triggers:"))
+	}
 	for _, read := range []model.AuthorizationFacts{facts.StandingCompletionUpstream, facts.StandingCompletionDownstream} {
 		require.Equal(t, facts.Pipeline.PrincipalID, read.PrincipalID)
 		allowed, err := authorization.CanWithResolvedFacts(ctx, model.Read, model.ResourcePipelines, read)
@@ -383,14 +392,15 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 		}
 	})
 	t.Run("standing completion queues work with the originating authorization", func(t *testing.T) {
-		const issuer, audience, operation = "https://issuer.example.test", "https://resource.example.test", "updatePipelineTrigger"
+		const issuer, audience = "https://issuer.example.test", "https://resource.example.test"
+		const createOperation, updateOperation = "createPipelineTrigger", "updatePipelineTrigger"
 		exec := func(t *testing.T, statement string, args ...any) {
 			t.Helper()
 			_, err := pool.Exec(ctx, statement, args...)
 			require.NoError(t, err)
 		}
-		userScope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation)
-		machineScope := authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation)
+		userScope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, updateOperation)
+		machineScope := authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, createOperation)
 		require.NotEmpty(t, userScope)
 		require.NotEmpty(t, machineScope)
 		var userGrant int64
@@ -404,11 +414,11 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 		exec(t, `INSERT INTO roles (organization_id,slug,name)
 			SELECT id,'standing-completion-machine','Standing completion machine' FROM organizations WHERE slug=$1`, org)
 		exec(t, `INSERT INTO permissions (resource,action)
-			VALUES ('pipeline_triggers','update'),('pipelines','execute'),('pipelines','read') ON CONFLICT DO NOTHING`)
+			VALUES ('pipeline_triggers','create'),('pipeline_triggers','update'),('pipelines','execute'),('pipelines','read') ON CONFLICT DO NOTHING`)
 		exec(t, `INSERT INTO role_permissions (role_id,permission_id)
 			SELECT r.id,p.id FROM roles r JOIN organizations o ON o.id=r.organization_id CROSS JOIN permissions p
 			WHERE o.slug=$1 AND r.slug='standing-completion-machine'
-				AND (p.resource,p.action) IN (('pipeline_triggers','update'),('pipelines','execute'),('pipelines','read'))`, org)
+				AND (p.resource,p.action) IN (('pipeline_triggers','create'),('pipeline_triggers','update'),('pipelines','execute'),('pipelines','read'))`, org)
 		exec(t, `WITH key AS (
 			INSERT INTO api_keys (organization_id,name,slug,token_hash,token_prefix,role_id)
 			SELECT o.id,'Completion machine',$4::text,$4::text,'fixture',r.id
@@ -420,16 +430,16 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 			SELECT $1,$2,$4::text,repeat('b',64),id,token_hash,ARRAY[$5::text],now()+interval '1 hour' FROM key`,
 			issuer, audience, org, machine, machineScope)
 		bindings := []struct {
-			name, scope string
-			actor       model.EventActor
-			grant       *int64
-			client      *string
-			revoke      func(*testing.T)
+			name, scope, operation string
+			actor                  model.EventActor
+			grant                  *int64
+			client                 *string
+			revoke                 func(*testing.T)
 		}{
-			{"user", userScope, actor, &userGrant, nil, func(t *testing.T) {
+			{"user", userScope, updateOperation, actor, &userGrant, nil, func(t *testing.T) {
 				exec(t, `UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1`, userGrant)
 			}},
-			{"machine", machineScope, model.APIKeyEventActor(machineSlug), nil, &machine, func(t *testing.T) {
+			{"machine", machineScope, createOperation, model.APIKeyEventActor(machineSlug), nil, &machine, func(t *testing.T) {
 				exec(t, `UPDATE mcp_oauth_machine_clients SET revoked_at=now() WHERE (issuer,audience,client_id)=($1,$2,$3)`, issuer, audience, machine)
 			}},
 		}
@@ -448,7 +458,7 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 					LEFT JOIN mcp_oauth_grants g ON g.grant_id=$7
 					LEFT JOIN mcp_oauth_machine_clients c ON (c.issuer,c.audience,c.client_id)=($5,$6,$8)
 					WHERE t.project_environment_id=$1 AND t.slug=$2`,
-					env, trigger.Slug, operation, fixture.scope, issuer, audience, fixture.grant, fixture.client)
+					env, trigger.Slug, fixture.operation, fixture.scope, issuer, audience, fixture.grant, fixture.client)
 				t.Cleanup(func() {
 					_, err := pool.Exec(ctx, `DELETE FROM pipeline_trigger_delegations d USING pipeline_triggers tr
 						WHERE d.pipeline_trigger_id=tr.id AND tr.project_environment_id=$1 AND tr.slug=$2`, env, trigger.Slug)
@@ -541,6 +551,21 @@ func TestCompletionResourcesSnapshotsRevocationAndRetention(t *testing.T) {
 				require.Equal(t, "queued", runState)
 				assertStandingCompletionConnectorClaim(ctx, t, pool, org, env, jobID, fixture.scope, fixture.client != nil)
 				if fixture.client != nil {
+					for _, action := range []string{"create", "update"} {
+						exec(t, `DELETE FROM role_permissions rp USING roles r,organizations o,permissions p
+							WHERE rp.role_id=r.id AND r.organization_id=o.id AND rp.permission_id=p.id
+							AND o.slug=$1 AND r.slug='standing-completion-machine' AND (p.resource,p.action)=('pipeline_triggers',$2)`, org, action)
+						liveDenied := closeRoot("standing-environment-" + action + "-live-denial")
+						_, err := svc.CheckCompletionSnapshot(ctx, org, project, environment, liveDenied)
+						require.ErrorContains(t, err, "authority_revoked", "live authority needs both environment permissions")
+						atClosure := closeRoot("standing-environment-" + action + "-missing-at-closure")
+						exec(t, `INSERT INTO role_permissions (role_id,permission_id)
+							SELECT r.id,p.id FROM roles r JOIN organizations o ON o.id=r.organization_id CROSS JOIN permissions p
+							WHERE o.slug=$1 AND r.slug='standing-completion-machine' AND (p.resource,p.action)=('pipeline_triggers',$2)`, org, action)
+						denied, err := svc.CheckCompletionSnapshot(ctx, org, project, environment, atClosure)
+						require.ErrorContains(t, err, "authority_revoked", "restoring environment permission must not create authority at closure")
+						require.Equal(t, "refused", denied.State)
+					}
 					exec(t, `DELETE FROM role_permissions rp USING roles r,organizations o,permissions p
 						WHERE rp.role_id=r.id AND r.organization_id=o.id AND rp.permission_id=p.id
 						AND o.slug=$1 AND r.slug='standing-completion-machine' AND (p.resource,p.action)=('pipelines','read')`, org)
