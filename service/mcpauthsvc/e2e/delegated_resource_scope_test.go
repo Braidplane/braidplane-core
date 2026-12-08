@@ -261,6 +261,26 @@ DELETE FROM environments WHERE id=4012;
 DELETE FROM data_sources WHERE id=4012;`)
 			require.NoError(t, err)
 		})
+		var ambientRoleIDs, ambientPermissionIDs []int64
+		// Check the explicit binding and source grants even when earlier fixtures allow organization-wide reads.
+		require.NoError(t, db.QueryRow(t.Context(), `
+WITH ambient_roles AS (
+    SELECT role_id FROM organization_members WHERE organization_id=10 AND id=19
+    UNION SELECT role_id FROM api_keys WHERE organization_id=10 AND id=15
+    UNION SELECT role_id FROM authorization_scoped_grants
+    WHERE organization_id=10 AND scope='organization' AND (member_id=19 OR api_key_id=15)
+), removed AS (
+    DELETE FROM role_permissions rp USING permissions p, ambient_roles r
+    WHERE rp.role_id=r.role_id AND rp.permission_id=p.id AND p.resource='datasources' AND p.action IN ('read','update')
+    RETURNING rp.role_id,rp.permission_id
+)
+SELECT coalesce(array_agg(role_id ORDER BY role_id,permission_id), '{}'::bigint[]),
+       coalesce(array_agg(permission_id ORDER BY role_id,permission_id), '{}'::bigint[]) FROM removed`).Scan(&ambientRoleIDs, &ambientPermissionIDs))
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `INSERT INTO role_permissions (role_id,permission_id)
+SELECT * FROM unnest($1::bigint[],$2::bigint[])`, ambientRoleIDs, ambientPermissionIDs)
+			require.NoError(t, err)
+		})
 		exec(`UPDATE data_sources SET config=$1 WHERE id=4011`, config)
 		exec(`
 INSERT INTO environments (id,organization_id,slug,name) VALUES (4012,10,'scoped-deploy-other','Private other deployment');
