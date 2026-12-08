@@ -347,16 +347,17 @@ func (b *Broker) publishFTPArtifact(ctx context.Context, request requestrepo.Req
 	if !spent {
 		return encryptedResponse{ErrorCode: artifactBindingRefused}, false
 	}
-	providerCtx, cancel := artifactProviderContext(ctx, req.Limits.ConnectorTimeout)
+	check := func(ctx context.Context) error {
+		return b.checkFTPArtifactDispatch(ctx, authority, nil)
+	}
+	providerCtx, cancel := artifactProviderContext(providercall.WithCheck(ctx, check), req.Limits.ConnectorTimeout)
 	defer cancel()
 	conn, closeConn, err := b.openFTPArtifact(providerCtx, req)
 	if err != nil {
 		return encryptedResponse{ErrorCode: artifactPublishUncertain}, false
 	}
 	defer closeConn()
-	if err := conn.PublishArtifact(providerCtx, req.ArtifactEvidence, bytes.NewReader(body), func(ctx context.Context) error {
-		return b.checkFTPArtifactDispatch(ctx, authority, nil)
-	}); err != nil {
+	if err := conn.PublishArtifact(providerCtx, req.ArtifactEvidence, bytes.NewReader(body), check); err != nil {
 		return encryptedResponse{ErrorCode: artifactPublishUncertain}, false
 	}
 	return encryptedResponse{FTPArtifact: &ftpArtifactResponse{Evidence: &req.ArtifactEvidence}}, true
