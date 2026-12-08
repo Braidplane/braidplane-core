@@ -171,7 +171,9 @@ func (s *Compiler) compile(ctx context.Context, orgSlug, candidateSlug slug.Slug
 		return nil, xerror.Wrapf("validate proof candidate pipeline: %w", err)
 	}
 	resolved, resolveErr := s.bindings.ResolvePipelineDataSourceRefs(ctx, target.OrganizationSlug, target.ProjectSlug, target.EnvironmentSlug, pipeline)
-	if resolveErr != nil && validation.Valid {
+	var deniedInput *xerror.Error
+	if resolveErr != nil && (validation.Valid || (authorization.DelegatedSource(ctx) != "" &&
+		xerror.As(resolveErr, &deniedInput) && deniedInput.Kind() == xerror.KindForbidden)) {
 		return nil, xerror.Wrapf("resolve proof candidate bindings: %w", resolveErr)
 	}
 	if resolved == nil {
@@ -575,6 +577,12 @@ func (s *Compiler) readEvidenceState(ctx context.Context, target *proofreceipts.
 				continue
 			}
 			seen[resolution.DataSourceSlug] = struct{}{}
+			if err := authorization.CheckPipelineInputRead(ctx, target.OrganizationSlug, authorization.Input{
+				Resource: model.ResourceDataSources,
+				Target:   model.AuthorizationTarget{Kind: "datasources", Slug: resolution.DataSourceSlug},
+			}); err != nil {
+				return evidenceState{}, err
+			}
 			metadata, err := s.schemas.FindByDataSourceSlug(ctx, db, target.OrganizationSlug, resolution.DataSourceSlug)
 			if err != nil {
 				if xerror.Is(err, datasources.ErrSchemaMetadataNotFound) {

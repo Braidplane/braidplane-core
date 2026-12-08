@@ -103,12 +103,12 @@ var errProofActivationUnavailable = xerror.New(xerror.KindUnavailable, "PROOF_AC
 
 // WithGitHubProofActivation enables delegated activation when the App and webhook route are configured.
 func (s *server) WithGitHubProofActivation(configured bool) *Server {
-	s.githubProofActivationConfigured = configured
+	s.githubProofConfigured = configured
 	return s
 }
 
 func (s *server) proofActivationAvailable() bool {
-	return s.githubProofActivationConfigured && s.proofConfigurationService != nil && s.admissionService != nil
+	return s.githubProofConfigured && s.proofConfigurationService != nil && s.admissionService != nil
 }
 
 func (s *server) EnableDataSourceProof(c fiber.Ctx, orgParam api.SlugParam, dsParam api.DataSourceSlugParam) error {
