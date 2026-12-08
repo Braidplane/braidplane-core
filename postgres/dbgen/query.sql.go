@@ -7590,6 +7590,54 @@ func (q *Queries) CreatePipelineDeploymentResolution(ctx context.Context, arg Cr
 	return i, err
 }
 
+const createPipelineReconciliationReport = `-- name: CreatePipelineReconciliationReport :one
+WITH saved AS (
+    INSERT INTO pipeline_reconciliation_reports (id, organization_id, project_id, grant_id, encrypted_access, size_bytes, sha256, expires_at)
+    SELECT $1::uuid, org.id, project.id, grant_row.grant_id, $2,
+        $3, $4, LEAST(grant_row.expires_at, statement_timestamp() + interval '1 hour')
+    FROM organizations org
+    JOIN projects project ON project.organization_id = org.id AND project.slug = $5
+    JOIN mcp_oauth_grants grant_row ON grant_row.grant_id = $6
+    WHERE org.slug = $7
+        AND cardinality($8::bytea[]) > 0
+        AND (EXISTS (SELECT 1 FROM active_mcp_oauth_user_grants active WHERE active.grant_id = grant_row.grant_id AND active.organization_slug = org.slug)
+            OR EXISTS (SELECT 1 FROM active_mcp_oauth_machine_grants active WHERE active.grant_id = grant_row.grant_id AND active.organization_slug = org.slug))
+    RETURNING id, expires_at
+), chunks AS (
+    INSERT INTO pipeline_reconciliation_report_chunks (report_id, sequence, ciphertext)
+    SELECT saved.id, (chunk.position - 1)::integer, chunk.body
+    FROM saved CROSS JOIN unnest($8::bytea[]) WITH ORDINALITY AS chunk(body, position)
+)
+SELECT expires_at FROM saved
+`
+
+type CreatePipelineReconciliationReportParams struct {
+	ReportID        pgtype.UUID
+	EncryptedAccess []byte
+	SizeBytes       int32
+	Sha256          []byte
+	ProjectSlug     slug.Slug
+	GrantID         int64
+	OrgSlug         slug.Slug
+	EncryptedChunks [][]byte
+}
+
+func (q *Queries) CreatePipelineReconciliationReport(ctx context.Context, arg CreatePipelineReconciliationReportParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, createPipelineReconciliationReport,
+		arg.ReportID,
+		arg.EncryptedAccess,
+		arg.SizeBytes,
+		arg.Sha256,
+		arg.ProjectSlug,
+		arg.GrantID,
+		arg.OrgSlug,
+		arg.EncryptedChunks,
+	)
+	var expires_at pgtype.Timestamptz
+	err := row.Scan(&expires_at)
+	return expires_at, err
+}
+
 const createPipelineRun = `-- name: CreatePipelineRun :one
 
 WITH project_row AS (
@@ -10716,6 +10764,8 @@ WITH consent AS (
     DELETE FROM mcp_oauth_credentials
     WHERE kind = 'code' AND used_at IS NULL AND expires_at <= statement_timestamp()
     RETURNING 1
+), reconciliation_reports AS (
+    DELETE FROM pipeline_reconciliation_reports WHERE expires_at <= statement_timestamp()
 )
 SELECT ((SELECT count(*) FROM consent) + (SELECT count(*) FROM unused_codes))::bigint
 `
@@ -34135,6 +34185,54 @@ func (q *Queries) ReadMCPOAuthMachineClientSecretHash(ctx context.Context, arg R
 	var client_secret_hash string
 	err := row.Scan(&client_secret_hash)
 	return client_secret_hash, err
+}
+
+const readPipelineReconciliationReportChunk = `-- name: ReadPipelineReconciliationReportChunk :one
+SELECT report.encrypted_access, report.size_bytes, report.sha256, report.expires_at, chunk.ciphertext
+FROM pipeline_reconciliation_reports report
+JOIN pipeline_reconciliation_report_chunks chunk ON chunk.report_id = report.id AND chunk.sequence = $1
+JOIN projects project ON (project.organization_id, project.id) = (report.organization_id, report.project_id)
+JOIN organizations org ON org.id = report.organization_id
+WHERE report.id = $2::uuid AND report.grant_id = $3
+    AND org.slug = $4 AND project.slug = $5
+    AND report.expires_at > statement_timestamp()
+    AND (EXISTS (SELECT 1 FROM active_mcp_oauth_user_grants active WHERE active.grant_id = report.grant_id AND active.organization_slug = org.slug)
+         OR EXISTS (SELECT 1 FROM active_mcp_oauth_machine_grants active WHERE active.grant_id = report.grant_id AND active.organization_slug = org.slug))
+`
+
+type ReadPipelineReconciliationReportChunkParams struct {
+	Sequence    int32
+	ReportID    pgtype.UUID
+	GrantID     int64
+	OrgSlug     slug.Slug
+	ProjectSlug slug.Slug
+}
+
+type ReadPipelineReconciliationReportChunkRow struct {
+	EncryptedAccess []byte
+	SizeBytes       int32
+	Sha256          []byte
+	ExpiresAt       pgtype.Timestamptz
+	Ciphertext      []byte
+}
+
+func (q *Queries) ReadPipelineReconciliationReportChunk(ctx context.Context, arg ReadPipelineReconciliationReportChunkParams) (ReadPipelineReconciliationReportChunkRow, error) {
+	row := q.db.QueryRow(ctx, readPipelineReconciliationReportChunk,
+		arg.Sequence,
+		arg.ReportID,
+		arg.GrantID,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+	)
+	var i ReadPipelineReconciliationReportChunkRow
+	err := row.Scan(
+		&i.EncryptedAccess,
+		&i.SizeBytes,
+		&i.Sha256,
+		&i.ExpiresAt,
+		&i.Ciphertext,
+	)
+	return i, err
 }
 
 const readRetainedFile = `-- name: ReadRetainedFile :one

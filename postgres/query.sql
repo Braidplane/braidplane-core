@@ -15853,6 +15853,38 @@ DELETE FROM mcp_oauth_machine_clients WHERE expires_at <= statement_timestamp();
 -- name: DeleteInactiveMCPOAuthGrants :execrows
 DELETE FROM mcp_oauth_grants WHERE expires_at <= statement_timestamp() OR revoked_at IS NOT NULL;
 
+-- name: CreatePipelineReconciliationReport :one
+WITH saved AS (
+    INSERT INTO pipeline_reconciliation_reports (id, organization_id, project_id, grant_id, encrypted_access, size_bytes, sha256, expires_at)
+    SELECT sqlc.arg('report_id')::uuid, org.id, project.id, grant_row.grant_id, sqlc.arg('encrypted_access'),
+        sqlc.arg('size_bytes'), sqlc.arg('sha256'), LEAST(grant_row.expires_at, statement_timestamp() + interval '1 hour')
+    FROM organizations org
+    JOIN projects project ON project.organization_id = org.id AND project.slug = sqlc.arg('project_slug')
+    JOIN mcp_oauth_grants grant_row ON grant_row.grant_id = sqlc.arg('grant_id')
+    WHERE org.slug = sqlc.arg('org_slug')
+        AND cardinality(sqlc.arg('encrypted_chunks')::bytea[]) > 0
+        AND (EXISTS (SELECT 1 FROM active_mcp_oauth_user_grants active WHERE active.grant_id = grant_row.grant_id AND active.organization_slug = org.slug)
+            OR EXISTS (SELECT 1 FROM active_mcp_oauth_machine_grants active WHERE active.grant_id = grant_row.grant_id AND active.organization_slug = org.slug))
+    RETURNING id, expires_at
+), chunks AS (
+    INSERT INTO pipeline_reconciliation_report_chunks (report_id, sequence, ciphertext)
+    SELECT saved.id, (chunk.position - 1)::integer, chunk.body
+    FROM saved CROSS JOIN unnest(sqlc.arg('encrypted_chunks')::bytea[]) WITH ORDINALITY AS chunk(body, position)
+)
+SELECT expires_at FROM saved;
+
+-- name: ReadPipelineReconciliationReportChunk :one
+SELECT report.encrypted_access, report.size_bytes, report.sha256, report.expires_at, chunk.ciphertext
+FROM pipeline_reconciliation_reports report
+JOIN pipeline_reconciliation_report_chunks chunk ON chunk.report_id = report.id AND chunk.sequence = sqlc.arg('sequence')
+JOIN projects project ON (project.organization_id, project.id) = (report.organization_id, report.project_id)
+JOIN organizations org ON org.id = report.organization_id
+WHERE report.id = sqlc.arg('report_id')::uuid AND report.grant_id = sqlc.arg('grant_id')
+    AND org.slug = sqlc.arg('org_slug') AND project.slug = sqlc.arg('project_slug')
+    AND report.expires_at > statement_timestamp()
+    AND (EXISTS (SELECT 1 FROM active_mcp_oauth_user_grants active WHERE active.grant_id = report.grant_id AND active.organization_slug = org.slug)
+         OR EXISTS (SELECT 1 FROM active_mcp_oauth_machine_grants active WHERE active.grant_id = report.grant_id AND active.organization_slug = org.slug));
+
 -- name: DeleteExpiredMCPOAuthTransientRecords :one
 WITH consent AS (
     DELETE FROM mcp_oauth_pending_consents WHERE expires_at <= statement_timestamp() RETURNING 1
@@ -15862,6 +15894,8 @@ WITH consent AS (
     DELETE FROM mcp_oauth_credentials
     WHERE kind = 'code' AND used_at IS NULL AND expires_at <= statement_timestamp()
     RETURNING 1
+), reconciliation_reports AS (
+    DELETE FROM pipeline_reconciliation_reports WHERE expires_at <= statement_timestamp()
 )
 SELECT ((SELECT count(*) FROM consent) + (SELECT count(*) FROM unused_codes))::bigint;
 
