@@ -4462,15 +4462,17 @@
     },
     {
       "id": "listInventoryDataSources",
-      "status": "pending_policy",
-      "effects": "read",
-      "acceptance": "Define and verify separate instance authority",
+      "status": "tool",
+      "effects": "List redacted data source metadata in one selected organization.",
+      "acceptance": "separate browser-approved read grant, live super-admin role, organization selection, redaction and page parity",
+      "tool": "list_instance_organization_data_sources",
       "policy": {
         "method": "GET",
         "path": "/admin/inventory/organizations/{organization_slug}/data-sources",
         "scope": "global",
         "principals": [
-          "PAT"
+          "PAT",
+          "delegated instance operator"
         ],
         "permissions": [
           "instance_inventory:read"
@@ -4478,20 +4480,22 @@
         "selectors": [
           "instance_inventory:read=none"
         ],
-        "conditions": "current super_admin"
+        "conditions": "current super_admin and explicit read-only consent"
       }
     },
     {
       "id": "listInventoryDeployments",
-      "status": "pending_policy",
-      "effects": "read",
-      "acceptance": "Define and verify separate instance authority",
+      "status": "tool",
+      "effects": "List pipeline deployments in one selected organization.",
+      "acceptance": "separate browser-approved read grant, live super-admin role, organization selection and composite cursor parity",
+      "tool": "list_instance_organization_deployments",
       "policy": {
         "method": "GET",
         "path": "/admin/inventory/organizations/{organization_slug}/deployments",
         "scope": "global",
         "principals": [
-          "PAT"
+          "PAT",
+          "delegated instance operator"
         ],
         "permissions": [
           "instance_inventory:read"
@@ -4499,14 +4503,14 @@
         "selectors": [
           "instance_inventory:read=none"
         ],
-        "conditions": "current super_admin"
+        "conditions": "current super_admin and explicit read-only consent"
       }
     },
     {
       "id": "listInventoryOrganizations",
       "status": "tool",
-      "effects": "reads the instance organization inventory",
-      "acceptance": "separate browser-approved read grant and live super-admin role",
+      "effects": "List organizations across the installation.",
+      "acceptance": "separate browser-approved read grant, live super-admin role, cross-organization page parity",
       "tool": "list_instance_organizations",
       "policy": {
         "method": "GET",
@@ -4527,15 +4531,17 @@
     },
     {
       "id": "listInventoryPipelines",
-      "status": "pending_policy",
-      "effects": "read",
-      "acceptance": "Define and verify separate instance authority",
+      "status": "tool",
+      "effects": "List pipelines in one selected organization.",
+      "acceptance": "separate browser-approved read grant, live super-admin role, organization selection and composite cursor parity",
+      "tool": "list_instance_organization_pipelines",
       "policy": {
         "method": "GET",
         "path": "/admin/inventory/organizations/{organization_slug}/pipelines",
         "scope": "global",
         "principals": [
-          "PAT"
+          "PAT",
+          "delegated instance operator"
         ],
         "permissions": [
           "instance_inventory:read"
@@ -4543,20 +4549,22 @@
         "selectors": [
           "instance_inventory:read=none"
         ],
-        "conditions": "current super_admin"
+        "conditions": "current super_admin and explicit read-only consent"
       }
     },
     {
       "id": "listInventoryProjects",
-      "status": "pending_policy",
-      "effects": "read",
-      "acceptance": "Define and verify separate instance authority",
+      "status": "tool",
+      "effects": "List projects in one selected organization.",
+      "acceptance": "separate browser-approved read grant, live super-admin role, organization selection and page parity",
+      "tool": "list_instance_organization_projects",
       "policy": {
         "method": "GET",
         "path": "/admin/inventory/organizations/{organization_slug}/projects",
         "scope": "global",
         "principals": [
-          "PAT"
+          "PAT",
+          "delegated instance operator"
         ],
         "permissions": [
           "instance_inventory:read"
@@ -4564,20 +4572,22 @@
         "selectors": [
           "instance_inventory:read=none"
         ],
-        "conditions": "current super_admin"
+        "conditions": "current super_admin and explicit read-only consent"
       }
     },
     {
       "id": "listInventoryUsers",
-      "status": "pending_policy",
-      "effects": "read",
-      "acceptance": "Define and verify separate instance authority",
+      "status": "tool",
+      "effects": "List instance user metadata. Filter by exact slug or full email address.",
+      "acceptance": "separate browser-approved read grant, live super-admin role, exact filters and redacted results",
+      "tool": "list_instance_users",
       "policy": {
         "method": "GET",
         "path": "/admin/inventory/users",
         "scope": "global",
         "principals": [
-          "PAT"
+          "PAT",
+          "delegated instance operator"
         ],
         "permissions": [
           "instance_inventory:read"
@@ -4585,7 +4595,7 @@
         "selectors": [
           "instance_inventory:read=none"
         ],
-        "conditions": "current super_admin"
+        "conditions": "current super_admin and explicit read-only consent"
       }
     },
     {
@@ -5833,10 +5843,12 @@
     },
     {
       "id": "refreshDataSourceProviderGrant",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "sensitiveChannel": "first-party secret or credential channel",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "refreshes an authorized saved GitLab OAuth grant",
+      "sensitiveChannel": "Core’s encrypted credential store and verified GitLab issuer",
+      "acceptance": "exact source update and live issuer and account checks at provider dispatch",
+      "pendingVariant": "Other OAuth providers require their own delegated refresh checks",
+      "tool": "refresh_data_source_provider_grant",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh",
@@ -5844,14 +5856,17 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "datasources:update"
         ],
         "selectors": [
           "datasources:update=datasources"
-        ]
+        ],
+        "conditions": "Delegated refresh requires the exact GitLab grant and a verified issuer and account"
       }
     },
     {
@@ -59450,6 +59465,306 @@
       }
     },
     {
+      "name": "refresh_data_source_provider_grant",
+      "operation": "refreshDataSourceProviderGrant",
+      "successStatus": "200",
+      "effect": "refreshes an authorized saved GitLab OAuth grant",
+      "acceptance": "exact source update and live issuer and account checks at provider dispatch",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh",
+        "description": "Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CredentialKind": {
+              "description": "Credential storage and runtime resolution kind",
+              "enum": [
+                "static_secret",
+                "oauth2_grant"
+              ],
+              "examples": [
+                "oauth2_grant"
+              ],
+              "type": "string"
+            },
+            "CredentialOAuthMetadata": {
+              "additionalProperties": false,
+              "description": "Safe OAuth2 provider grant metadata",
+              "properties": {
+                "access_token_expires_at": {
+                  "anyOf": [
+                    {
+                      "description": "Access-token expiry. The token value is never returned.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "account": {
+                  "$ref": "#/$defs/OAuthProviderAccount"
+                },
+                "failure_code": {
+                  "anyOf": [
+                    {
+                      "description": "Safe machine-readable provider grant failure code",
+                      "examples": [
+                        "invalid_grant"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "failure_message": {
+                  "anyOf": [
+                    {
+                      "description": "Safe operator-facing provider grant failure summary",
+                      "examples": [
+                        "Provider grant was revoked"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_refreshed_at": {
+                  "anyOf": [
+                    {
+                      "description": "Last successful refresh timestamp",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "provider": {
+                  "$ref": "#/$defs/ProviderKey"
+                },
+                "revoked_at": {
+                  "anyOf": [
+                    {
+                      "description": "Provider grant revocation timestamp",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scopes": {
+                  "description": "Granted provider scope names",
+                  "examples": [
+                    [
+                      "contacts.read"
+                    ]
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "provider",
+                "scopes"
+              ],
+              "type": "object"
+            },
+            "CredentialStatus": {
+              "description": "Safe credential lifecycle state",
+              "enum": [
+                "pending",
+                "active",
+                "failed",
+                "revoked",
+                "rotated"
+              ],
+              "examples": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "OAuthProviderAccount": {
+              "additionalProperties": false,
+              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "properties": {
+                "email": {
+                  "description": "Provider account email when safe to expose",
+                  "examples": [
+                    "ops@example.com"
+                  ],
+                  "format": "email",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "examples": [
+                    "acct-123"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Provider account display name when safe to expose",
+                  "examples": [
+                    "Acme CRM"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "ProviderKey": {
+              "description": "Backend-registered provider key for connector OAuth2 flows",
+              "examples": [
+                "fakecrm"
+              ],
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/CredentialKind"
+            },
+            "oauth": {
+              "$ref": "#/$defs/CredentialOAuthMetadata"
+            },
+            "status": {
+              "$ref": "#/$defs/CredentialStatus"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "kind",
+            "status",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Provider grant refreshed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid OAuth2 grant or PROVIDER_GRANT_REVOKED. Reconnect a revoked provider grant.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required or the delegated identity changed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Not authorized to refresh this provider grant",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source or credential not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "The OAuth grant is being refreshed or has been replaced",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Credential refresh quota exceeded",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "prepare_stored_data_source_connection_test",
       "operation": "prepareStoredDataSourceConnectionTest",
       "successStatus": "200",
@@ -94976,11 +95291,123 @@
       }
     },
     {
+      "name": "list_instance_users",
+      "operation": "listInventoryUsers",
+      "successStatus": "200",
+      "effect": "List instance user metadata. Filter by exact slug or full email address.",
+      "acceptance": "separate browser-approved read grant, live super-admin role, exact filters and redacted results",
+      "contract": {
+        "method": "GET",
+        "path": "/admin/inventory/users",
+        "description": "List instance user metadata. Filter by exact slug or full email address. Requires current super-admin authority and separate browser approval for read-only instance inventory.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "maxLength": 302,
+                      "type": "string"
+                    }
+                  ],
+                  "description": "The next_cursor from the previous page of the same inventory query."
+                },
+                "email": {
+                  "type": "string"
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                },
+                "slug": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "InventoryUser": {
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "verified": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "role",
+                "verified",
+                "created_at"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/InventoryUser"
+              },
+              "type": "array"
+            },
+            "next_cursor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Instance user page",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "list_instance_organizations",
       "operation": "listInventoryOrganizations",
       "successStatus": "200",
-      "effect": "reads the instance organization inventory",
-      "acceptance": "separate browser-approved read grant and live super-admin role",
+      "effect": "List organizations across the installation.",
+      "acceptance": "separate browser-approved read grant, live super-admin role, cross-organization page parity",
       "contract": {
         "method": "GET",
         "path": "/admin/inventory/organizations",
@@ -95066,6 +95493,533 @@
           {
             "status": "200",
             "description": "Instance organization page",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_instance_organization_projects",
+      "operation": "listInventoryProjects",
+      "successStatus": "200",
+      "effect": "List projects in one selected organization.",
+      "acceptance": "separate browser-approved read grant, live super-admin role, organization selection and page parity",
+      "contract": {
+        "method": "GET",
+        "path": "/admin/inventory/organizations/{organization_slug}/projects",
+        "description": "List projects in one selected organization. Requires current super-admin authority and separate browser approval for read-only instance inventory.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "organization_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "organization_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "maxLength": 302,
+                      "type": "string"
+                    }
+                  ],
+                  "description": "The next_cursor from the previous page of the same inventory query."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "InventoryProject": {
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "created_at"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/InventoryProject"
+              },
+              "type": "array"
+            },
+            "next_cursor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Organization projects page",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_instance_organization_data_sources",
+      "operation": "listInventoryDataSources",
+      "successStatus": "200",
+      "effect": "List redacted data source metadata in one selected organization.",
+      "acceptance": "separate browser-approved read grant, live super-admin role, organization selection, redaction and page parity",
+      "contract": {
+        "method": "GET",
+        "path": "/admin/inventory/organizations/{organization_slug}/data-sources",
+        "description": "List redacted data source metadata in one selected organization. Requires current super-admin authority and separate browser approval for read-only instance inventory.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "organization_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "organization_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "maxLength": 302,
+                      "type": "string"
+                    }
+                  ],
+                  "description": "The next_cursor from the previous page of the same inventory query."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "InventoryDataSource": {
+              "properties": {
+                "active": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "schema_import_status": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "type",
+                "active",
+                "schema_import_status"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/InventoryDataSource"
+              },
+              "type": "array"
+            },
+            "next_cursor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Organization data sources page",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_instance_organization_pipelines",
+      "operation": "listInventoryPipelines",
+      "successStatus": "200",
+      "effect": "List pipelines in one selected organization.",
+      "acceptance": "separate browser-approved read grant, live super-admin role, organization selection and composite cursor parity",
+      "contract": {
+        "method": "GET",
+        "path": "/admin/inventory/organizations/{organization_slug}/pipelines",
+        "description": "List pipelines in one selected organization. Requires current super-admin authority and separate browser approval for read-only instance inventory.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "organization_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "organization_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "maxLength": 302,
+                      "type": "string"
+                    }
+                  ],
+                  "description": "The next_cursor from the previous page of the same inventory query."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "InventoryPipeline": {
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "project_slug": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "sync_status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "project_slug",
+                "slug",
+                "name",
+                "sync_status"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/InventoryPipeline"
+              },
+              "type": "array"
+            },
+            "next_cursor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Organization pipelines page",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "list_instance_organization_deployments",
+      "operation": "listInventoryDeployments",
+      "successStatus": "200",
+      "effect": "List pipeline deployments in one selected organization.",
+      "acceptance": "separate browser-approved read grant, live super-admin role, organization selection and composite cursor parity",
+      "contract": {
+        "method": "GET",
+        "path": "/admin/inventory/organizations/{organization_slug}/deployments",
+        "description": "List pipeline deployments in one selected organization. Requires current super-admin authority and separate browser approval for read-only instance inventory.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "organization_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "organization_slug"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cursor": {
+                  "allOf": [
+                    {
+                      "maxLength": 302,
+                      "type": "string"
+                    }
+                  ],
+                  "description": "The next_cursor from the previous page of the same inventory query."
+                },
+                "limit": {
+                  "allOf": [
+                    {
+                      "default": 20,
+                      "examples": [
+                        20
+                      ],
+                      "format": "int32",
+                      "maximum": 100,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Maximum number of items to return (default 20, max 100)"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "InventoryDeployment": {
+              "properties": {
+                "deployed_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "environment_slug": {
+                  "type": "string"
+                },
+                "paused": {
+                  "type": "boolean"
+                },
+                "pipeline_slug": {
+                  "type": "string"
+                },
+                "project_slug": {
+                  "type": "string"
+                },
+                "revision": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "version_spec_hash": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "project_slug",
+                "environment_slug",
+                "pipeline_slug",
+                "revision",
+                "version_spec_hash",
+                "paused",
+                "deployed_at"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/InventoryDeployment"
+              },
+              "type": "array"
+            },
+            "next_cursor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Organization pipeline deployments page",
             "mediaTypes": [
               "application/json"
             ]

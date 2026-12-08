@@ -5774,7 +5774,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh:
     post:
       summary: Refresh data source provider grant
-      description: Forces an OAuth2 provider grant refresh and returns safe credential metadata only.
+      description: Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.
       tags:
         - data-sources
       operationId: refreshDataSourceProviderGrant
@@ -5794,6 +5794,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required or the delegated identity changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Not authorized to refresh this provider grant
           content:
@@ -5806,8 +5812,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The OAuth grant is being refreshed or has been replaced
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: PROVIDER_REFRESH_UNAVAILABLE. HubSpot authorization could not be refreshed.
+          description: The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Credential refresh quota exceeded
           content:
             application/json:
               schema:

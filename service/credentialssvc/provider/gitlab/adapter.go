@@ -2,6 +2,7 @@ package gitlab
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
@@ -92,7 +93,7 @@ func credentialTokenSet(token oauth.TokenSet, err error) (credentialssvc.OAuthTo
 	}
 	return credentialssvc.OAuthTokenSet{
 		GitLabBaseURL: token.BaseURL, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: token.ExpiresAt,
-		Scopes:  append([]string(nil), token.Scopes...),
+		Scopes:  slices.Clone(token.Scopes),
 		Account: credentialssvc.ProviderAccount{ID: token.AccountID, Name: token.AccountName, Email: token.AccountEmail},
 	}, nil
 }
