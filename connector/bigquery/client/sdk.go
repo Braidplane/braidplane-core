@@ -110,7 +110,7 @@ func (t *sdkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
 				attempt.mayHaveSent.Store(true)
 			}}
-			request = request.WithContext(httptrace.WithClientTrace(request.Context(), trace))
+			request = request.WithContext(httptrace.WithClientTrace(req.Context(), trace))
 		}
 	}
 	// The inner client preserves resource host/redirect restrictions, including caller-owned Proof transport.
