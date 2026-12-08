@@ -94,7 +94,7 @@ deleteRevokedAPIKey,credential_boundary,API key security,deletes an already revo
 deleteRevokedPersonalAccessToken,credential_boundary,Account security,deletes an already revoked personal access token record,authenticated Core session,Verify a delegated credential cannot delete the retained token record
 deleteRole,tool,,,audited archival of one custom role,
 deleteRuntimeVariableDefinition,tool,,,,
-deployPipeline,partial_tool,,confirms a reviewed flat or compiled target and records the deployment without running it,,"Retained resolutions with stored runtime or specialization values, scoped S3 or FTP artifact rollback, deployed-compatibility Proof receipts, and reference reconciliation require separate delegated authorization"
+deployPipeline,partial_tool,,confirms a reviewed flat or compiled target and records the deployment without running it,,"Retained resolutions with stored runtime or specialization values, FTP artifact rollback, deployed-compatibility Proof receipts, and reference reconciliation require separate delegated authorization"
 disableProjectEnvironment,tool,,,,
 disconnectNotificationConnection,tool,,,,
 disconnectOrganizationGitHubAppConnection,tool,,product state change,,

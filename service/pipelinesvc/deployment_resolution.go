@@ -131,8 +131,8 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		return nil, err
 	}
 
-	reviewingNewPlan := req.CompiledPlanDigest != nil && req.PreviewAccess != nil && !revalidateOnly
-	if err := authorizeDeploymentPreviewContractPins(ctx, db, org, project, compiled, req.PreviewDigest != nil, reviewingNewPlan || revalidateOnly); err != nil {
+	reviewingPlan := req.PreviewAccess != nil && !revalidateOnly
+	if err := authorizeDeploymentPreviewContractPins(ctx, db, org, project, compiled, req.PreviewDigest != nil, reviewingPlan || revalidateOnly); err != nil {
 		return nil, err
 	}
 	portable, err := compiled.RuntimePipeline()
@@ -141,7 +141,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 	}
 	delegated := authorization.DelegatedSource(ctx) != ""
 	if portable.UsesArtifactHandoff() {
-		if delegated && !reviewingNewPlan {
+		if delegated && (!reviewingPlan || req.CompiledPlanDigest == nil) {
 			return nil, ErrDeploymentPreviewDenied
 		}
 		if !delegated {
