@@ -19,7 +19,7 @@ var (
 	ErrInvalidPipelineTriggerInput = xerror.ValidationFailed()
 
 	ErrDelegatedTriggerActivation = xerror.New(xerror.KindForbidden, "DELEGATED_TRIGGER_ACTIVATION_UNAVAILABLE", "Delegated activation is unavailable for this trigger configuration")
-	ErrDelegatedWebhookIssuance   = xerror.New(xerror.KindForbidden, "DELEGATED_WEBHOOK_ISSUANCE_UNAVAILABLE", "Webhook creation requires first-party secret delivery")
+	ErrDelegatedWebhookIssuance   = xerror.New(xerror.KindForbidden, "DELEGATED_WEBHOOK_ISSUANCE_UNAVAILABLE", "Create the webhook disabled, issue a signing key in Core, then enable it with an update")
 
 	ErrWebhookSecretRotationChanged = xerror.New(xerror.KindAlreadyExists, "WEBHOOK_SECRET_ROTATION_CHANGED", "The webhook trigger or verification key changed since review")
 

@@ -8436,7 +8436,10 @@ paths:
         read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin
         the currently deployed authored version. Activation requires an unprotected environment and a captured
         resolution. Delegated completion activation supports ordinary runs without artifact handoff.
-        Webhook creation uses the first-party path that delivers the one-time verification secret.
+        Delegated callers create webhooks disabled without a signing key. An independently authorized
+        operator can issue the key through the webhook secret rotation flow. A delegated update can enable the
+        webhook in an unprotected environment with a captured deployment resolution. Native webhook creation
+        delivers the one-time secret in the response.
       tags:
         - pipelines
       operationId: createPipelineTrigger

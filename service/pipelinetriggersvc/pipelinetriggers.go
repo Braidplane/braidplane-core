@@ -32,8 +32,8 @@ func (s *service) CreatePipelineTrigger(
 	newTrigger model.NewPipelineTrigger,
 	actor model.EventActor,
 ) (*model.PipelineTrigger, error) {
-	if authorization.DelegatedSource(ctx) != "" && newTrigger.Type == model.PipelineTriggerTypeWebhook {
-		// shortcut: admit webhook creation once its one-time key can be delivered through a secure interaction
+	delegated := authorization.DelegatedSource(ctx) != ""
+	if delegated && newTrigger.Type == model.PipelineTriggerTypeWebhook && newTrigger.Enabled {
 		return nil, ErrDelegatedWebhookIssuance
 	}
 	ctx, err := delegatedTriggerDefinition(ctx, newTrigger.Type, newTrigger.Enabled, newTrigger.CompletionConfig)
@@ -148,7 +148,7 @@ func (s *service) CreatePipelineTrigger(
 		if err := bindDelegatedTrigger(ctx, tx, orgSlug, projectSlug, environmentSlug, created, "createPipelineTrigger"); err != nil {
 			return err
 		}
-		if created.Type == model.PipelineTriggerTypeWebhook {
+		if created.Type == model.PipelineTriggerTypeWebhook && !delegated {
 			issued, err := s.webhookSecrets.IssuePipelineWebhookSecret(ctx, credentialssvc.PipelineWebhookSecretParams{
 				OrgSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug, TriggerSlug: created.Slug,
 			})

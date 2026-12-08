@@ -220,7 +220,7 @@ VALUES (10,19,NULL,122,'resource','pipelines',74),(10,NULL,15,122,'resource','pi
 		parity(token, "list_pipeline_triggers", listArgs, list)
 	}
 
-	checkDisabledTriggerUpdates(t, db, user, writer, machine, request, modern, legacy)
+	checkDisabledTriggerUpdates(t, db, user, writer, machine, native, request, modern, legacy)
 
 	const deleteTool = "delete_pipeline_trigger"
 	const schedule = triggers + "/synthetic-schedule"
