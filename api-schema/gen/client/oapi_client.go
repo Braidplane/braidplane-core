@@ -20571,6 +20571,22 @@ type User struct {
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
+// UserEmailMFAReview defines model for UserEmailMFAReview.
+type UserEmailMFAReview struct {
+	// ReviewUrl First-party review URL for the authenticated account and requested state
+	//
+	// Example: https://core.example.test/account/security/mfa/review/johndoe/enable
+	ReviewUrl string `json:"review_url"`
+}
+
+// UserEmailMFAReviewInput defines model for UserEmailMFAReviewInput.
+type UserEmailMFAReviewInput struct {
+	// Enabled Requested state of email MFA for password sign-in
+	//
+	// Example: true
+	Enabled bool `json:"enabled"`
+}
+
 // ValidationError Field-level validation error
 type ValidationError struct {
 	// Code Specific validation error code for i18n
@@ -22468,6 +22484,9 @@ type PatchUsersProfileJSONRequestBody = UpdateUserProfile
 
 // RequestAccountDeletionJSONRequestBody defines body for RequestAccountDeletion for application/json ContentType.
 type RequestAccountDeletionJSONRequestBody = AccountDeletionConfirmation
+
+// PrepareUserEmailMFAReviewJSONRequestBody defines body for PrepareUserEmailMFAReview for application/json ContentType.
+type PrepareUserEmailMFAReviewJSONRequestBody = UserEmailMFAReviewInput
 
 // UpdateUserPasswordJSONRequestBody defines body for UpdateUserPassword for application/json ContentType.
 type UpdateUserPasswordJSONRequestBody = UpdateUserPassword
@@ -33462,6 +33481,24 @@ type ClientInterface interface {
 	// Corresponds with POST /users/profile/deletion (the `RequestAccountDeletion` operationId).
 	RequestAccountDeletion(ctx context.Context, body RequestAccountDeletionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PrepareUserEmailMFAReviewWithBody Prepare first-party email MFA review
+	//
+	// Returns a browser review link for enabling or disabling email MFA. The REST endpoint uses a Core browser session. MCP callers use an account-only grant with change consent to prepare the link. Confirmation requires a Core browser session for the same account with recent password or MFA authentication.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /users/profile/mfa/review (the `PrepareUserEmailMFAReview` operationId).
+	PrepareUserEmailMFAReviewWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PrepareUserEmailMFAReview Prepare first-party email MFA review
+	//
+	// Returns a browser review link for enabling or disabling email MFA. The REST endpoint uses a Core browser session. MCP callers use an account-only grant with change consent to prepare the link. Confirmation requires a Core browser session for the same account with recent password or MFA authentication.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /users/profile/mfa/review (the `PrepareUserEmailMFAReview` operationId).
+	PrepareUserEmailMFAReview(ctx context.Context, body PrepareUserEmailMFAReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// UpdateUserPasswordWithBody Change user password
 	//
 	// Changes the authenticated session user's local password after verifying the current password and revokes all sessions, including the current session. Sign in again afterward. PATs and organization API keys cannot manage user passwords.
@@ -39775,6 +39812,44 @@ func (c *Client) RequestAccountDeletionWithBody(ctx context.Context, contentType
 // Corresponds with POST /users/profile/deletion (the `RequestAccountDeletion` operationId).
 func (c *Client) RequestAccountDeletion(ctx context.Context, body RequestAccountDeletionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRequestAccountDeletionRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrepareUserEmailMFAReviewWithBody Prepare first-party email MFA review
+//
+// Returns a browser review link for enabling or disabling email MFA. The REST endpoint uses a Core browser session. MCP callers use an account-only grant with change consent to prepare the link. Confirmation requires a Core browser session for the same account with recent password or MFA authentication.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /users/profile/mfa/review (the `PrepareUserEmailMFAReview` operationId).
+func (c *Client) PrepareUserEmailMFAReviewWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareUserEmailMFAReviewRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrepareUserEmailMFAReview Prepare first-party email MFA review
+//
+// Returns a browser review link for enabling or disabling email MFA. The REST endpoint uses a Core browser session. MCP callers use an account-only grant with change consent to prepare the link. Confirmation requires a Core browser session for the same account with recent password or MFA authentication.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /users/profile/mfa/review (the `PrepareUserEmailMFAReview` operationId).
+func (c *Client) PrepareUserEmailMFAReview(ctx context.Context, body PrepareUserEmailMFAReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareUserEmailMFAReviewRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -56124,6 +56199,46 @@ func NewRequestAccountDeletionRequestWithBody(server string, contentType string,
 	return req, nil
 }
 
+// NewPrepareUserEmailMFAReviewRequest calls the generic PrepareUserEmailMFAReview builder with application/json body
+func NewPrepareUserEmailMFAReviewRequest(server string, body PrepareUserEmailMFAReviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPrepareUserEmailMFAReviewRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPrepareUserEmailMFAReviewRequestWithBody constructs an http.Request for the PrepareUserEmailMFAReview method, with any body, and a specified content type
+func NewPrepareUserEmailMFAReviewRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/users/profile/mfa/review")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewUpdateUserPasswordRequest calls the generic UpdateUserPassword builder with application/json body
 func NewUpdateUserPasswordRequest(server string, body UpdateUserPasswordJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -59736,6 +59851,24 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /users/profile/deletion (the `RequestAccountDeletion` operationId).
 	RequestAccountDeletionWithResponse(ctx context.Context, body RequestAccountDeletionJSONRequestBody, reqEditors ...RequestEditorFn) (*RequestAccountDeletionResponse, error)
+
+	// PrepareUserEmailMFAReviewWithBodyWithResponse Prepare first-party email MFA review
+	//
+	// Returns a browser review link for enabling or disabling email MFA. The REST endpoint uses a Core browser session. MCP callers use an account-only grant with change consent to prepare the link. Confirmation requires a Core browser session for the same account with recent password or MFA authentication.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /users/profile/mfa/review (the `PrepareUserEmailMFAReview` operationId).
+	PrepareUserEmailMFAReviewWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PrepareUserEmailMFAReviewResponse, error)
+
+	// PrepareUserEmailMFAReviewWithResponse Prepare first-party email MFA review
+	//
+	// Returns a browser review link for enabling or disabling email MFA. The REST endpoint uses a Core browser session. MCP callers use an account-only grant with change consent to prepare the link. Confirmation requires a Core browser session for the same account with recent password or MFA authentication.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /users/profile/mfa/review (the `PrepareUserEmailMFAReview` operationId).
+	PrepareUserEmailMFAReviewWithResponse(ctx context.Context, body PrepareUserEmailMFAReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*PrepareUserEmailMFAReviewResponse, error)
 
 	// UpdateUserPasswordWithBodyWithResponse Change user password
 	//
@@ -75911,6 +76044,75 @@ func (r RequestAccountDeletionResponse) ContentType() string {
 	return ""
 }
 
+type PrepareUserEmailMFAReviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *UserEmailMFAReview
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrepareUserEmailMFAReviewResponse) GetJSON200() *UserEmailMFAReview {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PrepareUserEmailMFAReviewResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r PrepareUserEmailMFAReviewResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PrepareUserEmailMFAReviewResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PrepareUserEmailMFAReviewResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PrepareUserEmailMFAReviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrepareUserEmailMFAReviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrepareUserEmailMFAReviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrepareUserEmailMFAReviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type UpdateUserPasswordResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -81626,6 +81828,36 @@ func (c *ClientWithResponses) RequestAccountDeletionWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseRequestAccountDeletionResponse(rsp)
+}
+
+// PrepareUserEmailMFAReviewWithBodyWithResponse Prepare first-party email MFA review
+//
+// Returns a browser review link for enabling or disabling email MFA. The REST endpoint uses a Core browser session. MCP callers use an account-only grant with change consent to prepare the link. Confirmation requires a Core browser session for the same account with recent password or MFA authentication.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /users/profile/mfa/review (the `PrepareUserEmailMFAReview` operationId).
+func (c *ClientWithResponses) PrepareUserEmailMFAReviewWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PrepareUserEmailMFAReviewResponse, error) {
+	rsp, err := c.PrepareUserEmailMFAReviewWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareUserEmailMFAReviewResponse(rsp)
+}
+
+// PrepareUserEmailMFAReviewWithResponse Prepare first-party email MFA review
+//
+// Returns a browser review link for enabling or disabling email MFA. The REST endpoint uses a Core browser session. MCP callers use an account-only grant with change consent to prepare the link. Confirmation requires a Core browser session for the same account with recent password or MFA authentication.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /users/profile/mfa/review (the `PrepareUserEmailMFAReview` operationId).
+func (c *ClientWithResponses) PrepareUserEmailMFAReviewWithResponse(ctx context.Context, body PrepareUserEmailMFAReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*PrepareUserEmailMFAReviewResponse, error) {
+	rsp, err := c.PrepareUserEmailMFAReview(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareUserEmailMFAReviewResponse(rsp)
 }
 
 // UpdateUserPasswordWithBodyWithResponse Change user password
@@ -94273,6 +94505,60 @@ func ParseRequestAccountDeletionResponse(rsp *http.Response) (*RequestAccountDel
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePrepareUserEmailMFAReviewResponse parses an HTTP response from a PrepareUserEmailMFAReviewWithResponse call
+func ParsePrepareUserEmailMFAReviewResponse(rsp *http.Response) (*PrepareUserEmailMFAReviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrepareUserEmailMFAReviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest UserEmailMFAReview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

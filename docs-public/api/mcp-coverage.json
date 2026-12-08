@@ -87,6 +87,23 @@
       }
     },
     {
+      "id": "UI GET /account/security/mfa/review/:userSlug/:change",
+      "status": "workflow_stage",
+      "workflow": "Email MFA change",
+      "effects": "shows the requested state for the matching account",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify matching account before showing confirmation",
+      "policy": {
+        "method": "GET",
+        "path": "/account/security/mfa/review/:userSlug/:change",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session"
+        ],
+        "conditions": "local: review email MFA change for the same account"
+      }
+    },
+    {
       "id": "UI GET /auth/error",
       "status": "workflow_stage",
       "workflow": "Core sign-in",
@@ -307,6 +324,23 @@
           "session"
         ],
         "conditions": "local: select a returned membership in the current session"
+      }
+    },
+    {
+      "id": "UI POST /account/security/mfa/review/:userSlug/:change",
+      "status": "workflow_stage",
+      "workflow": "Email MFA change",
+      "effects": "updates the selected state through the existing profile policy",
+      "sensitiveChannel": "recent first-party browser sign-in",
+      "acceptance": "Verify matching account and CSRF and recent authentication",
+      "policy": {
+        "method": "POST",
+        "path": "/account/security/mfa/review/:userSlug/:change",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session"
+        ],
+        "conditions": "local: confirm the exact email MFA change"
       }
     },
     {
@@ -5444,9 +5478,9 @@
       "id": "patchUsersProfile",
       "status": "partial_tool",
       "effects": "updates the consenting user's profile details",
-      "sensitiveChannel": "recent first-party browser sign-in for changes to MFA",
-      "acceptance": "exact account change consent, profile update and clearing parity, and recent browser sign-in for MFA",
-      "pendingVariant": "Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes",
+      "sensitiveChannel": "prepare_email_mfa_change opens first-party security review",
+      "acceptance": "exact account change consent with profile update and clearing parity",
+      "pendingVariant": "Use prepare_email_mfa_change to confirm an email MFA change with recent authentication in the browser.",
       "tool": "update_user_profile",
       "policy": {
         "method": "PATCH",
@@ -5658,6 +5692,31 @@
           "datasources:update=datasources"
         ],
         "conditions": "Returns a first-party review link without resolving credentials or contacting the provider"
+      }
+    },
+    {
+      "id": "prepareUserEmailMFAReview",
+      "status": "tool",
+      "workflow": "Email MFA change",
+      "effects": "opens first-party review to enable or disable email MFA for the consenting account",
+      "sensitiveChannel": "independent browser confirmation for the consenting account",
+      "acceptance": "account change consent and independent recent browser authentication for confirmation",
+      "tool": "prepare_email_mfa_change",
+      "policy": {
+        "method": "POST",
+        "path": "/users/profile/mfa/review",
+        "scope": "self",
+        "principals": [
+          "session",
+          "delegated account"
+        ],
+        "permissions": [
+          "profile:update"
+        ],
+        "selectors": [
+          "profile:update=none"
+        ],
+        "conditions": "Account change consent only creates a first-party review link"
       }
     },
     {
@@ -22197,7 +22256,7 @@
       "operation": "patchUsersProfile",
       "successStatus": "200",
       "effect": "updates the consenting user's profile details",
-      "acceptance": "exact account change consent, profile update and clearing parity, and recent browser sign-in for MFA",
+      "acceptance": "exact account change consent with profile update and clearing parity",
       "contract": {
         "method": "PATCH",
         "path": "/users/profile",
@@ -22468,6 +22527,104 @@
           {
             "status": "403",
             "description": "Permission denied or recent browser sign-in required for changing MFA",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_email_mfa_change",
+      "operation": "prepareUserEmailMFAReview",
+      "successStatus": "200",
+      "effect": "opens first-party review to enable or disable email MFA for the consenting account",
+      "acceptance": "account change consent and independent recent browser authentication for confirmation",
+      "contract": {
+        "method": "POST",
+        "path": "/users/profile/mfa/review",
+        "description": "Returns a browser review link for enabling or disabling email MFA. The REST endpoint uses a Core browser session. MCP callers use an account-only grant with change consent to prepare the link. Confirmation requires a Core browser session for the same account with recent password or MFA authentication.",
+        "inputSchema": {
+          "$defs": {
+            "UserEmailMFAReviewInput": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "description": "Requested state of email MFA for password sign-in",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/UserEmailMFAReviewInput"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "review_url": {
+              "description": "First-party review URL for the authenticated account and requested state",
+              "examples": [
+                "https://core.example.test/account/security/mfa/review/johndoe/enable"
+              ],
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "review_url"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "First-party email MFA review link",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid requested MFA state",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Account change consent or permission required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "First-party browser review unavailable",
             "mediaTypes": [
               "application/json"
             ]
