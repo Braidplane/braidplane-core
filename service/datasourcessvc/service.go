@@ -92,6 +92,7 @@ type GitExecutionAuth struct {
 	GitHubContentsPermission *string                  `json:"github_contents_permission,omitempty"`
 	GitHubProposalAuthority  *GitHubProposalAuthority `json:"github_proposal_authority,omitempty"`
 	ProviderAPI              *GitProviderAPIAccess    `json:"provider_api,omitempty"`
+	GitHubCleanupExpiresAt   *time.Time               `json:"github_cleanup_expires_at,omitempty"`
 	GitHubFileRead           *GitHubFileReadAccess    `json:"github_file_read,omitempty"`
 	GitLabFileRead           *GitLabFileRead          `json:"gitlab_file_read,omitempty"`
 }
@@ -2096,12 +2097,16 @@ func (s *service) ResolveGitExecutionAuth(
 	if binding, ok := ctx.Value(projectGitCleanupCredentialKey{}).(model.GitProviderBinding); ok {
 		if !providercall.HasCheck(ctx) || repoDS.Type.String() != binding.Provider || model.GitConfigurationHash(repoDS.Config) != binding.ConfigDigest ||
 			!repoDS.IsActive || repoDS.ReadOnly || repoDS.Credential == nil ||
-			repoDS.Credential.Kind != credentialssvc.CredentialKindStaticSecret.String() ||
 			repoDS.Credential.Status != credentialssvc.CredentialStatusActive.String() || repoDS.Credential.RevokedAt != nil ||
 			credentialssvc.RuntimeCredentialVersion(repoDS.Credential.Slug, repoDS.Credential.UpdatedAt) != binding.CredentialVersion {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
 		if _, managed := managedProviderGitConfig(repoDS); managed {
+			return s.resolveGitHubProjectCleanupCredential(ctx, orgSlug, repoDS, binding)
+		}
+		if repoDS.Credential.Kind != credentialssvc.CredentialKindStaticSecret.String() ||
+			binding.GitHubInstallationID != 0 || binding.GitHubAccountID != 0 ||
+			binding.GitHubRepositoryName != "" || binding.ProviderRepositoryID != "" {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
 	}
