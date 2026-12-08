@@ -121,9 +121,8 @@ SELECT d.machine_client_id FROM pipeline_trigger_delegations d JOIN pipeline_tri
 	} {
 		target := authorization.StandingTriggerTarget{Org: "first", Project: "visible", Environment: "catalog-qa", Pipeline: "catalog", Trigger: item.trigger, Revision: 2}
 		require.ErrorIs(t, postgres.NewTransactionManager(db).RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-			if _, err := authorization.CheckStandingTriggerDelegation(ctx, tx, target); err != nil {
-				return err
-			}
+			_, err := authorization.CheckStandingTriggerDelegation(ctx, tx, target)
+			require.NoError(t, err)
 			updated, err := tx.Exec(ctx, item.revoke, item.trigger)
 			if err != nil {
 				return err

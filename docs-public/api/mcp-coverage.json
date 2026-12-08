@@ -7370,7 +7370,7 @@
     {
       "id": "updatePipelineTrigger",
       "status": "tool",
-      "effects": "replaces a trigger definition and can enable a schedule, keyed webhook or completion trigger under the originating authorization. A reviewed pin for a schedule or keyed webhook uses preview_pipeline_deployment and needs renewed consent. An artifact handoff requires dedicated consent, a pinned consumer and qualified storage",
+      "effects": "replaces a trigger definition and can enable a schedule, keyed webhook or completion trigger under the originating authorization. A reviewed pin for a schedule or keyed webhook uses preview_deployment_targets and needs renewed consent. An artifact handoff requires dedicated consent, a pinned consumer and qualified storage",
       "acceptance": "exact trigger and pipeline authority and a rechecked originating grant",
       "tool": "update_pipeline_trigger",
       "policy": {
@@ -37553,7 +37553,7 @@
       "name": "update_pipeline_trigger",
       "operation": "updatePipelineTrigger",
       "successStatus": "200",
-      "effect": "replaces a trigger definition and can enable a schedule, keyed webhook or completion trigger under the originating authorization. A reviewed pin for a schedule or keyed webhook uses preview_pipeline_deployment and needs renewed consent. An artifact handoff requires dedicated consent, a pinned consumer and qualified storage",
+      "effect": "replaces a trigger definition and can enable a schedule, keyed webhook or completion trigger under the originating authorization. A reviewed pin for a schedule or keyed webhook uses preview_deployment_targets and needs renewed consent. An artifact handoff requires dedicated consent, a pinned consumer and qualified storage",
       "acceptance": "exact trigger and pipeline authority and a rechecked originating grant",
       "contract": {
         "method": "PUT",
