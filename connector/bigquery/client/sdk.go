@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptrace"
 
 	"google.golang.org/api/bigquery/v2"
 	"google.golang.org/api/option"
@@ -102,7 +103,15 @@ func (t *sdkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	request.Header.Set("Authorization", "Bearer "+token)
 	attempt, _ := req.Context().Value(insertAttemptKey{}).(*insertAttempt)
 	if attempt != nil {
-		attempt.sent = true
+		if attempt.guarded {
+			attempt.mayHaveSent.Store(true)
+		} else {
+			// Connection acquisition follows DNS, dial and TLS. Later failures may follow a partial send.
+			trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
+				attempt.mayHaveSent.Store(true)
+			}}
+			request = request.WithContext(httptrace.WithClientTrace(request.Context(), trace))
+		}
 	}
 	// The inner client preserves resource host/redirect restrictions, including caller-owned Proof transport.
 	// #nosec G704 -- SDK endpoints are hostguarded; Proof's caller-owned transport enforces its exact allowlist.
