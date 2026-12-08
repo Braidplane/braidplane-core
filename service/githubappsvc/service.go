@@ -92,6 +92,11 @@ func (s *Service) Start(ctx context.Context, org slug.Slug, actor model.EventAct
 	return s.start(ctx, org, actor, "", "", moreTime)
 }
 
+// RepositorySetupAvailable reports whether Core can start GitHub repository authorization.
+func (s *Service) RepositorySetupAvailable() bool {
+	return s != nil && s.installURL != ""
+}
+
 func (s *Service) StartRepositorySetup(ctx context.Context, org slug.Slug, actor model.EventActor, setup slug.Slug, moreTime bool) (string, error) {
 	if setup == "" {
 		return "", ErrInvalidInstall

@@ -46,6 +46,9 @@ templ ManagedProjectRepositoryForm(organization api.Organization, project api.Pr
 				<h3 class="text-sm font-semibold text-base-content">Create a private repository</h3>
 				<p class="mt-1 text-sm text-base-content/70">Choose your account or team. Braidplane adds the pipeline folder and connects this project. The repository stays in your account.</p>
 			</div>
+			if controls.RepositoryReviewSlug!="" {
+				<input type="hidden" name="expected_setup_slug" value={ controls.RepositoryReviewSlug }/>
+			}
 			if controls.RepositorySetup!=nil {
 				<div class="rounded-lg border border-info/30 bg-info/5 px-3 py-3 text-sm" role="status">
 					<p class="font-medium">Resume repository setup</p>

@@ -22281,6 +22281,9 @@ type CompilePipelineVersionParams struct {
 type CreateProjectRepositoryParams struct {
 	// MoreTime Allow 100 minutes for the Core callback instead of 10 if provider authorization is required. May change when retrying the same saved setup.
 	MoreTime *bool `form:"more_time,omitempty" json:"more_time,omitempty"`
+
+	// ExpectedSetupSlug For a first-party session resuming a saved setup, require this exact active attempt before starting or renewing provider authorization.
+	ExpectedSetupSlug *Slug `form:"expected_setup_slug,omitempty" json:"expected_setup_slug,omitempty"`
 }
 
 // ListRolesParams defines parameters for ListRoles.
@@ -33470,7 +33473,7 @@ type ClientInterface interface {
 	// This request saves the target and returns a Core review URL for delegated callers. With an
 	// existing verified writer, a delegated GitLab caller can provision the saved repository,
 	// bind its data source, activate the connection, and adopt the project backend. GitHub setup
-	// continues through the separately authorized Core browser flow.
+	// continues through a Core browser review for the exact saved setup and requires the reviewer’s own current permissions.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -33490,7 +33493,7 @@ type ClientInterface interface {
 	// This request saves the target and returns a Core review URL for delegated callers. With an
 	// existing verified writer, a delegated GitLab caller can provision the saved repository,
 	// bind its data source, activate the connection, and adopt the project backend. GitHub setup
-	// continues through the separately authorized Core browser flow.
+	// continues through a Core browser review for the exact saved setup and requires the reviewer’s own current permissions.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -39526,7 +39529,7 @@ func (c *Client) GetProjectRepositorySetup(ctx context.Context, slug SlugParam, 
 // This request saves the target and returns a Core review URL for delegated callers. With an
 // existing verified writer, a delegated GitLab caller can provision the saved repository,
 // bind its data source, activate the connection, and adopt the project backend. GitHub setup
-// continues through the separately authorized Core browser flow.
+// continues through a Core browser review for the exact saved setup and requires the reviewer’s own current permissions.
 //
 // Takes any type of body and a specified content type.
 //
@@ -39556,7 +39559,7 @@ func (c *Client) CreateProjectRepositoryWithBody(ctx context.Context, slug SlugP
 // This request saves the target and returns a Core review URL for delegated callers. With an
 // existing verified writer, a delegated GitLab caller can provision the saved repository,
 // bind its data source, activate the connection, and adopt the project backend. GitHub setup
-// continues through the separately authorized Core browser flow.
+// continues through a Core browser review for the exact saved setup and requires the reviewer’s own current permissions.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -55252,6 +55255,18 @@ func NewCreateProjectRepositoryRequestWithBody(server string, slug SlugParam, pr
 
 		}
 
+		if params.ExpectedSetupSlug != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "expected_setup_slug", *params.ExpectedSetupSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -60371,7 +60386,7 @@ type ClientWithResponsesInterface interface {
 	// This request saves the target and returns a Core review URL for delegated callers. With an
 	// existing verified writer, a delegated GitLab caller can provision the saved repository,
 	// bind its data source, activate the connection, and adopt the project backend. GitHub setup
-	// continues through the separately authorized Core browser flow.
+	// continues through a Core browser review for the exact saved setup and requires the reviewer’s own current permissions.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -60391,7 +60406,7 @@ type ClientWithResponsesInterface interface {
 	// This request saves the target and returns a Core review URL for delegated callers. With an
 	// existing verified writer, a delegated GitLab caller can provision the saved repository,
 	// bind its data source, activate the connection, and adopt the project backend. GitHub setup
-	// continues through the separately authorized Core browser flow.
+	// continues through a Core browser review for the exact saved setup and requires the reviewer’s own current permissions.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -82633,7 +82648,7 @@ func (c *ClientWithResponses) GetProjectRepositorySetupWithResponse(ctx context.
 // This request saves the target and returns a Core review URL for delegated callers. With an
 // existing verified writer, a delegated GitLab caller can provision the saved repository,
 // bind its data source, activate the connection, and adopt the project backend. GitHub setup
-// continues through the separately authorized Core browser flow.
+// continues through a Core browser review for the exact saved setup and requires the reviewer’s own current permissions.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -82659,7 +82674,7 @@ func (c *ClientWithResponses) CreateProjectRepositoryWithBodyWithResponse(ctx co
 // This request saves the target and returns a Core review URL for delegated callers. With an
 // existing verified writer, a delegated GitLab caller can provision the saved repository,
 // bind its data source, activate the connection, and adopt the project backend. GitHub setup
-// continues through the separately authorized Core browser flow.
+// continues through a Core browser review for the exact saved setup and requires the reviewer’s own current permissions.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

@@ -99,6 +99,77 @@ func TestCreateRepositoryChecksEveryRequiredPermissionBeforeMutation(t *testing.
 	}
 }
 
+func TestNativeGitLabResumeAcceptsProjectScopedPermission(t *testing.T) {
+	resumed := false
+	app, store := newTestApp(t, testServerConfig{
+		repositorySetupService: repositorySetupFake{create: func(_ context.Context, _, project slug.Slug, request model.CreateProjectRepository, _ model.EventActor) (*model.ProjectRepositorySetup, error) {
+			resumed = true
+			require.Equal(t, model.DataSourceTypeGitlab, request.Provider)
+			require.Empty(t, request.ExpectedSetupSlug)
+			return &model.ProjectRepositorySetup{Slug: "repo-saved", ProjectSlug: project, Request: request, Status: model.ProjectRepositorySetupStatusAttached}, nil
+		}},
+		authService: fakeAuthService{CanFn: func(ctx context.Context, input authorization.Input) (bool, error) {
+			facts := model.AuthorizationFacts{Valid: true, OrganizationID: "1"}
+			switch input.Target.Kind {
+			case "projects":
+				facts.TargetID = "projects:2"
+				facts.Bindings = []model.AuthorizationBinding{{Scope: "resource", ScopeID: "projects:2", Permissions: []string{"projects:update"}}}
+			case "project_repository_setups":
+				facts.TargetID = "project_repository_setups:3"
+				facts.Bindings = []model.AuthorizationBinding{{Scope: "resource", ScopeID: "projects:2", Permissions: []string{"projects:update"}}}
+			default:
+				facts.Bindings = []model.AuthorizationBinding{{Scope: "organization", ScopeID: "1", Permissions: []string{"organizations:update", "datasources:create"}}}
+			}
+			return authorization.CanWithResolvedOperationFacts(ctx, input, facts)
+		}},
+	})
+	request := jsonRequest(t, http.MethodPost, "/organizations/acme/projects/default/repository-setup",
+		map[string]any{"provider": "gitlab", "owner": "acme", "repository_name": "pipelines", "create_private_repository": true})
+	response := authenticatedRequest(t, app, store, must.Slug("johndoe"), request)
+	defer func() { require.NoError(t, response.Body.Close()) }()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	require.True(t, resumed)
+}
+
+func TestRepositoryReviewAuthorizesTheExactSetupBeforeResuming(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		allow  bool
+		status int
+	}{
+		{"denied", false, http.StatusForbidden},
+		{"allowed", true, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			app, store := newTestApp(t, testServerConfig{
+				repositorySetupService: repositorySetupFake{create: func(_ context.Context, org, project slug.Slug, request model.CreateProjectRepository, actor model.EventActor) (*model.ProjectRepositorySetup, error) {
+					called = true
+					require.Equal(t, slug.Slug("repo-reviewed"), request.ExpectedSetupSlug)
+					require.Equal(t, model.UserEventActor("johndoe"), actor)
+					return &model.ProjectRepositorySetup{Slug: "repo-reviewed", ProjectSlug: project, Request: request, Status: model.ProjectRepositorySetupStatusPending}, nil
+				}},
+				authService: fakeAuthService{CanFn: func(_ context.Context, input authorization.Input) (bool, error) {
+					if input.CheckPurpose != "setup" {
+						return true, nil
+					}
+					require.Equal(t, authorization.SourceSession, input.Source)
+					require.Equal(t, model.ResourceProjects, input.Resource)
+					require.Equal(t, model.Update, input.Action)
+					require.Equal(t, model.AuthorizationTarget{Kind: "project_repository_setups", ProjectSlug: "default", Slug: "repo-reviewed"}, input.Target)
+					return tc.allow, nil
+				}},
+			})
+			request := jsonRequest(t, http.MethodPost, "/organizations/acme/projects/default/repository-setup?expected_setup_slug=repo-reviewed",
+				map[string]any{"provider": "github", "owner": "acme", "repository_name": "pipelines", "create_private_repository": true})
+			response := authenticatedRequest(t, app, store, must.Slug("johndoe"), request)
+			defer func() { require.NoError(t, response.Body.Close()) }()
+			require.Equal(t, tc.status, response.StatusCode)
+			require.Equal(t, tc.allow, called)
+		})
+	}
+}
+
 func TestGetRepositorySetupReturnsNoContentForUnstartedProject(t *testing.T) {
 	app, store := newTestApp(t, testServerConfig{repositorySetupService: repositorySetupFake{get: func(_ context.Context, o, p slug.Slug) (*model.ProjectRepositorySetup, error) {
 		require.Equal(t, slug.Slug("acme"), o)

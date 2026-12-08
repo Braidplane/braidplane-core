@@ -299,7 +299,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	sourceStack := datasourcee2e.NewStack(t, db, providerFixtures)
 	githubReadProvider := &githubFileReadProvider{}
 	eventsService := eventssvc.New(txm, events.New(), nil)
-	githubApps, err := githubappsvc.New(txm, githubapps.New(), githubReadProvider, eventtest.NewProducer(eventsService), "")
+	githubApps, err := githubappsvc.New(txm, githubapps.New(), githubReadProvider, eventtest.NewProducer(eventsService), "https://github.com/apps/braidplane-test/installations/new")
 	require.NoError(t, err)
 	var schemaIntrospection func(context.Context) (*sqlconnector.Schema, error)
 	var testDataSourceConnection func(context.Context) error
@@ -416,7 +416,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	setupAudit := &projectAudit{}
 	setupBootstrap := &delegatedSetupBootstrap{}
 	repositorySetupService, err := projectssvc.NewRepositorySetupService(txm, repositorysetups.New(), projectService, dataSources,
-		setupBootstrap, new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
+		setupBootstrap, githubApps, sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
 	require.NoError(t, err)
 	personalTokens := patssvc.New(txm, pats.NewRepository())
 	server := transport.NewServer(usersService, nil, nil, nil, policy, orgService, admission, projectService,
@@ -1588,7 +1588,7 @@ AND (entity_slug,actor_type,actor_slug) IN (
 		require.NoError(t, err)
 		server.WithConnectorRegistry(registry)
 		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
-		checkRepositorySetupPreparation(t, db, userToken, machineToken, request,
+		checkRepositorySetupPreparation(t, db, userToken, machineToken, browserProofPreviewToken, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 		checkRepositorySetup(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, func(token, name, args string, status int) string {
 			if token == machineToken {
@@ -1597,7 +1597,7 @@ AND (entity_slug,actor_type,actor_slug) IN (
 			return modern(token, name, args, status)
 		})
 		require.Equal(t, []model.EventActor{
-			model.UserEventActor("member"), model.APIKeyEventActor("worker"),
+			model.UserEventActor("member"), model.APIKeyEventActor("worker"), model.APIKeyEventActor("worker"),
 			model.UserEventActor("member"), model.APIKeyEventActor("worker"),
 		}, setupAudit.actors)
 	})

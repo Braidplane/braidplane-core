@@ -2616,7 +2616,7 @@ paths:
         This request saves the target and returns a Core review URL for delegated callers. With an
         existing verified writer, a delegated GitLab caller can provision the saved repository,
         bind its data source, activate the connection, and adopt the project backend. GitHub setup
-        continues through the separately authorized Core browser flow.
+        continues through a Core browser review for the exact saved setup and requires the reviewer’s own current permissions.
       tags: [projects]
       operationId: createProjectRepository
       parameters:
@@ -2627,6 +2627,11 @@ paths:
           description: Allow 100 minutes for the Core callback instead of 10 if provider authorization is required. May change when retrying the same saved setup.
           schema:
             type: boolean
+        - in: query
+          name: expected_setup_slug
+          description: For a first-party session resuming a saved setup, require this exact active attempt before starting or renewing provider authorization.
+          schema:
+            $ref: '#/components/schemas/Slug'
       requestBody:
         required: true
         content:

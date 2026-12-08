@@ -1618,11 +1618,10 @@
     },
     {
       "id": "createProjectRepository",
-      "status": "partial_tool",
+      "status": "tool",
       "effects": "saves one private repository target for first-party review without contacting the provider",
       "sensitiveChannel": "first-party Core browser",
       "acceptance": "organization update, exact project update, and data source create",
-      "pendingVariant": "GitHub repository creation and attachment use the independently authorized Core browser flow.",
       "tool": "prepare_project_repository_setup",
       "policy": {
         "method": "POST",
@@ -1643,9 +1642,10 @@
         "selectors": [
           "organizations:update=organization",
           "projects:update=projects",
+          "projects:update@setup=project_repository_setups",
           "datasources:create=organization"
         ],
-        "conditions": "Delegated setup saves the target for first-party review without provider contact"
+        "conditions": "Delegated setup saves the target for first-party review without provider contact. A browser reviewer checks the exact active attempt."
       }
     },
     {
@@ -29420,7 +29420,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/repository-setup",
-        "description": "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, call provision_project_gitlab_repository_setup, bind_project_gitlab_repository_setup_source, attach_data_source_organization_gitlab_connection, then adopt_project_pipeline_backend with the exact repository and saved branch and directory. Provisioning and source binding require separate delegated consent. GitHub setup uses the separately authorized browser review URL.",
+        "description": "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, call provision_project_gitlab_repository_setup, bind_project_gitlab_repository_setup_source, attach_data_source_organization_gitlab_connection, then adopt_project_pipeline_backend with the exact repository and saved branch and directory. Provisioning and source binding require separate delegated consent. For GitHub, open the exact Core review URL in a browser to approve and attach the saved repository, then use get_project_repository_setup_attempt to read the outcome.",
         "inputSchema": {
           "$defs": {
             "CreateProjectRepositoryRequest": {

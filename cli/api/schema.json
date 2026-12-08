@@ -33902,6 +33902,14 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "description": "",
+            "in": "query",
+            "name": "expected_setup_slug",
+            "schema": {
+              "$ref": "#/components/schemas/Slug"
+            }
           }
         ],
         "requestBody": {

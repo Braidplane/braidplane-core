@@ -80,7 +80,7 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			}
 		}
 		if tool.Operation == "createProjectRepository" {
-			contract.Description = "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, call provision_project_gitlab_repository_setup, bind_project_gitlab_repository_setup_source, attach_data_source_organization_gitlab_connection, then adopt_project_pipeline_backend with the exact repository and saved branch and directory. Provisioning and source binding require separate delegated consent. GitHub setup uses the separately authorized browser review URL."
+			contract.Description = "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, call provision_project_gitlab_repository_setup, bind_project_gitlab_repository_setup_source, attach_data_source_organization_gitlab_connection, then adopt_project_pipeline_backend with the exact repository and saved branch and directory. Provisioning and source binding require separate delegated consent. For GitHub, open the exact Core review URL in a browser to approve and attach the saved repository, then use get_project_repository_setup_attempt to read the outcome."
 		}
 		if tool.Operation == "deployPipeline" {
 			contract.InputSchema, err = reviewedDeploymentToolSchema(contract.InputSchema)
@@ -325,7 +325,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	},
 	{
 		"prepare_project_repository_setup", "createProjectRepository", "200", "saves one private repository target for first-party review without contacting the provider", "organization update, exact project update, and data source create", []apischema.MCPFieldOmission{
-			{Component: "ProjectRepositorySetup", Property: "authorization_url"}, {QueryParameter: "more_time"},
+			{Component: "ProjectRepositorySetup", Property: "authorization_url"}, {QueryParameter: "more_time"}, {QueryParameter: "expected_setup_slug"},
 		},
 	},
 	{

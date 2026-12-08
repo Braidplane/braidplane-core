@@ -32,7 +32,7 @@ import (
 type unavailableRepositorySetupPolicy struct{}
 
 func (unavailableRepositorySetupPolicy) CheckSetup(_ context.Context, org, project slug.Slug) error {
-	if org == "first" && (project == "repo-prepare-user" || project == "repo-prepare-machine" || project == "repo-provision") {
+	if org == "first" && (project == "repo-prepare-user" || project == "repo-prepare-machine" || project == "repo-prepare-gitlab" || project == "repo-provision") {
 		return nil
 	}
 	panic("a setup read must not start setup")
@@ -153,7 +153,7 @@ FROM project_repository_setups WHERE organization_id=10 AND project_id=11 AND sl
 	request(t, http.MethodGet, org+current, machine, "", http.StatusNoContent)
 }
 
-func checkRepositorySetupPreparation(t *testing.T, db *pgxpool.Pool, user, machine string,
+func checkRepositorySetupPreparation(t *testing.T, db *pgxpool.Pool, user, machine, browser string,
 	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
 ) {
 	t.Helper()
@@ -165,7 +165,8 @@ func checkRepositorySetupPreparation(t *testing.T, db *pgxpool.Pool, user, machi
 	}
 	exec(`
 INSERT INTO projects(organization_id,name,slug) VALUES
-(10,'Repository setup user','repo-prepare-user'),(10,'Repository setup machine','repo-prepare-machine');
+(10,'Repository setup user','repo-prepare-user'),(10,'Repository setup machine','repo-prepare-machine'),
+(10,'Repository setup GitLab','repo-prepare-gitlab');
 INSERT INTO roles(organization_id,name,slug) VALUES(10,'Repository preparation','repo-prepare');
 INSERT INTO permissions(resource,action) VALUES ('organizations','update'),('datasources','create') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions(role_id,permission_id)
@@ -178,7 +179,10 @@ WHERE (r.organization_id,r.slug)=(10,'repo-prepare');`)
 	defer func() {
 		_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM authorization_scoped_grants
 WHERE role_id=(SELECT id FROM roles WHERE organization_id=10 AND slug='repo-prepare');
-DELETE FROM projects WHERE organization_id=10 AND slug IN ('repo-prepare-user','repo-prepare-machine');
+DELETE FROM github_app_install_intents WHERE organization_id=10 AND repository_setup_slug IN (
+ SELECT s.slug FROM project_repository_setups s JOIN projects p ON p.id=s.project_id WHERE p.organization_id=10 AND p.slug='repo-prepare-machine'
+);
+DELETE FROM projects WHERE organization_id=10 AND slug IN ('repo-prepare-user','repo-prepare-machine','repo-prepare-gitlab');
 DELETE FROM roles WHERE organization_id=10 AND slug='repo-prepare';`)
 		require.NoError(t, err)
 	}()
@@ -195,26 +199,42 @@ DELETE FROM roles WHERE organization_id=10 AND slug='repo-prepare';`)
 	exec(`INSERT INTO role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE (r.organization_id,r.slug)=(10,'repo-prepare')
 AND (p.resource,p.action)=('datasources','create')`)
-	require.Contains(t, legacy(machine, tool, args(machineProject, payload("github")), http.StatusOK), "VALIDATION_FAILED")
 	for _, tc := range []struct {
 		project, token, provider string
 		call                     mcpFixtureCall
-	}{{userProject, user, "github", modern}, {machineProject, machine, "gitlab", legacy}} {
+	}{{userProject, user, "github", modern}, {machineProject, machine, "github", legacy}, {"repo-prepare-gitlab", machine, "gitlab", legacy}} {
 		body := payload(tc.provider)
 		path := "/organizations/first/projects/" + tc.project + "/repository-setup"
 		rest := request(t, http.MethodPost, path, tc.token, body, http.StatusOK)
 		mcp := mcpStructuredResult(t, tc.call(tc.token, tool, args(tc.project, body), http.StatusOK))
 		require.JSONEq(t, rest, mcp)
 		require.Contains(t, mcp, `"status":"pending"`)
-		require.Contains(t, mcp, "https://api.example.test/organizations/first/projects/"+tc.project)
+		var receipt struct {
+			Slug      string `json:"slug"`
+			ReviewURL string `json:"review_url"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(mcp), &receipt))
+		require.NotEmpty(t, receipt.Slug)
+		require.Equal(t, "https://api.example.test/organizations/first/projects/"+tc.project+
+			"?section=repository&repository_path=create&repository_review="+receipt.Slug, receipt.ReviewURL)
+		reviewPath := path + "?expected_setup_slug=" + receipt.Slug
+		request(t, http.MethodPost, reviewPath, tc.token, body, http.StatusForbidden)
+		if tc.project == machineProject {
+			approved := request(t, http.MethodPost, reviewPath, browser, body, http.StatusOK)
+			require.Contains(t, approved, "https://github.com/apps/braidplane-test/installations/new?state=")
+			var reviewer string
+			require.NoError(t, db.QueryRow(ctx, `SELECT actor_slug FROM github_app_install_intents
+				WHERE organization_id=10 AND repository_setup_slug=$1`, receipt.Slug).Scan(&reviewer))
+			require.Equal(t, "member", reviewer)
+		}
 		require.NotContains(t, mcp, `"authorization_url"`)
 		require.NotContains(t, mcp, `"repository_url"`)
 	}
 	var pending int
 	err := db.QueryRow(ctx, `SELECT count(*) FROM project_repository_setups setup JOIN projects p ON p.id=setup.project_id
-WHERE p.slug IN ('repo-prepare-user','repo-prepare-machine') AND setup.status='pending'`).Scan(&pending)
+WHERE p.slug IN ('repo-prepare-user','repo-prepare-machine','repo-prepare-gitlab') AND setup.status='pending'`).Scan(&pending)
 	require.NoError(t, err)
-	require.Equal(t, 2, pending)
+	require.Equal(t, 3, pending)
 }
 
 type delegatedSetupBootstrap struct {

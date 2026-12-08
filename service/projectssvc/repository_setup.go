@@ -123,6 +123,9 @@ func (s *RepositorySetupService) Get(ctx context.Context, org, project slug.Slug
 }
 
 func (s *RepositorySetupService) Create(ctx context.Context, org, project slug.Slug, request model.CreateProjectRepository, actor model.EventActor) (*model.ProjectRepositorySetup, error) {
+	if request.Provider == model.DataSourceTypeGithub && actor.UserSlugValue() == "" {
+		return nil, xerror.ValidationFailed().Detail("GitHub repository creation requires a user session or personal access token; an organization API key cannot consent for a person.")
+	}
 	stored, err := s.saveSetupTarget(ctx, org, project, request, actor)
 	if err != nil {
 		return nil, err
@@ -131,6 +134,9 @@ func (s *RepositorySetupService) Create(ctx context.Context, org, project slug.S
 }
 
 func (s *RepositorySetupService) Prepare(ctx context.Context, org, project slug.Slug, request model.CreateProjectRepository, actor model.EventActor) (*model.ProjectRepositorySetup, error) {
+	if request.ExpectedSetupSlug != "" {
+		return nil, xerror.ValidationFailed().Detail("Resume an exact saved repository setup through first-party review.")
+	}
 	if err := s.preparationPolicy.CheckSetup(ctx, org, project); err != nil {
 		return nil, err
 	}
@@ -142,8 +148,15 @@ func (s *RepositorySetupService) saveSetupTarget(ctx context.Context, org, proje
 	if err != nil {
 		return nil, err
 	}
-	if request.Provider == model.DataSourceTypeGithub && actor.UserSlugValue() == "" {
-		return nil, xerror.ValidationFailed().Detail("GitHub repository creation requires a user session or personal access token; an organization API key cannot consent for a person.")
+	if request.ExpectedSetupSlug != "" {
+		stored, err := s.Get(ctx, org, project)
+		if err != nil {
+			return nil, err
+		}
+		if stored == nil || stored.Slug != request.ExpectedSetupSlug || !sameRepositorySetupRequest(stored.Request, request) {
+			return nil, xerror.AlreadyExists(xerror.Project).WithPublicDetail("This saved repository setup changed. Open the current setup to review its target.")
+		}
+		return stored, nil
 	}
 	requestJSON, err := json.Marshal(request)
 	if err != nil {

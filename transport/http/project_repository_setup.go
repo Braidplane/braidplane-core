@@ -55,6 +55,23 @@ func (s *server) CreateProjectRepository(c fiber.Ctx, orgParam api.SlugParam, pr
 	if err != nil {
 		return err
 	}
+	if params.ExpectedSetupSlug != nil {
+		if authorization.DelegatedSource(c.Context()) != "" {
+			return apierror.UserPrincipalRequired()
+		}
+		setup, err := slug.New(*params.ExpectedSetupSlug)
+		if err != nil {
+			return apierror.ValidationFailed("Invalid expected repository setup slug")
+		}
+		if err := s.canOrgUserSession(c, org, model.Update, model.ResourceOrganizations); err != nil {
+			return err
+		}
+		target := model.AuthorizationTarget{Kind: "project_repository_setups", ProjectSlug: project, Slug: setup}
+		if err := s.authorizeOrgTargetFor(c, org, model.Update, model.ResourceProjects, target, false, "setup"); err != nil {
+			return err
+		}
+		request.ExpectedSetupSlug = setup
+	}
 	if err := chargeAuthorizedOrganizationAbuseControl(c, org.String(), "pipeline.reconcile", false); err != nil {
 		return err
 	}
@@ -91,14 +108,15 @@ type projectRepositorySetupPreparation interface {
 func (s *server) repositorySetupReviewAuthority() (string, bool) {
 	authority, ok := httpsecurity.MCPOAuthAuthority(s.frontendURL)
 	_, supported := s.repositorySetupService.(projectRepositorySetupPreparation)
-	return authority, ok && supported && s.admissionService != nil &&
-		(s.connectorRegistry.Availability(model.DataSourceTypeGithub, "").Code == connector.Available ||
-			s.connectorRegistry.Availability(model.DataSourceTypeGitlab, "").Code == connector.Available)
+	github := s.githubAppService.RepositorySetupAvailable() &&
+		s.connectorRegistry.Availability(model.DataSourceTypeGithub, "").Code == connector.Available
+	gitlab := s.connectorRegistry.Availability(model.DataSourceTypeGitlab, "").Code == connector.Available
+	return authority, ok && supported && s.admissionService != nil && (github || gitlab)
 }
 
 func (s *server) prepareProjectRepositorySetup(ctx context.Context, org, project slug.Slug, req model.CreateProjectRepository, actor model.EventActor) (api.ProjectRepositorySetup, error) {
 	authority, ok := s.repositorySetupReviewAuthority()
-	if !ok {
+	if !ok || req.Provider == model.DataSourceTypeGithub && !s.githubAppService.RepositorySetupAvailable() {
 		return api.ProjectRepositorySetup{}, connector.ErrConnectorUnavailable
 	}
 	if err := s.connectorRegistry.Require(req.Provider, ""); err != nil {
@@ -110,7 +128,7 @@ func (s *server) prepareProjectRepositorySetup(ctx context.Context, org, project
 	}
 	status := projectRepositorySetupStatus(ctx, setup)
 	if setup.Status != model.ProjectRepositorySetupStatusAttached {
-		status.ReviewUrl = ptr.Ptr(fmt.Sprintf("https://%s/organizations/%s/projects/%s?section=repository&repository_path=create", authority, org, project))
+		status.ReviewUrl = ptr.Ptr(fmt.Sprintf("https://%s/organizations/%s/projects/%s?section=repository&repository_path=create&repository_review=%s", authority, org, project, setup.Slug))
 	}
 	return status, nil
 }
