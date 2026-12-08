@@ -384,7 +384,7 @@ sign-in requires network access to Google for discovery, token exchange and keys
 
 | Variable | TOML | Environment | Flag | Default | Type | Description |
 |----------|------|-------------|------|---------|------|-------------|
-| HTTP OAuth Redirect URI | `http_oauth.oauth_redirect_uri` | `HTTP_OAUTH_REDIRECT_URI` | `--http-oauth-redirect-uri` | `` | string | Trusted API callback URL ending in `/provider-connectors/http/callback`. HTTPS is required, with no user info, query, or fragment; non-local deployments require a public URL. Empty disables authorization-code setup while client-credentials remains available. |
+| HTTP OAuth Redirect URI | `http_oauth.oauth_redirect_uri` | `HTTP_OAUTH_REDIRECT_URI` | `--http-oauth-redirect-uri` | `` | string | Trusted HTTPS callback URL with the exact path `/provider-connectors/http/callback`. Leave user info, query, and fragment empty. Non-local deployments require a public URL. An empty setting allows client credentials only. |
 
 Register this API callback on the customer app, separately from the frontend.
 The callback `iss` must match the saved issuer. Encrypted app settings are
