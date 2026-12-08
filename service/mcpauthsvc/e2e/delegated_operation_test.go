@@ -3239,6 +3239,11 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 			})
 	})
+	t.Run("reviews and deploys a compiled S3 scope", func(t *testing.T) {
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkReviewedResourceScope(t, db, &beforeResolve, policy, pipelineService, writer, machineToken, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+	})
 	t.Run("checkpoint bootstrap checks production source resolution", func(t *testing.T) {
 		// Use principals that cannot inherit organization-wide reads from earlier fixtures.
 		_, err := db.Exec(t.Context(), `

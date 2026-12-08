@@ -10,9 +10,14 @@ import (
 
 var errScopedExecutionFailed = xerror.New(xerror.KindUnavailable, "SCOPED_EXECUTION_FAILED", "scoped object execution failed")
 
-func (c *Connector) matchesScope(scope resourcescope.Scope) bool {
+// MatchesResourceScope checks whether a saved configuration still selects the pinned S3 boundary.
+func MatchesResourceScope(config Config, scope resourcescope.Scope) bool {
 	s := scope.S3
-	return s != nil && c.config.Endpoint == s.Endpoint && c.config.Region == s.Region && strings.TrimSpace(c.config.Bucket) == s.Bucket && strings.TrimSuffix(normalizePrefix(c.config.Prefix), "/") == s.Prefix && c.config.ForcePathStyle == s.ForcePathStyle
+	return scope.PolicyID == resourcescope.S3PolicyID && s != nil &&
+		config.Endpoint == s.Endpoint && config.Region == s.Region &&
+		strings.TrimSpace(config.Bucket) == s.Bucket &&
+		strings.TrimSuffix(normalizePrefix(config.Prefix), "/") == s.Prefix &&
+		config.ForcePathStyle == s.ForcePathStyle
 }
 
 func validScopedSelector(scope resourcescope.Scope, original, resolved statement, key string) bool {
