@@ -345,7 +345,7 @@ var descriptors = []Descriptor{
 		Capabilities: model.ConnectorCapabilityDetails{
 			ReadOperations: []string{"list"},
 			SourcePayloads: []model.ContractRepresentation{model.ContractRepresentationRows},
-			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"starting_after"}, Scope: "one list page", Limitation: "Each read returns one page of up to 100 objects. Use the cursor to continue into older pages.", Throttling: "A rate-limited read fails without an automatic retry. Re-run the page after backing off."},
+			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"starting_after"}, Scope: "one list page or a fixed invoice window", Limitation: "Each read returns one page by default. Set max_pages and both creation bounds to finish a fixed invoice window in one read.", Throttling: "A rate-limited read fails without an automatic retry. Retry the same read after backing off."},
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"oauth2", "restricted_api_key"}, Renewal: "The credential service refreshes the OAuth grant. Restricted keys require manual rotation.", Recovery: "Reconnect the Stripe account or replace its restricted key, then retest in the same mode."},
 			Limitations:    []string{"Read customers, subscriptions, invoices and PaymentIntents. No automatic incremental checkpoint or deletion tracking."},
 		},

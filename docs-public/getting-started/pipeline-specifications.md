@@ -977,14 +977,14 @@ full reads.
 
 A reconciliation table needs new invoices, updates to older invoices and
 confirmed draft deletions. This example reads
-[Stripe invoices](../connectors/stripe.md#read-a-page) and writes them to
+[Stripe invoices](../connectors/stripe.md#read-a-fixed-invoice-window) and writes them to
 [PostgreSQL](../connectors/postgresql.md).
 
-**Beta.** The pipeline can read one page per run from a Stripe account in test
-or live mode and upsert the fetched rows by invoice ID. A page cursor continues
-into older invoices. Scheduled reads can miss new invoices, updates to earlier
-invoices and draft deletions. Re-read the relevant pages and reconcile the
-destination separately.
+**Beta.** The pipeline can read one page or finish a fixed invoice window in
+test or live mode. Upsert the fetched rows by invoice ID. Use `max_pages` with
+both creation bounds to send the window's rows to the sink after every page
+succeeds. Scheduled reads can miss new invoices, updates to earlier invoices
+and draft deletions. Re-read the relevant rows and reconcile the destination.
 
 - **Preview** requires a resumable backfill and checkpointed changes, including
   confirmed draft deletions. On a tagged candidate, use synthetic invoices to

@@ -18871,7 +18871,7 @@ components:
     StripeStatement:
       type: object
       additionalProperties: false
-      description: Read one page of Stripe revenue records.
+      description: Read one page of Stripe revenue records or the pages within a bounded invoice window.
       required: [type, object_type]
       properties:
         type:
@@ -18895,6 +18895,11 @@ components:
           type: string
           minLength: 1
           description: Continue after this Stripe object ID.
+        max_pages:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Finish a fixed invoice creation window within this many pages. Set created and leave starting_after empty.
         created:
           $ref: '#/components/schemas/StripeInvoiceCreatedWindow'
 

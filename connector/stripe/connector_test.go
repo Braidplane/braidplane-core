@@ -305,6 +305,10 @@ func TestInvoiceCreationWindowRejectsInvalidBounds(t *testing.T) {
 		`{"object_type":"invoices","created":{"from":"1970-01-01T00:00:02Z","before":"1970-01-01T00:00:01Z"}}`,
 		`{"object_type":"invoices","created":{"from":"1970-01-01T00:00:01.5Z","before":"1970-01-01T00:00:02Z"}}`,
 		`{"object_type":"invoices","created":{"from":"{{from}}"}}`,
+		`{"object_type":"invoices","max_pages":2}`,
+		`{"object_type":"invoices","max_pages":null,"created":{"from":"{{from}}","before":"{{before}}"}}`,
+		`{"object_type":"invoices","max_pages":101,"created":{"from":"{{from}}","before":"{{before}}"}}`,
+		`{"object_type":"invoices","max_pages":2,"starting_after":"in_old","created":{"from":"{{from}}","before":"{{before}}"}}`,
 	} {
 		require.False(t, IsReadStatement(json.RawMessage(raw)), raw)
 	}
@@ -319,6 +323,79 @@ func TestInvoiceCreationWindowRejectsInvalidBounds(t *testing.T) {
 		out, err := c.Execute(t.Context(), raw, params)
 		require.NoError(t, err)
 		require.ErrorIs(t, out.Error(), xerror.InvalidInput(xerror.Query))
+	}
+}
+
+func TestBoundedInvoiceReadCompletesWindowOrReturnsNoRows(t *testing.T) {
+	const first = `{"object":"list","data":[{"id":"in_newest","created":199,"livemode":false}],"has_more":true}`
+	const last = `{"object":"list","data":[{"id":"in_oldest","created":100,"livemode":false}],"has_more":false}`
+	const late = `{"object":"list","data":[{"id":"in_late","created":200,"livemode":false}],"has_more":false}`
+	for _, tc := range []struct {
+		name      string
+		pageCap   int
+		second    string
+		status    int
+		limits    types.ExecutionLimits
+		revoke    bool
+		calls     int
+		wantError error
+	}{
+		{name: "full window", pageCap: 2, second: last, status: 200, calls: 2},
+		{name: "page cap", pageCap: 1, calls: 1, wantError: xerror.ExecutionFailed()},
+		{name: "row cap", pageCap: 2, limits: types.ExecutionLimits{MaxResultRows: 1}, calls: 1, wantError: xerror.ExecutionRowLimitExceeded()},
+		{name: "cumulative byte cap", pageCap: 2, second: last, status: 200, limits: types.ExecutionLimits{HTTPMaxResponseBytes: int64(len(first) + len(last) - 1)}, calls: 2, wantError: xerror.ExecutionResponseSizeExceeded()},
+		{name: "late invoice", pageCap: 2, second: late, status: 200, calls: 2, wantError: xerror.ConnectionFailed(xerror.DataSource)},
+		{name: "duplicate invoice", pageCap: 2, second: first, status: 200, calls: 2, wantError: xerror.ConnectionFailed(xerror.DataSource)},
+		{name: "second request throttled", pageCap: 2, second: `{}`, status: 429, calls: 2, wantError: xerror.Unavailable(xerror.DataSource)},
+		{name: "second dispatch no longer authorized", pageCap: 2, revoke: true, calls: 1, wantError: xerror.Forbidden(xerror.DataSource)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			c := &Connector{key: "rk_test_fixture", transport: provider(func(req *http.Request) (*http.Response, error) {
+				calls++
+				query := req.URL.Query()
+				require.Equal(t, "/v1/invoices", req.URL.Path)
+				require.Equal(t, "100", query.Get("created[gte]"))
+				require.Equal(t, "200", query.Get("created[lt]"))
+				require.Equal(t, "1", query.Get("limit"))
+				if calls == 1 {
+					require.Empty(t, query.Get("starting_after"))
+					return response(http.StatusOK, first), nil
+				}
+				require.Equal(t, 2, calls)
+				require.Equal(t, "in_newest", query.Get("starting_after"))
+				return response(tc.status, tc.second), nil
+			})}
+			statement := fmt.Sprintf(`{"object_type":"invoices","limit":1,"max_pages":%d,"created":{"from":"{{lower}}","before":"1970-01-01T00:03:20Z"}}`, tc.pageCap)
+			params := map[string]types.TypedParam{"lower": {Value: "1970-01-01T00:01:40Z"}}
+			ctx := t.Context()
+			if tc.revoke {
+				ctx = providercall.WithCheck(ctx, func(context.Context) error {
+					if calls != 0 {
+						return xerror.Forbidden(xerror.DataSource)
+					}
+					return nil
+				})
+			}
+			out, err := c.Execute(ctx, json.RawMessage(statement), params, tc.limits)
+			require.NoError(t, err)
+			require.Equal(t, tc.calls, calls)
+			if tc.wantError != nil {
+				require.ErrorIs(t, out.Error(), tc.wantError)
+				rows, _ := out.ObjectRows()
+				require.Empty(t, rows.Rows)
+				return
+			}
+			require.NoError(t, out.Error())
+			rows, ok := out.ObjectRows()
+			require.True(t, ok)
+			require.Len(t, rows.Rows, 2)
+			require.Equal(t, "in_newest", rows.Rows[0]["id"])
+			require.Equal(t, "in_oldest", rows.Rows[1]["id"])
+			require.Equal(t, 2, rows.RowCount)
+			require.False(t, rows.HasMore)
+			require.Nil(t, rows.NextCursor)
+		})
 	}
 }
 

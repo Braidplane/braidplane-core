@@ -19949,13 +19949,16 @@ type StripeInvoiceCreatedWindow struct {
 	From string `json:"from"`
 }
 
-// StripeStatement Read one page of Stripe revenue records.
+// StripeStatement Read one page of Stripe revenue records or the pages within a bounded invoice window.
 type StripeStatement struct {
 	// Created Limit invoice creation time to a fixed interval. Keep the same bounds when continuing to another page.
-	Created    *StripeInvoiceCreatedWindow `json:"created,omitempty"`
-	Limit      *int                        `json:"limit,omitempty"`
-	ObjectType StripeStatementObjectType   `json:"object_type"`
-	Operation  *StripeStatementOperation   `json:"operation,omitempty"`
+	Created *StripeInvoiceCreatedWindow `json:"created,omitempty"`
+	Limit   *int                        `json:"limit,omitempty"`
+
+	// MaxPages Finish a fixed invoice creation window within this many pages. Set created and leave starting_after empty.
+	MaxPages   *int                      `json:"max_pages,omitempty"`
+	ObjectType StripeStatementObjectType `json:"object_type"`
+	Operation  *StripeStatementOperation `json:"operation,omitempty"`
 
 	// StartingAfter Continue after this Stripe object ID.
 	StartingAfter *string             `json:"starting_after,omitempty"`

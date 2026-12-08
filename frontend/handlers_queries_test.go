@@ -2953,11 +2953,12 @@ func TestStripeInvoiceWindowQueryEditorRoundTrip(t *testing.T) {
 		form := views.QueryEditorFormDataFromQuery(api.Query{QueryStatement: stmt})
 		require.Equal(t, "{{from}}", form.StripeCreatedFrom)
 		require.Equal(t, "2026-02-01T00:00:00Z", form.StripeCreatedBefore)
+		require.Equal(t, "4", form.StripeMaxPages)
 		return c.SendStatus(http.StatusOK)
 	})
 	values := url.Values{
 		"stripe_object_type": {"invoices"}, "stripe_created_from": {"{{from}}"},
-		"stripe_created_before": {"2026-02-01T00:00:00Z"},
+		"stripe_created_before": {"2026-02-01T00:00:00Z"}, "stripe_max_pages": {"4"},
 	}
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(values.Encode()))
 	req.Header.Set("Content-Type", fiber.MIMEApplicationForm)
