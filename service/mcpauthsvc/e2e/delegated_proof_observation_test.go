@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/proofevidence"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -19,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/proofobservations"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/proofevidencesvc"
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
@@ -34,6 +36,12 @@ type unavailableProofExecution struct {
 	proofreceiptsvc.ReceiptPublicationProducer
 	proofevidencesvc.Executor
 	proofevidencesvc.ExecutionCredentials
+}
+
+type deniedProofReviewCredentials struct{ unavailableProofExecution }
+
+func (deniedProofReviewCredentials) ResolveProofCredential(context.Context, proofevidence.Grant) (credentialssvc.RuntimeCredential, error) {
+	return credentialssvc.RuntimeCredential{}, proofevidence.ErrAuthorizationDenied
 }
 
 type proofReadAudit struct {
@@ -56,7 +64,7 @@ func newProofObservationCatalog(t *testing.T, txm postgres.TransactionManager, l
 	require.NoError(t, err)
 	ledger, err := proofevidencesvc.NewLedger(txm, proofobservations.New(), cipher, audit)
 	require.NoError(t, err)
-	coordinator, err := proofevidencesvc.NewCoordinator(ledger, unused, unused)
+	coordinator, err := proofevidencesvc.NewCoordinator(ledger, deniedProofReviewCredentials{}, unused)
 	require.NoError(t, err)
 	base, err := proofreceiptsvc.New(txm, proofreceipts.New(), unused, bindings, unused, unused, secrets, unused, clock.New())
 	require.NoError(t, err)

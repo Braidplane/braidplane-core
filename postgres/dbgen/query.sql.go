@@ -9068,6 +9068,49 @@ func (q *Queries) CreateProofObservationJob(ctx context.Context, arg CreateProof
 	return i, err
 }
 
+const createProofObservationReview = `-- name: CreateProofObservationReview :one
+INSERT INTO proof_observation_reviews (organization_id, project_id, project_environment_id, user_id, slug, policy_version, encrypted_review, expires_at)
+SELECT policy.organization_id, policy.project_id, policy.project_environment_id, u.id,
+    $1, policy.version, $2, $3
+FROM proof_observation_policies policy
+JOIN organizations o ON o.id = policy.organization_id
+JOIN projects p ON p.id = policy.project_id AND p.organization_id = o.id
+JOIN project_environments pe ON pe.id = policy.project_environment_id AND pe.project_id = p.id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+JOIN users u ON u.slug = $4 AND u.deleted_at IS NULL AND u.verified_at IS NOT NULL
+WHERE o.slug = $5 AND p.slug = $6 AND e.slug = $7
+    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    AND policy.enabled AND policy.version = $8 AND $3::timestamptz > clock_timestamp()
+RETURNING slug
+`
+
+type CreateProofObservationReviewParams struct {
+	ReviewSlug      slug.Slug
+	EncryptedReview []byte
+	ExpiresAt       pgtype.Timestamptz
+	UserSlug        slug.Slug
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	PolicyVersion   string
+}
+
+func (q *Queries) CreateProofObservationReview(ctx context.Context, arg CreateProofObservationReviewParams) (slug.Slug, error) {
+	row := q.db.QueryRow(ctx, createProofObservationReview,
+		arg.ReviewSlug,
+		arg.EncryptedReview,
+		arg.ExpiresAt,
+		arg.UserSlug,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.PolicyVersion,
+	)
+	var slug slug.Slug
+	err := row.Scan(&slug)
+	return slug, err
+}
+
 const createProofReceipt = `-- name: CreateProofReceipt :one
 WITH inserted AS (
     INSERT INTO proof_receipts (
@@ -10742,6 +10785,24 @@ func (q *Queries) DeleteExpiredProofObservationJobs(ctx context.Context, arg Del
 		return nil, err
 	}
 	return items, nil
+}
+
+const deleteExpiredProofObservationReviews = `-- name: DeleteExpiredProofObservationReviews :execrows
+WITH expired AS (
+    SELECT organization_id, slug FROM proof_observation_reviews
+    WHERE expires_at <= statement_timestamp()
+    ORDER BY expires_at, organization_id, slug LIMIT 100 FOR UPDATE SKIP LOCKED
+)
+DELETE FROM proof_observation_reviews review USING expired
+WHERE (review.organization_id, review.slug) = (expired.organization_id, expired.slug)
+`
+
+func (q *Queries) DeleteExpiredProofObservationReviews(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredProofObservationReviews)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteExpiredProofReceipts = `-- name: DeleteExpiredProofReceipts :many
@@ -17096,6 +17157,42 @@ func (q *Queries) FindProofObservationJob(ctx context.Context, arg FindProofObse
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const findProofObservationReview = `-- name: FindProofObservationReview :one
+SELECT review.encrypted_review
+FROM proof_observation_reviews review
+JOIN organizations o ON o.id = review.organization_id
+JOIN projects p ON p.id = review.project_id AND p.organization_id = o.id
+JOIN project_environments pe ON pe.id = review.project_environment_id AND pe.project_id = p.id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+JOIN users u ON u.id = review.user_id AND u.deleted_at IS NULL AND u.verified_at IS NOT NULL
+JOIN proof_observation_policies policy ON (policy.organization_id, policy.project_environment_id) = (review.organization_id, review.project_environment_id)
+WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
+    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    AND policy.enabled AND policy.version = review.policy_version AND review.expires_at > clock_timestamp()
+    AND u.slug = $4 AND review.slug = $5
+`
+
+type FindProofObservationReviewParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	UserSlug        slug.Slug
+	ReviewSlug      slug.Slug
+}
+
+func (q *Queries) FindProofObservationReview(ctx context.Context, arg FindProofObservationReviewParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, findProofObservationReview,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.UserSlug,
+		arg.ReviewSlug,
+	)
+	var encrypted_review []byte
+	err := row.Scan(&encrypted_review)
+	return encrypted_review, err
 }
 
 const findProofObservationSlugByDigest = `-- name: FindProofObservationSlugByDigest :one

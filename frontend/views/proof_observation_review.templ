@@ -1,0 +1,41 @@
+package views
+
+import (
+	"strconv"
+
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+)
+
+templ ProofObservationReview(href, csrf, target string, preview *api.ProofObservationPreviewMetadata, outcome string) {
+	<!DOCTYPE html>
+	<html lang="en" data-theme="control-room">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>Review Proof observation | Braidplane</title>
+			<link rel="stylesheet" href={ versionedAssetPath("/assets/css/app.css") }/>
+		</head>
+		<body class="min-h-screen bg-base-200 px-4 py-12">
+			<main class="mx-auto max-w-2xl space-y-5 rounded-lg border border-base-300 bg-base-100 p-6 text-base-content">
+				<h1 class="text-2xl font-semibold">Review Proof observation</h1>
+				if preview == nil {
+					<p role="status">{ outcome }</p>
+				} else {
+					<p>Confirm to collect read-only metadata for this exact candidate and target.</p>
+					<dl class="grid gap-3 break-words">
+						<div><dt class="font-semibold">Project and environment</dt><dd>{ preview.Candidate.ProjectSlug } / { preview.Candidate.EnvironmentSlug }</dd></div>
+						<div><dt class="font-semibold">Candidate commit</dt><dd><code>{ preview.Candidate.HeadSha }</code></dd></div>
+						<div><dt class="font-semibold">Data source and operation</dt><dd>{ preview.DataSourceSlug } / { string(preview.Operation) }</dd></div>
+						<div><dt class="font-semibold">Target</dt><dd><pre class="overflow-auto rounded bg-base-200 p-3">{ target }</pre></dd></div>
+						<div><dt class="font-semibold">Limits</dt><dd>{ strconv.FormatInt(preview.MaxRequests, 10) } requests, { strconv.FormatInt(preview.MaxRows, 10) } rows, { strconv.FormatInt(preview.MaxBytes, 10) } bytes, { strconv.Itoa(preview.TimeoutSeconds) } seconds</dd></div>
+						<div><dt class="font-semibold">Confirm by</dt><dd>{ preview.ExpiresAt.UTC().Format("15:04:05 UTC") }</dd></div>
+					</dl>
+					<form method="post" action={ templ.URL(href) }>
+						<input type="hidden" name="_csrf" value={ csrf }/>
+						<button class="btn btn-primary" type="submit">Confirm observation</button>
+					</form>
+				}
+			</main>
+		</body>
+	</html>
+}

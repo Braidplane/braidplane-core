@@ -2847,11 +2847,9 @@ REST responses
 
 ## `preview_proof_observation`
 
-Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
+Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP provides a short-lived first-party review link for the same account. The authorized native REST preview continues to use a one-time intent token.
 
 OpenAPI operation `prepareProofObservation` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-previews`.
-
-**Not covered:** Confirmation of an exact delegated preview needs a first-party review handoff that keeps the intent token out of MCP
 
 REST responses
 

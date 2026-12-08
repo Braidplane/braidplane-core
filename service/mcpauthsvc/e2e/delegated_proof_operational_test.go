@@ -42,7 +42,11 @@ func (l *proofRetentionLocker) WithLock(ctx context.Context, key string, execute
 	return acquired, err
 }
 
-const nativeProofPreviewToken = "native-proof-preview-fixture"
+const (
+	nativeProofPreviewToken       = "native-proof-preview-fixture"
+	browserProofPreviewToken      = "browser-proof-preview-fixture"
+	otherBrowserProofPreviewToken = "other-browser-proof-preview-fixture"
+)
 
 func checkOperationalProofReceipt(t *testing.T, db *pgxpool.Pool, bindings proofreceiptsvc.BindingResolver, observations *proofreceiptsvc.LiveCompiler, audit *proofReadAudit, locks *proofRetentionLocker, user, readOnly, machine string,
 	request func(*testing.T, string, string, string, string, int) string, call, legacyCall mcpFixtureCall,
@@ -188,6 +192,19 @@ func checkProofObservationPreview(t *testing.T, db *pgxpool.Pool, observations *
 		_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM proof_observation_policies WHERE project_environment_id=3760`)
 		require.NoError(t, err)
 	})
+	_, err = db.Exec(ctx, `
+INSERT INTO users (id,slug,email,role,verified_at) VALUES (3759,'other-proof-reviewer','other-proof-reviewer@example.test','user',now());
+INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (3759,10,3759,13);
+INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+VALUES (10,3759,3760,'resource','project_environments',3760), (10,3759,3761,'organization','organizations',10),
+       (10,3759,3762,'resource','project_environments',3760);`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM authorization_scoped_grants WHERE member_id=3759;
+DELETE FROM organization_members WHERE id=3759;
+DELETE FROM users WHERE id=3759;`)
+		require.NoError(t, err)
+	})
 
 	const tool = "preview_proof_observation"
 	const path = "/organizations/first/projects/proof-preview/environments/proof-preview-qa/proof-observation-previews"
@@ -201,21 +218,50 @@ func checkProofObservationPreview(t *testing.T, db *pgxpool.Pool, observations *
 
 	native := request(t, http.MethodPost, path, nativeProofPreviewToken, body, http.StatusOK)
 	require.Contains(t, native, `"intent_token":`)
+	const reviewPath = "/organizations/first/projects/proof-preview/environments/proof-preview-qa/proof-observation-reviews/"
+	const browserPrefix = "https://api.example.test/orgs/first/projects/proof-preview/environments/proof-preview-qa/proof-observation-reviews/"
+	var reviewed []string
 	for _, caller := range []mcpFixtureCall{modern, legacy} {
 		result := mcpStructuredResult(t, caller(user, tool, args, http.StatusOK))
 		require.NotContains(t, result, "intent_token")
 		require.Contains(t, result, `"operation":"postgres.table_metadata"`)
 		require.Contains(t, result, `"data_source_slug":"preview-source"`)
 		require.Contains(t, result, `"request_digest":"sha256:`)
+		var preview struct {
+			api.ProofObservationPreviewMetadata
+			ReviewURL string `json:"review_url"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(result), &preview))
+		locator, ok := strings.CutPrefix(preview.ReviewURL, browserPrefix)
+		require.True(t, ok, preview.ReviewURL)
+		require.Regexp(t, `^observation-[a-z0-9]{24}$`, locator)
+		reviewed = append(reviewed, locator)
+		endpoint := reviewPath + locator
+		opened := request(t, http.MethodGet, endpoint, browserProofPreviewToken, "", http.StatusOK)
+		expected, err := json.Marshal(preview.ProofObservationPreviewMetadata)
+		require.NoError(t, err)
+		require.JSONEq(t, string(expected), opened)
+		request(t, http.MethodGet, endpoint, otherBrowserProofPreviewToken, "", http.StatusNotFound)
+		request(t, http.MethodPost, endpoint, nativeProofPreviewToken, "", http.StatusForbidden)
 	}
+	var jobs int
+	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM proof_observation_jobs WHERE project_id=3760`).Scan(&jobs))
+	require.Zero(t, jobs)
 	_, err = db.Exec(ctx, `DELETE FROM authorization_scoped_grants WHERE member_id=19 AND role_id=3763`)
 	require.NoError(t, err)
 	for _, caller := range []mcpFixtureCall{modern, legacy} {
 		requireMCPErrorCode(t, caller(user, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 	}
+	request(t, http.MethodPost, reviewPath+reviewed[0], browserProofPreviewToken, "", http.StatusForbidden)
 	_, err = db.Exec(ctx, `INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
 		VALUES (10,19,3763,'resource','queries',3760)`)
 	require.NoError(t, err)
+	confirmed := request(t, http.MethodPost, reviewPath+reviewed[0], browserProofPreviewToken, "", http.StatusOK)
+	require.Contains(t, confirmed, `"slug":"`+reviewed[0]+`"`)
+	require.JSONEq(t, confirmed, request(t, http.MethodPost, reviewPath+reviewed[0], browserProofPreviewToken, "", http.StatusOK))
+	_, err = db.Exec(ctx, `UPDATE proof_observation_reviews SET expires_at=clock_timestamp() WHERE organization_id=10 AND slug=$1`, reviewed[1])
+	require.NoError(t, err)
+	request(t, http.MethodPost, reviewPath+reviewed[1], browserProofPreviewToken, "", http.StatusNotFound)
 	_, err = db.Exec(ctx, `DELETE FROM authorization_scoped_grants WHERE member_id=19 AND role_id=3761`)
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -224,9 +270,8 @@ func checkProofObservationPreview(t *testing.T, db *pgxpool.Pool, observations *
 		require.NoError(t, err)
 	})
 	requireMCPErrorCode(t, modern(user, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
-	var jobs int
 	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM proof_observation_jobs WHERE project_id=3760`).Scan(&jobs))
-	require.Zero(t, jobs)
+	require.Equal(t, 1, jobs)
 }
 
 func seedOperationalProofInputs(t *testing.T, db *pgxpool.Pool, audit *proofReadAudit) {

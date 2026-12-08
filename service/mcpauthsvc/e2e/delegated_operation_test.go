@@ -413,6 +413,14 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
 	api.RegisterHandlersWithOptions(app, server, api.FiberServerOptions{
 		HandlerMiddlewares: []api.HandlerMiddlewareFunc{transport.RequireMappedOperation, func(c fiber.Ctx, next fiber.Handler) error {
+			switch c.Get(fiber.HeaderAuthorization) {
+			case "Bearer " + browserProofPreviewToken:
+				reqctx.SetUserPrincipal(c, reqctx.UserPrincipal{Slug: "member", Source: reqctx.UserPrincipalSourceSession})
+				return next(c)
+			case "Bearer " + otherBrowserProofPreviewToken:
+				reqctx.SetUserPrincipal(c, reqctx.UserPrincipal{Slug: "other-proof-reviewer", Source: reqctx.UserPrincipalSourceSession})
+				return next(c)
+			}
 			if c.Get(fiber.HeaderAuthorization) == "Bearer "+nativeProofPreviewToken {
 				reqctx.SetUserPrincipal(c, reqctx.UserPrincipal{Slug: "member", Source: reqctx.UserPrincipalSourcePersonalAccessToken})
 				return next(c)

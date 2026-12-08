@@ -1,6 +1,8 @@
 id,status,workflow,effects,sensitive_channel,acceptance
 UI GET /account/security/mfa/review/:userSlug/:change,workflow_stage,Email MFA change,shows the requested state for the matching account,first-party browser,Verify matching account before showing confirmation
 UI POST /account/security/mfa/review/:userSlug/:change,workflow_stage,Email MFA change,updates the selected state through the existing profile policy,recent first-party browser sign-in,Verify matching account and CSRF and recent authentication
+UI GET /orgs/:slug/projects/:projectSlug/environments/:environmentSlug/proof-observation-reviews/:reviewSlug,workflow_stage,Proof observation review,shows the exact saved preview,first-party browser,Verify current permission and same preparing account
+UI POST /orgs/:slug/projects/:projectSlug/environments/:environmentSlug/proof-observation-reviews/:reviewSlug,workflow_stage,Proof observation review,confirms the saved read-only observation,first-party browser,Verify CSRF current permission and same preparing account
 UI GET /orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review,workflow_stage,Environment secret review,checks permission for one secret key and displays the protected environment status,first-party browser,Verify signed-in session and exact key authority
 UI POST /orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review,workflow_stage,Environment secret review,saves the write-only secret for the reviewed key,first-party browser,Verify session and CSRF and protected confirmation without returning the plaintext
 UI GET /orgs/:slug/data-sources/:dsSlug/provider-grant/revoke/review,workflow_stage,Provider grant revocation,review revocation of the active grant for the selected source,first-party browser,Verify exact authority and unchanged grant on review
@@ -41,7 +43,7 @@ acceptMyMemberInvitation,credential_boundary,Invitation acceptance,accepts an of
 acknowledgeNotification,tool,,,,
 attachDataSourceOrganizationGitLabConnection,partial_tool,,attaches the existing shared GitLab grant to the exact saved source and tests that binding,,Renew expired shared GitLab credentials with refresh_organization_gitlab_connection before retrying.
 authorizeOrganizationGitHubAppConnection,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
-authorizeProofObservation,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
+authorizeProofObservation,workflow_stage,Proof observation review,confirms the exact preview through the native REST intent,Native REST intent token,Verify the native token cannot cross accounts and is absent from MCP
 bootstrapPipelineCheckpoints,tool,,,,
 cancelProofObservation,tool,,,,exact observation write consent and required audit parity
 comparePipelineDeployment,tool,,,,
@@ -51,6 +53,7 @@ compileOperationalProofReceipt,tool,,,audited derived receipt from a retained sc
 compilePipelineVersion,tool,,,,
 completeOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 completeProjectRepositoryGitHubAuthorization,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
+confirmProofObservationReview,workflow_stage,Proof observation review,confirms the exact saved observation under independent browser authority,First-party browser,Verify same-account current authority and exact target
 connectDataSourceHTTPOAuth,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 connectNotificationConnection,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 createAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
@@ -154,6 +157,7 @@ getProjectRepositorySetup,tool,,,project-scoped status without provider authoriz
 getProjectRepositorySetupAttempt,tool,,,exact attempt status without provider authorization links,
 getProofObservation,tool,,,,
 getProofObservationPolicy,tool,,,,
+getProofObservationReview,workflow_stage,Proof observation review,loads the exact saved preview,First-party browser,Verify account and expiry with no intent token disclosure
 getProofReceipt,tool,,,,
 getQuery,tool,,,authorized saved statement,
 getQueryExecution,tool,,,delegated retained result,
@@ -227,7 +231,7 @@ listSecurityAuditEvents,tool,,read,,
 patchUsersProfile,partial_tool,,updates the consenting user’s ordinary profile details,prepare_email_mfa_change opens first-party security review,Use prepare_email_mfa_change to confirm an email MFA change with recent authentication in the browser.
 prepareDataSourceProviderGrantRevocation,tool,,returns a link to first-party revocation review,,
 prepareDataSourceSetup,tool,,,,
-prepareProofObservation,partial_tool,,returns authorized preview metadata without scheduling or contacting a provider,opaque confirmation token stays in authorized Core preview,Confirmation of an exact delegated preview needs a first-party review handoff that keeps the intent token out of MCP
+prepareProofObservation,tool,,previews the exact observation and provides a link without scheduling or contacting a provider,Same-account first-party confirmation receives only a review locator,Verify the original preview is used and only the preparing account can confirm it
 prepareEnvironmentSecret,tool,,,,
 preparePipelineWebhookSecretRotation,tool,,returns a link to first-party rotation review,,
 preparePipelineRunRecovery,tool,,returns a first-party review link for the selected run,,
