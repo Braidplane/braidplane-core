@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
@@ -107,6 +109,29 @@ WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections W
 	runtime, err := svc.ResolveRuntimeCredential(t.Context(), credentialssvc.ResolveRuntimeCredentialParams{Owner: credentialOwner(org, source)})
 	require.NoError(t, err)
 	assertAccessToken(t, runtime.PlaintextJSON, "refreshed", []string{"read_repository"})
+
+	_, err = pool.Exec(t.Context(), `UPDATE credential_oauth_grants SET access_token_expires_at = now() - interval '1 minute'
+WHERE credential_id = (SELECT credential_id FROM organization_gitlab_connections WHERE organization_id = (SELECT id FROM organizations WHERE slug=$1))`, org)
+	require.NoError(t, err)
+	provider.refresh.AccessToken = "renewed-despite-recorder-failure"
+	guarded := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+	guarded = gitlaboauth.WithVerifiedRefresh(guarded)
+	guarded = gitlaboauth.WithExpectedRefreshAccount(guarded, "42")
+	guarded = credentialssvc.WithGitLabRenewalRecorder(guarded, func(ctx context.Context, tx postgres.DBTX, previousAt, renewedAt time.Time) error {
+		require.True(t, renewedAt.After(previousAt))
+		_, err := tx.Exec(ctx, "SELECT synthetic_gitlab_renewal_ledger_missing()")
+		return err
+	})
+	denied, err := svc.ResolveRuntimeCredential(guarded, credentialssvc.ResolveRuntimeCredentialParams{
+		Owner: owner, ExpectedVersion: runtime.Version, ExpectedGitLabInstance: "https://gitlab.example",
+	})
+	require.ErrorContains(t, err, "synthetic_gitlab_renewal_ledger_missing")
+	require.Empty(t, denied.PlaintextJSON)
+	afterFailure, err := svc.ResolveRuntimeCredential(t.Context(), credentialssvc.ResolveRuntimeCredentialParams{Owner: credentialOwner(org, source)})
+	require.NoError(t, err)
+	require.NotEqual(t, runtime.Version, afterFailure.Version)
+	assertAccessToken(t, afterFailure.PlaintextJSON, "renewed-despite-recorder-failure", []string{"read_repository"})
+
 	rotation, err := svc.Rotate(t.Context(), credentialssvc.RotateParams{Owner: owner})
 	require.NoError(t, err)
 	staleRotation, err := svc.Rotate(t.Context(), credentialssvc.RotateParams{Owner: owner})

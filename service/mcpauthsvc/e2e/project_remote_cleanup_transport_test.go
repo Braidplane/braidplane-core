@@ -69,7 +69,7 @@ INSERT INTO data_sources (id,organization_id,credential_id,organization_gitlab_c
 VALUES (81264,10,81264,81264,'remote-fixture-managed-gitlab','Managed fixture GitLab source','gitlab',
     '{"repository":{"id":"91267","name":"pipelines","full_name":"transport-fixture/pipelines","web_url":"https://gitlab.example.test/transport-fixture/pipelines"}}',true);
 INSERT INTO projects (id,organization_id,name,slug,pipeline_backend_data_source_id,pipeline_backend_repo,pipeline_backend_tracked_branch,pipeline_backend_pipeline_dir)
-SELECT id,10,slug,slug,81264,'https://gitlab.example.test/transport-fixture/pipelines.git',slug,slug
+SELECT id,10,slug,slug,81264,'https://gitlab.example.test/transport-fixture/pipelines',slug,slug
 FROM (VALUES (81269,'remote-fixture-gitlab-rest'),(81270,'remote-fixture-gitlab-modern'),(81271,'remote-fixture-gitlab-legacy')) AS fixture(id,slug);
 INSERT INTO pipeline_specs (id,project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit)
 SELECT id,id,'pipe','{}',slug || '/pipe.yml','refs/heads/' || slug,repeat('a',40) FROM projects WHERE id BETWEEN 81269 AND 81271;

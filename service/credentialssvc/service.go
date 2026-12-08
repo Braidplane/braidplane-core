@@ -1548,6 +1548,7 @@ func (s *service) refreshGrantUnlocked(
 	finalizeCtx, cancel := credentialRefreshFinalizeContext(ctx)
 	defer cancel()
 	var repoUpdated repocredentials.CredentialGrant
+	var provenanceErr error
 	err = s.txm.RunInTx(finalizeCtx, func(ctx context.Context, tx postgres.DBTX) error {
 		var updateErr error
 		repoUpdated, updateErr = s.repo.UpsertOAuthGrant(ctx, tx, toRepoCredentialGrant(updated))
@@ -1558,14 +1559,18 @@ func (s *service) refreshGrantUnlocked(
 			return err
 		}
 		if record, ok := ctx.Value(gitLabRenewalRecorderKey{}).(gitLabRenewalRecorder); ok && verifiedGitLab && grant.Provider == "gitlab" {
-			return record(ctx, tx, grant.UpdatedAt, repoUpdated.UpdatedAt)
+			// GitLab may already have invalidated the earlier token. A failed
+			// cleanup ledger write cannot undo the grant's rotation.
+			provenanceErr = postgres.InSavepoint(ctx, tx, func(savepoint postgres.DBTX) error {
+				return record(ctx, savepoint, grant.UpdatedAt, repoUpdated.UpdatedAt)
+			})
 		}
 		return nil
 	})
 	if err != nil {
 		return CredentialGrant{}, err
 	}
-	return fromRepoCredentialGrant(repoUpdated), nil
+	return fromRepoCredentialGrant(repoUpdated), provenanceErr
 }
 
 func (s *service) blockUnverifiedGrant(ctx context.Context, grant CredentialGrant, now time.Time, actor model.EventActor, reconnect *xerror.Error) error {

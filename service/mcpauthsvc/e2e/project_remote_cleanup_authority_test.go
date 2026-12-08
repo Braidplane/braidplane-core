@@ -314,7 +314,7 @@ UPDATE credentials SET kind='oauth2_grant', status='pending', credential_type=NU
 INSERT INTO organization_gitlab_connections (id, organization_id, credential_id) VALUES (81251,81250,81251);
 UPDATE data_sources SET type='gitlab', organization_gitlab_connection_id=81251,
     config='{"repository":{"id":"942","name":"pipelines","full_name":"fixture-cleanup/pipelines","web_url":"https://gitlab.example.test/fixture-cleanup/pipelines"}}' WHERE id=81251;
-UPDATE projects SET pipeline_backend_repo='https://gitlab.example.test/fixture-cleanup/pipelines.git' WHERE id=81252;`)
+UPDATE projects SET pipeline_backend_repo='https://gitlab.example.test/fixture-cleanup/pipelines' WHERE id=81252;`)
 		require.NoError(t, err)
 		gitLabProvider = &projectCleanupGitLabFixture{}
 		fixture.stack = datasourcee2e.NewStack(t, pool, credentialssvc.ProviderRegistry{"gitlab": gitLabProvider})

@@ -102,7 +102,10 @@ func (s *service) enqueueDelegatedProjectGitCleanup(ctx context.Context, tx post
 		}
 	}
 	repository, err := projectGitCleanupRepository(source.Config, binding)
-	if err != nil || repository == "" || repostore.NormalizeRemoteURL(ptr.Value(saved.PipelineBackendRepo)) != repository ||
+	savedRepository := repostore.NormalizeRemoteURL(ptr.Value(saved.PipelineBackendRepo))
+	matchesRepository := savedRepository == repository ||
+		binding.GitLabAccountID != "" && savedRepository == strings.TrimSuffix(repository, ".git")
+	if err != nil || repository == "" || !matchesRepository ||
 		ptr.Value(saved.PipelineBackendDataSourceSlug) != source.SourceSlug {
 		return ErrPipelineBackendDataSourceChanged
 	}
