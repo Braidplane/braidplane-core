@@ -17680,6 +17680,49 @@ func (q *Queries) FindQueuedDelegatedAuthorization(ctx context.Context, jobID in
 	return i, err
 }
 
+const findRetainedCompletionResolution = `-- name: FindRetainedCompletionResolution :one
+SELECT r.digest, r.compiled_digest, r.materialization
+FROM pipeline_deployment_resolutions r
+JOIN pipeline_compiled_plans cp ON (cp.project_id, cp.pipeline_slug, cp.digest) =
+    (r.project_id, r.pipeline_slug, r.compiled_digest)
+JOIN project_environments pe ON pe.id = r.project_environment_id AND pe.project_id = r.project_id
+JOIN projects p ON p.id = pe.project_id AND p.organization_id = pe.organization_id
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
+    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND NOT e.protected
+    AND r.pipeline_slug = $4 AND cp.authored_spec_hash = $5
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT 1
+`
+
+type FindRetainedCompletionResolutionParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	PipelineSlug    string
+	VersionHash     string
+}
+
+type FindRetainedCompletionResolutionRow struct {
+	Digest          string
+	CompiledDigest  string
+	Materialization []byte
+}
+
+func (q *Queries) FindRetainedCompletionResolution(ctx context.Context, arg FindRetainedCompletionResolutionParams) (FindRetainedCompletionResolutionRow, error) {
+	row := q.db.QueryRow(ctx, findRetainedCompletionResolution,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.PipelineSlug,
+		arg.VersionHash,
+	)
+	var i FindRetainedCompletionResolutionRow
+	err := row.Scan(&i.Digest, &i.CompiledDigest, &i.Materialization)
+	return i, err
+}
+
 const findRoleBySlug = `-- name: FindRoleBySlug :one
 SELECT r.id, r.organization_id, r.slug, r.name, r.is_default, r.created_at, r.updated_at, r.deleted_at, r.delete_reason
 FROM roles r
