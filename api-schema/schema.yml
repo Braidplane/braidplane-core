@@ -15603,6 +15603,65 @@ components:
           type: boolean
         forced_read_only:
           type: boolean
+        maturity:
+          $ref: '#/components/schemas/ConnectorMaturity'
+
+    ConnectorMaturityLevel:
+      type: string
+      enum: [Beta, Preview, Supported]
+
+    ConnectorMaturity:
+      type: object
+      description: Public workflow maturity and material limits. Provider modes describe the provider environment.
+      required: [qualification]
+      properties:
+        level:
+          $ref: '#/components/schemas/ConnectorMaturityLevel'
+        qualification:
+          type: string
+          description: Evidence or pending qualification for the advertised scope.
+        limitations:
+          type: array
+          x-go-type-skip-optional-pointer: true
+          items:
+            type: string
+        source_pagination:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        sink_limitation:
+          type: string
+          x-go-type-skip-optional-pointer: true
+        credential_modes:
+          type: array
+          description: Credential methods offered by the connector. See qualification for tested scope.
+          x-go-type-skip-optional-pointer: true
+          items:
+            type: string
+        provider_modes:
+          type: array
+          x-go-type-skip-optional-pointer: true
+          items:
+            type: string
+        source_workflows:
+          type: array
+          x-go-type-skip-optional-pointer: true
+          items:
+            $ref: '#/components/schemas/ConnectorSourceWorkflowMaturity'
+
+    ConnectorSourceWorkflowMaturity:
+      type: object
+      required: [name, level, limitation]
+      properties:
+        name:
+          type: string
+        level:
+          $ref: '#/components/schemas/ConnectorMaturityLevel'
+        object_type:
+          type: string
+          description: Provider object type to which this source workflow applies.
+          x-go-type-skip-optional-pointer: true
+        limitation:
+          type: string
 
     RegisteredConnectorConfig:
       type: object

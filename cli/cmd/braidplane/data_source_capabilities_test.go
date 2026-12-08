@@ -19,18 +19,30 @@ func TestDataSourceCapabilitiesWithoutServerOrCredentials(t *testing.T) {
 				&stdout, &stderr, cliRuntime{configPath: filepath.Join(t.TempDir(), "absent.toml")})
 			require.NoError(t, err)
 			require.Empty(t, stderr.String())
+			require.NotContains(t, stdout.String(), "support_level")
 			switch format {
 			case "json":
 				var result dataSourceCapabilitiesResult
 				require.NoError(t, json.Unmarshal(stdout.Bytes(), &result))
 				require.Equal(t, spec.AllConnectorCapabilities(), result.Connectors)
 				require.Equal(t, "connectors/support-levels/", result.SupportGuide)
+				require.Regexp(t, `"type"\s*:\s*"stripe"`, stdout.String())
+				for _, capability := range result.Connectors {
+					if capability.DataSourceType.String() == "stripe" {
+						require.Equal(t, "Beta", capability.Maturity.Level)
+						require.Equal(t, []string{"test", "live"}, capability.Maturity.ProviderModes)
+					}
+				}
 			case "yaml":
 				var result map[string]any
 				require.NoError(t, yaml.Unmarshal(stdout.Bytes(), &result))
 				require.Equal(t, "connectors/support-levels/", result["support_guide"])
 				require.Len(t, result["connectors"], len(spec.AllConnectorCapabilities()))
 			default:
+				require.Contains(t, stdout.String(), "stripe: Beta")
+				require.Contains(t, stdout.String(), "Provider modes: test, live")
+				require.Contains(t, stdout.String(), "Stripe invoice sync to PostgreSQL (Beta)")
+				require.Contains(t, stdout.String(), "No automatic incremental checkpoint")
 				for _, capability := range spec.AllConnectorCapabilities() {
 					require.Contains(t, stdout.String(), capability.DataSourceType.String()+": "+capability.SupportSummary())
 					for _, detail := range capability.CapabilityDetails() {

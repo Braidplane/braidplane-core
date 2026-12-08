@@ -6,8 +6,77 @@ test.use({ storageState: { cookies: [], origins: [] } });
 test("creates Stripe revenue sources with a restricted key and read-only OAuth", async ({ page }) => {
     await withSSRFixture(process.env.E2E_HTTP_OAUTH_FIXTURE_BIN, async (fixture) => {
         expect((await page.request.get(`${fixture.url}/_test/session`)).ok()).toBe(true);
-        await page.goto(`${fixture.url}/orgs/acme/data-sources?type=stripe`);
+        await page.goto(`${fixture.url}/orgs/acme/data-sources?create=true`);
         const form = page.locator("#create-data-source");
+        const postgres = form.getByRole("button", { name: "Postgres", exact: true });
+        const previewHelp = form.getByRole("button", { name: "Maturity details for Postgres" });
+        const previewDetails = form.locator("#picker-maturity-postgres");
+        await expect(postgres).toHaveAccessibleDescription(/Preview$/);
+        await expect(previewHelp).toHaveCSS("opacity", "1");
+        await postgres.hover();
+        await expect(previewDetails).toBeHidden();
+        await previewHelp.hover();
+        await expect(previewDetails).toContainText("One bounded query result");
+        await expect(previewDetails).toBeVisible();
+        await previewDetails.hover();
+        await expect(previewDetails).toBeVisible();
+        await page.mouse.move(0, 0);
+        await expect(previewDetails).toBeHidden();
+
+        const desktopViewport = page.viewportSize();
+        await page.setViewportSize({ width: 500, height: 740 });
+        await previewHelp.hover();
+        await expect(previewDetails).toBeVisible();
+        await page.mouse.move(0, 0);
+        const stayedOpen = await previewDetails.evaluate(async (panel) => {
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            return panel.matches(":popover-open");
+        });
+        expect(stayedOpen).toBe(true);
+        await previewDetails.hover();
+        await page.mouse.move(0, 0);
+        await expect(previewDetails).toBeHidden();
+        await page.setViewportSize(desktopViewport);
+
+        await form.getByRole("searchbox", { name: "Search connectors" }).fill("Stripe");
+        const stripe = page.getByRole("button", { name: "Stripe", exact: true });
+        const card = form.getByRole("listitem").filter({ has: stripe });
+        const cardHelp = card.getByRole("button", { name: "Maturity details for Stripe" });
+        const cardDetails = card.locator("#picker-maturity-stripe");
+        const pageLimit = cardDetails.getByText(/Each read returns one page/);
+        await expect(card.getByText("Beta", { exact: true })).toBeVisible();
+        await expect(stripe).toHaveAccessibleDescription(/Beta$/);
+        await expect(cardHelp).toHaveAccessibleDescription("Beta");
+        await page.mouse.move(0, 0);
+        await expect(cardHelp).toHaveCSS("opacity", "1");
+        await expect(pageLimit).toBeHidden();
+        await stripe.hover();
+        await expect(pageLimit).toBeHidden();
+        await cardHelp.hover();
+        await expect(pageLimit).toBeVisible();
+        await expect(cardDetails.getByText("Provider modes: test, live.", { exact: true })).toBeVisible();
+        await expect(stripe).toHaveAttribute("aria-pressed", "false");
+        await page.keyboard.press("Escape");
+        await expect(pageLimit).toBeHidden();
+        await stripe.click();
+        const setup = form.locator("[data-ds-setup-header]");
+        const workflow = setup.getByText("Stripe invoice sync to PostgreSQL (Beta)", { exact: true });
+        const setupHelp = setup.getByRole("button", { name: "Maturity details for Stripe" });
+        await expect(setup.getByText("Beta", { exact: true })).toBeVisible();
+        await expect(setupHelp).toHaveAccessibleDescription("Beta");
+        await expect(workflow).toBeHidden();
+        await page.mouse.move(0, 0);
+        await expect(setup.getByRole("heading", { name: "Set up Stripe" })).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(setupHelp).toBeFocused();
+        await expect(workflow).toBeVisible();
+        await expect(setup.getByText("Provider modes: test, live.", { exact: true })).toBeVisible();
+        await expect(setup.getByText("Credential methods: OAuth, Restricted API key.", { exact: true })).toBeVisible();
+        await expect(
+            setup.getByText(/Scheduled reads can miss new invoices, updates to older invoices and deleted drafts/),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(workflow).toBeHidden();
         await form.getByRole("textbox", { name: "Name", exact: true }).fill("Stripe revenue");
         await form.getByText("Customize identifier", { exact: true }).click();
         await form.locator('[name="slug"]').fill("stripe-revenue");
@@ -17,6 +86,9 @@ test("creates Stripe revenue sources with a restricted key and read-only OAuth",
         await expect(mode).toHaveValue("test");
         await key.fill("rk_test_synthetic");
         await mode.selectOption("live");
+        await setupHelp.hover();
+        await expect(workflow).toBeVisible();
+        await page.keyboard.press("Escape");
         const check = form.getByRole("button", { name: "Test connection", exact: true });
         await check.click();
         await expect(form.getByRole("alert")).toContainText("Check the Stripe restricted key and mode.");

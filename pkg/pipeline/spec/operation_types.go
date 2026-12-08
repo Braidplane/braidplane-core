@@ -30,7 +30,7 @@ const (
 // descriptor contract belongs in OpenAPI or generated API metadata instead.
 type ConnectorCapability struct {
 	Capabilities                     model.ConnectorCapabilityDetails  `json:"capabilities"`
-	SupportLevel                     string                            `json:"support_level"`
+	Maturity                         model.ConnectorMaturity           `json:"maturity"`
 	DataSourceType                   model.DataSourceType              `json:"type"`
 	SchemaFamily                     string                            `json:"schema_family"`
 	QueryOperationType               string                            `json:"query_operation_type"`
@@ -68,6 +68,15 @@ func (c ConnectorCapability) CapabilityDetails() []string {
 	for _, limitation := range d.Limitations {
 		lines = append(lines, "Limit: "+limitation)
 	}
+	if len(c.Maturity.ProviderModes) > 0 {
+		lines = append(lines, "Provider modes: "+strings.Join(c.Maturity.ProviderModes, ", "))
+	}
+	for _, workflow := range c.Maturity.SourceWorkflows {
+		lines = append(lines, fmt.Sprintf("%s (%s). %s", workflow.Name, workflow.Level, workflow.Limitation))
+	}
+	if c.Maturity.Qualification != "" {
+		lines = append(lines, "Qualification: "+c.Maturity.Qualification)
+	}
 	return lines
 }
 
@@ -82,7 +91,7 @@ func capabilityList(values []string) string {
 func (c ConnectorCapability) SupportSummary() string {
 	kinds := []string{}
 	if c.SupportsPipelineSource {
-		kinds = append(kinds, "full read")
+		kinds = append(kinds, "read")
 		for _, kind := range c.IncrementalSourceCheckpointKinds {
 			kinds = append(kinds, kind.String())
 		}
@@ -100,7 +109,7 @@ func (c ConnectorCapability) SupportSummary() string {
 		strategies = append(strategies, "unsupported")
 	}
 	return fmt.Sprintf("%s; source/read: %t; sink/write: %t; modes: %s; replay: %s",
-		c.SupportLevel, c.SupportsPipelineSource, c.SupportsPipelineSink && !c.ForcedReadOnly,
+		c.Maturity.Label(), c.SupportsPipelineSource, c.SupportsPipelineSink && !c.ForcedReadOnly,
 		strings.Join(kinds, ", "), strings.Join(strategies, ", "))
 }
 
@@ -117,7 +126,7 @@ func AllConnectorCapabilities() []ConnectorCapability {
 		replayStrategies := sinkIdempotencyClasses(descriptor.SupportedSinkReplayStrategies)
 		capabilities = append(capabilities, ConnectorCapability{
 			Capabilities:                     descriptor.Capabilities.Clone(),
-			SupportLevel:                     descriptor.SupportLevel.String(),
+			Maturity:                         descriptor.Maturity(),
 			DataSourceType:                   descriptor.Type,
 			SchemaFamily:                     string(descriptor.SchemaFamily),
 			QueryOperationType:               descriptor.QueryOperationType,

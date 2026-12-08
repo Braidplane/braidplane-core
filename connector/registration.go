@@ -364,7 +364,7 @@ func (r Registration) descriptor() Descriptor {
 		Methods: []ConnectionMethod{{ID: MethodToken, Name: "Access token", Availability: Availability{Code: Available}, Secrets: r.Token}},
 		Capability: catalog.Descriptor{
 			Type: r.ID, QueryOperationType: catalog.OperationTypeRegistered, SchemaFamily: catalog.SchemaFamilyObjectAPI,
-			SupportLevel: catalog.SupportLevelPreview, SupportsPipelineSource: true, ForcedReadOnly: true,
+			SupportsPipelineSource: true, ForcedReadOnly: true,
 			Capabilities: model.ConnectorCapabilityDetails{
 				ReadOperations: keys, SourcePayloads: []model.ContractRepresentation{model.ContractRepresentationRows},
 				Authentication: model.ConnectorAuthenticationSupport{Modes: []string{MethodToken}},

@@ -209,12 +209,21 @@ templ DataSourceCreateForm(orgSlug string, activeEnvironmentSlug string, formDat
 	>
 		<input type="hidden" name="environment_slug" value={ activeEnvironmentSlug }/>
 		@connectorPicker(orgSlug, formData, choices, selected)
-		<div class="flex flex-wrap items-start justify-between gap-2" data-ds-setup-header hidden?={ selected == nil }>
-			<h2 id="data-source-connector-setup-heading" class="min-w-0 break-words text-base font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-ds-setup-heading>
-				if selected != nil {
-					Set up { selected.Name }
+		<div class="flex flex-wrap items-center justify-between gap-2" data-ds-setup-header hidden?={ selected == nil }>
+			<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+				<h2 id="data-source-connector-setup-heading" class="min-w-0 break-words text-base font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" tabindex="-1" data-ds-setup-heading>
+					if selected != nil {
+						Set up { selected.Name }
+					}
+				</h2>
+				for _, choice := range choices {
+					if formData.connectorUnavailableReason(choice.ID) == "" {
+						<div class={ templ.KV("hidden", formData.Type != choice.ID) } data-ds-fields={ choice.ID }>
+							@connectorMaturityHelp("setup-maturity-" + choice.ID, choice.Name, ConnectorMaturity(choice.ID, formData.Connector(choice.ID)), "")
+						</div>
+					}
 				}
-			</h2>
+			</div>
 			<button class="btn btn-ghost btn-sm" type="button" id="data-source-change-connector" aria-controls="data-source-connector-picker" data-ds-change>Change connector</button>
 		</div>
 		<div data-ds-uri-tools>

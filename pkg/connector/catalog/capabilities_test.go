@@ -58,3 +58,44 @@ func TestCapabilityMetadataDoesNotAdvertiseUnavailableOperations(t *testing.T) {
 	require.Contains(t, workspace.Capabilities.WriteOperations, "spreadsheet.update")
 	require.NotContains(t, workspace.Capabilities.WriteOperations, "spreadsheet.append")
 }
+
+func TestPublicMaturityUsesRecordedScope(t *testing.T) {
+	for _, descriptor := range AllDescriptors() {
+		maturity := descriptor.Maturity()
+		require.NotEmpty(t, maturity.Qualification, descriptor.Type)
+		require.Len(t, maturity.CredentialModes, len(descriptor.Capabilities.Authentication.Modes), descriptor.Type)
+		switch descriptor.Type {
+		case model.DataSourceTypeStripe, model.DataSourceTypeFTP:
+			require.Equal(t, model.ConnectorMaturityBeta, maturity.Level, descriptor.Type)
+		default:
+			require.Equal(t, model.ConnectorMaturityPreview, maturity.Level, descriptor.Type)
+		}
+	}
+
+	stripe, _ := DescriptorFor(model.DataSourceTypeStripe)
+	maturity := stripe.Maturity()
+	require.Equal(t, []string{"test", "live"}, maturity.ProviderModes)
+	require.Contains(t, maturity.SourcePagination, "one page")
+	require.Contains(t, maturity.Limitations[0], "No automatic incremental checkpoint")
+	require.Equal(t, "Stripe invoice sync to PostgreSQL", maturity.SourceWorkflows[0].Name)
+	require.Equal(t, "invoices", maturity.SourceWorkflows[0].ObjectType)
+	require.Equal(t, model.ConnectorMaturityBeta, maturity.SourceWorkflows[0].Level)
+	maturity.SourceWorkflows[0].Level = model.ConnectorMaturitySupported
+	maturity.ProviderModes[0] = "changed"
+	require.Equal(t, []string{"test", "live"}, stripe.Maturity().ProviderModes)
+	require.Equal(t, model.ConnectorMaturityBeta, stripe.Maturity().SourceWorkflows[0].Level)
+
+	snowflake, _ := DescriptorFor(model.DataSourceTypeSnowflake)
+	require.Contains(t, snowflake.Maturity().Qualification, "Historical workload identity acceptance")
+	workspace, _ := DescriptorFor(model.DataSourceTypeGoogleWorkspace)
+	require.Contains(t, workspace.Maturity().Qualification, "Historical selected-file OAuth acceptance")
+
+	unverified := Descriptor{publicMaturity: model.ConnectorMaturity{Level: model.ConnectorMaturitySupported}}
+	require.Empty(t, unverified.Maturity().Level)
+	qualified := Descriptor{
+		publicMaturity: model.ConnectorMaturity{
+			Level: model.ConnectorMaturitySupported, Qualification: "Synthetic reviewed qualification record.",
+		},
+	}
+	require.Equal(t, model.ConnectorMaturitySupported, qualified.Maturity().Level)
+}

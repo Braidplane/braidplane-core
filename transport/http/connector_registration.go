@@ -44,12 +44,27 @@ func (s *server) listConnectorDescriptors() connectorDescriptorsResponse {
 
 func connectorDescriptorToAPI(descriptor connector.Descriptor) api.ConnectorDescriptor {
 	capability := descriptor.Capability
+	maturity := capability.Maturity()
 	converted := api.ConnectorDescriptor{
 		Id: descriptor.ID.String(), Name: descriptor.Name, Availability: connectorAvailabilityToAPI(descriptor.Availability),
 		Config: connectorFieldsToAPI(descriptor.Config), Methods: make([]api.ConnectorMethod, 0, len(descriptor.Methods)),
 		OperationType: capability.QueryOperationType, SchemaFamily: string(capability.SchemaFamily),
 		SupportsPipelineSource: capability.SupportsPipelineSource, SupportsPipelineSink: capability.SupportsPipelineSink,
 		ForcedReadOnly: capability.ForcedReadOnly,
+		Maturity: &api.ConnectorMaturity{
+			Qualification: maturity.Qualification,
+			Limitations:   maturity.Limitations, SourcePagination: maturity.SourcePagination, ProviderModes: maturity.ProviderModes,
+			SinkLimitation:  maturity.SinkLimitation,
+			CredentialModes: maturity.CredentialModes,
+		},
+	}
+	if maturity.Level != "" {
+		converted.Maturity.Level = new(api.ConnectorMaturityLevel(maturity.Level))
+	}
+	for _, workflow := range maturity.SourceWorkflows {
+		converted.Maturity.SourceWorkflows = append(converted.Maturity.SourceWorkflows, api.ConnectorSourceWorkflowMaturity{
+			Name: workflow.Name, Level: api.ConnectorMaturityLevel(workflow.Level), ObjectType: workflow.ObjectType, Limitation: workflow.Limitation,
+		})
 	}
 	for _, method := range descriptor.Methods {
 		converted.Methods = append(converted.Methods, api.ConnectorMethod{

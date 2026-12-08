@@ -278,6 +278,7 @@
 
         return {
             type,
+            ...(value.maturity ? { maturity: value.maturity } : {}),
             schemaFamily: descriptorStringValue(value, "schema_family", "schemaFamily"),
             queryOperationType:
                 descriptorStringValue(value, "query_operation_type", "queryOperationType") ||
@@ -332,6 +333,31 @@
             return null;
         }
         return descriptorByType.get(normalizeConnectorString(dataSourceType)) || null;
+    };
+
+    const connectorMaturityText = (descriptor, role, sourceObjectType) => {
+        const maturity = descriptor?.maturity;
+        if (!maturity || (role === "sink" && (!descriptor.supportsPipelineSink || descriptor.forcedReadOnly)))
+            return "";
+        const details = [`${maturity.level || "Unverified"}.`, maturity.qualification];
+        if (maturity.credential_modes?.length) {
+            details.push(`Credential methods: ${maturity.credential_modes.join(", ")}.`);
+        }
+        if (maturity.provider_modes?.length) {
+            details.push(`Provider modes: ${maturity.provider_modes.join(", ")}.`);
+        }
+        details.push(...(maturity.limitations || []));
+        if (role === "source") {
+            details.push(maturity.source_pagination);
+            for (const workflow of maturity.source_workflows || []) {
+                if (workflow.object_type && sourceObjectType && workflow.object_type !== sourceObjectType) continue;
+                const prefix = workflow.object_type && !sourceObjectType ? "Example: " : "";
+                details.push(`${prefix}${workflow.name} (${workflow.level}). ${workflow.limitation}`);
+            }
+        } else if (maturity.sink_limitation) {
+            details.push(`Writing rows: ${maturity.sink_limitation}`);
+        }
+        return details.filter(Boolean).join(" ");
     };
 
     const enrichDataSourceWithDescriptor = (dataSource, descriptorByType) => {
@@ -5527,6 +5553,7 @@
                 const element = document.createElement("option");
                 element.value = option.value;
                 element.textContent = option.label;
+                if (option.sourceObjectType) element.dataset.sourceObjectType = option.sourceObjectType;
                 selectElement.appendChild(element);
             });
 
@@ -5596,6 +5623,31 @@
         );
         const connectorDescriptorByType =
             optionDescriptorMap.size > 0 ? optionDescriptorMap : readConnectorDescriptorPayload(document);
+
+        const maturityDescriptor = (ref, dataSourceType, operationType) =>
+            descriptorForDataSourceType(
+                dataSourceType ||
+                    dataSourceConfiguration?.refs.find((candidate) => candidate.slug === ref)?.data_source_type ||
+                    (operationType === "stripe" ? "stripe" : ""),
+                connectorDescriptorByType,
+            );
+
+        const renderSourceMaturity = (dataSourceSlug, node) => {
+            const notice = document.getElementById("builder-source-maturity");
+            if (!notice) return;
+            const queryField = getQueryField();
+            const sourceObjectType = node?.useInlineOperation
+                ? parseJSONMap(getInlineOperationField()?.value).object_type
+                : node && queryField instanceof HTMLSelectElement
+                  ? queryField.selectedOptions[0]?.dataset.sourceObjectType
+                  : "";
+            const descriptor = maturityDescriptor(
+                dataSourceSlug,
+                dataSourceMetaBySlug.get(dataSourceSlug)?.type,
+                node?.operationType,
+            );
+            notice.textContent = dataSourceSlug ? connectorMaturityText(descriptor, "source", sourceObjectType) : "";
+        };
 
         const queryOperationTypeFromDataSourceType = (dataSourceType) => {
             return (
@@ -6149,6 +6201,7 @@
                     ? `${referenceConfiguration(selectedDataSourceSlug).hint} ${context.hint}`
                     : "Select an authored logical data source ref.";
             }
+            renderSourceMaturity(selectedDataSourceSlug, node);
             if (inlineOperationGroup instanceof HTMLElement) {
                 inlineOperationGroup.classList.toggle("hidden", !context.supportsInlineOperationJSON);
             }
@@ -6216,6 +6269,7 @@
             const sinkQueryRefLabel = getSinkQueryRefLabel();
             const sinkQueryField = getSinkQueryField();
             const sinkConfigHint = getSinkConfigHint();
+            const sinkMaturity = document.getElementById("builder-sink-maturity");
             const sinkInlineOperationToggleGroup = getSinkInlineOperationToggleGroup();
 
             if (sinkQueryRefLabel instanceof HTMLElement) {
@@ -6230,6 +6284,15 @@
                 sinkConfigHint.textContent = selectedDataSourceSlug
                     ? `${referenceConfiguration(selectedDataSourceSlug).hint} ${context.hint}`
                     : "Select an authored logical data source ref.";
+            }
+            if (sinkMaturity) {
+                sinkMaturity.textContent =
+                    selectedDataSourceSlug && !meta?.readOnly
+                        ? connectorMaturityText(
+                              maturityDescriptor(selectedDataSourceSlug, metadataDataSourceType),
+                              "sink",
+                          )
+                        : "";
             }
             if (sinkInlineOperationToggleGroup instanceof HTMLElement) {
                 sinkInlineOperationToggleGroup.classList.toggle("hidden", context.operationType === "");
@@ -6260,6 +6323,8 @@
             const select = document.createElement("select");
             select.id = fieldElement.id;
             select.className = fieldElement.className;
+            const description = fieldElement.getAttribute("aria-describedby");
+            if (description) select.setAttribute("aria-describedby", description);
             fieldElement.parentNode?.replaceChild(select, fieldElement);
             setSelectOptions(select, [], placeholder, "");
             return select;
@@ -8188,7 +8253,9 @@
                 }
                 if (organizationSlug && dataSourceSlug) {
                     listQueriesForDataSource(organizationSlug, dataSourceSlug).then((queryOptions) => {
+                        if (selectedItem() !== item || dataSourceField.value !== dataSourceSlug) return;
                         setSelectOptions(queryField, queryOptions, "Select query", node.querySlug);
+                        renderSourceMaturity(dataSourceSlug, node);
                     });
                 }
             }

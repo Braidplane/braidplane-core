@@ -2,10 +2,10 @@
 
 ## Integration status
 
-**Preview.** [Support levels and provider evidence](support-levels.md#evidence-record)
+**Beta.** [Maturity and provider evidence](support-levels.md#evidence-record)
 
 - **Available.** Read customers, subscriptions, invoices and PaymentIntents using Stripe Apps OAuth or a restricted key.
-- **Limits.** Each read returns one page. Continue with the returned cursor and re-read relevant pages for later changes. Tagged test-account verification is pending ([#245](https://github.com/Braidplane/braidplane-core/issues/245)).
+- **Limits.** Each read returns one page. Continue with the returned cursor and re-read relevant pages for later changes. Tagged test-mode verification is pending for both credential methods. [#245](https://github.com/Braidplane/braidplane-core/issues/245)
 - **Not integrated.** Writes, automatic incremental checkpoints and deletion tracking.
 
 Use Stripe as a pipeline source to join customers, subscriptions, invoices and payments to CRM or warehouse rows. Payments are Stripe PaymentIntents. They can include unsuccessful or incomplete attempts. Use the status and amount received when reconciling revenue. This connector only reads records.
@@ -13,6 +13,8 @@ Use Stripe as a pipeline source to join customers, subscriptions, invoices and p
 ## Connect an account
 
 Choose **Stripe** in your organization's data sources and select test or live mode. Use separate connections for each account and mode.
+The mode sets which Stripe data the connection can read. Stripe reads are Beta
+in both modes. Live-mode provider qualification is unverified.
 
 **Connect with Stripe** opens Stripe's consent screen when the deployment has an OAuth app configured for the selected mode. Select the account, review the app's read permissions, and approve the installation. Braidplane stores the grant for that organization's source and refreshes it for subsequent reads. Disconnecting in Braidplane stops this source from using the grant. To remove the app’s access to the Stripe account, uninstall it in the Stripe Dashboard. To restore access, reconnect the account. For CLI setup, run `braidplane data-source provider onboard stripe --name Revenue --stripe-mode test` and open the returned authorization URL.
 

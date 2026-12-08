@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
+	connectormodel "github.com/Braidplane/braidplane-core/pkg/model"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -50,15 +51,16 @@ type builderSaveResponse struct {
 }
 
 type builderConnectorDescriptor struct {
-	SupportedSinkReplayStrategies    []string `json:"supported_sink_replay_strategies"`
-	Type                             string   `json:"type"`
-	SchemaFamily                     string   `json:"schema_family"`
-	QueryOperationType               string   `json:"query_operation_type"`
-	SinkBackend                      string   `json:"sink_backend"`
-	SupportsPipelineSource           bool     `json:"supports_pipeline_source"`
-	SupportsPipelineSink             bool     `json:"supports_pipeline_sink"`
-	IncrementalSourceCheckpointKinds []string `json:"incremental_source_checkpoint_kinds"`
-	ForcedReadOnly                   bool     `json:"forced_read_only"`
+	Maturity                         connectormodel.ConnectorMaturity `json:"maturity"`
+	SupportedSinkReplayStrategies    []string                         `json:"supported_sink_replay_strategies"`
+	Type                             string                           `json:"type"`
+	SchemaFamily                     string                           `json:"schema_family"`
+	QueryOperationType               string                           `json:"query_operation_type"`
+	SinkBackend                      string                           `json:"sink_backend"`
+	SupportsPipelineSource           bool                             `json:"supports_pipeline_source"`
+	SupportsPipelineSink             bool                             `json:"supports_pipeline_sink"`
+	IncrementalSourceCheckpointKinds []string                         `json:"incremental_source_checkpoint_kinds"`
+	ForcedReadOnly                   bool                             `json:"forced_read_only"`
 }
 
 func writeBuilderAPIError(c fiber.Ctx, apiErr *apierror.Error) error {
@@ -121,6 +123,7 @@ func builderConnectorDescriptorsJSON(installations ...[]api.ConnectorDescriptor)
 			replayStrategies = append(replayStrategies, strategy.String())
 		}
 		descriptors = append(descriptors, builderConnectorDescriptor{
+			Maturity:                         capability.Maturity,
 			Type:                             capability.DataSourceType.String(),
 			SupportedSinkReplayStrategies:    replayStrategies,
 			SchemaFamily:                     capability.SchemaFamily,
@@ -144,6 +147,7 @@ func builderConnectorDescriptorsJSON(installations ...[]api.ConnectorDescriptor)
 				continue
 			}
 			descriptor := bundled[installed.Id]
+			descriptor.Maturity = views.ConnectorMaturity(installed.Id, &installed)
 			descriptor.Type = installed.Id
 			descriptor.QueryOperationType = installed.OperationType
 			descriptor.SchemaFamily = installed.SchemaFamily

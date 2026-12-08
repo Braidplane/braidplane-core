@@ -2,6 +2,8 @@ package views
 
 import "fmt"
 import api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+import "github.com/Braidplane/braidplane-core/pkg/model"
+import "strings"
 
 templ RegisteredConnectorFields(prefix string, fields *[]api.ConnectorField, values map[string]string, forType string, secret bool) {
 	if fields != nil {
@@ -59,16 +61,21 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 			<ul aria-label="Available connectors" class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
 				for _, choice := range choices {
 					if form.connectorUnavailableReason(choice.ID) == "" {
+						{{ maturity := ConnectorMaturity(choice.ID, form.Connector(choice.ID)) }}
+						{{ maturityID := "picker-maturity-" + choice.ID }}
 						<li class="relative flex min-w-0 items-start gap-3 rounded-lg border border-base-300 p-3 hover:bg-base-200/50 has-[[aria-pressed=true]]:border-primary has-[[aria-pressed=true]]:bg-primary/10" data-ds-search-text={ choice.SearchText() }>
 							@DataSourceIcon(choice.ID, "sm")
 							<div class="min-w-0 break-words">
-								<button
-									class="block text-left text-sm font-semibold after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-primary"
-									type="button"
-									aria-describedby={ "connector-summary-" + choice.ID }
-									aria-pressed={ fmt.Sprint(form.Type == choice.ID) }
-									data-ds-choice={ choice.ID }
-								>{ choice.Name }</button>
+								<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+									<button
+										class="min-w-0 break-words text-left text-sm font-semibold after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-primary"
+										type="button"
+										aria-describedby={ "connector-summary-" + choice.ID + " level-" + maturityID }
+										aria-pressed={ fmt.Sprint(form.Type == choice.ID) }
+										data-ds-choice={ choice.ID }
+									>{ choice.Name }</button>
+									@connectorMaturityHelp(maturityID, choice.Name, maturity, "")
+								</div>
 								<p id={ "connector-summary-" + choice.ID } class="mt-1 text-xs text-base-content/80">
 									{ choice.Summary }
 									if capability := form.connectorCapability(choice.ID); capability != "" {
@@ -87,8 +94,13 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 				<ul class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
 					for _, choice := range choices {
 						if reason := form.connectorUnavailableReason(choice.ID); reason != "" {
+							{{ maturity := ConnectorMaturity(choice.ID, form.Connector(choice.ID)) }}
 							<li class="min-w-0 break-words rounded-lg border border-base-300 p-3" data-ds-search-text={ choice.SearchText() }>
-								<p class="font-semibold">{ choice.Name } <span class="badge badge-sm badge-outline">Unavailable</span></p>
+								<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+									<span class="font-semibold">{ choice.Name }</span>
+									@connectorMaturityHelp("picker-maturity-" + choice.ID, choice.Name, maturity, "")
+									<span class="badge badge-sm badge-outline">Unavailable</span>
+								</div>
 								<p class="mt-1 text-xs text-base-content/80">{ choice.Summary }</p>
 								<p class="mt-2 text-sm">{ reason }</p>
 								if descriptor := form.Connector(choice.ID); descriptor == nil || ConnectorAvailable(descriptor.Availability) {
@@ -106,6 +118,52 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 			</details>
 		}
 	</section>
+}
+
+templ connectorMaturityHelp(id, name string, maturity model.ConnectorMaturity, sourceObjectType string) {
+	<div class="flex w-fit items-center gap-1" data-connector-maturity>
+		<span id={ "level-" + id } class="badge badge-sm badge-outline">{ maturity.Label() }</span>
+		<button class="relative z-10 inline-flex size-6 items-center justify-center rounded-full text-base-content/70 hover:text-base-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="button" aria-label={ "Maturity details for " + name } aria-describedby={ "level-" + id } popovertarget={ id }>
+			<span class="inline-flex size-4 items-center justify-center rounded-full border border-current text-[11px] leading-none font-semibold" aria-hidden="true">?</span>
+		</button>
+		<div id={ id } popover="auto" role="region" aria-label={ "Maturity details for " + name } aria-describedby={ "level-" + id } tabindex="0" class="connector-maturity-popover w-96 max-w-[calc(100vw-2rem)] max-h-[60vh] space-y-1 overflow-auto break-words rounded-lg border border-base-300 bg-base-100 p-3 text-xs text-base-content shadow-lg">
+			if maturity.Qualification != "" {
+				<p>{ maturity.Qualification }</p>
+			}
+			if len(maturity.CredentialModes) > 0 {
+				<p>Credential methods: { strings.Join(maturity.CredentialModes, ", ") }.</p>
+			}
+			if len(maturity.ProviderModes) > 0 {
+				<p>Provider modes: { strings.Join(maturity.ProviderModes, ", ") }.</p>
+			}
+			if maturity.SourcePagination != "" {
+				<p>{ maturity.SourcePagination }</p>
+			}
+			for _, limitation := range maturity.Limitations {
+				<p>{ limitation }</p>
+			}
+			if maturity.SinkLimitation != "" {
+				<p>Writing rows: { maturity.SinkLimitation }</p>
+			}
+			for _, workflow := range maturity.SourceWorkflows {
+				@connectorSourceWorkflow(workflow, sourceObjectType)
+			}
+		</div>
+	</div>
+}
+
+templ connectorSourceWorkflow(workflow model.ConnectorSourceWorkflow, sourceObjectType string) {
+	if workflow.ObjectType == "" || sourceObjectType == "" || workflow.ObjectType == sourceObjectType {
+		<div class="mt-2">
+			<p>
+				<strong>{ workflow.Name } ({ workflow.Level })</strong>
+				if workflow.ObjectType != "" && sourceObjectType == "" {
+					<span class="text-base-content/70"> · Example</span>
+				}
+			</p>
+			<p>{ workflow.Limitation }</p>
+		</div>
+	}
 }
 
 templ unavailableConnectorMethods(form DataSourceCreateFormData, id string) {

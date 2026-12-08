@@ -61,7 +61,7 @@ nav:
       - ODCS support and enforcement: getting-started/odcs-support.md
   - Connectors:
       - Connector directory: connectors/index.md
-      - Support levels: connectors/support-levels.md
+      - Maturity and evidence: connectors/support-levels.md
       - Streaming modes and limits: connectors/streaming.md
       - Connect a system: connectors/connect-a-system.md
       - Data sources:

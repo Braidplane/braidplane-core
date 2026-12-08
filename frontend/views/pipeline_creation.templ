@@ -13,6 +13,7 @@ templ QueryPipelineSetupContent(data QueryPipelineSetupData) {
 			<section class="space-y-2">
 				<h2 class="text-lg font-semibold">Build a pipeline from { data.Query.Name }</h2>
 				<p class="text-sm text-base-content/70">Use the current saved query as a repeatable pipeline. Its connection is { data.DataSource }.</p>
+				@connectorMaturityHelp("pipeline-source-maturity", data.DataSource, data.Maturity, data.SourceObjectType)
 				<a class="link link-primary text-sm" href={ templ.URL("/orgs/" + data.Org + "/data-sources/" + data.DataSource + "/queries/" + data.Query.Slug) }>Review saved query</a>
 			</section>
 			if data.ProjectListRestricted || len(data.Projects) > 0 || data.Permissions.Can("pipelines", "create") {

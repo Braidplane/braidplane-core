@@ -925,10 +925,11 @@ templ BuilderBlueprintContent(state BuilderBlueprintState) {
 									<h4 class="builder-inspector-section-title">Source configuration</h4>
 									<label class="form-control">
 										<span class="label-text text-xs">Logical data source ref <span class="text-error">*</span></span>
-										<input class="input input-bordered input-sm" id="builder-field-data-source" type="text"/>
+										<input class="input input-bordered input-sm" id="builder-field-data-source" type="text" aria-describedby="builder-source-config-hint builder-source-maturity"/>
 										<span class="label-text-alt text-error" id="builder-error-data-source"></span>
 									</label>
 									<p class="mt-2 text-[11px] text-base-content/60" id="builder-source-config-hint"></p>
+									<p class="mt-2 text-xs text-base-content/80 empty:hidden" id="builder-source-maturity"></p>
 									if state.DeepLinkOrgSlug != "" {
 										<p class="mt-2 text-xs text-base-content/70"><a class="link link-primary" href={ templ.URL(DataSourcesListHref(state.DeepLinkOrgSlug, state.TargetEnvironmentSlug, "")) } target="_blank" rel="noopener noreferrer">Manage connections (new tab)</a>.</p>
 										<button type="button" class="btn btn-ghost btn-xs mt-1" data-builder-refresh-connections>Refresh connections</button>
@@ -1073,12 +1074,13 @@ templ BuilderBlueprintContent(state BuilderBlueprintState) {
 									<h4 class="builder-inspector-section-title">Destination configuration</h4>
 									<label class="form-control">
 										<span class="label-text text-xs">Sink logical data source ref</span>
-										<select class="select select-bordered select-sm" id="builder-field-sink-backend">
+										<select class="select select-bordered select-sm" id="builder-field-sink-backend" aria-describedby="builder-sink-config-hint builder-sink-maturity">
 											<option value="">Select writable data source</option>
 										</select>
 										<span class="label-text-alt text-error" id="builder-error-sink-data-source"></span>
 									</label>
 									<p class="mt-2 text-[11px] text-base-content/60" id="builder-sink-config-hint"></p>
+									<p class="mt-2 text-xs text-base-content/80 empty:hidden" id="builder-sink-maturity"></p>
 									if state.DeepLinkOrgSlug != "" {
 										<p class="mt-2 text-xs text-base-content/70"><a class="link link-primary" href={ templ.URL(DataSourcesListHref(state.DeepLinkOrgSlug, state.TargetEnvironmentSlug, "")) } target="_blank" rel="noopener noreferrer">Manage connections (new tab)</a>.</p>
 										<button type="button" class="btn btn-ghost btn-xs mt-1" data-builder-refresh-connections>Refresh connections</button>

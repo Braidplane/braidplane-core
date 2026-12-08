@@ -4,11 +4,14 @@ import (
 	"net/url"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+	"github.com/Braidplane/braidplane-core/pkg/model"
 )
 
 type QueryPipelineSetupData struct {
 	Org, DataSource, Project, Name, Slug, QueryRevision, Error string
 	Query                                                      *api.Query
+	Maturity                                                   model.ConnectorMaturity
+	SourceObjectType                                           string
 	Projects                                                   []api.Project
 	Permissions                                                OrganizationPermissions
 	BackendConfigured, ProjectAvailable, ProjectListRestricted bool

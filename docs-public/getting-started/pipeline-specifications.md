@@ -973,6 +973,31 @@ checkpoint kind. PostgreSQL, MySQL, BigQuery, Snowflake, and MongoDB support
 watermarks; HTTP and HubSpot support cursors. FTP, Git, and S3 currently perform
 full reads.
 
+### Keep an invoice table current
+
+A reconciliation table needs new invoices, updates to older invoices and
+confirmed draft deletions. This example reads
+[Stripe invoices](../connectors/stripe.md#read-a-page) and writes them to
+[PostgreSQL](../connectors/postgresql.md).
+
+**Beta.** The pipeline can read one page per run from a Stripe account in test
+or live mode and upsert the fetched rows by invoice ID. A page cursor continues
+into older invoices. Scheduled reads can miss new invoices, updates to earlier
+invoices and draft deletions. Re-read the relevant pages and reconcile the
+destination separately.
+
+- **Preview** requires a resumable backfill and checkpointed changes, including
+  confirmed draft deletions. On a tagged candidate, use synthetic invoices to
+  verify the handoff from backfill to incremental reads. Check the destination
+  after a new invoice, payment of an older invoice, a draft deletion and a
+  failed write followed by recovery.
+  [Resumable backfill](https://github.com/Braidplane/braidplane-core/issues/542)
+  [Checkpointed changes](https://github.com/Braidplane/braidplane-core/issues/543)
+- **Supported** requires evidence on a current tagged release for the
+  advertised fields, change types and credential modes. Verify overlapping
+  event windows, replay after interruption and recovery from an expired
+  checkpoint. [Existing Stripe reads and pagination](https://github.com/Braidplane/braidplane-core/issues/245)
+
 ## Validate before committing
 
 ```bash

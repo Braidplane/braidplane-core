@@ -618,6 +618,21 @@ func TestMCPConnectorCatalogFollowsInstallation(t *testing.T) {
 	require.Contains(t, string(raw), "fixture_unavailable")
 	require.Contains(t, string(raw), "missing_operator_setup")
 	require.Contains(t, string(raw), "operator_disabled")
+	var response connectorDescriptorsResponse
+	require.NoError(t, json.Unmarshal(raw, &response))
+	stripeIndex := slices.IndexFunc(response.Connectors, func(descriptor api.ConnectorDescriptor) bool {
+		return descriptor.Id == "stripe"
+	})
+	require.GreaterOrEqual(t, stripeIndex, 0)
+	maturity := response.Connectors[stripeIndex].Maturity
+	require.NotNil(t, maturity)
+	require.NotNil(t, maturity.Level)
+	require.Equal(t, "Beta", string(*maturity.Level))
+	require.Equal(t, []string{"test", "live"}, maturity.ProviderModes)
+	require.Equal(t, []string{"OAuth", "Restricted API key"}, maturity.CredentialModes)
+	require.Contains(t, maturity.SourcePagination, "one page")
+	require.Len(t, maturity.SourceWorkflows, 1)
+	require.Equal(t, "invoices", maturity.SourceWorkflows[0].ObjectType)
 	s.connectorRegistry = nil
 	require.Contains(t, s.callMCPTool(ctx, entries[i], req).Content[0].(*mcp.TextContent).Text, "MCP_CAPABILITY_UNAVAILABLE")
 }

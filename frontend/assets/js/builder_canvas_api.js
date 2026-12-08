@@ -279,6 +279,7 @@
             .map((query) => ({
                 value: typeof query?.slug === "string" ? query.slug : "",
                 label: typeof query?.name === "string" && query.name.trim() !== "" ? query.name : query?.slug || "",
+                ...(query?.query_statement?.object_type ? { sourceObjectType: query.query_statement.object_type } : {}),
             }))
             .filter((query) => query.value !== "");
 
