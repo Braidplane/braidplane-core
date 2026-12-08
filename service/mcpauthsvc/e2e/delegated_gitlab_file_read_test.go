@@ -24,6 +24,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector"
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
@@ -808,6 +809,18 @@ SELECT unnest($1::bigint[]),$2`, roleIDs, permissionID)
 		require.Contains(t, denied, "AUTH_FORBIDDEN")
 		require.Zero(t, probes.Load())
 		wrongClone.Store(false)
+		const branchesTool = "list_data_source_branches"
+		const branchesArgs = `{"path":{"ds_slug":"gitlab-schema-fixture"}}`
+		_, err = db.Exec(ctx, `UPDATE data_sources SET is_active=true, config=jsonb_build_object('repo_url',$1::text,'default_branch','saved-main')
+WHERE organization_id=10 AND slug='gitlab-schema-fixture'`, server.URL+repoPath)
+		require.NoError(t, err)
+		providerHandler.Store(nil)
+		code := datasourcessvc.ErrGitLabBranchRepositoryBinding.Code()
+		require.Contains(t, request(t, http.MethodGet, path+"/branches", user, "", http.StatusBadRequest), code)
+		requireMCPErrorCode(t, modern(user, branchesTool, branchesArgs, http.StatusOK), code)
+		requireMCPErrorCode(t, compatibility(machine, branchesTool, branchesArgs, http.StatusOK), code)
+		require.Empty(t, dispatch)
+		providerHandler.Store(&handler)
 		for _, principal := range []struct {
 			token string
 			call  mcpFixtureCall
@@ -833,6 +846,27 @@ SELECT unnest($1::bigint[]),$2`, roleIDs, permissionID)
 		require.Contains(t, denied, "AUTH_FORBIDDEN")
 		require.EqualValues(t, 9, contacts.Load())
 		require.Empty(t, dispatch)
+		t.Run("branches after binding", func(t *testing.T) {
+			// Managed branch transport requires a public remote, so stop at the worker boundary.
+			*branchExecutor = datasourcee2e.GitBranchExecutorFunc(func(ctx context.Context, req datasourcessvc.GitBranchRequest) ([]datasourcessvc.DataSourceBranch, error) {
+				if err := providercall.Check(ctx); err != nil {
+					return nil, err
+				}
+				assert.NotEmpty(t, req.Delegated.Authorization.TargetID)
+				assert.Equal(t, datasourcessvc.ListDataSourceBranchesOperation, req.Delegated.GitOperation())
+				config, err := datasourcessvc.GitLabFileReadConfig(req.Delegated.Config, req.Auth.GitLabFileRead)
+				if err != nil {
+					return nil, err
+				}
+				assert.JSONEq(t, fmt.Sprintf(`{"repo_url":%q,"default_branch":"saved-main"}`, webURL+".git"), string(config))
+				return []datasourcessvc.DataSourceBranch{{Name: "saved-main", IsDefault: true}, {Name: "query-main"}}, nil
+			})
+			t.Cleanup(func() { *branchExecutor = broker })
+			const expected = `{"branches":[{"name":"saved-main","is_default":true},{"name":"query-main","is_default":false}]}`
+			require.JSONEq(t, expected, request(t, http.MethodGet, path+"/branches", user, "", http.StatusOK))
+			require.JSONEq(t, expected, mcpStructuredResult(t, modern(user, branchesTool, branchesArgs, http.StatusOK)))
+			require.JSONEq(t, expected, mcpStructuredResult(t, compatibility(machine, branchesTool, branchesArgs, http.StatusOK)))
+		})
 		var revision int64
 		require.NoError(t, db.QueryRow(ctx, "SELECT connection_test_revision FROM data_sources WHERE organization_id=10 AND slug='gitlab-schema-fixture'").Scan(&revision))
 		before := probes.Load()

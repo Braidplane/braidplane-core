@@ -4388,10 +4388,9 @@
     },
     {
       "id": "listDataSourceBranches",
-      "status": "partial_tool",
+      "status": "tool",
       "effects": "lists branches and the default branch on the saved Git repository",
       "acceptance": "exact source read authority and guarded provider dispatch on the isolated executor",
-      "pendingVariant": "Legacy OAuth sources need a verified provider repository binding.",
       "tool": "list_data_source_branches",
       "policy": {
         "method": "GET",
@@ -67596,7 +67595,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/branches",
-        "description": "Lists remote branches for a git-compatible data source. Only git, GitHub, and GitLab data sources support this endpoint.",
+        "description": "Lists remote branches for a Git, GitHub, or GitLab data source. For delegated access to a legacy GitLab source with an OAuth connection and a raw repository URL, first select a verified provider repository (select_data_source_provider_repository in MCP). Selection requires read and update access to the data source.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -67703,7 +67702,7 @@
           },
           {
             "status": "400",
-            "description": "Invalid input or unsupported data source type",
+            "description": "Invalid input, unsupported data source type, or a required verified repository binding",
             "mediaTypes": [
               "application/json"
             ]

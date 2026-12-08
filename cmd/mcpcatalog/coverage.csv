@@ -181,7 +181,7 @@ listAlertPolicies,tool,,,,
 listAlertPolicySourceMetadata,tool,,,,
 listConnectorDescriptors,tool,,,,
 listDataSourceBindings,tool,,,,
-listDataSourceBranches,partial_tool,,reads branches for exact saved Git sources with supported Git HTTPS or SSH and scoped GitHub or GitLab credentials,,Legacy OAuth sources need a verified provider repository binding.
+listDataSourceBranches,tool,,reads branches for exact saved Git sources with supported Git HTTPS or SSH and scoped GitHub or GitLab credentials,,Verify a legacy GitLab OAuth source lists branches after separately authorized verified repository selection.
 listDataSourceProviderRepositories,partial_tool,,reads saved GitHub bindings or discovers GitLab repositories through the attached grant,,Renew expired GitLab credentials using the refresh operation for the credential owner. Use authorized REST for inventories beyond the MCP result limit.
 listDataSourceRefs,tool,,,,
 listDataSources,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter

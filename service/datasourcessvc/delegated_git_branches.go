@@ -142,6 +142,10 @@ func (s *service) runDelegatedGitRead(ctx context.Context, org slug.Slug, admitt
 	var err error
 	switch {
 	case gitBranchUsesSavedRemote(admitted.Type, admitted.Config):
+		if !probe && admitted.Type == model.DataSourceTypeGitlab &&
+			admitted.Credential.Kind == credentialssvc.CredentialKindOAuth2Grant.String() {
+			return nil, ErrGitLabBranchRepositoryBinding
+		}
 		if probe || admitted.Credential.Kind != credentialssvc.CredentialKindStaticSecret.String() {
 			return nil, connector.ErrConnectorUnavailable
 		}
