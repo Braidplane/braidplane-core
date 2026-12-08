@@ -105,7 +105,7 @@ disconnectNotificationConnection,tool,,,,
 disconnectOrganizationGitHubAppConnection,tool,,product state change,,
 disconnectOrganizationGitLabConnection,tool,,,,
 enableProjectEnvironment,tool,,,,
-executePipeline,partial_tool,,queues the selected manual run or backfill,,Delegated manual FTP artifact production requires dedicated retained authority.
+executePipeline,tool,,queues a manual run or backfill for the selected deployment. Manual FTP artifact publication requires dedicated consent and qualified storage.,,
 executeQuery,tool,,,,
 exportSecurityAuditEvents,tool,,,,
 formatPipelineSpec,tool,,,submitted spec only,

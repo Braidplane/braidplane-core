@@ -2415,10 +2415,9 @@
     },
     {
       "id": "executePipeline",
-      "status": "partial_tool",
-      "effects": "queues a manual run or backfill for the selected deployed pipeline",
-      "acceptance": "exact deployed pipeline, protected environment and original worker authority",
-      "pendingVariant": "Delegated manual FTP artifact production requires dedicated retained authority.",
+      "status": "tool",
+      "effects": "queues a manual run or backfill for the selected deployment. Manual FTP artifact publication requires dedicated consent and qualified storage",
+      "acceptance": "exact deployment, protected-environment confirmation when required, and originating worker authority including the saved FTP write when present",
       "tool": "execute_pipeline",
       "policy": {
         "method": "POST",
@@ -2432,12 +2431,16 @@
           "delegated machine"
         ],
         "permissions": [
-          "pipelines:execute"
+          "pipelines:execute",
+          "datasources:read",
+          "queries:execute"
         ],
         "selectors": [
-          "pipelines:execute=deployed_pipelines"
+          "pipelines:execute=deployed_pipelines",
+          "datasources:read=datasources",
+          "queries:execute=queries"
         ],
-        "conditions": "Delegated jobs recheck the initiating grant before work and run publication"
+        "conditions": "Delegated jobs recheck the initiating grant before work and run publication. FTP artifact production also checks the bound data source and saved write"
       }
     },
     {
@@ -103428,12 +103431,12 @@
       "name": "execute_pipeline",
       "operation": "executePipeline",
       "successStatus": "202",
-      "effect": "queues a manual run or backfill for the selected deployed pipeline",
-      "acceptance": "exact deployed pipeline, protected environment and original worker authority",
+      "effect": "queues a manual run or backfill for the selected deployment. Manual FTP artifact publication requires dedicated consent and qualified storage",
+      "acceptance": "exact deployment, protected-environment confirmation when required, and originating worker authority including the saved FTP write when present",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:execute",
-        "description": "Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated calls to this operation cannot produce FTP handoff artifacts. A completion trigger is required to consume a handoff artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.\n Pass a stable run_slug to recover its identity if the response is interrupted. With pipeline read permission, use read_run_progress or get_pipeline_run to follow the returned run.",
+        "description": "Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. A delegated manual run can publish an FTP handoff artifact with dedicated consent, an unprotected environment, qualified storage, read permission on the bound data source and execute permission on the saved write query. Backfills cannot publish handoff artifacts. A completion trigger is required to consume an artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.\n Pass a stable run_slug to recover its identity if the response is interrupted. With pipeline read permission, use read_run_progress or get_pipeline_run to follow the returned run.",
         "inputSchema": {
           "$defs": {
             "ExecutePipelineRequest": {

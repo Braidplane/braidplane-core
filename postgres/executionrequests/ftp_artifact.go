@@ -104,6 +104,29 @@ type ArtifactCompletionAuthority struct {
 	StandingOperation  string                            `json:"standing_operation"`
 }
 
+type ArtifactProducerAuthority struct {
+	Native    bool                     `json:"native"`
+	Directory string                   `json:"directory"`
+	Pipeline  model.AuthorizationFacts `json:"pipeline"`
+	Source    model.AuthorizationFacts `json:"source"`
+	Query     model.AuthorizationFacts `json:"query"`
+}
+
+func (Repository) FTPArtifactProducerAuthority(ctx context.Context, db postgres.DBTX, id, claim uuid.UUID, jobID int64, userScope, machineScope string) (ArtifactProducerAuthority, error) {
+	var facts ArtifactProducerAuthority
+	raw, err := dbgen.New(db).FTPArtifactProducerAuthority(ctx, dbgen.FTPArtifactProducerAuthorityParams{
+		RequestID: pgtype.UUID{Bytes: id.UUID, Valid: true}, Claim: pgtype.UUID{Bytes: claim.UUID, Valid: true},
+		JobID: jobID, UserScope: userScope, MachineScope: machineScope,
+	})
+	if err != nil {
+		return facts, xerror.Unexpected().With(err)
+	}
+	if err := json.Unmarshal(raw, &facts); err != nil {
+		return facts, xerror.Unexpected().With(err)
+	}
+	return facts, nil
+}
+
 func (Repository) FTPArtifactCompletionAuthority(ctx context.Context, db postgres.DBTX, permit FTPArtifactPermit, snapshotID int, attempt slug.Slug, queryID int64) (ArtifactCompletionAuthority, error) {
 	raw, err := dbgen.New(db).FTPArtifactCompletionAuthority(ctx, dbgen.FTPArtifactCompletionAuthorityParams{
 		RequestID:  pgtype.UUID{Bytes: permit.RequestID.UUID, Valid: true},

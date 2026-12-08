@@ -140,6 +140,14 @@ func CanWithResolvedFacts(ctx context.Context, action model.Action, resource mod
 	return evaluateTenant(ctx, Input{Resource: resource, Action: action}, facts)
 }
 
+// CanWithResolvedOperationFacts validates a mapped action and target before evaluating tenant policy.
+func CanWithResolvedOperationFacts(ctx context.Context, input Input, facts model.AuthorizationFacts) (bool, error) {
+	if !permitsOperation(input, facts) {
+		return false, nil
+	}
+	return evaluateTenant(ctx, input, facts)
+}
+
 func evaluateTenant(ctx context.Context, input Input, facts model.AuthorizationFacts) (bool, error) {
 	if !facts.Valid || !input.validPermission() {
 		return false, nil

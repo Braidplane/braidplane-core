@@ -12185,6 +12185,32 @@ func (q *Queries) FTPArtifactCompletionAuthority(ctx context.Context, arg FTPArt
 	return column_1, err
 }
 
+const fTPArtifactProducerAuthority = `-- name: FTPArtifactProducerAuthority :one
+SELECT COALESCE(public.ftp_artifact_producer_authority($1::uuid, $2::uuid,
+    $3::bigint, $4::text, $5::text), '{}'::jsonb)::jsonb
+`
+
+type FTPArtifactProducerAuthorityParams struct {
+	RequestID    pgtype.UUID
+	Claim        pgtype.UUID
+	JobID        int64
+	UserScope    string
+	MachineScope string
+}
+
+func (q *Queries) FTPArtifactProducerAuthority(ctx context.Context, arg FTPArtifactProducerAuthorityParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, fTPArtifactProducerAuthority,
+		arg.RequestID,
+		arg.Claim,
+		arg.JobID,
+		arg.UserScope,
+		arg.MachineScope,
+	)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const fTPArtifactSubmissionToken = `-- name: FTPArtifactSubmissionToken :one
 SELECT COALESCE((
     SELECT d.submission_token FROM pipeline_artifact_deliveries AS d

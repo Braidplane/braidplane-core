@@ -2731,6 +2731,17 @@ func (s *service) startRun(
 
 	var run *pipelineruns.PipelineRun
 	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		var producer *jobs.FTPArtifactProducer
+		if artifact && authorization.DelegatedSource(ctx) != "" {
+			caller := manualRunAuthorization(jobs.PipelineRunExecutionArgs{
+				OrganizationSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug,
+				PipelineSlug: pipelineSlug, Actor: actor,
+			})
+			producer, err = s.delegatedArtifactProducer(ctx, tx, orgSlug, projectSlug, environmentSlug, pipelineSlug, deployment.CurrentResolutionDigest, caller)
+			if err != nil {
+				return err
+			}
+		}
 		if artifact {
 			if err := s.admitArtifactProducer(ctx, orgSlug, projectSlug, environmentSlug, pipeline, source, deployment.CurrentResolutionDigest); err != nil {
 				return err
@@ -2743,6 +2754,7 @@ func (s *service) startRun(
 		}
 
 		args := jobs.PipelineRunExecutionArgs{
+			FTPArtifactProducer:        producer,
 			Delegated:                  authorization.DelegatedSource(ctx) != "",
 			OrganizationSlug:           orgSlug,
 			ProjectSlug:                projectSlug,
@@ -2834,6 +2846,9 @@ func (s *service) createQueuedRun(
 
 // ExecuteQueuedPipelineRun runs one accepted job and writes terminal diagnostics to the run row.
 func (s *service) ExecuteQueuedPipelineRun(ctx context.Context, args jobs.PipelineRunExecutionArgs) error {
+	if args.FTPArtifactProducer != nil && (!args.Delegated || !args.Source.AllowsArtifactProduction(args.RunSlug.String()) || args.ProtectedEnvironment) {
+		return authorization.ErrQueuedDelegationDenied
+	}
 	if args.StandingCompletion || args.CompletionSnapshotID != 0 || args.Source.Type == model.PipelineRunSourceTypeCompletion {
 		return xerror.InvalidInput(xerror.PipelineRun).Detail("completion execution requires authority revalidation")
 	}
@@ -2846,7 +2861,24 @@ func (s *service) ExecuteQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 	if err == nil {
 		workCtx := ctx
 		if args.Delegated {
-			workCtx = authorization.WithQueuedPublication(ctx, authorization.QueuedPublication{JobID: jobID, Input: input, Request: args})
+			publication := authorization.QueuedPublication{JobID: jobID, Input: input, Request: args}
+			if producer := args.FTPArtifactProducer; producer != nil {
+				publication.FTPArtifactProducer = true
+				publication.Verify = func(ctx context.Context, db postgres.DBTX) error {
+					if err := authorization.CheckQueuedFTPArtifactConsent(ctx, db, jobID, input, producer.Scope); err != nil {
+						return err
+					}
+					allowed, err := canPublishArtifactToSource(ctx, db, input, producer.DataSource, producer.WriteQuery, producer.WriteQueryID)
+					if err != nil {
+						return err
+					}
+					if !allowed {
+						return authorization.ErrQueuedAuthorityLost
+					}
+					return nil
+				}
+			}
+			workCtx = authorization.WithQueuedPublication(ctx, publication)
 		}
 		err = s.executeQueuedPipelineRun(workCtx, args, nil)
 	}
@@ -2976,7 +3008,7 @@ func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 
 	if artifactSnapshot != nil {
 		ctx = context.WithValue(ctx, artifactExecutionKey{}, artifactCompletionExecution{snapshot: artifactSnapshot, checker: checker, attempt: args.RunSlug})
-	} else if checker == nil && args.Source.AllowsArtifactProduction(args.RunSlug.String()) {
+	} else if checker == nil && (!args.Delegated || args.FTPArtifactProducer != nil) && args.Source.AllowsArtifactProduction(args.RunSlug.String()) {
 		ctx = context.WithValue(ctx, artifactProducerKey{}, true)
 	}
 	run, err := s.executeResolvedVersion(
