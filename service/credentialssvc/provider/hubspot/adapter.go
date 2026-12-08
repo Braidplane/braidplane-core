@@ -56,6 +56,11 @@ func (a *Adapter) ExchangeCode(ctx context.Context, params credentialssvc.Exchan
 	return credentialTokenSet(tokenSet, err)
 }
 
+// SupportsGuardedRefresh reports whether the configured client can renew a delegated grant.
+func (a *Adapter) SupportsGuardedRefresh() bool {
+	return a.client.SupportsGuardedRefresh()
+}
+
 // Refresh exchanges an existing refresh token while preserving HubSpot's actual granted scopes.
 func (a *Adapter) Refresh(ctx context.Context, params credentialssvc.RefreshParams) (credentialssvc.OAuthTokenSet, error) {
 	tokenSet, err := a.client.Refresh(ctx, params.RefreshToken)
@@ -80,11 +85,12 @@ func credentialTokenSet(tokenSet oauth.TokenSet, err error) (credentialssvc.OAut
 		return credentialssvc.OAuthTokenSet{}, err
 	}
 	return credentialssvc.OAuthTokenSet{
-		AccessToken:  tokenSet.AccessToken,
-		RefreshToken: tokenSet.RefreshToken,
-		ExpiresAt:    tokenSet.ExpiresAt,
-		Scopes:       append([]string(nil), tokenSet.Scopes...),
-		Account:      credentialssvc.ProviderAccount{ID: tokenSet.AccountID},
+		HubSpotBaseURL: tokenSet.APIBaseURL,
+		AccessToken:    tokenSet.AccessToken,
+		RefreshToken:   tokenSet.RefreshToken,
+		ExpiresAt:      tokenSet.ExpiresAt,
+		Scopes:         append([]string(nil), tokenSet.Scopes...),
+		Account:        credentialssvc.ProviderAccount{ID: tokenSet.AccountID},
 	}, nil
 }
 

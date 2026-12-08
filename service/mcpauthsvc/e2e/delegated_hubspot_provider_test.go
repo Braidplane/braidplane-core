@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,11 +34,13 @@ import (
 	"github.com/Braidplane/braidplane-core/service/worker/consumer"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 	"github.com/Braidplane/braidplane-core/service/worker/producer"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
 func checkDelegatedHubSpotProvider(t *testing.T, db *pgxpool.Pool, stack *datasourcee2e.Stack, providers credentialssvc.ProviderRegistry,
 	schemaJobs producer.DataSourceSchemaImportProducer, queries queriessvc.Service, queryExecutor *queriessvc.ConnectorExecutor,
 	request func(*testing.T, string, string, string, string, int) string, issueToken func(*testing.T, bool) string,
+	server *transport.Server, modern, legacy mcpFixtureCall, readOnlyToken string,
 ) {
 	t.Helper()
 	ctx := t.Context()
@@ -325,4 +328,162 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 			}
 		})
 	}
+	t.Run("explicit saved grant renewal", func(t *testing.T) {
+		const tool = "refresh_data_source_provider_grant"
+		const args = `{"path":{"ds_slug":"hubspot-provider"}}`
+		const path = sourcePath + "/provider-grant/refresh"
+		ctx := t.Context()
+		registry, err := connector.NewRegistry([]string{"hubspot"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(registry)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
+		owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindDataSource, OrgSlug: "first", DataSourceSlug: "hubspot-provider"}
+		bind := func(useLegacy bool) {
+			t.Helper()
+			if useLegacy {
+				providers["hubspot"] = hubSpotUnboundOAuthFixture{oauthProvider}
+				defer func() { providers["hubspot"] = oauthProvider }()
+			}
+			install, err := stack.Credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
+				Owner: owner, Provider: "hubspot", Intent: credentialssvc.OAuthInstallIntentRotate,
+			})
+			require.NoError(t, err)
+			_, err = stack.Credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{
+				Provider: "hubspot", State: install.State, Code: "synthetic-code",
+			})
+			require.NoError(t, err)
+		}
+		type savedGrant struct {
+			status, failure string
+			active          bool
+			payloadBytes    int
+			updated         time.Time
+		}
+		stored := func() savedGrant {
+			t.Helper()
+			var state savedGrant
+			require.NoError(t, db.QueryRow(ctx, `SELECT c.status,coalesce(c.failure_code,''),ds.is_active,coalesce(octet_length(g.encrypted_token_set),0),c.updated_at
+FROM credentials c JOIN credential_oauth_grants g ON g.credential_id=c.id JOIN data_sources ds ON ds.credential_id=c.id
+WHERE ds.organization_id=10 AND ds.slug='hubspot-provider'`).Scan(&state.status, &state.failure, &state.active, &state.payloadBytes, &state.updated))
+			return state
+		}
+		var renewals atomic.Int32
+		respond := func(status int, body, expireToken string) {
+			t.Helper()
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/oauth/2026-03/token", r.URL.Path)
+				assert.Equal(t, http.MethodPost, r.Method)
+				assert.Equal(t, "refresh_token", r.Form.Get("grant_type"))
+				assert.Contains(t, []string{"initial-synthetic-refresh", "explicit-synthetic-refresh"}, r.Form.Get("refresh_token"))
+				renewals.Add(1)
+				if expireToken != "" {
+					_, err := db.Exec(r.Context(), "UPDATE mcp_oauth_credentials SET expires_at=clock_timestamp() WHERE credential_hash=$1", oauthflow.HashState(expireToken))
+					assert.NoError(t, err)
+				}
+				if status == http.StatusFound {
+					w.Header().Set("Location", "https://redirect-should-not-run.example.test/token")
+				}
+				w.WriteHeader(status)
+				_, _ = fmt.Fprint(w, body)
+			})
+			providerCalls.Store(&handler)
+		}
+		t.Cleanup(func() { providerCalls.Store(nil) })
+		writeUser, writerMachine := issueToken(t, false), issueToken(t, true)
+		const renewed = `{"access_token":"explicit-synthetic-access","refresh_token":"explicit-synthetic-refresh","hub_id":910,"expires_in":3600,"scopes":` + scopes + `}`
+		respond(http.StatusOK, renewed, "")
+		server.WithConnectorRegistry(nil)
+		requireMCPErrorCode(t, modern(writeUser, tool, args, http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+		server.WithConnectorRegistry(registry)
+		for _, call := range []mcpFixtureCall{modern, legacy} {
+			requireMCPErrorCode(t, call(readOnlyToken, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		}
+		bind(true)
+		legacyState := stored()
+		requireMCPErrorCode(t, modern(writeUser, tool, args, http.StatusOK), "HUBSPOT_GRANT_RECONNECT_REQUIRED")
+		require.Equal(t, legacyState, stored())
+		require.Zero(t, renewals.Load())
+
+		bind(false)
+		previous := stored()
+		t.Run("GitLab-only consent cannot renew HubSpot", func(t *testing.T) {
+			for _, actor := range []struct {
+				source   authorization.Source
+				machine  bool
+				oldScope string
+			}{
+				{authorization.SourceDelegatedUser, false, "refreshDataSourceProviderGrant:57911a66694b0a906d7d8fd0ae85fbe82b084ed08883bc6445f24a5d3079f419"},
+				{authorization.SourceDelegatedMachine, true, "refreshDataSourceProviderGrant:485fec51ad83156c6be7a4b1af93658fb52aa3a69a158d87dfc29a7aab264fda"},
+			} {
+				token := issueToken(t, actor.machine)
+				current := authorization.DelegationScopeKey(actor.source, "refreshDataSourceProviderGrant")
+				require.NotEqual(t, current, actor.oldScope)
+				result, err := db.Exec(t.Context(), `UPDATE mcp_oauth_grants g
+SET operation_scope_keys = array_replace(g.operation_scope_keys, $1, $2)
+FROM mcp_oauth_credentials c WHERE g.grant_id=c.grant_id AND c.credential_hash=$3 AND $1=ANY(g.operation_scope_keys)`,
+					current, actor.oldScope, oauthflow.HashState(token))
+				require.NoError(t, err)
+				require.EqualValues(t, 1, result.RowsAffected())
+				for _, call := range []mcpFixtureCall{modern, legacy} {
+					requireMCPErrorCode(t, call(token, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+				}
+				request(t, http.MethodPost, path, token, "", http.StatusForbidden)
+			}
+			require.Zero(t, renewals.Load())
+			require.Equal(t, previous, stored())
+		})
+		for _, result := range []string{
+			mcpStructuredResult(t, modern(writeUser, tool, args, http.StatusOK)),
+			mcpStructuredResult(t, legacy(writerMachine, tool, args, http.StatusOK)),
+			request(t, http.MethodPost, path, writeUser, "", http.StatusOK),
+		} {
+			require.Contains(t, result, `"id":"910"`)
+			require.Contains(t, result, `"status":"active"`)
+			require.Contains(t, result, `"crm.objects.contacts.read"`)
+			require.NotContains(t, result, "synthetic-refresh")
+			require.NotContains(t, result, "synthetic-access")
+		}
+		require.EqualValues(t, 3, renewals.Load())
+		require.True(t, stored().updated.After(previous.updated))
+
+		for _, unaccepted := range []int{http.StatusFound, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+			respond(unaccepted, `{"error":"invalid_grant"}`, "")
+			previous = stored()
+			failure := request(t, http.MethodPost, path, writeUser, "", http.StatusUnprocessableEntity)
+			require.Contains(t, failure, "PROVIDER_REFRESH_UNAVAILABLE")
+			require.Equal(t, previous, stored())
+		}
+		for _, invalid := range []struct{ name, response string }{
+			{"wrong portal", strings.Replace(renewed, `"hub_id":910`, `"hub_id":911`, 1)},
+			{"changed scopes", strings.Replace(renewed, scopes, `["oauth","crm.objects.contacts.read"]`, 1)},
+			{"malformed accepted response", renewed + " junk"},
+		} {
+			t.Run(invalid.name, func(t *testing.T) {
+				bind(false)
+				respond(http.StatusOK, invalid.response, "")
+				requireMCPErrorCode(t, modern(writeUser, tool, args, http.StatusOK), "HUBSPOT_GRANT_RECONNECT_REQUIRED")
+				state := stored()
+				require.Equal(t, "revoked", state.status)
+				require.Equal(t, "HUBSPOT_GRANT_RECONNECT_REQUIRED", state.failure)
+				require.Zero(t, state.payloadBytes)
+				require.False(t, state.active)
+			})
+		}
+
+		bind(false)
+		previous = stored()
+		currentUser := issueToken(t, false)
+		respond(http.StatusOK, renewed, currentUser)
+		requireMCPErrorCode(t, modern(currentUser, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		require.True(t, stored().updated.After(previous.updated), "retain the verified rotation without returning it to the expired caller")
+		require.EqualValues(t, 10, renewals.Load())
+	})
+}
+
+type hubSpotUnboundOAuthFixture struct{ *hubspotcredential.Adapter }
+
+func (p hubSpotUnboundOAuthFixture) ExchangeCode(ctx context.Context, params credentialssvc.ExchangeCodeParams) (credentialssvc.OAuthTokenSet, error) {
+	tokens, err := p.Adapter.ExchangeCode(ctx, params)
+	tokens.HubSpotBaseURL = ""
+	return tokens, err
 }

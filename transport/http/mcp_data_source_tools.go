@@ -55,10 +55,24 @@ func (s *server) prepareMCPDataSourceProviderGrantRevocation(raw json.RawMessage
 	}, nil
 }
 
-func (s *server) mcpGitLabGrantRefreshAvailable() bool {
-	return s.datasourcesService != nil && s.admissionService != nil && s.connectorRegistry != nil &&
-		s.connectorRegistry.Availability(model.DataSourceTypeGitlab, "").Code == connector.Available &&
-		s.mcpGitLabRepositoryDiscoveryAvailable()
+func (s *server) mcpDataSourceGrantRefreshAvailable() bool {
+	return s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeGitlab) ||
+		s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeHubSpot)
+}
+
+func (s *server) delegatedDataSourceGrantRefreshAvailable(kind model.DataSourceType) bool {
+	if s.datasourcesService == nil || s.admissionService == nil || s.connectorRegistry == nil {
+		return false
+	}
+	switch kind {
+	case model.DataSourceTypeGitlab:
+		return s.connectorRegistry.Availability(kind, "").Code == connector.Available && s.mcpGitLabRepositoryDiscoveryAvailable()
+	case model.DataSourceTypeHubSpot:
+		capability, ok := s.credentialsService.(interface{ DelegatedHubSpotGrantRefreshAvailable() bool })
+		return ok && capability.DelegatedHubSpotGrantRefreshAvailable() && s.connectorRegistry.Availability(kind, "").Code == connector.Available
+	default:
+		return false
+	}
 }
 
 func (s *server) prepareMCPRefreshDataSourceProviderGrant(raw json.RawMessage) (MCPInvocation, error) {
@@ -73,7 +87,7 @@ func (s *server) prepareMCPRefreshDataSourceProviderGrant(raw json.RawMessage) (
 			if err != nil {
 				return nil, err
 			}
-			if err := s.requireDelegatedGitLabGrantRefresh(ctx, source); err != nil {
+			if err := s.requireDelegatedDataSourceGrantRefresh(ctx, source); err != nil {
 				return nil, err
 			}
 			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "credential.mutation"); err != nil {
