@@ -143,6 +143,11 @@ The public statement exposes no replace or upsert option. Sink operations bind t
 through a supported structured field such as `document`. Match a single-document
 operation to one object; do not pass a row array to `insert_one`.
 
+An `update_many` can change some documents before MongoDB reports a duplicate
+key. If Core warns about a possible partial update, compare the affected
+documents with the input before trying the write again. Retained recovery
+blocks the repeat write.
+
 Watermark sources must filter with the previous checkpoint and return the
 configured watermark field. Incremental bounds can be referenced inside filters
 as `{{runtime.incremental.lower_bound.value}}` and
