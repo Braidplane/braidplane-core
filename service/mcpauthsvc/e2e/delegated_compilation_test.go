@@ -231,6 +231,19 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 			require.NoError(t, db.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pipeline_deployments WHERE id=71)`).Scan(&deployed))
 			require.False(t, deployed)
 		})
+		t.Run("reviewed pin retains the originating trigger authorization without deployment", func(t *testing.T) {
+			var protected bool
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT protected FROM environments WHERE id=71`).Scan(&protected))
+			t.Cleanup(func() {
+				_, err := db.Exec(context.WithoutCancel(t.Context()), `UPDATE environments SET protected=$1 WHERE id=71`, protected)
+				require.NoError(t, err)
+			})
+			exec(t, `UPDATE environments SET protected=false WHERE id=71`)
+			raw := request(t, http.MethodPost, path, writer, compiledRequest, http.StatusOK)
+			var preview api.PipelineDeploymentPreview
+			require.NoError(t, json.Unmarshal([]byte(raw), &preview))
+			checkReviewedTriggerPinUpdates(t, db, writer, machine, digest, preview, request, modern, legacy)
+		})
 		t.Run("confirm the reviewed deployment with current authority", func(t *testing.T) {
 			checkReviewedDeployment(t, db, bindingService, readOnly, writer, machine, flatHash, request, modern, legacy, admission)
 		})

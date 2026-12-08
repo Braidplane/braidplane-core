@@ -273,11 +273,16 @@ func (s *server) UpdatePipelineTrigger(
 	}
 	switch {
 	case authorization.DelegatedSource(c.Context()) != "":
-		var ctx context.Context
-		ctx, err = s.authorizeDelegatedTriggerDefinition(c.Context(), s.restRelatedReadAccess(c, orgSlug).input, projectSlug, environmentSlug, update.PipelineSlug, update.CompletionConfig)
-		if err == nil {
-			c.SetContext(ctx)
+		input := s.restRelatedReadAccess(c, orgSlug).input
+		ctx, err := s.authorizeDelegatedTriggerDefinition(c.Context(), input, projectSlug, environmentSlug, update.PipelineSlug, update.CompletionConfig)
+		if err != nil {
+			return err
 		}
+		ctx, err = s.authorizeReviewedTriggerPin(ctx, input, projectSlug, update)
+		if err != nil {
+			return err
+		}
+		c.SetContext(ctx)
 	case update.Type == model.PipelineTriggerTypeSchedule || update.Type == model.PipelineTriggerTypeWebhook:
 		err = s.canPipeline(c, orgSlug, projectSlug, environmentSlug, update.PipelineSlug, model.Execute)
 	case update.Type == model.PipelineTriggerTypeCompletion && update.Enabled && update.CompletionConfig != nil && update.CompletionConfig.ExecutionGrantEnabled:
@@ -323,6 +328,19 @@ func (s *server) authorizeDelegatedTriggerDefinition(ctx context.Context, input 
 	input.Resource, input.Action = model.ResourcePipelines, model.Execute
 	input.Target = model.AuthorizationTarget{Kind: "deployed_pipelines", ProjectSlug: project, EnvironmentSlug: env, Slug: pipeline}
 	return s.authorizeRequest(ctx, input, false)
+}
+
+func (s *server) authorizeReviewedTriggerPin(ctx context.Context, input authorization.Input, project slug.Slug, update model.UpdatePipelineTrigger) (context.Context, error) {
+	if update.ReviewedPin == nil {
+		return ctx, nil
+	}
+	input.Operation, input.Resource, input.Action = authorization.OperationConfirmPipelineTriggerPin, model.ResourcePipelines, model.Read
+	input.Target = model.AuthorizationTarget{Kind: "pipelines", ProjectSlug: project, Slug: update.PipelineSlug}
+	ctx, err := s.authorizeRequest(ctx, input, false)
+	if err != nil {
+		return ctx, err
+	}
+	return authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, input.Operation), nil
 }
 
 // DeletePipelineTrigger deletes one environment-scoped pipeline trigger definition.
@@ -526,6 +544,18 @@ func updatePipelineTriggerFromAPI(req api.UpdatePipelineTrigger) (model.UpdatePi
 	if err != nil {
 		return model.UpdatePipelineTrigger{}, err
 	}
+	var reviewedPin *model.PipelineTriggerReviewedPin
+	if review := req.ReviewedPin; review != nil {
+		reviewedPin = &model.PipelineTriggerReviewedPin{
+			CompiledPlanDigest: review.CompiledPlanDigest, PreviewDigest: review.PreviewDigest, DeploymentRevision: review.DeploymentRevision,
+		}
+		if review.ResolutionInputs != nil {
+			reviewedPin.ResolutionInputs = make(map[string]model.PipelineTriggerResolutionInput, len(*review.ResolutionInputs))
+			for key, input := range *review.ResolutionInputs {
+				reviewedPin.ResolutionInputs[key] = model.PipelineTriggerResolutionInput{Value: input.Value, Revision: input.Revision}
+			}
+		}
+	}
 	return model.UpdatePipelineTrigger{
 		Name:             req.Name,
 		Type:             triggerType,
@@ -537,6 +567,7 @@ func updatePipelineTriggerFromAPI(req api.UpdatePipelineTrigger) (model.UpdatePi
 		ScheduleConfig:   schedule,
 		CompletionConfig: completion,
 		WebhookConfig:    pipelineTriggerWebhookConfigFromAPI(req.Webhook),
+		ReviewedPin:      reviewedPin,
 	}, nil
 }
 

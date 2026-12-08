@@ -530,7 +530,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		projectssvc.ErrProjectNotFound, projectssvc.ErrPipelineBackendProjectChanged, pipelinesvc.ErrPipelineRunNotFound,
 		pipelinesvc.ErrPipelineDraftConflict, runrecencysvc.ErrRevisionConflict,
 		pipelinesvc.ErrPipelineReconcileSourceChanged,
-		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale, pipelinesvc.ErrProofReceiptLinkMismatch,
+		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale, pipelinesvc.ErrTriggerPinReviewRequired, pipelinesvc.ErrProofReceiptLinkMismatch,
 		pipelinesvc.ErrDeploymentArtifactUnavailable, datasourcerefssvc.ErrReviewedRefExpansionProtected,
 		pipelinetriggersvc.ErrDelegatedTriggerActivation, pipelinetriggersvc.ErrDelegatedWebhookIssuance,
 		pipelinetriggersvc.ErrWebhookTriggerRetainedRun, pipelinewebhooksvc.ErrReplayUnavailable,

@@ -160,9 +160,25 @@ func RequeueStandingScheduleRetry(ctx context.Context, tx postgres.DBTX, attempt
 
 // SaveStandingTriggerDelegation binds the exact revision in its activation transaction.
 func SaveStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, operation string) error {
+	return saveStandingTriggerDelegation(ctx, tx, target, operation, nil)
+}
+
+// SaveReviewedStandingTriggerDelegation binds a reviewed pin confirmation to the exact trigger revision.
+func SaveReviewedStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, pin StandingScheduleDeployment) error {
+	return saveStandingTriggerDelegation(ctx, tx, target, "updatePipelineTrigger", &pin)
+}
+
+func saveStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, operation string, reviewedPin *StandingScheduleDeployment) error {
 	scopeOperation := operation
 	if target.ArtifactHandoff {
 		scopeOperation = standingArtifactTriggerScopeOperation(operation)
+	}
+	if reviewedPin != nil {
+		if operation != "updatePipelineTrigger" || target.ArtifactHandoff ||
+			reviewedPin.ID <= 0 || reviewedPin.Revision <= 0 || reviewedPin.ResolutionDigest == "" {
+			return ErrQueuedDelegationDenied
+		}
+		scopeOperation = OperationConfirmPipelineTriggerPin
 	}
 	input := QueuedActorInput(Input{Operation: scopeOperation, OrgSlug: &target.Org}, DelegatedActor(ctx))
 	principal, matches := delegationMatchesInput(ctx, input)
@@ -180,6 +196,11 @@ func SaveStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target
 		TriggerSlug: target.Trigger, TriggerRevision: target.Revision, ArtifactHandoff: target.ArtifactHandoff,
 		Operation: operation, OperationScopeKey: scopeKey, PrincipalID: principal.PrincipalID,
 		Issuer: credential.Issuer, Audience: credential.Audience,
+	}
+	if reviewedPin != nil {
+		params.ReviewedDeploymentID = pgtype.Int8{Int64: reviewedPin.ID, Valid: true}
+		params.ReviewedDeploymentRevision = pgtype.Int8{Int64: reviewedPin.Revision, Valid: true}
+		params.ReviewedResolutionDigest = pgtype.Text{String: reviewedPin.ResolutionDigest, Valid: true}
 	}
 	if input.Source == SourceDelegatedUser {
 		params.UserGrantID = pgtype.Int8{Int64: credential.GrantID, Valid: true}
@@ -262,6 +283,8 @@ func checkStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, targe
 	scopeKey := DelegationScopeKey(principal.Source(), binding.Operation)
 	if binding.ArtifactHandoff {
 		scopeKey = StandingArtifactTriggerScopeKey(principal.Source(), binding.Operation)
+	} else if binding.OperationScopeKey == StandingReviewedTriggerPinScopeKey(principal.Source(), binding.Operation) {
+		scopeKey = binding.OperationScopeKey
 	}
 	if !binding.CurrentRevision.Bool || scopeKey == "" || scopeKey != binding.OperationScopeKey {
 		return DelegatedPrincipal{}, ErrQueuedAuthorityLost

@@ -170,7 +170,9 @@ func (b *Broker) checkPipelineConnector(ctx context.Context, id, claim uuid.UUID
 		standingScope := facts.StandingScope == authorization.DelegationScopeKey(source, operation)
 		artifactScope := facts.StandingCompletion.Valid &&
 			facts.StandingScope == authorization.StandingArtifactTriggerScopeKey(source, operation)
-		if facts.StandingScope == "" || !standingScope && !artifactScope {
+		reviewedPinScope := facts.StandingUpdate.Valid && !facts.StandingCompletion.Valid &&
+			facts.StandingScope == authorization.StandingReviewedTriggerPinScopeKey(source, operation)
+		if facts.StandingScope == "" || !standingScope && !artifactScope && !reviewedPinScope {
 			return authorization.ErrQueuedAuthorityLost
 		}
 		allowed, err := authorization.CanWithResolvedFacts(ctx, action, model.ResourcePipelineTriggers, related)

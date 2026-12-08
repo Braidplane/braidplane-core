@@ -129,15 +129,24 @@ func delegatedTriggerToolSchema(raw json.RawMessage, operation string) (json.Raw
 }
 
 func (s *server) prepareMCPUpdatePipelineTrigger(raw json.RawMessage) (MCPInvocation, error) {
+	type reviewedPin struct {
+		api.PipelineTriggerReviewedPin
+		DeploymentRevision mcpInteger `json:"deployment_revision"`
+	}
 	type body struct {
 		api.UpdatePipelineTrigger
 		RetryPolicy mcpTriggerRetryPolicy `json:"retry_policy"`
+		ReviewedPin *reviewedPin          `json:"reviewed_pin"`
 	}
 	args, err := parseMCPPipelineArgs[body, struct{}](raw)
 	if err != nil {
 		return MCPInvocation{}, err
 	}
 	args.Body.UpdatePipelineTrigger.RetryPolicy = args.Body.RetryPolicy.api()
+	if review := args.Body.ReviewedPin; review != nil {
+		review.PipelineTriggerReviewedPin.DeploymentRevision = int64(review.DeploymentRevision)
+		args.Body.UpdatePipelineTrigger.ReviewedPin = &review.PipelineTriggerReviewedPin
+	}
 	update, err := updatePipelineTriggerFromAPI(args.Body.UpdatePipelineTrigger)
 	if err != nil {
 		return MCPInvocation{}, err
@@ -152,6 +161,10 @@ func (s *server) prepareMCPUpdatePipelineTrigger(raw json.RawMessage) (MCPInvoca
 				return nil, err
 			}
 			ctx, err = s.authorizeDelegatedTriggerDefinition(ctx, input, path.Project, path.Environment, update.PipelineSlug, update.CompletionConfig)
+			if err != nil {
+				return nil, err
+			}
+			ctx, err = s.authorizeReviewedTriggerPin(ctx, input, path.Project, update)
 			if err != nil {
 				return nil, err
 			}

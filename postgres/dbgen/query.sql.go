@@ -733,7 +733,7 @@ SELECT COALESCE((
         FROM pipeline_deployment_resolutions dr
         JOIN pipeline_compiled_plans cp ON cp.project_id = dr.project_id AND cp.pipeline_slug = dr.pipeline_slug
             AND cp.digest = dr.compiled_digest AND cp.authored_spec_hash = consumer_version.spec_hash
-        WHERE dr.project_environment_id = pe.id AND dr.pipeline_slug = consumer.pipeline_slug
+        WHERE dr.project_environment_id = pe.id AND dr.pipeline_slug = consumer.pipeline_slug AND NOT dr.trigger_only
         ORDER BY dr.created_at DESC, dr.id DESC LIMIT 1
     ) consumer_plan ON true
     JOIN LATERAL jsonb_array_elements(convert_from(producer_plan.materialization, 'UTF8')::jsonb->'targets') AS producer_target
@@ -7546,23 +7546,28 @@ func (q *Queries) CreatePipelineCreationProposal(ctx context.Context, arg Create
 
 const createPipelineDeploymentResolution = `-- name: CreatePipelineDeploymentResolution :one
 INSERT INTO pipeline_deployment_resolutions (
-    project_id, project_environment_id, pipeline_slug, compiled_digest, digest, materialization
+    project_id, project_environment_id, pipeline_slug, compiled_digest, digest, materialization, trigger_only
 )
-SELECT p.id, pe.id, cp.pipeline_slug, cp.digest, $1, $2
+SELECT p.id, pe.id, cp.pipeline_slug, cp.digest, $1, $2, $3::boolean
 FROM projects p
 JOIN organizations o ON o.id = p.organization_id
 JOIN project_environments pe ON pe.project_id = p.id AND pe.deleted_at IS NULL
 JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND e.deleted_at IS NULL
-JOIN pipeline_compiled_plans cp ON cp.project_id = p.id AND cp.pipeline_slug = $3
-    AND cp.digest = $4
-WHERE o.slug = $5 AND p.slug = $6 AND e.slug = $7
-ON CONFLICT (project_environment_id, pipeline_slug, digest) DO NOTHING
+JOIN pipeline_compiled_plans cp ON cp.project_id = p.id AND cp.pipeline_slug = $4
+    AND cp.digest = $5
+WHERE o.slug = $6 AND p.slug = $7 AND e.slug = $8
+ON CONFLICT (project_environment_id, pipeline_slug, digest) DO UPDATE
+SET trigger_only = false, created_at = statement_timestamp()
+WHERE pipeline_deployment_resolutions.trigger_only AND NOT excluded.trigger_only
+    AND pipeline_deployment_resolutions.compiled_digest = excluded.compiled_digest
+    AND pipeline_deployment_resolutions.materialization = excluded.materialization
 RETURNING digest, materialization
 `
 
 type CreatePipelineDeploymentResolutionParams struct {
 	Digest          string
 	Materialization []byte
+	TriggerOnly     bool
 	PipelineSlug    string
 	CompiledDigest  string
 	OrgSlug         slug.Slug
@@ -7579,6 +7584,7 @@ func (q *Queries) CreatePipelineDeploymentResolution(ctx context.Context, arg Cr
 	row := q.db.QueryRow(ctx, createPipelineDeploymentResolution,
 		arg.Digest,
 		arg.Materialization,
+		arg.TriggerOnly,
 		arg.PipelineSlug,
 		arg.CompiledDigest,
 		arg.OrgSlug,
@@ -17886,7 +17892,7 @@ JOIN organizations o ON o.id = pe.organization_id
 JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
 WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
     AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND NOT e.protected
-    AND r.pipeline_slug = $4 AND cp.authored_spec_hash = $5
+    AND r.pipeline_slug = $4 AND cp.authored_spec_hash = $5 AND NOT r.trigger_only
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT 1
 `
@@ -29557,7 +29563,7 @@ JOIN LATERAL (
     FROM pipeline_deployment_resolutions dr
     JOIN pipeline_compiled_plans cp ON cp.project_id = dr.project_id AND cp.pipeline_slug = dr.pipeline_slug
         AND cp.digest = dr.compiled_digest AND cp.authored_spec_hash = consumer_version.spec_hash
-    WHERE dr.project_environment_id = pe.id AND dr.pipeline_slug = consumer.pipeline_slug
+    WHERE dr.project_environment_id = pe.id AND dr.pipeline_slug = consumer.pipeline_slug AND NOT dr.trigger_only
     ORDER BY dr.created_at DESC, dr.id DESC
     LIMIT 1
 ) consumer_resolution ON true
@@ -37611,33 +37617,55 @@ LEFT JOIN LATERAL (
     WHERE (deployment.project_id, deployment.project_environment_id, deployment.pipeline_slug) =
         (trigger.project_id, trigger.project_environment_id, trigger.pipeline_slug)
         AND trigger.trigger_type IN ('schedule', 'webhook') AND trigger.version_policy = 'pinned'
+        AND $8::bigint IS NULL
+    UNION ALL
+    SELECT deployment.id, deployment.revision, resolution.digest
+    FROM pipeline_deployments deployment
+    JOIN pipeline_deployment_resolutions resolution
+        ON (resolution.project_id, resolution.project_environment_id, resolution.pipeline_slug) =
+            (deployment.project_id, deployment.project_environment_id, deployment.pipeline_slug)
+        AND resolution.digest = $9::text
+    JOIN pipeline_compiled_plans compiled
+        ON (compiled.project_id, compiled.pipeline_slug, compiled.digest) =
+            (resolution.project_id, resolution.pipeline_slug, resolution.compiled_digest)
+    JOIN pipeline_versions version ON (version.id, version.project_id, version.pipeline_slug, version.spec_hash) =
+        (trigger.pinned_pipeline_version_id, deployment.project_id, deployment.pipeline_slug, compiled.authored_spec_hash)
+    WHERE (deployment.project_id, deployment.project_environment_id, deployment.pipeline_slug) =
+        (trigger.project_id, trigger.project_environment_id, trigger.pipeline_slug)
+        AND trigger.trigger_type IN ('schedule', 'webhook') AND trigger.version_policy = 'pinned'
+        AND (deployment.id, deployment.revision) =
+            ($8::bigint, $10::bigint)
 ) pin ON true
 JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
 JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
 JOIN organizations o ON o.id = pe.organization_id
 JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organization_id)
-WHERE o.slug = $8 AND p.slug = $9 AND e.slug = $10
-    AND trigger.slug = $11 AND trigger.revision = $12
+WHERE o.slug = $11 AND p.slug = $12 AND e.slug = $13
+    AND trigger.slug = $14 AND trigger.revision = $15
     AND trigger.enabled AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
     AND COALESCE(trigger.trigger_type = 'completion'
-        AND jsonb_typeof(trigger.completion_config->'artifact_handoff') = 'object', false) = $13::boolean
+        AND jsonb_typeof(trigger.completion_config->'artifact_handoff') = 'object', false) = $16::boolean
+    AND ($8::bigint IS NULL OR (pin.deployment_id IS NOT NULL AND NOT e.protected))
     AND (trigger.trigger_type NOT IN ('schedule', 'webhook') OR trigger.version_policy <> 'pinned' OR pin.deployment_id IS NOT NULL)
 `
 
 type SaveStandingTriggerDelegationParams struct {
-	Operation         string
-	OperationScopeKey string
-	Issuer            string
-	Audience          string
-	UserGrantID       pgtype.Int8
-	MachineClientID   pgtype.Text
-	PrincipalID       string
-	OrgSlug           slug.Slug
-	ProjectSlug       slug.Slug
-	EnvironmentSlug   slug.Slug
-	TriggerSlug       slug.Slug
-	TriggerRevision   int64
-	ArtifactHandoff   bool
+	Operation                  string
+	OperationScopeKey          string
+	Issuer                     string
+	Audience                   string
+	UserGrantID                pgtype.Int8
+	MachineClientID            pgtype.Text
+	PrincipalID                string
+	ReviewedDeploymentID       pgtype.Int8
+	ReviewedResolutionDigest   pgtype.Text
+	ReviewedDeploymentRevision pgtype.Int8
+	OrgSlug                    slug.Slug
+	ProjectSlug                slug.Slug
+	EnvironmentSlug            slug.Slug
+	TriggerSlug                slug.Slug
+	TriggerRevision            int64
+	ArtifactHandoff            bool
 }
 
 func (q *Queries) SaveStandingTriggerDelegation(ctx context.Context, arg SaveStandingTriggerDelegationParams) (int64, error) {
@@ -37649,6 +37677,9 @@ func (q *Queries) SaveStandingTriggerDelegation(ctx context.Context, arg SaveSta
 		arg.UserGrantID,
 		arg.MachineClientID,
 		arg.PrincipalID,
+		arg.ReviewedDeploymentID,
+		arg.ReviewedResolutionDigest,
+		arg.ReviewedDeploymentRevision,
 		arg.OrgSlug,
 		arg.ProjectSlug,
 		arg.EnvironmentSlug,

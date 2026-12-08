@@ -1149,6 +1149,7 @@ type PipelineDeploymentResolution struct {
 	Digest               string
 	Materialization      []byte
 	CreatedAt            pgtype.Timestamptz
+	TriggerOnly          bool
 }
 
 type PipelineDeploymentVersionPin struct {

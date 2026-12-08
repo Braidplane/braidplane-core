@@ -15934,6 +15934,40 @@
         ],
         "type": "object"
       },
+      "PipelineTriggerReviewedPin": {
+        "additionalProperties": false,
+        "description": "",
+        "properties": {
+          "compiled_plan_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "deployment_revision": {
+            "description": "",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "preview_digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "resolution_inputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DeploymentResolutionInput"
+            },
+            "description": "",
+            "maxProperties": 128,
+            "type": "object"
+          }
+        },
+        "required": [
+          "compiled_plan_digest",
+          "preview_digest",
+          "deployment_revision"
+        ],
+        "type": "object"
+      },
       "PipelineTriggerScheduleConfig": {
         "additionalProperties": false,
         "description": "",
@@ -21034,6 +21068,43 @@
             },
             {
               "$ref": "#/components/schemas/PipelineTriggerWebhookWithScheduleConfig"
+            },
+            {
+              "not": {
+                "properties": {
+                  "enabled": {
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "schedule",
+                      "webhook"
+                    ]
+                  },
+                  "version_policy": {
+                    "properties": {
+                      "mode": {
+                        "enum": [
+                          "pinned"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "enabled",
+                  "version_policy"
+                ]
+              },
+              "required": [
+                "reviewed_pin"
+              ]
             }
           ]
         },
@@ -21053,6 +21124,9 @@
           },
           "retry_policy": {
             "$ref": "#/components/schemas/PipelineTriggerRetryPolicy"
+          },
+          "reviewed_pin": {
+            "$ref": "#/components/schemas/PipelineTriggerReviewedPin"
           },
           "runtime_input_keys": {
             "description": "",

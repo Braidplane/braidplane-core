@@ -31,6 +31,7 @@ const (
 	OperationRegisterMCPMachineClient           = "registerMCPMachineClient"
 	OperationDisconnectMCPMachineClient         = "disconnectMCPMachineClient"
 	OperationRecordPipelineValidation           = "recordPipelineValidation"
+	OperationConfirmPipelineTriggerPin          = "confirmPipelineTriggerPin"
 	OperationPublishValidationNotification      = "publishValidationNotification"
 	OperationDeliverValidationSlackNotification = "deliverValidationSlackNotification"
 	OperationDeliverValidationEmailNotification = "deliverValidationEmailNotification"
@@ -121,6 +122,11 @@ var operationRoutes, operationRules = func() (map[string]string, map[string]oper
 		panic("duplicate authorization operation " + OperationDeliverValidationEmailNotification)
 	}
 	rules[OperationDeliverValidationEmailNotification] = rules[OperationDeliverValidationSlackNotification]
+	rules[OperationConfirmPipelineTriggerPin] = operation{
+		class: "tenant", route: rules["updatePipelineTrigger"].route,
+		sources:   []string{string(SourceDelegatedUser), string(SourceDelegatedMachine)},
+		selectors: parseSelectors("pipeline_triggers:update=pipeline_triggers pipelines:execute=deployed_pipelines pipelines:read=pipelines environments:read=project_environments environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions datasources:read=datasources|binding.data_source_bindings queries:read=queries projects:read=contracts"),
+	}
 	return routes, rules
 }()
 

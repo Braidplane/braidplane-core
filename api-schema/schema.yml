@@ -9024,6 +9024,9 @@ paths:
         an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key,
         and a pinned webhook can select an authored version with a captured deployment resolution in that environment.
         The selected webhook deployment revision and resolution are retained across later redeployments.
+        With renewed consent, a delegated caller can supply reviewed_pin to retain a compiled target from preview for
+        a pinned schedule or keyed webhook. The existing deployment revision anchors the selection. The trigger retains
+        the reviewed version without deploying it or changing completion-trigger selection.
         Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read
         on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs
         pipelines:execute on the downstream deployment in an unprotected environment. Ordinary completion activation
@@ -23274,7 +23277,22 @@ components:
           - $ref: '#/components/schemas/PipelineTriggerOtherWithCompletionConfig'
           - $ref: '#/components/schemas/PipelineTriggerScheduleWithWebhookConfig'
           - $ref: '#/components/schemas/PipelineTriggerWebhookWithScheduleConfig'
+          - required: [reviewed_pin]
+            not:
+              required: [type, enabled, version_policy]
+              properties:
+                type:
+                  enum: [schedule, webhook]
+                enabled:
+                  enum: [true]
+                version_policy:
+                  required: [mode]
+                  properties:
+                    mode:
+                      enum: [pinned]
       properties:
+        reviewed_pin:
+          $ref: '#/components/schemas/PipelineTriggerReviewedPin'
         completion:
           $ref: '#/components/schemas/PipelineTriggerCompletionConfig'
         name:
@@ -23312,6 +23330,30 @@ components:
         - version_policy
         - runtime_input_keys
         - retry_policy
+
+    PipelineTriggerReviewedPin:
+      type: object
+      description: Exact compiled plan and deployment preview for an enabled, pinned schedule or keyed webhook updated by a delegated caller.
+      additionalProperties: false
+      required: [compiled_plan_digest, preview_digest, deployment_revision]
+      properties:
+        compiled_plan_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+        preview_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+        deployment_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The existing environment deployment revision returned by preview.
+        resolution_inputs:
+          type: object
+          description: The same declared non-secret input values and source revisions supplied to preview.
+          maxProperties: 128
+          additionalProperties:
+            $ref: '#/components/schemas/DeploymentResolutionInput'
 
     PipelineTrigger:
       type: object
