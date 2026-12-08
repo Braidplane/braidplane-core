@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,6 +39,19 @@ import (
 type odcsImportSourceFixture struct {
 	pipelinegit.SourceResolver
 	postgres.TransactionManager
+	beforeCommit func(context.Context) error
+}
+
+func (f *odcsImportSourceFixture) RunInTx(ctx context.Context, run func(context.Context, postgres.DBTX) error) error {
+	return f.TransactionManager.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if err := run(ctx, tx); err != nil {
+			return err
+		}
+		if f.beforeCommit != nil {
+			return f.beforeCommit(ctx)
+		}
+		return nil
+	})
 }
 
 func (f *odcsImportSourceFixture) Resolve(ctx context.Context, org slug.Slug, request pipelinegit.SourceRequest) (*pipelinegit.Source, error) {
@@ -242,8 +256,28 @@ WHERE p.organization_id=10 AND p.slug=$1`, slug.Slug(project)).Scan(&count)
 	require.Contains(t, conflict, "ODCS_IMPORT_CONFLICT", conflict)
 	require.Zero(t, artifactCount())
 
+	var checkedProjectLock atomic.Bool
+	source.beforeCommit = func(ctx context.Context) error {
+		concurrent, err := db.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = concurrent.Rollback(ctx) }()
+		if _, err := concurrent.Exec(ctx, "SET LOCAL lock_timeout='50ms'"); err != nil {
+			return err
+		}
+		_, err = concurrent.Exec(ctx, "UPDATE projects SET pipeline_backend_tracked_branch='other' WHERE organization_id=10 AND slug=$1", project)
+		var pgErr *pgconn.PgError
+		if !xerror.As(err, &pgErr) || pgErr.Code != "55P03" {
+			return xerror.Unexpected().With(err).Detail("project backend update should wait for ODCS apply")
+		}
+		checkedProjectLock.Store(true)
+		return nil
+	}
 	applied := execute(func() string { return call(legacy, machineToken, apply) })
+	source.beforeCommit = nil
 	require.Contains(t, mcpStructuredResult(t, applied), `"applied":true`)
+	require.True(t, checkedProjectLock.Load())
 	require.Equal(t, 1, artifactCount())
 
 	t.Run("reconciliation scans only the pinned directory", func(t *testing.T) {

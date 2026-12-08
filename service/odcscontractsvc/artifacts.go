@@ -173,9 +173,14 @@ func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, a
 	}
 	err = run(ctx, func(ctx context.Context, db postgres.DBTX) error {
 		// Serialize catalog creation and verify the backend has not changed while Git was read.
+		if source.VerifyTransaction != nil {
+			if err := source.VerifyTransaction(ctx, db); err != nil {
+				return err
+			}
+		}
 		var p *projects.Project
 		var err error
-		if apply || source.VerifyTransaction != nil {
+		if apply && source.VerifyTransaction == nil {
 			p, err = s.projects.FindBySlugForUpdate(ctx, db, org, project)
 		} else {
 			p, err = s.projects.FindBySlug(ctx, db, org, project)
@@ -188,11 +193,6 @@ func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, a
 		}
 		if p.PipelineBackendRepo == nil || *p.PipelineBackendRepo != *source.SourceRepo || p.PipelineBackendDataSourceSlug == nil || *p.PipelineBackendDataSourceSlug != source.DataSourceSlug {
 			return ErrImportConflict.WithPublicDetail("project Git backend changed; preview again")
-		}
-		if source.VerifyTransaction != nil {
-			if err := source.VerifyTransaction(ctx, db); err != nil {
-				return err
-			}
 		}
 		for _, item := range admitted {
 			a := item.artifact

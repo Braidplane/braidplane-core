@@ -10,7 +10,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
-	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
@@ -149,9 +148,6 @@ func (s *service) ReconcilePipelines(
 			return nil, authorization.ErrQueuedDelegationDenied
 		}
 		return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*ReconcilePipelinesResult, error) {
-			if _, err := projects.NewRepository().FindBySlugForUpdate(ctx, tx, orgSlug, projectSlug); err != nil {
-				return nil, err
-			}
 			if err := gitSource.VerifyTransaction(ctx, tx); err != nil {
 				return nil, err
 			}

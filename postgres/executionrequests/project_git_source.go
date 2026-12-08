@@ -67,10 +67,12 @@ func (Repository) ClaimedProjectGitSourceAuthorization(ctx context.Context, db p
 	})
 	var facts ProjectGitSourceAuthorization
 	if err != nil {
-		return facts, err
+		return facts, xerror.Unexpected().With(err)
 	}
 	if len(raw) != 0 {
-		err = json.Unmarshal(raw, &facts)
+		if err := json.Unmarshal(raw, &facts); err != nil {
+			return facts, xerror.Unexpected().With(err)
+		}
 	}
-	return facts, err
+	return facts, nil
 }
