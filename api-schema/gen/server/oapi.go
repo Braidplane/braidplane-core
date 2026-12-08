@@ -14329,7 +14329,12 @@ type PipelineDeploymentPreview struct {
 	CurrentTargetsStatus PipelineDeploymentPreviewCurrentTargetsStatus `json:"current_targets_status"`
 	DeploymentRevision   int64                                         `json:"deployment_revision"`
 	PreviewDigest        string                                        `json:"preview_digest"`
-	TargetChanges        []PipelineDeploymentTargetChange              `json:"target_changes"`
+
+	// ProofReceiptSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	ProofReceiptSlug *Slug                            `json:"proof_receipt_slug,omitempty"`
+	TargetChanges    []PipelineDeploymentTargetChange `json:"target_changes"`
 }
 
 // PipelineDeploymentPreviewCurrentTargetsStatus defines model for PipelineDeploymentPreview.CurrentTargetsStatus.
@@ -14337,10 +14342,13 @@ type PipelineDeploymentPreviewCurrentTargetsStatus string
 
 // PipelineDeploymentPreviewRequest defines model for PipelineDeploymentPreviewRequest.
 type PipelineDeploymentPreviewRequest struct {
-	CompiledPlanDigest *string                               `json:"compiled_plan_digest,omitempty"`
-	ResolutionDigest   *string                               `json:"resolution_digest,omitempty"`
-	ResolutionInputs   *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
-	SpecHash           string                                `json:"spec_hash"`
+	CompiledPlanDigest *string `json:"compiled_plan_digest,omitempty"`
+
+	// ProofReceiptSlug For delegated callers, bind this retained Proof receipt to the reviewed flat deployment. The same receipt is required at confirmation.
+	ProofReceiptSlug *Slug                                 `json:"proof_receipt_slug,omitempty"`
+	ResolutionDigest *string                               `json:"resolution_digest,omitempty"`
+	ResolutionInputs *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
+	SpecHash         string                                `json:"spec_hash"`
 }
 
 // PipelineDeploymentRequest Request to deploy an existing immutable pipeline version to one environment.

@@ -21,10 +21,11 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
+	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
-func checkDelegatedCompilation(t *testing.T, db *pgxpool.Pool, readOnly, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService, admission *observedAdmission) {
+func checkDelegatedCompilation(t *testing.T, db *pgxpool.Pool, bindingService proofreceiptsvc.BindingResolver, readOnly, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService, admission *observedAdmission) {
 	t.Helper()
 	const authored = `{"metadata":{"slug":"catalog","name":"Synthetic compilation"},"steps":[{"kind":"query","slug":"compile-read","query":{"data_source_ref":"compile-ref","operation_type":"sql","operation_ref":"fetch-orders","parameters":{"label":"{{runtime.env.COMPILE_LABEL}}"},"output_contract_ref":{"contract_slug":"compile-contract","revision_slug":"v1","schema_object_id":"row","representation":"rows"}}}]}`
 	pipeline, err := pipelinespec.Load("compile.json", []byte(authored))
@@ -231,7 +232,7 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 			require.False(t, deployed)
 		})
 		t.Run("confirm the reviewed deployment with current authority", func(t *testing.T) {
-			checkReviewedDeployment(t, db, readOnly, writer, machine, flatHash, request, modern, legacy, admission)
+			checkReviewedDeployment(t, db, bindingService, readOnly, writer, machine, flatHash, request, modern, legacy, admission)
 		})
 		var revision int
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT revision FROM pipeline_deployments WHERE id=71`).Scan(&revision))

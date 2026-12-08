@@ -71,6 +71,7 @@ func (*repository) ListLifecycleLinksByReceipt(ctx context.Context, db postgres.
 }
 
 type LifecycleRepository interface {
+	LockSource(context.Context, postgres.DBTX, slug.Slug, slug.Slug) error
 	FindBySlug(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*Receipt, error)
 	LinkDeployment(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug, LinkDeploymentParams) (*LifecycleLink, error)
 	LinkRun(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug, int64, string, time.Time) (*LifecycleLink, error)

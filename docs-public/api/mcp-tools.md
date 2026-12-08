@@ -3627,7 +3627,7 @@ Points one project environment at an existing immutable pipeline version. Promot
 
 OpenAPI operation `deployPipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy`.
 
-**Not covered:** Compiled plans and rollback and Proof links and reference reconciliation still require separate delegated authorization
+**Not covered:** Compiled plans and rollback and reference reconciliation still require separate delegated authorization
 
 REST responses
 

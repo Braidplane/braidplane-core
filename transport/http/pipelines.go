@@ -1190,7 +1190,7 @@ func (s *server) DeployPipeline(
 func (s *server) deployPipeline(ctx context.Context, orgSlug, projectSlug, environmentSlug, pipelineSlug slug.Slug, actor model.EventActor, req api.PipelineDeploymentRequest, previewAccess pipelinesvc.DeploymentPreviewAccess) (api.PipelineDeployment, error) {
 	if authorization.DelegatedSource(ctx) != "" {
 		if req.PreviewDigest == nil || req.ExpectedRevision == nil || req.CompiledPlanDigest != nil || req.ResolutionDigest != nil ||
-			req.ResolutionInputs != nil || req.SourceEnvironmentSlug != nil || req.ProofReceiptSlug != nil {
+			req.ResolutionInputs != nil || req.SourceEnvironmentSlug != nil {
 			return api.PipelineDeployment{}, pipelinesvc.ErrDelegatedDeploymentReviewRequired
 		}
 		ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "deployPipeline")

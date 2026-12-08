@@ -47,9 +47,17 @@ func (s *server) previewDeployment(ctx context.Context, org, project, environmen
 	if authorization.DelegatedSource(ctx) != "" {
 		ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "previewPipelineDeployment")
 	}
+	var proof *slug.Slug
+	if req.ProofReceiptSlug != nil {
+		parsed, err := slug.New(*req.ProofReceiptSlug)
+		if err != nil {
+			return api.PipelineDeploymentPreview{}, apierror.ValidationFailed("Invalid Proof receipt slug")
+		}
+		proof = &parsed
+	}
 	preview, err := s.pipelinesService.PreviewDeployment(ctx, org, project, environment, pipeline, pipelinesvc.DeployPipelineRequest{
 		SpecHash: req.SpecHash, CompiledPlanDigest: req.CompiledPlanDigest, ResolutionDigest: req.ResolutionDigest,
-		ResolutionInputs: deploymentResolutionInputs(req.ResolutionInputs), PreviewAccess: access,
+		ResolutionInputs: deploymentResolutionInputs(req.ResolutionInputs), PreviewAccess: access, ProofReceiptSlug: proof,
 	})
 	if err != nil {
 		return api.PipelineDeploymentPreview{}, err
@@ -57,9 +65,9 @@ func (s *server) previewDeployment(ctx context.Context, org, project, environmen
 	result := api.PipelineDeploymentPreview{
 		CandidateSpecHash: preview.CandidateSpecHash, CurrentSpecHash: optionalAPIString(preview.CurrentSpecHash),
 		DeploymentRevision: preview.DeploymentRevision, PreviewDigest: preview.Digest,
-		CurrentTargetsStatus: api.PipelineDeploymentPreviewCurrentTargetsStatus(preview.CurrentTargetsStatus),
-		CandidateTargets:     make([]api.PipelineDeploymentTarget, 0, len(preview.Targets)),
-		TargetChanges:        make([]api.PipelineDeploymentTargetChange, 0, len(preview.Changes)),
+		CurrentTargetsStatus: api.PipelineDeploymentPreviewCurrentTargetsStatus(preview.CurrentTargetsStatus), ProofReceiptSlug: req.ProofReceiptSlug,
+		CandidateTargets: make([]api.PipelineDeploymentTarget, 0, len(preview.Targets)),
+		TargetChanges:    make([]api.PipelineDeploymentTargetChange, 0, len(preview.Changes)),
 	}
 	for _, target := range preview.Targets {
 		result.CandidateTargets = append(result.CandidateTargets, toAPIDeploymentPreviewTarget(target))

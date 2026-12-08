@@ -12,10 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
+	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
-func checkBindingCatalog(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService, admission *observedAdmission) {
+func checkBindingCatalog(t *testing.T, db *pgxpool.Pool, bindingService proofreceiptsvc.BindingResolver, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService, admission *observedAdmission) {
 	t.Helper()
 	const (
 		org           = "/organizations/first"
@@ -117,7 +118,7 @@ UNION ALL SELECT 126,id FROM permissions WHERE (resource,action)=('environments'
 UNION ALL SELECT 127,id FROM permissions WHERE (resource,action)=('queries','read');
 `)
 	t.Run("compilation checks persisted inputs before saving a plan", func(t *testing.T) {
-		checkDelegatedCompilation(t, db, user, writer, machine, native, request, server, tokens, admission)
+		checkDelegatedCompilation(t, db, bindingService, user, writer, machine, native, request, server, tokens, admission)
 	})
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)

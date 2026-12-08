@@ -1551,7 +1551,7 @@ AND (entity_slug,actor_type,actor_slug) IN (
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens, admission)
+		checkPipelineCatalog(t, db, bindingService, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens, admission)
 	})
 	t.Run("readiness requires each bound source, environment and operation", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken

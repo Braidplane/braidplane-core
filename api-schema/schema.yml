@@ -21564,6 +21564,10 @@ components:
         spec_hash:
           type: string
           minLength: 1
+        proof_receipt_slug:
+          description: For delegated callers, bind this retained Proof receipt to the reviewed flat deployment. The same receipt is required at confirmation.
+          allOf:
+            - $ref: '#/components/schemas/Slug'
         compiled_plan_digest:
           type: string
           pattern: '^sha256:[0-9a-f]{64}$'
@@ -21580,6 +21584,8 @@ components:
       type: object
       required: [candidate_spec_hash, deployment_revision, preview_digest, candidate_targets, current_targets_status, target_changes]
       properties:
+        proof_receipt_slug:
+          $ref: '#/components/schemas/Slug'
         candidate_spec_hash:
           type: string
         current_spec_hash:

@@ -11040,6 +11040,7 @@ type PipelineDeploymentPreview struct {
 	CurrentTargetsStatus PipelineDeploymentPreviewCurrentTargetsStatus `json:"current_targets_status"`
 	DeploymentRevision   int64                                         `json:"deployment_revision"`
 	PreviewDigest        string                                        `json:"preview_digest"`
+	ProofReceiptSlug     *Slug                                         `json:"proof_receipt_slug,omitempty"`
 	TargetChanges        []PipelineDeploymentTargetChange              `json:"target_changes"`
 }
 
@@ -11049,6 +11050,7 @@ type PipelineDeploymentPreviewCurrentTargetsStatus string
 // PipelineDeploymentPreviewRequest defines model for PipelineDeploymentPreviewRequest.
 type PipelineDeploymentPreviewRequest struct {
 	CompiledPlanDigest *string                               `json:"compiled_plan_digest,omitempty"`
+	ProofReceiptSlug   *Slug                                 `json:"proof_receipt_slug,omitempty"`
 	ResolutionDigest   *string                               `json:"resolution_digest,omitempty"`
 	ResolutionInputs   *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
 	SpecHash           string                                `json:"spec_hash"`

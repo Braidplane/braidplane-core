@@ -23,6 +23,10 @@ type noopProofLinks struct{}
 
 func newTestProofLinks() proofreceipts.LifecycleRepository { return noopProofLinks{} }
 
+func (noopProofLinks) LockSource(context.Context, postgres.DBTX, slug.Slug, slug.Slug) error {
+	return nil
+}
+
 func (noopProofLinks) FindBySlug(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (*proofreceipts.Receipt, error) {
 	return nil, proofreceipts.ErrReceiptNotFound
 }
