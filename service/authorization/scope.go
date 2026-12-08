@@ -40,6 +40,7 @@ func AuthorizedDelegatedAPIKeyRole(ctx context.Context) slug.Slug {
 }
 
 func bindDecision(ctx context.Context, input Input, original model.AuthorizationFacts) {
+	captureOperationRead(ctx, input, original.TargetID)
 	org := *input.OrgSlug
 	var keyRole slug.Slug
 	if input.needsDelegatedAPIKeyRole() {

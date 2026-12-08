@@ -245,7 +245,7 @@ provisionProjectGitLabRepositorySetup,tool,Private repository setup,initializes 
 publishPipelineDraft,tool,,,,
 purgeQuery,tool,,,,
 receivePipelineWebhook,workflow_stage,Pipeline trigger delivery,product state change,signed provider ingress,Verify receiver proof and queued authority
-reconcilePipelines,partial_tool,,previews or applies the saved project Git source,,Delegated reconciliation uses the saved directory and a pinned preview source for apply. The authorized Core REST response can return larger reports.
+reconcilePipelines,tool,,previews or applies the saved project Git source and retrieves exact retained reports,,Use both MCP revisions to read large preview and apply reports in bounded chunks with the originating grant and current source and input authority.
 recoverPipelineRun,workflow_stage,Pipeline run recovery,confirms and starts recovery for the independently authorized run,first-party browser,Verify protected environment confirmation and native authorization before recovery
 refreshOrganizationGitLabConnection,tool,,refreshes the shared GitLab connection after checking current organization update and the exact credential,Core’s encrypted credential store and verified GitLab instance,Verify both MCP revisions recheck delegation and reject unverified renewal
 refreshDataSourceProviderGrant,tool,,"refreshes a BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot or Stripe grant owned by the selected data source",Core’s encrypted credential store and verified provider binding,"Recheck source update authority before dispatch and preserve the saved HTTP app, destination and scopes."

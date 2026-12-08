@@ -491,11 +491,9 @@ Reconciles pipeline specs from the project's git pipeline source into DB-canonic
 Apply registers the imported logical data-source references for binding without deploying a runtime version.
 Preview does not change references or bindings. Existing references and bindings remain available to deployed versions.
 The operation is synchronous for the MVP and returns a concrete per-pipeline reconciliation report.
- Requires pipelines:update on the project and datasources:read on its saved Git data source. Delegated calls use the saved pipeline directory. Pass the complete preview source as expected_source and its pipeline_dir to apply. Saved ODCS references also require read access to each contract. Large reports return counts and source provenance.
+ Requires pipelines:update on the project and datasources:read on its saved Git data source. Delegated calls use the saved pipeline directory. Pass the complete preview source as expected_source and its pipeline_dir to apply. Saved ODCS references also require read access to each contract. If details_truncated is true, call this tool with report_chunk containing the returned report ID and a zero-based sequence. Decode and concatenate the bytes in sequence order and verify the receipt digest. The original grant and current read permissions are required for every chunk.
 
 OpenAPI operation `reconcilePipelines` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines:reconcile`.
-
-**Not covered:** Delegated reconciliation uses the saved directory and a pinned preview source for apply. The authorized Core REST response can return larger reports.
 
 REST responses
 

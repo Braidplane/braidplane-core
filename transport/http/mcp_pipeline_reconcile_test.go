@@ -18,8 +18,9 @@ func TestMCPReconcileRetainsSourceAndCountsWhenDetailsExceedTheBudget(t *testing
 	result.Source.Commit = &commit
 	result.Summary.Failed = 1
 	result.Failures = []api.PipelineReconcileFailure{{Stage: "load", Message: strings.Repeat("x", mcpMaxToolResultBytes)}}
-	bounded, err := boundMCPReconcileResult(result)
+	bounded, retained, err := boundMCPReconcileResult(result)
 	require.NoError(t, err)
+	require.Greater(t, len(retained), mcpMaxToolResultBytes)
 	require.True(t, bounded.DetailsTruncated)
 	require.Empty(t, bounded.Failures)
 	require.Equal(t, result.Source, bounded.Source)
