@@ -15,7 +15,7 @@ import (
 
 var ErrProofWebhookSetupUnconfirmed = xerror.New(xerror.KindUnavailable, "GITLAB_PROOF_WEBHOOK_SETUP_UNCONFIRMED", "GitLab webhook setup could not be confirmed")
 
-var ErrProofWebhookMissing = xerror.NotFound(xerror.DataSource).Detail("GitLab did not report the saved Proof webhook")
+var ErrProofWebhookMissing = xerror.New(xerror.KindNotFound, "GITLAB_PROOF_WEBHOOK_MISSING", "GitLab did not report the saved Proof webhook")
 
 const proofWebhookName = "Braidplane Proof"
 
@@ -83,7 +83,7 @@ func (c *Client) EnsureProofWebhook(ctx context.Context, projectID int64, callba
 }
 
 // RecoverProofWebhook resolves a previously dispatched setup by its exact callback.
-func (c *Client) RecoverProofWebhook(ctx context.Context, projectID, hookID int64, callbackURL, legacyRoutePath string) (ProofWebhook, error) {
+func (c *Client) RecoverProofWebhook(ctx context.Context, projectID, hookID int64, callbackURL, routePath string) (ProofWebhook, error) {
 	var found ProofWebhook
 	for page, remaining := int64(1), 10; page > 0 && remaining > 0; remaining-- {
 		hooks, response, err := c.client.Projects.ListProjectHooks(projectID, &gogitlab.ListProjectHooksOptions{
@@ -92,9 +92,20 @@ func (c *Client) RecoverProofWebhook(ctx context.Context, projectID, hookID int6
 		if err != nil {
 			return ProofWebhook{}, proofWebhookProviderError(err)
 		}
+		if hooks == nil {
+			return ProofWebhook{}, ErrProofWebhookSetupUnconfirmed
+		}
 		for _, hook := range hooks {
-			if hook == nil || !matchesProofWebhookCallback(hook.URL, callbackURL, legacyRoutePath) {
-				continue
+			if hook == nil || hook.ID <= 0 || hook.ProjectID != projectID || hook.URL == "" {
+				return ProofWebhook{}, ErrProofWebhookSetupUnconfirmed
+			}
+			if hook.URL != callbackURL {
+				if !matchesProofWebhookRoute(hook.URL, routePath) {
+					continue
+				}
+				if callbackURL != "" && hookID == 0 {
+					return ProofWebhook{}, ErrProofWebhookSetupUnconfirmed
+				}
 			}
 			result, err := proofWebhook(projectID, hook)
 			if err != nil || found.HookID != 0 || (hookID > 0 && result.HookID != hookID) ||
@@ -121,16 +132,13 @@ func (c *Client) RecoverProofWebhook(ctx context.Context, projectID, hookID int6
 	return ProofWebhook{}, ErrProofWebhookSetupUnconfirmed
 }
 
-func matchesProofWebhookCallback(raw, callbackURL, legacyRoutePath string) bool {
-	if callbackURL != "" && raw == callbackURL {
-		return true
-	}
-	if legacyRoutePath == "" {
+func matchesProofWebhookRoute(raw, routePath string) bool {
+	if routePath == "" {
 		return false
 	}
 	parsed, err := url.Parse(raw)
 	return err == nil && parsed.User == nil && parsed.Hostname() != "" &&
-		(parsed.Scheme == "https" || parsed.Scheme == "http") && strings.HasSuffix(parsed.Path, legacyRoutePath)
+		(parsed.Scheme == "https" || parsed.Scheme == "http") && strings.HasSuffix(parsed.Path, routePath)
 }
 
 func proofWebhookProviderError(err error) error {

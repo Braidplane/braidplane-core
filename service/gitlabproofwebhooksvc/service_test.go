@@ -28,7 +28,7 @@ import (
 
 func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 	activateErr := xerror.Unavailable(xerror.DataSource).Detail("persist active binding")
-	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings", "legacy failed row", "duplicate hook on Link page", "expired setup without hook"} {
+	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings", "legacy failed row", "duplicate hook on Link page", "expired setup without hook", "provider list unavailable", "null hook list", "modern callback substitution"} {
 		t.Run(scenario, func(t *testing.T) {
 			var callback string
 			var hookCalls, lookupCalls, rotations int
@@ -67,8 +67,16 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 					writeGitLabJSON(t, w, map[string]any{"id": 9, "project_id": 42, "url": payload["url"]})
 				case "GET /api/v4/projects/42/hooks":
 					lookupCalls++
+					if scenario == "provider list unavailable" {
+						http.NotFound(w, r)
+						return
+					}
 					if scenario == "duplicate hook on Link page" && r.URL.Query().Get("page") == "1" {
 						w.Header().Set("Link", `<https://unsent.example.test/hooks?page=2>; rel="next"`)
+					}
+					if scenario == "null hook list" {
+						writeGitLabJSON(t, w, nil)
+						return
 					}
 					projectID := 42
 					if scenario == "different project" {
@@ -78,8 +86,12 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 						writeGitLabJSON(t, w, []string{})
 						return
 					}
+					listedCallback := callback
+					if scenario == "modern callback substitution" {
+						listedCallback = "https://different.example" + strings.TrimPrefix(callback, "https://app.example")
+					}
 					writeGitLabJSON(t, w, []map[string]any{{
-						"id": 9, "project_id": projectID, "url": callback, "name": "Braidplane Proof",
+						"id": 9, "project_id": projectID, "url": listedCallback, "name": "Braidplane Proof",
 						"merge_requests_events": true, "enable_ssl_verification": true, "signing_token_present": true,
 					}})
 				default:
@@ -134,6 +146,15 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 				repo.binding.Status = "failed"
 				repo.binding.EncryptedSigningToken, err = svc.encrypt(repo.binding.Organization, repo.binding.DataSource, secrets)
 				require.NoError(t, err)
+			}
+			if scenario == "provider list unavailable" || scenario == "null hook list" || scenario == "modern callback substitution" {
+				repo.binding.RetryAvailable = true
+				require.Error(t, ensure())
+				require.Equal(t, 1, lookupCalls)
+				require.Equal(t, 1, hookCalls)
+				require.Equal(t, "pending", repo.binding.Status)
+				require.Zero(t, rotations)
+				return
 			}
 			if scenario == "expired setup without hook" {
 				require.ErrorIs(t, ensure(), gitlabprovider.ErrProofWebhookSetupUnconfirmed)
