@@ -84,7 +84,7 @@ func (s *server) SetDataSourceProofConfiguration(c fiber.Ctx, orgParam api.SlugP
 	if authorization.DelegatedSource(c.Context()) != "" {
 		if settings.Enabled {
 			return apierror.New(fiber.StatusForbidden, "PROOF_ENABLE_REQUIRES_PROVIDER_AUTHORITY",
-				"Enable Proof through signed-in Core settings to verify repository access")
+				"Use the Proof activation endpoint to enable or update assessments with delegated authorization")
 		}
 		// The REST response includes the same targets and contexts as GET.
 		if _, _, err := s.proofConfigurationScope(c, orgParam, dsParam, model.Read); err != nil {

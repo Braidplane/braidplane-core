@@ -306,7 +306,7 @@ REST responses
 
 ## `enable_data_source_proof`
 
-Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+Enables or updates recurring assessments for exact project, environment, ref and pipeline targets on the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Use disable_data_source_proof to stop assessments and provider checks while retaining targets and history.
 GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.
 Provider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.
 
@@ -325,11 +325,9 @@ REST responses
 
 ## `disable_data_source_proof`
 
-Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use get_data_source_proof_configuration to inspect the retained configuration with read permission.
+Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use enable_data_source_proof to apply enabled settings. Inspect retained configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read.
 
 OpenAPI operation `setDataSourceProofConfiguration` uses `PUT /organizations/{slug}/data-sources/{ds_slug}/proof`.
-
-**Not covered:** Use enable_data_source_proof to enable or update exact retained targets.
 
 REST responses
 

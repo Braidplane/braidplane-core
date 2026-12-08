@@ -165,6 +165,42 @@ WHERE mapping.data_source_id=9571 AND mapping.disabled_at IS NULL`).Scan(&mappin
 	require.Equal(t, 1, fixture.reads)
 	require.Equal(t, 1, fixture.compiles)
 
+	exec(`INSERT INTO authorization_scoped_grants(organization_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,15,9574,'resource','project_environments',9571)`)
+	const settingsRoute = "/organizations/first/data-sources/proof-activation/proof"
+	const sourceArgs = `{"path":{"ds_slug":"proof-activation"}}`
+	const disabled = `{"data_source_slug":"proof-activation","enabled":false,"publish_checks":false}`
+	const disableBody = `{"enabled":false,"publish_checks":true,"expected_repository_id":"9573","targets":[{"project_slug":"proof-activation","environment_slug":"catalog-qa","target_ref":"refs/heads/main","pipeline_path":"pipelines/ignored-while-disabled.yaml"}]}`
+	const retainedDisabled = `"publish_checks":false`
+	currentPath := "pipelines/runs.yaml"
+	for _, principal := range []struct {
+		token string
+		call  mcpFixtureCall
+		path  string
+		actor string
+	}{{user, calls[0], "pipelines/modern.yaml", "member:19"}, {machine, calls[1], "pipelines/legacy.yaml", "api_key:15"}} {
+		disabledState := mcpStructuredResult(t, principal.call(principal.token, "disable_data_source_proof", sourceArgs, http.StatusOK))
+		require.JSONEq(t, disabled, disabledState)
+		retained := mcpStructuredResult(t, principal.call(principal.token, "get_data_source_proof_configuration", sourceArgs, http.StatusOK))
+		require.Contains(t, retained, currentPath)
+		require.Contains(t, retained, retainedDisabled)
+		update := strings.Replace(publishArgs, "pipelines/runs.yaml", principal.path, 1)
+		require.JSONEq(t, publishResponse, mcpStructuredResult(t, principal.call(principal.token, tool, update, http.StatusOK)))
+		require.NoError(t, db.QueryRow(ctx, `SELECT origin.principal_id
+FROM proof_change_candidate_mappings mapping JOIN proof_change_mapping_delegations origin ON origin.mapping_id=mapping.id
+WHERE mapping.data_source_id=9571 AND mapping.disabled_at IS NULL`).Scan(&owner))
+		require.Equal(t, principal.actor, owner)
+		currentPath = principal.path
+		saved := request(t, http.MethodGet, settingsRoute, user, "", http.StatusOK)
+		require.Contains(t, saved, currentPath)
+		require.Contains(t, saved, `"publish_checks":true`)
+	}
+	retained := request(t, http.MethodPut, settingsRoute, user, disableBody, http.StatusOK)
+	require.Contains(t, retained, currentPath)
+	require.Contains(t, retained, retainedDisabled)
+	require.NotContains(t, retained, "pipelines/modern.yaml")
+	require.NotContains(t, retained, "pipelines/ignored-while-disabled.yaml")
+
 	setAvailable(false)
 	t.Cleanup(func() { setAvailable(true) })
 	require.Contains(t, request(t, http.MethodPost, path, user, body, http.StatusServiceUnavailable), "PROOF_ACTIVATION_UNAVAILABLE")

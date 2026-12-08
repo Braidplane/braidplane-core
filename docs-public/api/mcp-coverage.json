@@ -2391,6 +2391,7 @@
     {
       "id": "enableDataSourceProof",
       "status": "tool",
+      "workflow": "Repository Proof settings",
       "effects": "enables recurring Proof assessments and optional provider checks for exact targets on a saved GitHub or GitLab repository",
       "sensitiveChannel": "GitLab webhook setup and recurring check publication require separate consent",
       "acceptance": "current source and target authorization retained from the originating OAuth grant or machine registration",
@@ -2422,7 +2423,7 @@
           "pipelines:read=organization",
           "queries:read=queries"
         ],
-        "conditions": "Retained exact GitHub repository assessments with live grant and saved input checks"
+        "conditions": "Retains exact GitHub and GitLab repository assessments with live grant and saved input checks. Provider check publication requires separate consent."
       }
     },
     {
@@ -2728,6 +2729,7 @@
     {
       "id": "getDataSourceProofConfiguration",
       "status": "tool",
+      "workflow": "Repository Proof settings",
       "effects": "reads saved Proof settings and available targets",
       "acceptance": "source scope and separate organization pipeline authority",
       "tool": "get_data_source_proof_configuration",
@@ -6686,11 +6688,11 @@
     },
     {
       "id": "setDataSourceProofConfiguration",
-      "status": "partial_tool",
+      "status": "tool",
+      "workflow": "Repository Proof settings",
       "effects": "disables Proof and provider check publication without contacting the provider",
-      "sensitiveChannel": "enable_data_source_proof saves enabled settings and optional checks",
+      "sensitiveChannel": "enable_data_source_proof applies enabled settings under retained authority",
       "acceptance": "exact source scope, organization pipeline update permission and required audit",
-      "pendingVariant": "Use enable_data_source_proof to enable or update exact retained targets.",
       "tool": "disable_data_source_proof",
       "policy": {
         "method": "PUT",
@@ -12961,14 +12963,14 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/proof/activation",
-        "description": "Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.\nGitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.\nProvider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.\n",
+        "description": "Enables or updates recurring assessments for exact project, environment, ref and pipeline targets on the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Use disable_data_source_proof to stop assessments and provider checks while retaining targets and history.\nGitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.\nProvider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.\n",
         "inputSchema": {
           "$defs": {
             "DataSourceProofActivation": {
               "additionalProperties": false,
               "properties": {
                 "expected_repository_id": {
-                  "description": "The ID of the data source's currently verified GitHub repository.",
+                  "description": "The ID of the data source's currently verified GitHub or GitLab repository.",
                   "maxLength": 255,
                   "minLength": 1,
                   "type": "string"
@@ -13164,7 +13166,7 @@
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/proof",
-        "description": "Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use get_data_source_proof_configuration to inspect the retained configuration with read permission.",
+        "description": "Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use enable_data_source_proof to apply enabled settings. Inspect retained configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read.",
         "inputSchema": {
           "$defs": {
             "Slug": {

@@ -275,6 +275,7 @@ func (s *Service) save(ctx context.Context, org, ds slug.Slug, actor model.Event
 				return err
 			}
 		}
+		// Disabling leaves the saved targets available for inspection and later reactivation.
 		if settings.Enabled {
 			if source.RepositoryID != settings.ExpectedRepositoryID || source.ConnectionID != expectedConnection {
 				const message = "Repository connection changed. Reload and confirm the configuration."
