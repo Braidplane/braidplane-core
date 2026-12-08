@@ -37,8 +37,10 @@ var errSinkReadOnly = xerror.DataSourceReadOnly()
 
 var errSinkReplayBlocked = xerror.ReplayUnsafe()
 
-const sinkReplayDecisionDiagnosticCode = "SINK_REPLAY_DECISION"
-const sinkReplayDecisionUnresolvedEffect = "blocked_active_or_unknown_effect"
+const (
+	sinkReplayDecisionDiagnosticCode   = "SINK_REPLAY_DECISION"
+	sinkReplayDecisionUnresolvedEffect = "blocked_active_or_unknown_effect"
+)
 
 type sinkQueryExecutor interface {
 	Execute(
