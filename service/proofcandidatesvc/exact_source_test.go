@@ -104,6 +104,16 @@ func (p revokingProposal) GetProposal(ctx context.Context, request gitprovider.P
 	return p.ProposalReader.GetProposal(ctx, request)
 }
 
+func TestExactSourceVerifierKeepsAuthorityLookupFailureRetryable(t *testing.T) {
+	t.Parallel()
+	v := exactSourceVerifierForTest("0123456789abcdef0123456789abcdef01234567")
+	lookupErr := xerror.Unexpected().Detail("temporary authority lookup")
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return lookupErr })
+	_, err := v.VerifySource(ctx, validMapping(), validChange("0123456789abcdef0123456789abcdef01234567"))
+	require.ErrorIs(t, err, gitprovider.ErrChangeUnavailable)
+	require.ErrorIs(t, err, lookupErr)
+}
+
 func TestExactSourceVerifierClassifiesCloneFailures(t *testing.T) {
 	t.Parallel()
 	head := "0123456789abcdef0123456789abcdef01234567"

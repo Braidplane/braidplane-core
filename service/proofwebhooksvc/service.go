@@ -153,7 +153,7 @@ func (s *Service) Process(ctx context.Context, event gitprovider.VerifiedChangeE
 	var invalidSources []error
 	for _, mapping := range mappings {
 		mappingCtx, actor, err := s.mappingAuthority(ctx, mapping)
-		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+		if lostMappingAuthority(err) {
 			invalidSources = append(invalidSources, ErrDeliveryRejected.With(err))
 			continue
 		}
@@ -167,7 +167,7 @@ func (s *Service) Process(ctx context.Context, event gitprovider.VerifiedChangeE
 			if xerror.Is(err, gitprovider.ErrChangePathMissing) {
 				continue
 			}
-			if xerror.Is(err, proofcandidatesvc.ErrParseFailed) || xerror.Is(err, proofcandidatesvc.ErrSourceTooLarge) {
+			if lostMappingAuthority(err) || xerror.Is(err, proofcandidatesvc.ErrParseFailed) || xerror.Is(err, proofcandidatesvc.ErrSourceTooLarge) {
 				invalidSources = append(invalidSources, err)
 				continue
 			}
@@ -177,7 +177,10 @@ func (s *Service) Process(ctx context.Context, event gitprovider.VerifiedChangeE
 			compileTargets = append(compileTargets, compilationTarget{mapping: mapping, candidate: candidate.CandidateSlug})
 		case gitprovider.ChangeActionClose:
 			if err := s.candidates.CloseTarget(mappingCtx, mapping, actor, change); err != nil {
-				return err
+				if !lostMappingAuthority(err) {
+					return err
+				}
+				invalidSources = append(invalidSources, err)
 			}
 		case gitprovider.ChangeActionUnknown:
 			return ErrDeliveryRejected.Detail("proof webhook action is invalid")
@@ -204,6 +207,10 @@ func (s *Service) Process(ctx context.Context, event gitprovider.VerifiedChangeE
 	return xerror.Join(append(compileErrs, invalidSources...)...)
 }
 
+func lostMappingAuthority(err error) bool {
+	return xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, gitprovider.ErrChangePermissionLost)
+}
+
 func (s *Service) mappingAuthority(ctx context.Context, mapping proofrepo.Mapping) (context.Context, model.EventActor, error) {
 	if !mapping.Delegated {
 		return ctx, model.ExternalEventActor(), nil
@@ -225,8 +232,7 @@ func (s *Service) mappingAuthority(ctx context.Context, mapping proofrepo.Mappin
 	ctx = authorization.WithDelegatedPrincipal(postgres.WithoutTransactionChecks(ctx), principal,
 		[]string{authorization.DelegationScopeKey(principal.Source(), authorization.OperationEnableDataSourceProof)},
 		func(ctx context.Context, db postgres.DBTX) error {
-			_, err := authorization.CheckStandingProofMapping(ctx, db, org, mappingID)
-			return err
+			return authorization.LockStandingProofMapping(ctx, db, org, mapping.ProviderConnectionSlug, mappingID)
 		})
 	ctx = authorization.WithPipelineInputAuthorization(ctx, s.inputPolicy, authorization.OperationEnableDataSourceProof)
 	ctx = proofrepo.WithAdmittedMapping(ctx, org, mappingID)

@@ -91,6 +91,25 @@ func SaveStandingProofMapping(ctx context.Context, tx postgres.DBTX, org, source
 	return nil
 }
 
+// LockStandingProofMapping holds the source and originating authority through a Proof transaction.
+func LockStandingProofMapping(ctx context.Context, tx postgres.DBTX, org, source slug.Slug, mappingID int64) error {
+	queries := dbgen.New(tx)
+	if _, err := queries.LockDataSourceForUpdate(ctx, dbgen.LockDataSourceForUpdateParams{OrgSlug: org, DsSlug: source}); err != nil {
+		if xerror.Is(err, pgx.ErrNoRows) {
+			return ErrQueuedAuthorityLost
+		}
+		return xerror.Unexpected().Detail("lock retained Proof source").With(err)
+	}
+	if _, err := queries.LockStandingProofMappingOrigin(ctx, dbgen.LockStandingProofMappingOriginParams{OrgSlug: org, SourceSlug: source, MappingID: mappingID}); err != nil {
+		if xerror.Is(err, pgx.ErrNoRows) {
+			return ErrQueuedAuthorityLost
+		}
+		return xerror.Unexpected().Detail("lock retained Proof origin").With(err)
+	}
+	_, err := CheckStandingProofMapping(ctx, tx, org, mappingID)
+	return err
+}
+
 // CheckStandingProofMapping rechecks the origin and live OPA authorization for one eligible mapping.
 func CheckStandingProofMapping(ctx context.Context, tx postgres.DBTX, org slug.Slug, mappingID int64) (DelegatedPrincipal, error) {
 	origin, err := dbgen.New(tx).FindStandingProofMappingAuthority(ctx, dbgen.FindStandingProofMappingAuthorityParams{OrgSlug: org, MappingID: mappingID})

@@ -104,6 +104,22 @@ func TestProcessAssessesValidTargetsDespiteInvalidPipelineSources(t *testing.T) 
 	require.Len(t, publisher.receipts, 1)
 }
 
+func TestProcessContinuesOtherMappingsAfterAuthorityLoss(t *testing.T) {
+	t.Parallel()
+	const revoked = "pipelines/b.yaml"
+	resolver := &fakeMappingResolver{mappings: []proofrepo.Mapping{
+		webhookMapping("acme", "pipelines/a.yaml"), webhookMapping("acme", revoked), webhookMapping("acme", "pipelines/c.yaml"),
+	}}
+	candidates := &fakeCandidates{errors: map[string]error{revoked: gitprovider.ErrChangePermissionLost}}
+	compiler := &fakeCompiler{}
+	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, candidates, compiler, &fakeDeliveryProducer{}, githubBinding("acme"), fakeStatusPublisher{}, false, nil)
+	require.NoError(t, err)
+	require.ErrorIs(t, svc.Process(t.Context(), webhookEvent(gitprovider.ChangeActionUpsert)), gitprovider.ErrChangePermissionLost)
+	require.Equal(t, []slug.Slug{"candidate-1", "candidate-3"}, compiler.candidates)
+	require.ErrorIs(t, svc.Process(t.Context(), webhookEvent(gitprovider.ChangeActionClose)), gitprovider.ErrChangePermissionLost)
+	require.Len(t, candidates.closed, 3)
+}
+
 func TestProcessAttemptsEveryPublicationBeforeReturningFailures(t *testing.T) {
 	t.Parallel()
 	publishErr := xerror.Unexpected().Detail("publish failed")
@@ -284,7 +300,7 @@ func (c *fakeCandidates) Ingest(_ context.Context, organization slug.Slug, _ mod
 
 func (c *fakeCandidates) Close(_ context.Context, organization slug.Slug, _ model.EventActor, change gitprovider.VerifiedChange) error {
 	c.closed = append(c.closed, candidateCall{organization: organization, change: change})
-	return nil
+	return c.errors[change.PipelinePath]
 }
 
 type fakeCompiler struct {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
@@ -92,12 +93,14 @@ DELETE FROM github_app_installations WHERE organization_id=10 AND installation_i
 	}
 	var ownedUser bool
 	var count int
-	require.NoError(t, db.QueryRow(ctx, `SELECT count(*),bool_and(origin.user_grant_id=credential.grant_id)
+	var userMappingID, grantID int64
+	require.NoError(t, db.QueryRow(ctx, `SELECT count(*),bool_and(origin.user_grant_id=credential.grant_id), min(mapping.id), min(origin.user_grant_id)
 FROM proof_change_candidate_mappings mapping JOIN proof_change_mapping_delegations origin ON origin.mapping_id=mapping.id
 CROSS JOIN mcp_oauth_credentials credential WHERE mapping.data_source_id=9571 AND credential.credential_hash=$1`,
-		oauthflow.HashState(user)).Scan(&count, &ownedUser))
+		oauthflow.HashState(user)).Scan(&count, &ownedUser, &userMappingID, &grantID))
 	require.Equal(t, 1, count)
 	require.True(t, ownedUser)
+	requireProofOriginMutationBlocked(t, db, userMappingID, `UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1`, grantID)
 
 	require.JSONEq(t, response, mcpStructuredResult(t, calls[1](machine, tool, args, http.StatusOK)))
 	var owner, client string
@@ -107,6 +110,8 @@ FROM proof_change_candidate_mappings mapping JOIN proof_change_mapping_delegatio
 WHERE mapping.data_source_id=9571 AND mapping.disabled_at IS NULL`).Scan(&mappingID, &owner, &client))
 	require.Equal(t, "api_key:15", owner)
 	require.NotEmpty(t, client)
+	requireProofOriginMutationBlocked(t, db, mappingID, `UPDATE mcp_oauth_machine_clients SET revoked_at=now() WHERE client_id=$1`, client)
+	requireProofOriginMutationBlocked(t, db, mappingID, `DELETE FROM authorization_scoped_grants WHERE role_id=$1 AND api_key_id=15`, 9574)
 	fixture := &proofActivationWebhookFixture{t: t, mappingID: mappingID}
 	txm := postgres.NewTransactionManager(db)
 	repo := proofcandidates.New()
@@ -138,6 +143,25 @@ WHERE mapping.data_source_id=9571 AND mapping.disabled_at IS NULL`).Scan(&mappin
 	for _, call := range calls {
 		requireMCPErrorCode(t, call(user, tool, args, http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
 	}
+}
+
+func requireProofOriginMutationBlocked(t *testing.T, db *pgxpool.Pool, mappingID int64, statement string, arg any) {
+	t.Helper()
+	ctx := t.Context()
+	txm := postgres.NewTransactionManager(db)
+	require.NoError(t, txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+		require.NoError(t, authorization.LockStandingProofMapping(ctx, tx, "first", "proof-activation", mappingID))
+		concurrent, err := db.Begin(ctx)
+		require.NoError(t, err)
+		defer func() { _ = concurrent.Rollback(ctx) }()
+		_, err = concurrent.Exec(ctx, "SET LOCAL lock_timeout='100ms'")
+		require.NoError(t, err)
+		_, err = concurrent.Exec(ctx, statement, arg)
+		var pgErr *pgconn.PgError
+		require.ErrorAs(t, err, &pgErr)
+		require.Equal(t, "55P03", pgErr.Code)
+		return nil
+	}))
 }
 
 type proofActivationWebhookFixture struct {

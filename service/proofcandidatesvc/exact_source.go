@@ -47,11 +47,11 @@ func (v *exactSourceVerifier) VerifySource(
 	change gitprovider.VerifiedChange,
 ) ([]byte, error) {
 	if err := providercall.Check(ctx); err != nil {
-		return nil, gitprovider.ErrChangePermissionLost.With(err)
+		return nil, changeAuthorityError(err)
 	}
 	auth, err := v.auth.ResolveGitAuth(ctx, mapping.OrganizationSlug, mapping.ProviderConnectionSlug)
 	if err != nil {
-		return nil, gitprovider.ErrChangePermissionLost.With(err)
+		return nil, changeAuthorityError(err)
 	}
 	if auth.Cleanup != nil {
 		defer auth.Cleanup()
@@ -65,7 +65,7 @@ func (v *exactSourceVerifier) VerifySource(
 		return nil, changeProviderError(err)
 	}
 	if err := providercall.Check(ctx); err != nil {
-		return nil, gitprovider.ErrChangePermissionLost.With(err)
+		return nil, changeAuthorityError(err)
 	}
 	proposal, err := client.GetProposal(ctx, gitprovider.ProposalGetRequest{ProposalID: change.ChangeRequestID})
 	if err != nil {
@@ -88,7 +88,7 @@ func (v *exactSourceVerifier) VerifySource(
 
 	if providercall.HasCheck(ctx) {
 		if err := providercall.Check(ctx); err != nil {
-			return nil, gitprovider.ErrChangePermissionLost.With(err)
+			return nil, changeAuthorityError(err)
 		}
 		ctx = repostore.WithGuardedHTTPSRead(ctx, hostguard.NewDestinationPolicy(auth.AllowPrivateHosts))
 	}
@@ -118,10 +118,18 @@ func (v *exactSourceVerifier) VerifySource(
 	return source, nil
 }
 
+func changeAuthorityError(err error) error {
+	var typed *xerror.Error
+	if xerror.As(err, &typed) && (typed.Kind() == xerror.KindForbidden || typed.Kind() == xerror.KindUnauthorized) {
+		return gitprovider.ErrChangePermissionLost.With(err)
+	}
+	return gitprovider.ErrChangeUnavailable.With(err)
+}
+
 func changeCloneError(err error) error {
 	var denied providercall.DispatchDeniedError
 	if xerror.As(err, &denied) {
-		return gitprovider.ErrChangePermissionLost.With(err)
+		return changeAuthorityError(err)
 	}
 	if xerror.Is(err, repostore.ErrRemoteRefNotFound) {
 		return gitprovider.ErrChangeRefDeleted.With(err)
@@ -139,6 +147,10 @@ func changeCloneError(err error) error {
 }
 
 func changeProviderError(err error) error {
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return changeAuthorityError(err)
+	}
 	var typed *xerror.Error
 	if !xerror.As(err, &typed) {
 		return gitprovider.ErrChangeUnavailable.With(err)

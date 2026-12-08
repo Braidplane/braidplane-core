@@ -31599,6 +31599,59 @@ func (q *Queries) LockStandingCompletionRevision(ctx context.Context, arg LockSt
 	return id, err
 }
 
+const lockStandingProofMappingOrigin = `-- name: LockStandingProofMappingOrigin :one
+WITH owner AS MATERIALIZED (
+    SELECT mapping.id, origin.issuer, origin.audience, origin.user_grant_id, origin.machine_client_id, org.id AS organization_id
+    FROM proof_change_candidate_mappings mapping
+    JOIN proof_change_mapping_delegations origin ON origin.mapping_id = mapping.id
+    JOIN organizations org ON org.id = mapping.organization_id
+    JOIN data_sources ds ON (ds.organization_id, ds.id) = (org.id, mapping.data_source_id)
+    WHERE mapping.id = $1::bigint AND org.slug = $2
+        AND ds.slug = $3 AND mapping.disabled_at IS NULL
+), user_origin AS MATERIALIZED (
+    SELECT o.id, o.organization_id, m.id AS member_id, NULL::bigint AS api_key_id, m.role_id
+    FROM owner o
+    JOIN mcp_oauth_grants g ON (g.grant_id, g.issuer, g.audience) = (o.user_grant_id, o.issuer, o.audience)
+    JOIN organization_members m ON m.id = g.member_id AND m.organization_id = o.organization_id
+    JOIN users u ON u.id = m.user_id
+    WHERE g.revoked_at IS NULL AND g.expires_at > clock_timestamp()
+    FOR SHARE OF g, m, u
+), machine_origin AS MATERIALIZED (
+    SELECT o.id, o.organization_id, NULL::integer AS member_id, k.id AS api_key_id, k.role_id
+    FROM owner o
+    JOIN mcp_oauth_machine_clients c ON (c.client_id, c.issuer, c.audience) = (o.machine_client_id, o.issuer, o.audience)
+    JOIN api_keys k ON k.id = c.api_key_id AND k.organization_id = o.organization_id
+    WHERE c.revoked_at IS NULL AND k.revoked_at IS NULL
+    FOR SHARE OF c, k
+), principal AS MATERIALIZED (
+    SELECT id, organization_id, member_id, api_key_id, role_id FROM user_origin UNION ALL SELECT id, organization_id, member_id, api_key_id, role_id FROM machine_origin
+), scoped_roles AS MATERIALIZED (
+    SELECT sg.role_id FROM principal p
+    JOIN authorization_scoped_grants sg ON sg.organization_id = p.organization_id
+        AND (sg.member_id = p.member_id OR sg.api_key_id = p.api_key_id)
+    FOR SHARE OF sg
+), locked_roles AS MATERIALIZED (
+    SELECT r.id FROM roles r JOIN role_permissions rp ON rp.role_id = r.id
+    WHERE r.id IN (SELECT role_id FROM principal UNION SELECT role_id FROM scoped_roles)
+    ORDER BY r.id, rp.permission_id
+    FOR SHARE OF r, rp
+)
+SELECT id FROM principal WHERE (SELECT count(*) FROM locked_roles) > 0
+`
+
+type LockStandingProofMappingOriginParams struct {
+	MappingID  int64
+	OrgSlug    slug.Slug
+	SourceSlug slug.Slug
+}
+
+func (q *Queries) LockStandingProofMappingOrigin(ctx context.Context, arg LockStandingProofMappingOriginParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockStandingProofMappingOrigin, arg.MappingID, arg.OrgSlug, arg.SourceSlug)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockStandingWebhookFinalization = `-- name: LockStandingWebhookFinalization :one
 SELECT delivery.id
 FROM pipeline_webhook_deliveries delivery
