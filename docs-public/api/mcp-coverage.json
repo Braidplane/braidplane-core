@@ -6751,10 +6751,10 @@
     {
       "id": "setProjectPipelineBackend",
       "status": "partial_tool",
-      "effects": "adopts an existing Git repository for an unconfigured project and completes its matching saved GitLab setup",
+      "effects": "adopts an existing Git repository or replaces the backend and removes pipelines absent from the new source",
       "sensitiveChannel": "existing Git source with exact repository identity",
-      "acceptance": "exact project and saved source authority, with setup status committed together with the backend and imported pipelines",
-      "pendingVariant": "Replacement and creation of a repository through backend settings still use native setup.",
+      "acceptance": "exact project and saved source authority, plus pipeline update permission for replacement; matching GitLab setup attaches in the same transaction",
+      "pendingVariant": "Repository creation from a template through backend settings still uses native setup.",
       "tool": "adopt_project_pipeline_backend",
       "policy": {
         "method": "PUT",
@@ -6770,14 +6770,16 @@
         "permissions": [
           "projects:update",
           "datasources:read",
-          "projects:read"
+          "projects:read",
+          "pipelines:update"
         ],
         "selectors": [
           "projects:update=projects",
           "datasources:read=datasources",
-          "projects:read=contracts"
+          "projects:read=contracts",
+          "pipelines:update=projects"
         ],
-        "conditions": "Delegated first-time adoption requires the exact saved Git source and read authority on referenced contracts."
+        "conditions": "Delegated adoption requires the exact saved Git source and read authority on referenced contracts. Replacement also requires project-scoped pipeline update permission because reconciliation removes pipelines absent from the new backend."
       }
     },
     {
@@ -16443,12 +16445,12 @@
       "name": "adopt_project_pipeline_backend",
       "operation": "setProjectPipelineBackend",
       "successStatus": "200",
-      "effect": "adopts an existing Git repository for an unconfigured project and completes its matching saved GitLab setup",
-      "acceptance": "exact project and saved source authority, with setup status committed together with the backend and imported pipelines",
+      "effect": "adopts an existing Git repository or replaces the backend and removes pipelines absent from the new source",
+      "acceptance": "exact project and saved source authority, plus pipeline update permission for replacement; matching GitLab setup attaches in the same transaction",
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/pipeline-backend",
-        "description": "Configure the Git pipeline backend for a project. Delegated callers can adopt\none existing writable plain Git, managed GitLab OAuth, or GitHub App source for an\nunconfigured project. A managed source needs a verified repository and current write\nauthority. A GitHub App also needs pull request write permission. Provide the exact\nsaved repository with expected_repository.\nWhen the repository, source, branch and directory match a saved GitLab setup,\nadoption marks that setup attached in the same transaction as the backend and imported pipelines.\nFor GitHub App adoption, Core saves the installation's proposal identity and gives\nthe snapshot worker a read token scoped to the saved repository. Existing delegated\nusers must authorize this capability again, and machine clients must renew their\nregistration. Refreshing a token does not extend an existing grant to this revision.\nRequires project update, data source read, and read permission on any referenced saved\nODCS contracts.\n",
+        "description": "Configure the Git pipeline backend for a project. Delegated callers can adopt\none existing writable plain Git, managed GitLab OAuth, or GitHub App source. A managed\nsource needs a verified repository and current write authority. A GitHub App also needs\npull request write permission. Provide the exact saved repository with expected_repository.\nTo replace a configured backend, also pass the project's current updated_at value as\nexpected_project_updated_at and have pipelines:update permission on the project.\nReplacement reconciles the project against the new backend and removes pipelines absent\nfrom its selected directory. The operation refuses a stale value and commits the\nbackend and pipeline changes in one transaction.\nWhen the repository, source, branch and directory match a saved GitLab setup,\nadoption marks that setup attached in the same transaction as the backend and imported pipelines.\nFor GitHub App adoption, Core saves the installation's proposal identity and gives\nthe snapshot worker a read token scoped to the saved repository. Existing delegated\nusers must authorize this capability again, and machine clients must renew their\nregistration. Refreshing a token does not extend an existing grant to this revision.\nRequires project update, data source read, and read permission on any referenced saved\nODCS contracts.\n",
         "inputSchema": {
           "$defs": {
             "SetProjectPipelineBackendCreateWithoutOwner": {
@@ -16521,6 +16523,11 @@
               "properties": {
                 "data_source_slug": {
                   "$ref": "#/$defs/Slug"
+                },
+                "expected_project_updated_at": {
+                  "description": "Exact updated_at from a current project read. Required when a delegated caller replaces a configured backend with adopt_existing.",
+                  "format": "date-time",
+                  "type": "string"
                 },
                 "expected_repository": {
                   "description": "Exact normalized repository from the saved Git data source. Required when a delegated caller adopts an existing repository.",
@@ -16785,7 +16792,7 @@
           },
           {
             "status": "409",
-            "description": "Backend identity conflict, migration conflict, or a matching GitLab setup being updated by another request. A repository and tracked branch already attached to another project returns safe recovery guidance in error.detailed_error.\n",
+            "description": "Stale project revision, backend identity conflict, migration conflict, or a matching GitLab setup being updated by another request. A repository and tracked branch already attached to another project returns safe recovery guidance in error.detailed_error.\n",
             "mediaTypes": [
               "application/json"
             ]

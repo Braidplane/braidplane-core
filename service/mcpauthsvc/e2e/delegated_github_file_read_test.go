@@ -677,7 +677,7 @@ WHERE run.worker_job_id=j.id AND run.project_environment_id=9721 AND run.run_slu
 			require.NoError(t, err)
 		})
 		_, err = db.Exec(ctx, `
-INSERT INTO permissions(resource,action) VALUES ('projects','update'),('datasources','read') ON CONFLICT DO NOTHING;
+INSERT INTO permissions(resource,action) VALUES ('projects','update'),('datasources','read'),('pipelines','update') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE (r.organization_id,r.slug)=(10,'github-schema-fixture')
 AND (p.resource,p.action) IN (('projects','update'),('datasources','read')) ON CONFLICT DO NOTHING;
@@ -694,6 +694,7 @@ WHERE p.organization_id=10 AND p.slug=ANY($1);`, projectSlugs)
 		var validWriter, removeDuringSnapshot bool
 		var mints, snapshots int
 		var rejectedRequest pipelinegit.RemoteSourceRequest
+		var changeProjectDuringSnapshot func() error
 		provider.mint = func(id int64, repos []int64) (githubappsvc.InstallationToken, error) {
 			mints++
 			assert.Equal(t, installationID, id)
@@ -727,6 +728,14 @@ SET removed_at=CASE WHEN $1::bool THEN clock_timestamp() ELSE NULL END WHERE org
 				removeDuringSnapshot = false
 				rejectedRequest = req
 				if err := setRemoved(true); err != nil {
+					return nil, err
+				}
+			}
+			if changeProjectDuringSnapshot != nil {
+				rejectedRequest = req
+				mutate := changeProjectDuringSnapshot
+				changeProjectDuringSnapshot = nil
+				if err := mutate(); err != nil {
 					return nil, err
 				}
 			}
@@ -825,5 +834,153 @@ AND a.authority_source='github_app_installation' AND a.revoked_at IS NULL`,
 		require.Equal(t, 3, authorities)
 		require.Equal(t, 4, snapshots)
 		require.Equal(t, 5, mints)
+
+		t.Run("replacement matches the project revision through dispatch and commit", func(t *testing.T) {
+			project := projectSlugs[1]
+			projectRoute := "/organizations/first/projects/" + project
+			const priorSource = "github-adopt-prior-git"
+			priorCredential, err := stack.Credentials.CreateStaticSecret(ctx, credentialssvc.CreateStaticSecretParams{
+				Owner:          credentialssvc.CredentialOwner{OrgSlug: "first", DataSourceSlug: priorSource},
+				CredentialType: credentialssvc.StaticCredentialTypeGit,
+				PlaintextJSON:  []byte(`{"auth_type":"https","username":"fixture","password":"synthetic"}`),
+			})
+			require.NoError(t, err)
+			var priorSourceID int64
+			require.NoError(t, db.QueryRow(ctx, `INSERT INTO data_sources (organization_id,credential_id,name,slug,type,is_active,config)
+SELECT 10,id,'Previous backend Git source',$2,'git',true,'{"repo_url":"https://git.example.test/local.git"}'
+FROM credentials WHERE organization_id=10 AND slug=$1 RETURNING id`, priorCredential.Slug, priorSource).Scan(&priorSourceID))
+			t.Cleanup(func() {
+				cleanup := context.WithoutCancel(ctx)
+				_, err := db.Exec(cleanup, "UPDATE projects SET pipeline_backend_data_source_id=NULL WHERE organization_id=10 AND slug=$1 AND pipeline_backend_data_source_id=$2", project, priorSourceID)
+				require.NoError(t, err)
+				_, err = db.Exec(cleanup, "DELETE FROM data_sources WHERE organization_id=10 AND id=$1", priorSourceID)
+				require.NoError(t, err)
+				_, err = db.Exec(cleanup, "DELETE FROM credentials WHERE organization_id=10 AND slug=$1", priorCredential.Slug)
+				require.NoError(t, err)
+			})
+			tag, err := db.Exec(ctx, `UPDATE projects SET pipeline_backend_data_source_id=$2,pipeline_backend_repo='git.example.test/local'
+WHERE organization_id=10 AND slug=$1`, project, priorSourceID)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, tag.RowsAffected())
+			projectRevision := func(project string) time.Time {
+				t.Helper()
+				var updated time.Time
+				require.NoError(t, db.QueryRow(ctx, "SELECT updated_at FROM projects WHERE organization_id=10 AND slug=$1", project).Scan(&updated))
+				return updated
+			}
+			replacement := func(branch string, updated time.Time) string {
+				return strings.TrimSuffix(payload(branch), "}") + fmt.Sprintf(`,"expected_project_updated_at":%q}`, updated.Format(time.RFC3339Nano))
+			}
+			invoke := func(call mcpFixtureCall, token, project, body string) string {
+				return call(token, "adopt_project_pipeline_backend", mcpODCSArguments(t, project, "", "", body, nil), http.StatusOK)
+			}
+			advanceProject := func() error {
+				_, err := db.Exec(ctx, "UPDATE projects SET updated_at=updated_at+interval '1 second' WHERE organization_id=10 AND slug=$1", project)
+				return err
+			}
+			var oldPipeline int64
+			require.NoError(t, db.QueryRow(ctx, `INSERT INTO pipeline_specs (project_id,slug,name,spec_jsonb,source_path,source_ref,last_applied_commit)
+SELECT id,'old-only','Previous backend pipeline','{}','pipelines/old-only.json','refs/heads/main',$2
+FROM projects WHERE organization_id=10 AND slug=$1 RETURNING id`, project, commit).Scan(&oldPipeline))
+			pipelineRetained := func() bool {
+				t.Helper()
+				var retained bool
+				require.NoError(t, db.QueryRow(ctx, "SELECT deleted_at IS NULL FROM pipeline_specs WHERE id=$1", oldPipeline).Scan(&retained))
+				return retained
+			}
+			const permission = `SELECT r.id,p.id FROM roles r CROSS JOIN permissions p
+WHERE (r.organization_id,r.slug)=(10,'github-schema-fixture') AND (p.resource,p.action)=('pipelines','update')`
+			grantPipelineUpdate := func() {
+				t.Helper()
+				_, err := db.Exec(ctx, "INSERT INTO role_permissions(role_id,permission_id) "+permission)
+				require.NoError(t, err)
+			}
+			revokePipelineUpdate := func() {
+				t.Helper()
+				_, err := db.Exec(ctx, "DELETE FROM role_permissions WHERE (role_id,permission_id) IN ("+permission+")")
+				require.NoError(t, err)
+			}
+			t.Cleanup(revokePipelineUpdate)
+			expected := projectRevision(project)
+			branch := project + "-replacement"
+			requireMCPErrorCode(t, invoke(modern, user, project, payload(branch)), "AUTH_FORBIDDEN")
+			requireMCPErrorCode(t, invoke(modern, user, project, replacement(branch, expected)), "AUTH_FORBIDDEN")
+			request(t, http.MethodPut, projectRoute+"/pipeline-backend", user, replacement(branch, expected), http.StatusForbidden)
+			require.True(t, pipelineRetained())
+			grantPipelineUpdate()
+			requireMCPErrorCode(t, invoke(modern, user, project, replacement(branch, expected.Add(-time.Second))), "PROJECT_PIPELINE_BACKEND_PROJECT_CHANGED")
+			require.Equal(t, 5, mints, "stale or absent preconditions must stop before provider access")
+			changeProjectDuringSnapshot = advanceProject
+			requireMCPErrorCode(t, invoke(modern, user, project, replacement(branch, expected)), "AUTH_FORBIDDEN")
+
+			var previousSource, previousBranch string
+			require.NoError(t, db.QueryRow(ctx, `SELECT ds.slug,p.pipeline_backend_tracked_branch
+FROM projects p JOIN data_sources ds ON (ds.organization_id,ds.id)=(p.organization_id,p.pipeline_backend_data_source_id)
+WHERE p.organization_id=10 AND p.slug=$1`, project).Scan(&previousSource, &previousBranch))
+			require.Equal(t, priorSource, previousSource)
+			require.Equal(t, project, previousBranch)
+
+			workerRequest := uuid.New()
+			require.NoError(t, executions.Create(ctx, db, executionrequests.Request{
+				ID: workerRequest, OrganizationSlug: "first", Kind: "delegated_odcs_source_snapshot",
+				RequestCiphertext: []byte("synthetic"), DeadlineAt: deadline,
+			}, deadline))
+			t.Cleanup(func() {
+				_, err := db.Exec(context.WithoutCancel(ctx), "DELETE FROM execution_requests WHERE id=$1", workerRequest)
+				require.NoError(t, err)
+			})
+			require.NotNil(t, rejectedRequest.Delegated.ExpectedProjectUpdatedAt)
+			require.True(t, rejectedRequest.Delegated.ExpectedProjectUpdatedAt.Equal(expected))
+			target.RequestID, target.Branch = workerRequest, branch
+			target.ExpectedProjectUpdatedAt = expected
+			bound, err := executions.BindDelegatedProjectGitSource(ctx, db, target)
+			require.NoError(t, err)
+			require.False(t, bound, "the restricted execution row cannot capture a stale project")
+			target.ExpectedProjectUpdatedAt = projectRevision(project)
+			bound, err = executions.BindDelegatedProjectGitSource(ctx, db, target)
+			require.NoError(t, err)
+			require.True(t, bound)
+			workerClaim, claimed, err := executions.Claim(ctx, executorPool, workerRequest)
+			require.NoError(t, err)
+			require.True(t, claimed)
+			checkReplacement := func() executionrequests.ProjectGitSourceAuthorization {
+				t.Helper()
+				operation := datasourcessvc.AdoptPipelineBackendOperation
+				facts, err := executions.ClaimedProjectGitSourceAuthorization(ctx, executorPool, workerRequest, workerClaim.ClaimToken,
+					authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation),
+					authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation),
+					target.PipelineDir, "projects:update")
+				require.NoError(t, err)
+				return facts
+			}
+			pipelineAllowed := func(facts model.AuthorizationFacts) bool {
+				t.Helper()
+				allowed, err := authorization.CanWithResolvedFacts(ctx, model.Update, model.ResourcePipelines, facts)
+				require.NoError(t, err)
+				return allowed
+			}
+			facts := checkReplacement()
+			require.True(t, facts.Replacement)
+			require.Equal(t, target.ProjectTarget, facts.Project.TargetID)
+			require.True(t, pipelineAllowed(facts.Project))
+			revokePipelineUpdate()
+			facts = checkReplacement()
+			require.Equal(t, target.ProjectTarget, facts.Project.TargetID)
+			require.False(t, pipelineAllowed(facts.Project))
+			grantPipelineUpdate()
+			require.NoError(t, advanceProject())
+			require.Empty(t, checkReplacement().Project.TargetID, "a project change invalidates the previously claimed authority")
+
+			require.True(t, pipelineRetained())
+			require.Contains(t, mcpStructuredResult(t, invoke(modern, user, project, replacement(branch, projectRevision(project)))), branch)
+			require.False(t, pipelineRetained(), "the authorized reconciliation removes the old-only pipeline")
+			require.Contains(t, request(t, http.MethodPut, projectRoute+"/pipeline-backend", user, replacement(branch, expected), http.StatusConflict),
+				"PROJECT_PIPELINE_BACKEND_PROJECT_CHANGED")
+			restProject, legacyProject := projectSlugs[0], projectSlugs[2]
+			require.Contains(t, request(t, http.MethodPut, "/organizations/first/projects/"+restProject+"/pipeline-backend", user,
+				replacement(restProject+"-replacement", projectRevision(restProject)), http.StatusOK), restProject+"-replacement")
+			require.Contains(t, mcpStructuredResult(t, invoke(compatibility, machine, legacyProject,
+				replacement(legacyProject+"-replacement", projectRevision(legacyProject)))), legacyProject+"-replacement")
+		})
 	})
 }

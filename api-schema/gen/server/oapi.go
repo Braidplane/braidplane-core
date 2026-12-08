@@ -19675,6 +19675,9 @@ type SetProjectPipelineBackendRequest struct {
 	// Example: acme-corp
 	DataSourceSlug Slug `json:"data_source_slug"`
 
+	// ExpectedProjectUpdatedAt Exact updated_at from a current project read. Required when a delegated caller replaces a configured backend with adopt_existing.
+	ExpectedProjectUpdatedAt *time.Time `json:"expected_project_updated_at,omitempty"`
+
 	// ExpectedRepository Exact normalized repository from the saved Git data source. Required when a delegated caller adopts an existing repository.
 	ExpectedRepository *string `json:"expected_repository,omitempty"`
 

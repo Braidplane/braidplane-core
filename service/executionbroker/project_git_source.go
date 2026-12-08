@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/postgres"
 	requestrepo "github.com/Braidplane/braidplane-core/postgres/executionrequests"
@@ -37,6 +38,7 @@ func bindDelegatedProjectGitSource(ctx context.Context, tx postgres.DBTX, id uui
 	bound, err := requestrepo.New().BindDelegatedProjectGitSource(ctx, tx, requestrepo.ProjectGitSourceTarget{
 		GitBranchTarget: git, Project: source.Project, ProjectTarget: projectTarget,
 		Repository: source.Repository, Branch: source.Branch, PipelineDir: source.PipelineDir,
+		ExpectedProjectUpdatedAt: ptr.Value(source.ExpectedProjectUpdatedAt),
 	})
 	if err != nil {
 		return err
@@ -61,6 +63,18 @@ func (b *Broker) checkDelegatedProjectGitSource(ctx context.Context, id, claim u
 	})
 	if err != nil {
 		return err
+	}
+	if facts.Replacement != (binding.ExpectedProjectUpdatedAt != nil) {
+		return authorization.ErrQueuedAuthorityLost
+	}
+	if facts.Replacement {
+		allowed, err := authorization.CanWithResolvedFacts(ctx, model.Update, model.ResourcePipelines, facts.Project)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return authorization.ErrQueuedAuthorityLost
+		}
 	}
 	projectAllowed, err := authorization.CanWithResolvedFacts(ctx, action, resource, facts.Project)
 	if err != nil {

@@ -2,7 +2,11 @@
 //go:generate enumer -type=SetProjectPipelineBackendMode -json -text -linecomment -output=project_pipeline_backend_mode_enumer.go
 package model
 
-import "github.com/Braidplane/braidplane-core/pkg/slug"
+import (
+	"time"
+
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+)
 
 const PipelineRepositoryTemplateVersion = "v1"
 
@@ -39,14 +43,15 @@ const (
 
 type SetProjectPipelineBackend struct {
 	// Setup must not replace a backend configured while provider creation was in flight.
-	RequireUnconfigured bool
-	ExpectedRepository  string
-	DataSourceSlug      slug.Slug `validate:"required"`
-	TrackedBranch       string    `validate:"required"`
-	PipelineDir         string    `validate:"required"`
-	ProviderOwner       string
-	RepositoryName      string
-	Mode                SetProjectPipelineBackendMode
+	RequireUnconfigured      bool
+	ExpectedRepository       string
+	ExpectedProjectUpdatedAt *time.Time
+	DataSourceSlug           slug.Slug `validate:"required"`
+	TrackedBranch            string    `validate:"required"`
+	PipelineDir              string    `validate:"required"`
+	ProviderOwner            string
+	RepositoryName           string
+	Mode                     SetProjectPipelineBackendMode
 }
 
 type DeleteProjectOptions struct {
