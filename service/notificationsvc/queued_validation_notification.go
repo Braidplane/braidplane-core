@@ -67,7 +67,10 @@ func (s *service) ProcessQueuedCandidate(ctx context.Context, jobID int64, args 
 	return authorization.RunQueuedOperation(ctx, s.txm, jobID, args.Delegated, input, args, func(ctx context.Context) error {
 		if args.Delegated {
 			candidate := args.Candidate
-			if err := s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
+			if err := s.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
+				if err := authorization.LockQueuedPublicationOrigin(ctx, db, jobID); err != nil {
+					return err
+				}
 				result, err := pipelinevalidations.New().FindBySlug(ctx, db, args.OrganizationSlug,
 					*candidate.ProjectSlug, *candidate.EnvironmentSlug, slug.Slug(candidate.SourceRefs["validation_result_slug"]))
 				if xerror.Is(err, pipelinevalidations.ErrResultNotFound) || (err == nil &&

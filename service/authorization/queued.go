@@ -326,6 +326,22 @@ func resolveQueuedDelegation(ctx context.Context, tx postgres.DBTX, input Input)
 	return binding, nil
 }
 
+// LockQueuedPublicationOrigin serializes a checked job publication with changes to its grant and role bindings.
+func LockQueuedPublicationOrigin(ctx context.Context, tx postgres.DBTX, jobID int64) error {
+	binding, err := mcpauth.FindQueuedAuthorization(ctx, tx, jobID)
+	if xerror.Is(err, mcpauth.ErrNotFound) {
+		return ErrQueuedDelegationDenied
+	}
+	if err != nil {
+		return err
+	}
+	err = mcpauth.LockTenantGrantUse(ctx, tx, binding)
+	if xerror.Is(err, mcpauth.ErrNotFound) {
+		return ErrQueuedAuthorityLost.With(err)
+	}
+	return err
+}
+
 // RunQueuedOperation verifies the current authorization in the same snapshot
 // used by run. Call it for each attempt and again when saving a result.
 func RunQueuedOperation(ctx context.Context, txm postgres.TransactionManager, jobID int64, delegated bool, input Input, request any, run func(context.Context) error, additional ...Input) error {

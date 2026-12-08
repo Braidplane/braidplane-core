@@ -15,6 +15,7 @@ import (
 
 // NotificationDeliveryService executes one notification dispatch.
 type NotificationDeliveryService interface {
+	DelegatedNotificationCandidateProcessor
 	CreateCandidate(context.Context, notificationsvc.CreateCandidateParams) (*notificationsvc.CreateCandidateResult, error)
 	DeliverNotification(ctx context.Context, params notificationsvc.DeliverNotificationParams) error
 }
