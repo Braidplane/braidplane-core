@@ -2999,6 +2999,19 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		}, server, newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"), issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken)
 	})
+	t.Run("explicit Google grant refresh retains the verified owner and scopes", func(t *testing.T) {
+		for _, kind := range []model.DataSourceType{model.DataSourceTypeGoogleWorkspace, model.DataSourceTypeBigQuery} {
+			t.Run(kind.String(), func(t *testing.T) {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				checkDelegatedGoogleGrantRefresh(t, db, sourceStack.Credentials, providerFixtures, server, tokens,
+					issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken,
+					issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken,
+					issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken, grant.AccessToken, request, kind)
+			})
+		}
+	})
+
 	t.Run("Workspace file tools reuse REST authority at every provider request", func(t *testing.T) {
 		checkWorkspaceDiscovery(t, db, sourceStack, providerFixtures, schemaJobs, server, tokens, resource, nativeKey, issueBrowserToken, request)
 	})

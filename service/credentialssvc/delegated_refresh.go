@@ -7,6 +7,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
+	"github.com/Braidplane/braidplane-core/pkg/googleoauth"
 	hubspotoauth "github.com/Braidplane/braidplane-core/pkg/hubspot/oauth"
 	"github.com/Braidplane/braidplane-core/postgres"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
@@ -16,9 +17,20 @@ import (
 
 // DelegatedHubSpotGrantRefreshAvailable reports whether the configured adapter renews on the official issuer.
 func (s *service) DelegatedHubSpotGrantRefreshAvailable() bool {
-	provider, ok := s.providers[model.DataSourceTypeHubSpot.String()].(interface{ SupportsGuardedRefresh() bool })
-	return ok && provider.SupportsGuardedRefresh()
+	return s.providerSupportsGuardedRefresh(model.DataSourceTypeHubSpot.String())
 }
+
+// DelegatedGoogleGrantRefreshAvailable reports whether the selected Google adapter can renew under a live dispatch check.
+func (s *service) DelegatedGoogleGrantRefreshAvailable(kind model.DataSourceType) bool {
+	return (kind == model.DataSourceTypeBigQuery || kind == model.DataSourceTypeGoogleWorkspace) && s.providerSupportsGuardedRefresh(kind.String())
+}
+
+func (s *service) providerSupportsGuardedRefresh(provider string) bool {
+	adapter, ok := s.providers[provider].(interface{ SupportsGuardedRefresh() bool })
+	return ok && adapter.SupportsGuardedRefresh()
+}
+
+type verifiedGoogleRefreshKey struct{}
 
 func (s *service) refreshDelegatedGrant(ctx context.Context, grant CredentialGrant, params RefreshGrantParams) (CredentialMetadata, error) {
 	owner := grant.Owner
@@ -71,6 +83,14 @@ func (s *service) refreshDelegatedGrant(ctx context.Context, grant CredentialGra
 			return CredentialMetadata{}, ErrHubSpotGrantReconnectRequired
 		}
 		ctx = hubspotoauth.WithVerifiedRefresh(ctx)
+	case model.DataSourceTypeBigQuery.String(), model.DataSourceTypeGoogleWorkspace.String():
+		if owner.Kind != CredentialOwnerKindDataSource || !s.providerSupportsGuardedRefresh(grant.Provider) {
+			return CredentialMetadata{}, authorization.ErrQueuedDelegationDenied
+		}
+		if grant.Account.ID == "" || tokens.Account.ID != grant.Account.ID || !googleoauth.SameScopes(grant.Scopes, tokens.Scopes) {
+			return CredentialMetadata{}, ErrGoogleGrantReconnectRequired
+		}
+		ctx = context.WithValue(ctx, verifiedGoogleRefreshKey{}, struct{}{})
 	default:
 		return CredentialMetadata{}, authorization.ErrQueuedDelegationDenied
 	}

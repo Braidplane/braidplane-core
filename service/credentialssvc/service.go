@@ -18,6 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
+	"github.com/Braidplane/braidplane-core/pkg/googleoauth"
 	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
 	hubspotoauth "github.com/Braidplane/braidplane-core/pkg/hubspot/oauth"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
@@ -1387,11 +1388,15 @@ func (s *service) refreshGrantUnlocked(
 	}
 	verifiedGitLab := gitlaboauth.RequiresVerifiedRefresh(ctx)
 	verifiedHubSpot := hubspotoauth.RequiresVerifiedRefresh(ctx)
+	verifiedGoogle := ctx.Value(verifiedGoogleRefreshKey{}) != nil
 	refreshed, err := provider.Refresh(
 		postgres.WithoutTransaction(ctx),
 		RefreshParams{RefreshToken: tokenSet.RefreshToken, Scopes: append([]string(nil), grant.Scopes...)},
 	)
 	if err != nil {
+		if verifiedGoogle && xerror.Is(err, googleoauth.ErrScopeMismatch) {
+			return CredentialGrant{}, ErrGoogleGrantReconnectRequired
+		}
 		if verifiedGitLab && xerror.Is(err, gitlaboauth.ErrRefreshVerificationIncomplete) {
 			if blockErr := s.blockUnverifiedGrant(ctx, grant, now, actor, ErrGitLabGrantReconnectRequired); blockErr != nil {
 				return CredentialGrant{}, blockErr
@@ -1433,7 +1438,7 @@ func (s *service) refreshGrantUnlocked(
 			}
 			return CredentialGrant{}, ErrProviderGrantRevoked
 		}
-		if grant.Provider == model.DataSourceTypeHubSpot.String() {
+		if verifiedGoogle || grant.Provider == model.DataSourceTypeHubSpot.String() {
 			return CredentialGrant{}, ErrProviderRefreshUnavailable.With(err)
 		}
 		return CredentialGrant{}, ErrProviderUnavailable.With(err)
@@ -1451,6 +1456,10 @@ func (s *service) refreshGrantUnlocked(
 	if grant.Provider == model.DataSourceTypeHubSpot.String() && providercall.HasCheck(ctx) &&
 		(!hubspotoauth.ValidAccountID(refreshed.Account.ID) || refreshed.Account.ID != grant.Account.ID || !refreshed.ExpiresAt.After(now)) {
 		return CredentialGrant{}, ErrOAuthIntentConflict.Detail("HubSpot refresh returned a different account or an expired credential")
+	}
+	if verifiedGoogle &&
+		(refreshed.Account.ID != grant.Account.ID || !refreshed.ExpiresAt.After(s.now()) || !googleoauth.SameScopes(grant.Scopes, refreshed.Scopes)) {
+		return CredentialGrant{}, ErrGoogleGrantReconnectRequired
 	}
 	if (grant.Provider == model.DataSourceTypeGoogleWorkspace.String() || grant.Provider == model.DataSourceTypeBigQuery.String() && providercall.HasCheck(ctx)) &&
 		(refreshed.Account.ID == "" || (grant.Account.ID != "" && refreshed.Account.ID != grant.Account.ID) || !refreshed.ExpiresAt.After(now)) {

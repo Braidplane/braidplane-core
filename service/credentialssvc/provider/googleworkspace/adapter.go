@@ -57,6 +57,9 @@ func (a *Adapter) Refresh(ctx context.Context, params credentialssvc.RefreshPara
 	return tokenSet(a.client.Refresh(ctx, params.RefreshToken, params.Scopes, params.Scopes))
 }
 
+// SupportsGuardedRefresh reports whether the fixed Google OAuth transport is configured.
+func (a *Adapter) SupportsGuardedRefresh() bool { return a != nil && a.client != nil }
+
 func (a *Adapter) Revoke(ctx context.Context, params credentialssvc.RevokeProviderGrantParams) error {
 	token := params.RefreshToken
 	if strings.TrimSpace(token) == "" {
@@ -81,7 +84,7 @@ func tokenSet(set googleoauth.TokenSet, err error) (credentialssvc.OAuthTokenSet
 		return credentialssvc.OAuthTokenSet{}, err
 	}
 	if !workspace.ValidFileScopes(set.Scopes) {
-		return credentialssvc.OAuthTokenSet{}, credentialssvc.ErrInvalidInput.Detail("Reconnect Google Workspace with selected-file access")
+		return credentialssvc.OAuthTokenSet{}, credentialssvc.ErrInvalidInput.With(googleoauth.ErrScopeMismatch).Detail("Reconnect Google Workspace with selected-file access")
 	}
 	return credentialssvc.OAuthTokenSet{AccessToken: set.AccessToken, RefreshToken: set.RefreshToken, ExpiresAt: set.ExpiresAt, Scopes: append([]string(nil), set.Scopes...), Account: credentialssvc.ProviderAccount{ID: set.Subject, Email: set.Email, Name: set.Name}}, nil
 }
