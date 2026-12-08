@@ -31729,6 +31729,33 @@ func (q *Queries) LockStandingProofMappingOrigin(ctx context.Context, arg LockSt
 	return id, err
 }
 
+const lockStandingProofMappingTarget = `-- name: LockStandingProofMappingTarget :one
+SELECT ds.id
+FROM proof_change_candidate_mappings mapping
+JOIN organizations org ON org.id = mapping.organization_id
+JOIN data_sources ds ON (ds.organization_id, ds.id) = (org.id, mapping.data_source_id)
+JOIN projects p ON (p.organization_id, p.id) = (org.id, mapping.project_id)
+JOIN project_environments pe ON (pe.organization_id, pe.id, pe.project_id) = (org.id, mapping.project_environment_id, p.id)
+JOIN environments e ON (e.organization_id, e.id) = (org.id, pe.environment_id)
+WHERE mapping.id = $1::bigint AND org.slug = $2
+    AND ds.slug = $3 AND ds.deleted_at IS NULL
+    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND mapping.disabled_at IS NULL
+FOR UPDATE OF ds FOR SHARE OF p, pe, e
+`
+
+type LockStandingProofMappingTargetParams struct {
+	MappingID  int64
+	OrgSlug    slug.Slug
+	SourceSlug slug.Slug
+}
+
+func (q *Queries) LockStandingProofMappingTarget(ctx context.Context, arg LockStandingProofMappingTargetParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockStandingProofMappingTarget, arg.MappingID, arg.OrgSlug, arg.SourceSlug)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockStandingWebhookFinalization = `-- name: LockStandingWebhookFinalization :one
 SELECT delivery.id
 FROM pipeline_webhook_deliveries delivery

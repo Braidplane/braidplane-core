@@ -1628,6 +1628,7 @@ paths:
         Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
       operationId: enableDataSourceProof
       tags: [proof]
+      security: [{DelegatedBearerAuth: []}]
       parameters:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/DataSourceSlugParam'
@@ -12054,6 +12055,10 @@ components:
       type: http
       scheme: bearer
       description: Personal access token or organization API key. Permissions and principal restrictions still apply.
+    DelegatedBearerAuth:
+      type: http
+      scheme: bearer
+      description: An access token issued by the installation's MCP OAuth service for a delegated user or machine registration.
     SessionAuth:
       type: apiKey
       in: cookie

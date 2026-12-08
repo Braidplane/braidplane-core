@@ -108,7 +108,13 @@ func (s *Service) Process(ctx context.Context, event gitprovider.VerifiedChangeE
 		var resolveErr error
 		boundOrganization, resolveErr = s.githubBindings.Resolve(ctx, installationID, repositoryID)
 		if resolveErr != nil {
-			return ErrDeliveryRejected.With(resolveErr)
+			var typed *xerror.Error
+			if xerror.As(resolveErr, &typed) &&
+				(typed.Kind() == xerror.KindNotFound || typed.Kind() == xerror.KindInvalidInput ||
+					typed.Kind() == xerror.KindForbidden || typed.Kind() == xerror.KindUnauthorized) {
+				return ErrDeliveryRejected.With(resolveErr)
+			}
+			return ErrProcessingUnavailable.With(resolveErr)
 		}
 		if boundOrganization == "" {
 			return ErrDeliveryRejected.Detail("GitHub App binding did not resolve an organization")

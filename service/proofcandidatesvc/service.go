@@ -139,11 +139,14 @@ func (s *service) ingest(ctx context.Context, organizationSlug slug.Slug, actor 
 		return nil, err
 	}
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*Result, error) {
-		if err := s.repo.LockSource(ctx, tx, mapping.OrganizationSlug, mapping.ProviderConnectionSlug); err != nil {
+		admitted, err := proofrepo.LockAdmittedMappingWrite(ctx, tx, mapping.OrganizationSlug, mapping.ID)
+		if err != nil {
 			return nil, err
 		}
-		if err := proofrepo.LockAdmittedMappingWrite(ctx, tx, mapping.OrganizationSlug, mapping.ID); err != nil {
-			return nil, err
+		if !admitted {
+			if err := s.repo.LockSource(ctx, tx, mapping.OrganizationSlug, mapping.ProviderConnectionSlug); err != nil {
+				return nil, err
+			}
 		}
 		locked, err := resolveOneMapping(ctx, s.repo, tx, lookup)
 		if err != nil {
@@ -271,7 +274,7 @@ func (s *service) close(ctx context.Context, organizationSlug slug.Slug, actor m
 	lookup := mappingLookup(organizationSlug, change)
 	lookup.MappingID = mappingID
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		if err := proofrepo.LockAdmittedMappingWrite(ctx, tx, organizationSlug, mappingID); err != nil {
+		if _, err := proofrepo.LockAdmittedMappingWrite(ctx, tx, organizationSlug, mappingID); err != nil {
 			return err
 		}
 		mapping, err := resolveOneMapping(ctx, s.repo, tx, lookup)

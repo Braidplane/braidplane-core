@@ -112,6 +112,7 @@ WHERE mapping.data_source_id=9571 AND mapping.disabled_at IS NULL`).Scan(&mappin
 	require.NotEmpty(t, client)
 	requireProofOriginMutationBlocked(t, db, mappingID, `UPDATE mcp_oauth_machine_clients SET revoked_at=now() WHERE client_id=$1`, client)
 	requireProofOriginMutationBlocked(t, db, mappingID, `DELETE FROM authorization_scoped_grants WHERE role_id=$1 AND api_key_id=15`, 9574)
+	requireProofOriginMutationBlocked(t, db, mappingID, `UPDATE project_environments SET deleted_at=now() WHERE id=$1`, 9571)
 	fixture := &proofActivationWebhookFixture{t: t, mappingID: mappingID}
 	txm := postgres.NewTransactionManager(db)
 	repo := proofcandidates.New()

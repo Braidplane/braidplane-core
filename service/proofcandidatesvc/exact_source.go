@@ -120,7 +120,8 @@ func (v *exactSourceVerifier) VerifySource(
 
 func changeAuthorityError(err error) error {
 	var typed *xerror.Error
-	if xerror.As(err, &typed) && (typed.Kind() == xerror.KindForbidden || typed.Kind() == xerror.KindUnauthorized) {
+	if xerror.As(err, &typed) &&
+		(typed.Kind() == xerror.KindForbidden || typed.Kind() == xerror.KindUnauthorized || typed.Kind() == xerror.KindNotFound) {
 		return gitprovider.ErrChangePermissionLost.With(err)
 	}
 	return gitprovider.ErrChangeUnavailable.With(err)

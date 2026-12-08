@@ -61,7 +61,7 @@ func TestCompileProducesDeterministicFreshAndStalePreviewClaims(t *testing.T) {
 	}
 }
 
-func TestCompileLocksRetentionAndSourceBeforeTheRetainedOrigin(t *testing.T) {
+func TestCompileLocksRetentionBeforeTheRetainedWrite(t *testing.T) {
 	t.Parallel()
 	target := testCandidateTarget(t)
 	repo := &lockOrderReceiptRepository{fakeReceiptRepository: &fakeReceiptRepository{target: target}}
@@ -73,12 +73,12 @@ func TestCompileLocksRetentionAndSourceBeforeTheRetainedOrigin(t *testing.T) {
 	require.NoError(t, err)
 	revoked := xerror.Forbidden(xerror.DataSource)
 	ctx := proofcandidates.WithAdmittedMapping(t.Context(), target.OrganizationSlug, target.MappingID, func(context.Context, postgres.DBTX) error {
-		repo.locks = append(repo.locks, "origin")
+		repo.locks = append(repo.locks, "retained write")
 		return revoked
 	})
 	_, err = svc.Compile(ctx, target.OrganizationSlug, target.CandidateSlug)
 	require.ErrorIs(t, err, revoked)
-	require.Equal(t, []string{"proof-retention:" + target.OrganizationSlug.String(), "source", "origin"}, repo.locks)
+	require.Equal(t, []string{"proof-retention:" + target.OrganizationSlug.String(), "retained write"}, repo.locks)
 	require.Empty(t, repo.created)
 }
 

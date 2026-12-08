@@ -12022,6 +12022,19 @@ JOIN data_sources ds ON (ds.organization_id,ds.id)=(org.id,mapping.data_source_i
 LEFT JOIN proof_change_mapping_delegations origin ON origin.mapping_id=mapping.id
 WHERE org.slug=sqlc.arg('org_slug') AND ds.slug=sqlc.arg('data_source_slug') AND mapping.disabled_at IS NULL;
 
+-- name: LockStandingProofMappingTarget :one
+SELECT ds.id
+FROM proof_change_candidate_mappings mapping
+JOIN organizations org ON org.id = mapping.organization_id
+JOIN data_sources ds ON (ds.organization_id, ds.id) = (org.id, mapping.data_source_id)
+JOIN projects p ON (p.organization_id, p.id) = (org.id, mapping.project_id)
+JOIN project_environments pe ON (pe.organization_id, pe.id, pe.project_id) = (org.id, mapping.project_environment_id, p.id)
+JOIN environments e ON (e.organization_id, e.id) = (org.id, pe.environment_id)
+WHERE mapping.id = sqlc.arg('mapping_id')::bigint AND org.slug = sqlc.arg('org_slug')
+    AND ds.slug = sqlc.arg('source_slug') AND ds.deleted_at IS NULL
+    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND mapping.disabled_at IS NULL
+FOR UPDATE OF ds FOR SHARE OF p, pe, e;
+
 -- name: LockStandingProofMappingOrigin :one
 WITH owner AS MATERIALIZED (
     SELECT mapping.id, origin.issuer, origin.audience, origin.user_grant_id, origin.machine_client_id, org.id AS organization_id

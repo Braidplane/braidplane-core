@@ -165,18 +165,22 @@ func TestProcessFailsClosedForProviderAndTenantSubstitution(t *testing.T) {
 	}
 }
 
-func TestProcessRejectsGitHubBindingResolutionFailures(t *testing.T) {
+func TestProcessClassifiesGitHubBindingResolutionFailures(t *testing.T) {
 	t.Parallel()
-	for _, resolver := range []fakeGitHubBindingResolver{
-		{err: xerror.Unexpected().Detail("resolver unavailable")},
-		{},
-		{organization: must.Slug("other")},
+	for _, tc := range []struct {
+		resolver fakeGitHubBindingResolver
+		want     error
+	}{
+		{fakeGitHubBindingResolver{err: xerror.Unexpected().Detail("resolver unavailable")}, ErrProcessingUnavailable},
+		{fakeGitHubBindingResolver{err: xerror.NotFound(xerror.Organization)}, ErrDeliveryRejected},
+		{fakeGitHubBindingResolver{}, ErrDeliveryRejected},
+		{fakeGitHubBindingResolver{organization: must.Slug("other")}, ErrDeliveryRejected},
 	} {
 		candidates := &fakeCandidates{}
 		mappings := &fakeMappingResolver{mappings: []proofrepo.Mapping{webhookMapping("acme", "pipelines/proof.yaml")}}
-		svc, err := New(testutil.FakeTransactionManager{}, mappings, mappings, candidates, &fakeCompiler{}, &fakeDeliveryProducer{}, resolver, fakeStatusPublisher{}, false, nil)
+		svc, err := New(testutil.FakeTransactionManager{}, mappings, mappings, candidates, &fakeCompiler{}, &fakeDeliveryProducer{}, tc.resolver, fakeStatusPublisher{}, false, nil)
 		require.NoError(t, err)
-		require.ErrorIs(t, svc.Process(t.Context(), webhookEvent(gitprovider.ChangeActionUpsert)), ErrDeliveryRejected)
+		require.ErrorIs(t, svc.Process(t.Context(), webhookEvent(gitprovider.ChangeActionUpsert)), tc.want)
 		require.Empty(t, candidates.ingested)
 		require.Empty(t, candidates.closed)
 	}

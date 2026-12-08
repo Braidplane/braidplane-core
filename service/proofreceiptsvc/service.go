@@ -283,11 +283,14 @@ func (s *Compiler) compile(ctx context.Context, orgSlug, candidateSlug slug.Slug
 		if err := s.repo.LockTarget(ctx, tx, "proof-retention:"+orgSlug.String()); err != nil {
 			return nil, err
 		}
-		if err := s.repo.LockSource(ctx, tx, target.OrganizationSlug, target.ProviderConnectionSlug); err != nil {
+		admitted, err := proofcandidates.LockAdmittedMappingWrite(ctx, tx, orgSlug, target.MappingID)
+		if err != nil {
 			return nil, err
 		}
-		if err := proofcandidates.LockAdmittedMappingWrite(ctx, tx, orgSlug, target.MappingID); err != nil {
-			return nil, err
+		if !admitted {
+			if err := s.repo.LockSource(ctx, tx, target.OrganizationSlug, target.ProviderConnectionSlug); err != nil {
+				return nil, err
+			}
 		}
 		lockKey := target.OrganizationSlug.String() + ":" + strconv.FormatInt(target.MappingID, 10) + ":" + target.ChangeRequestID
 		if err := s.repo.LockTarget(ctx, tx, lockKey); err != nil {

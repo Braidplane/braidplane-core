@@ -94,11 +94,11 @@ func SaveStandingProofMapping(ctx context.Context, tx postgres.DBTX, org, source
 // LockStandingProofMapping holds the source and originating authority through a Proof transaction.
 func LockStandingProofMapping(ctx context.Context, tx postgres.DBTX, org, source slug.Slug, mappingID int64) error {
 	queries := dbgen.New(tx)
-	if _, err := queries.LockDataSourceForUpdate(ctx, dbgen.LockDataSourceForUpdateParams{OrgSlug: org, DsSlug: source}); err != nil {
+	if _, err := queries.LockStandingProofMappingTarget(ctx, dbgen.LockStandingProofMappingTargetParams{OrgSlug: org, SourceSlug: source, MappingID: mappingID}); err != nil {
 		if xerror.Is(err, pgx.ErrNoRows) {
 			return ErrQueuedAuthorityLost
 		}
-		return xerror.Unexpected().Detail("lock retained Proof source").With(err)
+		return xerror.Unexpected().Detail("lock retained Proof source and environment").With(err)
 	}
 	if _, err := queries.LockStandingProofMappingOrigin(ctx, dbgen.LockStandingProofMappingOriginParams{OrgSlug: org, SourceSlug: source, MappingID: mappingID}); err != nil {
 		if xerror.Is(err, pgx.ErrNoRows) {

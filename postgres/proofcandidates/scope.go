@@ -22,15 +22,15 @@ func WithAdmittedMapping(ctx context.Context, org slug.Slug, id int64, lockWrite
 }
 
 // LockAdmittedMappingWrite fences the retained origin inside the mutation transaction.
-func LockAdmittedMappingWrite(ctx context.Context, tx postgres.DBTX, org slug.Slug, id int64) error {
+func LockAdmittedMappingWrite(ctx context.Context, tx postgres.DBTX, org slug.Slug, id int64) (bool, error) {
 	scope, ok := ctx.Value(mappingScopeKey{}).(mappingScope)
 	if !ok {
-		return nil
+		return false, nil
 	}
 	if scope.org != org || scope.id != id || scope.lockWrite == nil {
-		return ErrMappingTargetNotFound
+		return true, ErrMappingTargetNotFound
 	}
-	return scope.lockWrite(ctx, tx)
+	return true, scope.lockWrite(ctx, tx)
 }
 
 // AdmittedMappingID returns zero for ordinary calls and for a different tenant.
