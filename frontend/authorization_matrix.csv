@@ -42,6 +42,8 @@ DELETE,/oauth/mcp/organizations/:slug/api-keys/:api_key_slug/machine-clients/:cl
 POST,/account/deletion,session,requestAccountDeletion
 POST,/account/profile,session,"listEvents, listMyMemberInvitations, listPersonalAccessTokens, listProjectEnvironments, listProjects, patchUsersProfile"
 POST,/account/security,session,"listEvents, listMyMemberInvitations, listPersonalAccessTokens, listProjectEnvironments, listProjects, patchUsersProfile"
+GET,/account/security/mfa/review/:userSlug/:change,session,"getUsersProfile, local: review email MFA change for the same account"
+POST,/account/security/mfa/review/:userSlug/:change,session,"getUsersProfile, patchUsersProfile, local: confirm the exact email MFA change"
 POST,/account/security/password,session,"listEvents, listProjectEnvironments, listProjects, updateUserPassword"
 POST,/account/security/personal-access-tokens,session,"createPersonalAccessToken, listEvents, listMyMemberInvitations, listPersonalAccessTokens, listProjectEnvironments, listProjects"
 POST,/account/security/personal-access-tokens/:patSlug/update,session,"listEvents, listMyMemberInvitations, listPersonalAccessTokens, listProjectEnvironments, listProjects, updatePersonalAccessToken"

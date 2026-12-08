@@ -20568,6 +20568,22 @@ type User struct {
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
+// UserEmailMFAReview defines model for UserEmailMFAReview.
+type UserEmailMFAReview struct {
+	// ReviewUrl First-party review URL for the authenticated account and requested state
+	//
+	// Example: https://core.example.test/account/security/mfa/review/johndoe/enable
+	ReviewUrl string `json:"review_url"`
+}
+
+// UserEmailMFAReviewInput defines model for UserEmailMFAReviewInput.
+type UserEmailMFAReviewInput struct {
+	// Enabled Requested state of email MFA for password sign-in
+	//
+	// Example: true
+	Enabled bool `json:"enabled"`
+}
+
 // ValidationError Field-level validation error
 type ValidationError struct {
 	// Code Specific validation error code for i18n
@@ -22465,6 +22481,9 @@ type PatchUsersProfileJSONRequestBody = UpdateUserProfile
 
 // RequestAccountDeletionJSONRequestBody defines body for RequestAccountDeletion for application/json ContentType.
 type RequestAccountDeletionJSONRequestBody = AccountDeletionConfirmation
+
+// PrepareUserEmailMFAReviewJSONRequestBody defines body for PrepareUserEmailMFAReview for application/json ContentType.
+type PrepareUserEmailMFAReviewJSONRequestBody = UserEmailMFAReviewInput
 
 // UpdateUserPasswordJSONRequestBody defines body for UpdateUserPassword for application/json ContentType.
 type UpdateUserPasswordJSONRequestBody = UpdateUserPassword
@@ -31375,6 +31394,9 @@ type ServerInterface interface {
 	// RequestAccountDeletion Request removal of the current account
 	// (POST /users/profile/deletion)
 	RequestAccountDeletion(c fiber.Ctx) error
+	// PrepareUserEmailMFAReview Prepare first-party email MFA review
+	// (POST /users/profile/mfa/review)
+	PrepareUserEmailMFAReview(c fiber.Ctx) error
 	// UpdateUserPassword Change user password
 	// (PUT /users/profile/password)
 	UpdateUserPassword(c fiber.Ctx) error
@@ -43717,6 +43739,24 @@ func (siw *ServerInterfaceWrapper) RequestAccountDeletion(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// PrepareUserEmailMFAReview operation middleware
+func (siw *ServerInterfaceWrapper) PrepareUserEmailMFAReview(c fiber.Ctx) error {
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PrepareUserEmailMFAReview(c)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // UpdateUserPassword operation middleware
 func (siw *ServerInterfaceWrapper) UpdateUserPassword(c fiber.Ctx) error {
 
@@ -44611,6 +44651,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Patch(options.BaseURL+"/users/profile", wrapper.PatchUsersProfile)
 
 	router.Post(options.BaseURL+"/users/profile/deletion", wrapper.RequestAccountDeletion)
+
+	router.Post(options.BaseURL+"/users/profile/mfa/review", wrapper.PrepareUserEmailMFAReview)
 
 	router.Put(options.BaseURL+"/users/profile/password", wrapper.UpdateUserPassword)
 
@@ -57145,6 +57187,59 @@ func (response RequestAccountDeletion409JSONResponse) VisitRequestAccountDeletio
 	return ctx.JSON(&response)
 }
 
+type PrepareUserEmailMFAReviewRequestObject struct {
+	Body *PrepareUserEmailMFAReviewJSONRequestBody
+}
+
+type PrepareUserEmailMFAReviewResponseObject interface {
+	VisitPrepareUserEmailMFAReviewResponse(ctx fiber.Ctx) error
+}
+
+type PrepareUserEmailMFAReview200JSONResponse UserEmailMFAReview
+
+func (response PrepareUserEmailMFAReview200JSONResponse) VisitPrepareUserEmailMFAReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareUserEmailMFAReview400JSONResponse ErrorResponse
+
+func (response PrepareUserEmailMFAReview400JSONResponse) VisitPrepareUserEmailMFAReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareUserEmailMFAReview401JSONResponse ErrorResponse
+
+func (response PrepareUserEmailMFAReview401JSONResponse) VisitPrepareUserEmailMFAReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareUserEmailMFAReview403JSONResponse ErrorResponse
+
+func (response PrepareUserEmailMFAReview403JSONResponse) VisitPrepareUserEmailMFAReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareUserEmailMFAReview503JSONResponse ErrorResponse
+
+func (response PrepareUserEmailMFAReview503JSONResponse) VisitPrepareUserEmailMFAReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
 type UpdateUserPasswordRequestObject struct {
 	Body *UpdateUserPasswordJSONRequestBody
 }
@@ -58330,6 +58425,9 @@ type StrictServerInterface interface {
 	// RequestAccountDeletion Request removal of the current account
 	// (POST /users/profile/deletion)
 	RequestAccountDeletion(ctx context.Context, request RequestAccountDeletionRequestObject) (RequestAccountDeletionResponseObject, error)
+	// PrepareUserEmailMFAReview Prepare first-party email MFA review
+	// (POST /users/profile/mfa/review)
+	PrepareUserEmailMFAReview(ctx context.Context, request PrepareUserEmailMFAReviewRequestObject) (PrepareUserEmailMFAReviewResponseObject, error)
 	// UpdateUserPassword Change user password
 	// (PUT /users/profile/password)
 	UpdateUserPassword(ctx context.Context, request UpdateUserPasswordRequestObject) (UpdateUserPasswordResponseObject, error)
@@ -66889,6 +66987,45 @@ func (sh *strictHandler) RequestAccountDeletion(ctx fiber.Ctx) error {
 		return err
 	} else if validResponse, ok := response.(RequestAccountDeletionResponseObject); ok {
 		if err := validResponse.VisitRequestAccountDeletionResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PrepareUserEmailMFAReview operation middleware
+func (sh *strictHandler) PrepareUserEmailMFAReview(ctx fiber.Ctx) error {
+	var request PrepareUserEmailMFAReviewRequestObject
+
+	var body PrepareUserEmailMFAReviewJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PrepareUserEmailMFAReview(ctx.Context(), request.(PrepareUserEmailMFAReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrepareUserEmailMFAReview")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PrepareUserEmailMFAReviewResponseObject); ok {
+		if err := validResponse.VisitPrepareUserEmailMFAReviewResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

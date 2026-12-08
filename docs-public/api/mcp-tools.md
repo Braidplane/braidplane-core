@@ -662,7 +662,7 @@ Updates the authenticated user's profile information. For MCP, choose Read and m
 
 OpenAPI operation `patchUsersProfile` uses `PATCH /users/profile`.
 
-**Not covered:** Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes
+**Not covered:** Use prepare_email_mfa_change to confirm an email MFA change with recent authentication in the browser.
 
 REST responses
 
@@ -697,6 +697,20 @@ REST responses
   "updated_at": "2025-10-04T10:30:00Z"
 }
 ```
+
+## `prepare_email_mfa_change`
+
+Returns a browser review link for enabling or disabling email MFA. The REST endpoint uses a Core browser session. MCP callers use an account-only grant with change consent to prepare the link. Confirmation requires a Core browser session for the same account with recent password or MFA authentication.
+
+OpenAPI operation `prepareUserEmailMFAReview` uses `POST /users/profile/mfa/review`.
+
+REST responses
+
+- `200` First-party email MFA review link
+- `400` Invalid requested MFA state
+- `401` Authentication required
+- `403` Account change consent or permission required
+- `503` First-party browser review unavailable
 
 ## `get_user_profile`
 

@@ -208,6 +208,7 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 			require.ElementsMatch(t, []string{
 				"Decline pending invitations addressed to your verified email",
 				"Edit your profile details",
+				"Open first-party review of your email MFA setting",
 				"Create organizations and become their administrator",
 				"Revoke your personal access tokens",
 			}, prompt.ChangeOperations)
@@ -798,9 +799,10 @@ VALUES (6221,$1,'profile-recipient@example.test','user',now(),true)`, profileSub
 		writer := issueBrowserToken(t, profileSubject, "", mcpauthsvc.ConsentReadWrite).AccessToken
 		reader := issueBrowserToken(t, profileSubject, "", mcpauthsvc.ConsentReadOnly).AccessToken
 		previous := issueBrowserToken(t, profileSubject, "", mcpauthsvc.ConsentReadWrite).AccessToken
-		_, err = db.Exec(t.Context(), `UPDATE mcp_oauth_grants SET operation_scope_keys = array_remove(operation_scope_keys,$1)
-WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$2)`,
-			authorization.DelegationScopeKey(authorization.SourceDelegatedAccount, "patchUsersProfile"), oauthflow.HashState(previous))
+		_, err = db.Exec(t.Context(), `UPDATE mcp_oauth_grants SET operation_scope_keys = array_remove(array_remove(operation_scope_keys,$1),$2)
+WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$3)`,
+			authorization.DelegationScopeKey(authorization.SourceDelegatedAccount, "patchUsersProfile"),
+			authorization.DelegationScopeKey(authorization.SourceDelegatedAccount, "prepareUserEmailMFAReview"), oauthflow.HashState(previous))
 		require.NoError(t, err)
 		const (
 			tool        = "update_user_profile"
@@ -811,8 +813,22 @@ WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash
 		nativeUpdate := request(t, http.MethodPatch, path, nativeProfileToken, update, http.StatusOK)
 		nativeClear := request(t, http.MethodPatch, path, nativeProfileToken, clearFields, http.StatusOK)
 		request(t, http.MethodPatch, path, nativeProfileToken, `{"mfa_email_enabled":false}`, http.StatusForbidden)
+		const reviewPath = "/users/profile/mfa/review"
+		const reviewArgs = `{"body":{"enabled":false}}`
+		const reviewAction = "prepare_email_mfa_change"
+		for _, subject := range []string{writer, reader, userToken, machineToken, nativeProfileToken} {
+			request(t, http.MethodPost, reviewPath, subject, `{"enabled":false}`, http.StatusForbidden)
+		}
+		review := fmt.Sprintf(`{"review_url":"https://api.example.test/account/security/mfa/review/%s/disable"}`, profileSubject)
 		for _, version := range []string{"2026-07-28", "2025-11-25"} {
 			call := newMCPFixtureCallForVersion(t, server, tokens, version)
+			for _, subject := range []string{reader, previous, userToken, machineToken} {
+				requireMCPErrorCode(t, call(subject, reviewAction, reviewArgs, http.StatusOK), "AUTH_FORBIDDEN")
+			}
+			requireMCPErrorCode(t, call(writer, reviewAction, `{"body":{"enabled":false,"user_slug":"member"}}`, http.StatusOK), "VALIDATION_FAILED")
+			requireMCPErrorCode(t, call(writer, reviewAction, `{"body":{}}`, http.StatusOK), "VALIDATION_FAILED")
+			require.JSONEq(t, review, mcpStructuredResult(t, call(writer, reviewAction, reviewArgs, http.StatusOK)))
+			request(t, http.MethodPatch, path, writer, `{"mfa_email_enabled":false}`, http.StatusForbidden)
 			for _, token := range []string{reader, previous, userToken, machineToken} {
 				requireMCPErrorCode(t, call(token, tool, `{"body":`+update+`}`, http.StatusOK), "AUTH_FORBIDDEN")
 			}

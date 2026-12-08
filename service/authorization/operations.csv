@@ -256,6 +256,7 @@ verifySessionMFA,POST,/sessions/mfa/verify,public,anonymous,,authentication life
 createUser,POST,/users,public,anonymous,,authentication lifecycle,
 getUsersProfile,GET,/users/profile,self,"session, PAT, delegated account",profile:read,,profile:read=none
 patchUsersProfile,PATCH,/users/profile,self,"session, PAT, delegated account",profile:update,Delegated changes require account change consent; MFA changes still require a session authenticated in the past five minutes,profile:update=none profile:update@mfa=none
+prepareUserEmailMFAReview,POST,/users/profile/mfa/review,self,"session, delegated account",profile:update,Account change consent only creates a first-party review link,profile:update=none
 requestAccountDeletion,POST,/users/profile/deletion,self,session,profile:delete,,profile:delete=none
 updateUserPassword,PUT,/users/profile/password,self,session,profile:update,,profile:update=none
 listPersonalAccessTokens,GET,/users/profile/personal-access-tokens,self,"session, management-enabled PAT, delegated account",profile:read,Account consent for own token metadata,profile:read=none

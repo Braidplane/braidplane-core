@@ -1,4 +1,6 @@
 id,status,workflow,effects,sensitive_channel,acceptance
+UI GET /account/security/mfa/review/:userSlug/:change,workflow_stage,Email MFA change,shows the requested state for the matching account,first-party browser,Verify matching account before showing confirmation
+UI POST /account/security/mfa/review/:userSlug/:change,workflow_stage,Email MFA change,updates the selected state through the existing profile policy,recent first-party browser sign-in,Verify matching account and CSRF and recent authentication
 UI GET /orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review,workflow_stage,Environment secret review,checks permission for one secret key and displays the protected environment status,first-party browser,Verify signed-in session and exact key authority
 UI POST /orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review,workflow_stage,Environment secret review,saves the write-only secret for the reviewed key,first-party browser,Verify session and CSRF and protected confirmation without returning the plaintext
 UI GET /orgs/:slug/data-sources/:dsSlug/provider-grant/revoke/review,workflow_stage,Provider grant revocation,review revocation of the active grant for the selected source,first-party browser,Verify exact authority and unchanged grant on review
@@ -222,7 +224,7 @@ listRoleGrants,tool,,,,
 listRolePermissionCatalog,tool,,read,,
 listRoles,tool,,,,
 listSecurityAuditEvents,tool,,read,,
-patchUsersProfile,partial_tool,,updates the consenting user’s ordinary profile details,recent first-party browser sign-in for changes to MFA,Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes
+patchUsersProfile,partial_tool,,updates the consenting user’s ordinary profile details,prepare_email_mfa_change opens first-party security review,Use prepare_email_mfa_change to confirm an email MFA change with recent authentication in the browser.
 prepareDataSourceProviderGrantRevocation,tool,,returns a link to first-party revocation review,,
 prepareDataSourceSetup,tool,,,,
 prepareProofObservation,partial_tool,,returns authorized preview metadata without scheduling or contacting a provider,opaque confirmation token stays in authorized Core preview,Confirmation of an exact delegated preview needs a first-party review handoff that keeps the intent token out of MCP
@@ -230,6 +232,7 @@ prepareEnvironmentSecret,tool,,,,
 preparePipelineWebhookSecretRotation,tool,,returns a link to first-party rotation review,,
 preparePipelineRunRecovery,tool,,returns a first-party review link for the selected run,,
 prepareStoredDataSourceConnectionTest,tool,,,,
+prepareUserEmailMFAReview,tool,Email MFA change,returns a first-party link for the selected email MFA state,independent browser confirmation for the consenting account,Verify account change consent and the recent browser session guard
 previewODCSRevisionImpact,tool,,,,
 previewPipelineDeployment,tool,,,,
 publishPipelineDraft,tool,,,,
