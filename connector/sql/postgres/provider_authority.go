@@ -39,7 +39,8 @@ type providerConn struct {
 }
 
 func (c providerConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	if !providercall.HasCheck(ctx) {
+	sink := sinkbinding.IsSinkExecution(ctx)
+	if !sink && !providercall.HasCheck(ctx) {
 		return c.Conn.QueryContext(ctx, query, args)
 	}
 	stmt, err := c.prepare(ctx, query)
@@ -49,7 +50,7 @@ func (c providerConn) QueryContext(ctx context.Context, query string, args []dri
 	rows, err := stmt.QueryContext(ctx, args)
 	if err != nil {
 		_ = stmt.Close()
-		return nil, sinkAcknowledgementError(sinkbinding.IsSinkExecution(ctx), err)
+		return nil, sinkAcknowledgementError(sink, err)
 	}
 	postgres, ok := rows.(*stdlib.Rows)
 	if !ok {
@@ -57,11 +58,12 @@ func (c providerConn) QueryContext(ctx context.Context, query string, args []dri
 		_ = stmt.Close()
 		return nil, xerror.Unexpected().Detail("PostgreSQL rows do not support guarded statements")
 	}
-	return &preparedRows{Rows: postgres, stmt: stmt, sink: sinkbinding.IsSinkExecution(ctx)}, nil
+	return &preparedRows{Rows: postgres, stmt: stmt, sink: sink}, nil
 }
 
 func (c providerConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	if !providercall.HasCheck(ctx) {
+	sink := sinkbinding.IsSinkExecution(ctx)
+	if !sink && !providercall.HasCheck(ctx) {
 		return c.Conn.ExecContext(ctx, query, args)
 	}
 	if len(args) == 0 {
@@ -69,7 +71,7 @@ func (c providerConn) ExecContext(ctx context.Context, query string, args []driv
 			return nil, err
 		}
 		result, err := c.Conn.ExecContext(ctx, query, args)
-		return result, sinkAcknowledgementError(sinkbinding.IsSinkExecution(ctx), err)
+		return result, sinkAcknowledgementError(sink, err)
 	}
 	stmt, err := c.prepare(ctx, query)
 	if err != nil {
@@ -77,7 +79,7 @@ func (c providerConn) ExecContext(ctx context.Context, query string, args []driv
 	}
 	defer func() { _ = stmt.Close() }()
 	result, err := stmt.ExecContext(ctx, args)
-	return result, sinkAcknowledgementError(sinkbinding.IsSinkExecution(ctx), err)
+	return result, sinkAcknowledgementError(sink, err)
 }
 
 // Prepare and execute on the same connection so pgx can keep its parameter types.

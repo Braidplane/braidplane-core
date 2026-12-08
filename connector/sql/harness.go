@@ -9,7 +9,9 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -435,7 +437,7 @@ func (executor StatementExecutor) queryStatement(
 	stmt string,
 	args []any,
 	limits types.ExecutionLimits,
-) (Result, error) {
+) (queryResult Result, scanErr error) {
 	if err := executor.checkDispatch(ctx); err != nil {
 		return Result{}, err
 	}
@@ -443,8 +445,20 @@ func (executor StatementExecutor) queryStatement(
 	if err != nil {
 		return Result{}, ErrQueryExecutionFailed.With(err)
 	}
-	defer func() { _ = rows.Close() }()
-
+	defer func() {
+		// Closing the rows can reveal an unconfirmed write after scanning stops early.
+		if closeErr := rows.Close(); xerror.Is(closeErr, writegate.ErrAcknowledgementUncertain) {
+			queryResult, scanErr = Result{}, ErrQueryExecutionFailed.With(closeErr)
+			return
+		}
+		if scanErr != nil && !limits.ReadOnly && sinkbinding.IsSinkExecution(ctx) {
+			// database/sql can close the rows on cancellation before we see the driver's reply.
+			rowsErr := rows.Err()
+			if xerror.Is(rowsErr, context.Canceled) || xerror.Is(rowsErr, context.DeadlineExceeded) {
+				queryResult, scanErr = Result{}, ErrQueryExecutionFailed.With(writegate.ErrAcknowledgementUncertain)
+			}
+		}
+	}()
 	return ScanRows(rows, limits, executor.NormalizeValue)
 }
 
