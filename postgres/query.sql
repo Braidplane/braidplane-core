@@ -16120,12 +16120,21 @@ INSERT INTO pipeline_trigger_delegations (
 SELECT trigger.id, trigger.revision, sqlc.arg('operation'), sqlc.arg('operation_scope_key'),
     sqlc.arg('issuer'), sqlc.arg('audience'), sqlc.narg('user_grant_id'),
     sqlc.narg('machine_client_id'), sqlc.arg('principal_id'),
-    pin.id, pin.revision, pin.current_resolution_digest
+    pin.deployment_id, pin.deployment_revision, pin.resolution_digest
 FROM pipeline_triggers trigger
-LEFT JOIN pipeline_deployments pin ON (pin.project_id, pin.project_environment_id, pin.pipeline_slug) =
-    (trigger.project_id, trigger.project_environment_id, trigger.pipeline_slug)
-    AND trigger.trigger_type IN ('schedule', 'webhook') AND trigger.version_policy = 'pinned'
-    AND pin.current_version_id = trigger.pinned_pipeline_version_id AND pin.current_resolution_digest IS NOT NULL
+LEFT JOIN LATERAL (
+    SELECT deployment.id AS deployment_id, captured.deployment_revision, resolution.digest AS resolution_digest
+    FROM pipeline_deployments deployment
+    JOIN pipeline_deployment_version_pins captured ON captured.deployment_id = deployment.id
+        AND captured.pipeline_version_id = trigger.pinned_pipeline_version_id
+        AND captured.deployment_revision <= deployment.revision
+    JOIN pipeline_deployment_resolutions resolution ON resolution.id = captured.resolution_id
+        AND (resolution.project_id, resolution.project_environment_id, resolution.pipeline_slug) =
+            (deployment.project_id, deployment.project_environment_id, deployment.pipeline_slug)
+    WHERE (deployment.project_id, deployment.project_environment_id, deployment.pipeline_slug) =
+        (trigger.project_id, trigger.project_environment_id, trigger.pipeline_slug)
+        AND trigger.trigger_type IN ('schedule', 'webhook') AND trigger.version_policy = 'pinned'
+) pin ON true
 JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
 JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
 JOIN organizations o ON o.id = pe.organization_id
@@ -16135,7 +16144,7 @@ WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.
     AND trigger.enabled AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
     AND COALESCE(trigger.trigger_type = 'completion'
         AND jsonb_typeof(trigger.completion_config->'artifact_handoff') = 'object', false) = sqlc.arg('artifact_handoff')::boolean
-    AND (trigger.trigger_type NOT IN ('schedule', 'webhook') OR trigger.version_policy <> 'pinned' OR pin.id IS NOT NULL);
+    AND (trigger.trigger_type NOT IN ('schedule', 'webhook') OR trigger.version_policy <> 'pinned' OR pin.deployment_id IS NOT NULL);
 
 -- name: LockStandingCompletionRevision :one
 WITH owner AS MATERIALIZED (
