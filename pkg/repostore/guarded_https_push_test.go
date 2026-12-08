@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/cgi" //nolint:gosec // Synthetic Git HTTP backend on the pinned Go toolchain.
 	"net/http/httptest"
@@ -197,7 +198,7 @@ func TestGuardedGitHTTPSPush(t *testing.T) {
 }
 
 func TestOrdinaryGitHTTPSPushReportsUnconfirmedReply(t *testing.T) {
-	for _, fault := range []string{"connection close", "keep-alive", "reply deadline", "output limit"} {
+	for _, fault := range []string{"connection close", "keep-alive", "reply deadline", "output limit", "reply without sideband"} {
 		t.Run(fault, func(t *testing.T) { testOrdinaryGitHTTPSPushReportsUnconfirmedReply(t, fault) })
 	}
 }
@@ -228,6 +229,10 @@ func testOrdinaryGitHTTPSPushReportsUnconfirmedReply(t *testing.T, fault string)
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		if fault == "reply without sideband" && r.Method == http.MethodGet && r.URL.Query().Get("service") == "git-receive-pack" {
+			servePushDiscoveryWithoutSideband(t, backend, w, r)
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/fixture.git/git-receive-pack" {
 			backend.ServeHTTP(w, r)
 			return
@@ -256,7 +261,7 @@ func testOrdinaryGitHTTPSPushReportsUnconfirmedReply(t *testing.T, fault string)
 		w.WriteHeader(reply.Code)
 		_, _ = w.Write(reply.Body.Bytes())
 	}))
-	server.Config.SetKeepAlivesEnabled(fault != "connection close")
+	server.Config.SetKeepAlivesEnabled(fault != "connection close" && fault != "reply without sideband")
 	t.Cleanup(server.Close)
 	ca := filepath.Join(root, "fixture.pem")
 	require.NoError(t, os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600))
@@ -304,4 +309,22 @@ func testOrdinaryGitHTTPSPushReportsUnconfirmedReply(t *testing.T, fault string)
 	after, _, err := runGitCommandOutput(ctx, remote, nil, "show", "refs/heads/main:file.csv")
 	require.NoError(t, err)
 	require.Equal(t, "name\nupdated", after)
+}
+
+func servePushDiscoveryWithoutSideband(t *testing.T, backend http.Handler, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	reply := httptest.NewRecorder()
+	backend.ServeHTTP(reply, r)
+	service, serviceErr := readGitPushPacket(reply.Body)
+	flush, flushErr := readGitPushPacket(reply.Body)
+	ref, refErr := readGitPushPacket(reply.Body)
+	if serviceErr != nil || flushErr != nil || refErr != nil || flush != "0000" || !strings.Contains(ref, " side-band-64k") {
+		t.Error("invalid Git receive-pack advertisement for synthetic no-sideband push")
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	ref = strings.Replace(ref[4:], " side-band-64k", "", 1)
+	w.Header().Set("Content-Type", reply.Header().Get("Content-Type"))
+	_, _ = fmt.Fprintf(w, "%s%s%04x%s", service, flush, len(ref)+4, ref)
+	_, _ = io.Copy(w, reply.Body)
 }

@@ -402,7 +402,7 @@ func pushReplyUnconfirmed(stderr string) bool {
 	for _, line := range strings.Split(stderr, "\n") {
 		line = strings.TrimSpace(line)
 		switch {
-		case line == "send-pack: unexpected disconnect while reading sideband packet":
+		case line == "send-pack: unexpected disconnect while reading sideband packet" || line == "fatal: the remote end hung up unexpectedly":
 			return true
 		case strings.HasPrefix(line, "! [remote rejected] "):
 			// A native HTTP retry can get a stale-ref rejection after the first update landed.

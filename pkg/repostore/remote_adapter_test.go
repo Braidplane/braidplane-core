@@ -21,6 +21,7 @@ func TestPushReplyUnconfirmed(t *testing.T) {
 		want   bool
 	}{
 		{"send-pack: unexpected disconnect while reading sideband packet", true},
+		{"fatal: the remote end hung up unexpectedly", true},
 		{" ! [remote rejected] main -> main (incorrect old value provided)", true},
 		{"remote: ! [remote rejected] main -> main (incorrect old value provided)", false},
 		{" ! [remote rejected] main -> main (pre-receive hook declined)", false},
