@@ -130,7 +130,10 @@ func TestMCPPaginationAndPreviewInputs(t *testing.T) {
 			require.NoError(t, err)
 			path := `{"path":{"project_slug":"fixture","environment_slug":"fixture","pipeline_slug":"fixture"},"body":`
 			require.True(t, validMCPValue(schema, json.RawMessage(path+`{"spec_hash":"fixture"}}`)))
-			require.False(t, validMCPValue(schema, json.RawMessage(path+`{"spec_hash":"fixture","resolution_digest":"sha256:`+strings.Repeat("0", 64)+`"}}`)))
+			digest := "sha256:" + strings.Repeat("0", 64)
+			require.True(t, validMCPValue(schema, json.RawMessage(path+`{"spec_hash":"fixture","resolution_digest":"`+digest+`"}}`)))
+			require.False(t, validMCPValue(schema, json.RawMessage(path+`{"spec_hash":"fixture","resolution_digest":"latest"}}`)))
+			require.False(t, validMCPValue(schema, json.RawMessage(path+`{"spec_hash":"fixture","resolution_digest":"`+digest+`","compiled_plan_digest":"`+digest+`"}}`)))
 			return
 		}
 	}

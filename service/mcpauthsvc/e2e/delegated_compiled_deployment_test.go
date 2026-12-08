@@ -41,6 +41,8 @@ VALUES (10,19,NULL,2160,'resource','project_environments',2160),(10,NULL,15,2160
 DELETE FROM authorization_scoped_grants WHERE role_id=2160 OR (role_id=202 AND target_kind='data_source_bindings' AND target_id=2160);
 DELETE FROM pipeline_deployments WHERE project_environment_id=2160;
 DELETE FROM pipeline_deployment_resolutions WHERE project_environment_id=2160;
+DELETE FROM pipeline_compiled_plans WHERE project_id=11 AND authored_spec_hash=(SELECT spec_hash FROM pipeline_versions WHERE id=2161);
+DELETE FROM pipeline_versions WHERE id=2161;
 DELETE FROM data_source_bindings WHERE id=2160;
 DELETE FROM project_environments WHERE id=2160;
 DELETE FROM environments WHERE id=2160;
@@ -125,6 +127,9 @@ JOIN odcs_contracts c ON c.id=r.contract_id WHERE c.project_id=11 AND c.slug='co
 	require.NoError(t, json.Unmarshal([]byte(raw), &deployed))
 	require.Equal(t, int64(3), deployed.Revision)
 	resolutionCount(1)
+	t.Run("reviews and reselects an eligible retained resolution", func(t *testing.T) {
+		checkReviewedRetainedRollback(t, db, writer, machine, target, args, preview, hash, digest, storedDigest, request, modern, legacy)
+	})
 	var runs int
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_runs WHERE project_environment_id=2160`).Scan(&runs))
 	require.Zero(t, runs)
