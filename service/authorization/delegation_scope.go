@@ -235,6 +235,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View projects"
 		case "updateProject":
 			operation = "Rename projects"
+		case "setProjectPipelineBackend":
+			operation = "Adopt an existing repository for a project without a pipeline backend"
 		case "createProject":
 			operation = "Create projects and enable their default environment"
 		case "deleteProject":

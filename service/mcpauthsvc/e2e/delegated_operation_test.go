@@ -280,7 +280,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	environmentRepo := environments.NewRepository()
 	admission := &observedAdmission{Service: admissionsvc.New(txm, orgRepo)}
 	audit := &projectAudit{}
-	projectService := projectssvc.New(txm, projectRepo, orgRepo, environmentRepo, nil, nil, nil, nil, audit)
+	projectService := &projectBackendAdoptionFixture{Service: projectssvc.New(txm, projectRepo, orgRepo, environmentRepo, nil, nil, nil, nil, audit)}
 	queueClient, err := queue.NewEnqueueOnly(db)
 	require.NoError(t, err)
 	enqueuer := queue.NewEnqueuer(queueClient)
@@ -1976,7 +1976,7 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 		})
 	})
 	t.Run("delegated ODCS import binds the exact Git backend", func(t *testing.T) {
-		checkDelegatedODCSImport(t, db, projectService, artifactSource,
+		checkDelegatedODCSImport(t, db, projectService, pipelineStore, artifactSource,
 			request, userToken, machineToken, func(t *testing.T, user slug.Slug) string {
 				return issueBrowserToken(t, user, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 			}, newMCPFixtureCall(t, server, tokens),

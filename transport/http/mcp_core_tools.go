@@ -95,6 +95,13 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			}
 			contract.Description += " Requires projects:create on the project and datasources:read on its saved Git data source, along with delegated user change consent or an active machine scope. Returns the commit and artifact count with metadata when it fits the MCP result limit. Use the authorized Core REST import preview for the complete manifest."
 		}
+		if tool.Operation == "setProjectPipelineBackend" {
+			contract.InputSchema, err = delegatedProjectBackendToolSchema(contract.InputSchema)
+			if err != nil {
+				return nil, err
+			}
+			contract.Description = "Adopt an existing writable plain Git source for a project without a pipeline backend. Give the exact saved repository with expected_repository. Requires project update, data source read, and read permission on any referenced saved ODCS contracts."
+		}
 		if tool.Operation == "reconcilePipelines" {
 			contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineReconcileMCPResult")
 			if err != nil {
@@ -267,6 +274,10 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline_readiness", "getPipelineReadiness", "200", "evaluates readiness of one saved pipeline across its project’s environments", "exact pipeline scope and independent access to related saved operations", nil},
 	{"revalidate_pipeline", "revalidatePipeline", "200", "revalidates the saved pipeline and records diagnostics for the selected environment", "exact deployment target, saved input authorization, retained validation record and no run or delivery", nil},
 	{"validate_pipeline", "validatePipeline", "200", "validates a candidate and may record failed validation or contract impact", "exact environment and saved input authority, with independent consent and policy for writes", nil},
+	{"adopt_project_pipeline_backend", "setProjectPipelineBackend", "200", "adopts an existing Git repository for an unconfigured project", "exact project and saved source authority", []apischema.MCPFieldOmission{
+		{Component: "SetProjectPipelineBackendRequest", Property: "provider_owner", FromInput: true},
+		{Component: "SetProjectPipelineBackendRequest", Property: "repository_name", FromInput: true},
+	}},
 	{"reconcile_pipelines", "reconcilePipelines", "200", "previews or applies the saved project's inbound Git pipeline reconciliation", "exact project and saved data source authority, immutable preview source and isolated provider reads", nil},
 	{"list_pipeline_validation_results", "listPipelineValidationResults", "200", "lists durable validation status for a project environment", "environment scope and independent data-source authority", nil},
 	{"get_pipeline_validation_result", "getPipelineValidationResult", "200", "reads the status of one retained validation result", "exact result scope and redacted diagnostics", nil},
@@ -641,6 +652,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listDriftImpactReports":             {s.prepareMCPListDriftImpactReports, pipelinesAvailable},
 		"getDriftImpactReport":               {s.prepareMCPGetDriftImpactReport, pipelinesAvailable},
 		"reconcilePipelines":                 {s.prepareMCPReconcilePipelines, reconcileAvailable},
+		"setProjectPipelineBackend":          {s.prepareMCPProjectPipelineBackend, s.delegatedProjectBackendAvailable},
 		"revalidatePipeline":                 {s.prepareMCPRevalidatePipeline, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"validatePipeline":                   {s.prepareMCPValidatePipeline, func() bool { return pipelinesAvailable() && projectWritesAvailable() }},
 		"listPipelineValidationResults":      {s.prepareMCPListPipelineValidationResults, pipelinesAvailable},

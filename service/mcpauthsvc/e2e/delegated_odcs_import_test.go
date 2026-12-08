@@ -40,6 +40,8 @@ import (
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
+	"github.com/Braidplane/braidplane-core/service/projectssvc"
 )
 
 type odcsImportSourceFixture struct {
@@ -72,7 +74,23 @@ func (f *odcsImportSourceFixture) SupportsDelegatedProjectSource() bool {
 	return ok && source.SupportsDelegatedProjectSource()
 }
 
-func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, projectService pipelinegit.ProjectBackendService,
+type projectBackendAdoptionFixture struct {
+	projectssvc.Service
+	adopt projectssvc.Service
+}
+
+func (f *projectBackendAdoptionFixture) SupportsDelegatedBackendAdoption() bool {
+	return f.adopt != nil
+}
+
+func (f *projectBackendAdoptionFixture) SetProjectPipelineBackend(ctx context.Context, org, project slug.Slug, request model.SetProjectPipelineBackend) (*model.Project, error) {
+	if f.adopt != nil {
+		return f.adopt.SetProjectPipelineBackend(ctx, org, project, request)
+	}
+	return f.Service.SetProjectPipelineBackend(ctx, org, project, request)
+}
+
+func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, projectService *projectBackendAdoptionFixture, pipelineStore pipelinesvc.PipelineStore,
 	source *odcsImportSourceFixture,
 	request func(*testing.T, string, string, string, string, int) string,
 	userToken, machineToken string, issueUser func(*testing.T, slug.Slug) string, modern, legacy mcpFixtureCall,
@@ -190,7 +208,8 @@ WHERE (p.organization_id,p.slug)=(10,'odcs-import-fixture');`)
 		10*time.Second, connector.NewConnector, logger, testutil.FakeOperationAdmission{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, executor.Close()) })
-	source.SourceResolver, err = pipelinegit.NewRemoteSourceResolver(projectService, stack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{}), broker, 8<<20)
+	sources := stack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{})
+	source.SourceResolver, err = pipelinegit.NewRemoteSourceResolver(projectService, sources, broker, 8<<20)
 	require.NoError(t, err)
 	t.Cleanup(func() { source.SourceResolver = nil })
 
@@ -461,5 +480,69 @@ WHERE (c.organization_id,c.slug)=(10,$1)`, contractSlug)
 		applied := execute(func() string { return mcp(legacy, machineToken, apply) })
 		require.Contains(t, mcpStructuredResult(t, applied), "fixture-pipeline")
 		require.Equal(t, 1, pipelineCount())
+	})
+	t.Run("adoption binds an unconfigured project and saved Git source", func(t *testing.T) {
+		const adoptionProject = "adopt-git-fixture"
+		const adoptionDirectory = "new/pipelines"
+		const branch, restBranch = "adoption", "adoption-rest"
+		const restProject = "adopt-rest-fixture"
+		runGit("switch", "-c", branch)
+		require.NoError(t, os.MkdirAll(filepath.Join(repo, adoptionDirectory), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(repo, adoptionDirectory, "adopted.pipeline.json"), []byte(
+			`{"metadata":{"slug":"adopted","name":"Adopted pipeline"},"steps":[{"kind":"query","slug":"read","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`), 0o600))
+		runGit("add", adoptionDirectory)
+		runGit("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--no-gpg-sign", "-m", "adoption fixture")
+		adoptionCommit := runGit("rev-parse", "HEAD")
+		runGit("branch", restBranch)
+		runGit("switch", "main")
+		projectService.adopt = projectssvc.New(stack.Txm, projects.NewRepository(), nil, nil, sources,
+			pipelineStore, nil, nil, nil, projectssvc.WithRemotePipelineBackendExecution(broker, 8<<20))
+		t.Cleanup(func() { projectService.adopt = nil })
+		execSQL(`INSERT INTO projects(organization_id,name,slug) VALUES
+(10,'Adoption fixture','adopt-git-fixture'),(10,'REST adoption fixture','adopt-rest-fixture');
+INSERT INTO permissions(resource,action) VALUES ('projects','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE (r.organization_id,r.slug)=(10,'odcs-import-fixture')
+AND (p.resource,p.action)=('projects','update') ON CONFLICT DO NOTHING;
+INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, actor.member_id,actor.api_key_id,r.id,'resource','projects',p.id FROM projects p
+JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-import-fixture')
+CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id)
+WHERE p.organization_id=10 AND p.slug IN ('adopt-git-fixture','adopt-rest-fixture');`)
+		body := func(repository, branch string) string {
+			return fmt.Sprintf(`{"mode":"adopt_existing","data_source_slug":%q,"tracked_branch":%q,"pipeline_dir":%q,"expected_repository":%q}`,
+				sourceSlug, branch, adoptionDirectory, repository)
+		}
+		call := func(transport mcpFixtureCall, token, repository string) string {
+			return transport(token, "adopt_project_pipeline_backend", mcpODCSArguments(t, adoptionProject, "", "", body(repository, branch), nil), http.StatusOK)
+		}
+		before := contacts.Load()
+		denial := call(modern, userToken, "https://mismatch.example.test/repository")
+		require.Contains(t, denial, `"isError":true`, denial)
+		require.Equal(t, before, contacts.Load())
+		rotateDuringPreflight.Store(true)
+		denial = execute(func() string { return call(modern, userToken, repostore.NormalizeRemoteURL(remote)) })
+		require.Contains(t, denial, `"isError":true`, denial)
+		require.Equal(t, before+1, contacts.Load())
+		var unconfigured bool
+		require.NoError(t, db.QueryRow(ctx, "SELECT pipeline_backend_data_source_id IS NULL FROM projects WHERE organization_id=10 AND slug=$1", adoptionProject).Scan(&unconfigured))
+		require.True(t, unconfigured)
+		applied := execute(func() string {
+			return call(legacy, machineToken, repostore.NormalizeRemoteURL(remote))
+		})
+		require.Contains(t, mcpStructuredResult(t, applied), adoptionCommit)
+		var count int
+		require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM pipeline_specs s JOIN projects p ON p.id=s.project_id
+WHERE p.organization_id=10 AND p.slug=$1 AND s.slug='adopted' AND s.deleted_at IS NULL`, adoptionProject).Scan(&count))
+		require.Equal(t, 1, count)
+		rest := execute(func() string {
+			return request(t, http.MethodPut, "/organizations/first/projects/"+restProject+"/pipeline-backend", userToken,
+				body(repostore.NormalizeRemoteURL(remote), restBranch), http.StatusOK)
+		})
+		require.Contains(t, rest, adoptionCommit)
+		before = contacts.Load()
+		denial = call(modern, userToken, repostore.NormalizeRemoteURL(remote))
+		require.Contains(t, denial, `"isError":true`, denial)
+		require.Equal(t, before, contacts.Load())
 	})
 }

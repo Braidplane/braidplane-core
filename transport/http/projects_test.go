@@ -493,10 +493,11 @@ func TestSetProjectPipelineBackend(t *testing.T) {
 	app, store := newTestApp(t, testServerConfig{
 		projectsService: &fakeProjectsService{
 			SetProjectPipelineBackendFn: func(
-				_ context.Context,
+				ctx context.Context,
 				orgSlug, projectSlug slug.Slug,
 				params model.SetProjectPipelineBackend,
 			) (*model.Project, error) {
+				assert.Same(t, ctx, authorization.WithDecisionScope(ctx))
 				assert.Equal(t, must.Slug("acme"), orgSlug)
 				assert.Equal(t, must.Slug("default"), projectSlug)
 				assert.Equal(t, must.Slug("pipelines-git"), params.DataSourceSlug)

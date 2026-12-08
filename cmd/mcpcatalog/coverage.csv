@@ -264,7 +264,7 @@ savePipelineDraft,tool,,,,
 selectDataSourceProviderRepository,partial_tool,,selects a verified GitHub App or GitLab OAuth repository and tests that exact binding,,Verify delegated datasources:read and datasources:update on the exact source with both MCP versions. Expired GitLab credentials need authorized Core renewal before a retry.
 setDataSourceProofConfiguration,partial_tool,,disables Proof and check publication with required audit,,Enablement and changes to enabled settings require delegated provider repository and webhook authorization
 setPipelineExecutionControl,tool,,,,
-setProjectPipelineBackend,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+setProjectPipelineBackend,partial_tool,,adopts an existing writable plain Git source for an unconfigured project,existing Git source with exact repository identity,Provider-managed Git sources and replacement or creation of a repository use native setup.
 setProofObservationPolicy,tool,,,audited replacement of observation limits in one project environment,
 startOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startOrganizationGitLabAuthorization,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries

@@ -19561,6 +19561,9 @@ type SetProjectPipelineBackendRequest struct {
 	// Example: acme-corp
 	DataSourceSlug Slug `json:"data_source_slug"`
 
+	// ExpectedRepository Exact normalized repository from the saved Git data source. Required when a delegated caller adopts an existing repository.
+	ExpectedRepository *string `json:"expected_repository,omitempty"`
+
 	// Mode Required backend attach mode.
 	// `adopt_existing` makes the target repo/branch authoritative and imports the pipeline files already present there.
 	// `create_from_template` creates a private repository through an unmanaged GitHub connection and then imports its exact first commit.
@@ -32769,7 +32772,10 @@ type ClientInterface interface {
 
 	// SetProjectPipelineBackendWithBody Set a project pipeline backend
 	//
-	// Configures the git pipeline backend identity for a project.
+	// Configure the Git pipeline backend for a project. Delegated callers can adopt
+	// one existing writable plain Git source for an unconfigured project. Provide
+	// the exact saved repository with expected_repository. Saved ODCS references
+	// require read permission on the referenced contract.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32778,7 +32784,10 @@ type ClientInterface interface {
 
 	// SetProjectPipelineBackend Set a project pipeline backend
 	//
-	// Configures the git pipeline backend identity for a project.
+	// Configure the Git pipeline backend for a project. Delegated callers can adopt
+	// one existing writable plain Git source for an unconfigured project. Provide
+	// the exact saved repository with expected_repository. Saved ODCS references
+	// require read permission on the referenced contract.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -38286,7 +38295,10 @@ func (c *Client) RecoverPipelineRun(ctx context.Context, slug SlugParam, project
 
 // SetProjectPipelineBackendWithBody Set a project pipeline backend
 //
-// Configures the git pipeline backend identity for a project.
+// Configure the Git pipeline backend for a project. Delegated callers can adopt
+// one existing writable plain Git source for an unconfigured project. Provide
+// the exact saved repository with expected_repository. Saved ODCS references
+// require read permission on the referenced contract.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38305,7 +38317,10 @@ func (c *Client) SetProjectPipelineBackendWithBody(ctx context.Context, slug Slu
 
 // SetProjectPipelineBackend Set a project pipeline backend
 //
-// Configures the git pipeline backend identity for a project.
+// Configure the Git pipeline backend for a project. Delegated callers can adopt
+// one existing writable plain Git source for an unconfigured project. Provide
+// the exact saved repository with expected_repository. Saved ODCS references
+// require read permission on the referenced contract.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58968,7 +58983,10 @@ type ClientWithResponsesInterface interface {
 
 	// SetProjectPipelineBackendWithBodyWithResponse Set a project pipeline backend
 	//
-	// Configures the git pipeline backend identity for a project.
+	// Configure the Git pipeline backend for a project. Delegated callers can adopt
+	// one existing writable plain Git source for an unconfigured project. Provide
+	// the exact saved repository with expected_repository. Saved ODCS references
+	// require read permission on the referenced contract.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58977,7 +58995,10 @@ type ClientWithResponsesInterface interface {
 
 	// SetProjectPipelineBackendWithResponse Set a project pipeline backend
 	//
-	// Configures the git pipeline backend identity for a project.
+	// Configure the Git pipeline backend for a project. Delegated callers can adopt
+	// one existing writable plain Git source for an unconfigured project. Provide
+	// the exact saved repository with expected_repository. Saved ODCS references
+	// require read permission on the referenced contract.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -80359,7 +80380,10 @@ func (c *ClientWithResponses) RecoverPipelineRunWithResponse(ctx context.Context
 
 // SetProjectPipelineBackendWithBodyWithResponse Set a project pipeline backend
 //
-// Configures the git pipeline backend identity for a project.
+// Configure the Git pipeline backend for a project. Delegated callers can adopt
+// one existing writable plain Git source for an unconfigured project. Provide
+// the exact saved repository with expected_repository. Saved ODCS references
+// require read permission on the referenced contract.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -80374,7 +80398,10 @@ func (c *ClientWithResponses) SetProjectPipelineBackendWithBodyWithResponse(ctx 
 
 // SetProjectPipelineBackendWithResponse Set a project pipeline backend
 //
-// Configures the git pipeline backend identity for a project.
+// Configure the Git pipeline backend for a project. Delegated callers can adopt
+// one existing writable plain Git source for an unconfigured project. Provide
+// the exact saved repository with expected_repository. Saved ODCS references
+// require read permission on the referenced contract.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
