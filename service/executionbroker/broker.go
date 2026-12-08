@@ -701,7 +701,7 @@ func (b *Broker) ListGitBranches(
 	if err != nil {
 		return nil, err
 	}
-	if response.Branches == nil && (request.Delegated == nil || request.Delegated.GitOperation() == datasourcessvc.ListDataSourceBranchesOperation) {
+	if response.Branches == nil && (request.Delegated == nil || !request.Delegated.IsConnectionProbe()) {
 		return nil, xerror.Unexpected().Detail("execution worker returned no Git branches")
 	}
 	return response.Branches, nil

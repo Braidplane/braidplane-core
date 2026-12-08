@@ -41,8 +41,17 @@ func (s *service) listGitLabRepositories(ctx context.Context, owner CredentialOw
 
 func (s *service) resolveDelegatedGitLabRepository(ctx context.Context, params ResolveProviderRepositoryParams) (ProviderRepository, error) {
 	owner := params.Owner
-	if params.Provider != "gitlab" || owner.Kind != CredentialOwnerKindDataSource ||
-		owner.DataSourceSlug == "" || params.ExpectedVersion == "" {
+	if params.Provider != "gitlab" || params.ExpectedVersion == "" {
+		return ProviderRepository{}, authorization.ErrQueuedDelegationDenied
+	}
+	var operation string
+	var source slug.Slug
+	switch {
+	case owner.Kind == CredentialOwnerKindDataSource && owner.DataSourceSlug != "" && params.AttachSource == "":
+		operation, source = "selectDataSourceProviderRepository", owner.DataSourceSlug
+	case owner.Kind == CredentialOwnerKindOrganizationGitLab && params.AttachSource != "":
+		operation, source = "attachDataSourceOrganizationGitLabConnection", params.AttachSource
+	default:
 		return ProviderRepository{}, authorization.ErrQueuedDelegationDenied
 	}
 	id, err := strconv.ParseInt(params.RepositoryID, 10, 64)
@@ -50,9 +59,9 @@ func (s *service) resolveDelegatedGitLabRepository(ctx context.Context, params R
 		return ProviderRepository{}, ErrInvalidInput.Detail("GitLab repository ID must be a positive integer")
 	}
 	input := authorization.QueuedActorInput(authorization.Input{
-		Operation: "selectDataSourceProviderRepository",
+		Operation: operation,
 		Action:    model.Update, Resource: model.ResourceDataSources, OrgSlug: &owner.OrgSlug,
-		Target: model.AuthorizationTarget{Kind: "datasources", Slug: owner.DataSourceSlug},
+		Target: model.AuthorizationTarget{Kind: "datasources", Slug: source},
 	}, authorization.DelegatedActor(ctx))
 	guarded, provider, access, err := s.gitLabRepositoryAccess(ctx, owner, params.ExpectedVersion, &input)
 	if err != nil {
@@ -121,10 +130,12 @@ func (s *service) gitLabRepositoryAccess(ctx context.Context, owner CredentialOw
 		}
 		if input != nil {
 			current, err := postgres.InRead(postgres.WithoutTransaction(ctx), s.txm, func(ctx context.Context, db postgres.DBTX) (mcpauth.QueuedAuthorization, error) {
-				read := *input
-				read.Action = model.Read
-				if _, err := authorization.DelegatedProviderBinding(ctx, db, read); err != nil {
-					return mcpauth.QueuedAuthorization{}, err
+				if input.Operation == "selectDataSourceProviderRepository" {
+					read := *input
+					read.Action = model.Read
+					if _, err := authorization.DelegatedProviderBinding(ctx, db, read); err != nil {
+						return mcpauth.QueuedAuthorization{}, err
+					}
 				}
 				return authorization.DelegatedProviderBinding(ctx, db, *input)
 			})

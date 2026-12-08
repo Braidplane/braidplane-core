@@ -808,4 +808,142 @@ WHERE run.worker_job_id=j.id AND run.project_environment_id=9722 AND run.run_slu
 		require.NoError(t, db.QueryRow(ctx, "SELECT connection_test_revision FROM data_sources WHERE organization_id=10 AND slug='gitlab-schema-fixture'").Scan(&after))
 		require.Equal(t, revision, after)
 	})
+
+	t.Run("shared connection attachment", func(t *testing.T) {
+		providerHandler.Store(&initial)
+		install, err := stack.Credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
+			Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentRotate,
+		})
+		require.NoError(t, err)
+		_, err = stack.Credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
+		require.NoError(t, err)
+
+		const sourceSlug = "gitlab-schema-fixture"
+		legacy, err := stack.Credentials.CreateStaticSecret(ctx, credentialssvc.CreateStaticSecretParams{
+			Owner:          credentialssvc.CredentialOwner{OrgSlug: "first", DataSourceSlug: sourceSlug},
+			CredentialType: credentialssvc.StaticCredentialTypeGit,
+			PlaintextJSON:  []byte(`{"auth_type":"https","username":"fixture","token":"synthetic-legacy-credential"}`),
+		})
+		require.NoError(t, err)
+		var config string
+		var revision int64
+		require.NoError(t, db.QueryRow(ctx, `
+UPDATE data_sources ds SET credential_id=c.id, organization_gitlab_connection_id=NULL, read_only=true
+FROM credentials c WHERE (ds.organization_id,ds.slug)=(10,$1) AND (c.organization_id,c.slug)=(10,$2)
+RETURNING ds.config::text, ds.connection_test_revision`, sourceSlug, legacy.Slug).Scan(&config, &revision))
+
+		*branchExecutor = broker
+		t.Cleanup(func() { *branchExecutor = nil })
+		user, machine := issueToken(t, false), issueToken(t, true)
+		var accounts, lookups, probes atomic.Int32
+		var wrongProject, expireAfterLookup, changeDuringAccount atomic.Bool
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/gitlab/api/v4/user":
+				accounts.Add(1)
+				assert.Equal(t, "Bearer "+initialAccess, r.Header.Get("Authorization"))
+				if changeDuringAccount.CompareAndSwap(true, false) {
+					_, err := db.Exec(r.Context(), "UPDATE data_sources SET connection_test_revision=connection_test_revision+1 WHERE organization_id=10 AND slug=$1", sourceSlug)
+					assert.NoError(t, err)
+				}
+				_, _ = fmt.Fprint(w, `{"id":36,"name":"Fixture Account","username":"fixture"}`)
+			case "/gitlab/api/v4/projects/42":
+				assert.Equal(t, "Bearer "+initialAccess, r.Header.Get("Authorization"))
+				lookups.Add(1)
+				if expireAfterLookup.Load() {
+					_, err := db.Exec(r.Context(), "UPDATE mcp_oauth_credentials SET expires_at=clock_timestamp() WHERE credential_hash=$1", oauthflow.HashState(machine))
+					assert.NoError(t, err)
+				}
+				project := webURL
+				if wrongProject.Load() {
+					project = server.URL + "/gitlab/nested/another"
+				}
+				_, _ = fmt.Fprintf(w, `{"id":42,"name":"fixture","path_with_namespace":"nested/fixture","web_url":%q,"http_url_to_repo":%q,"default_branch":"saved-main"}`, project, project+".git")
+			case repoPath + "/info/refs", repoPath + "/git-upload-pack":
+				probes.Add(1)
+				login, secret, ok := r.BasicAuth()
+				assert.True(t, ok)
+				assert.Equal(t, "oauth2", login)
+				assert.Equal(t, initialAccess, secret)
+				backend.ServeHTTP(w, r)
+			default:
+				t.Errorf("unexpected GitLab request %q", r.URL.Path)
+				http.NotFound(w, r)
+			}
+		})
+		providerHandler.Store(&handler)
+		t.Cleanup(func() { providerHandler.Store(nil) })
+		const tool = "attach_data_source_organization_gitlab_connection"
+		const args = `{"path":{"ds_slug":"gitlab-schema-fixture"}}`
+		wrongProject.Store(true)
+		denied := modern(user, tool, args, http.StatusOK)
+		require.Contains(t, denied, "AUTH_FORBIDDEN")
+		require.Zero(t, probes.Load())
+		require.Empty(t, dispatch)
+		var attached bool
+		var currentRevision int64
+		require.NoError(t, db.QueryRow(ctx, `
+SELECT organization_gitlab_connection_id IS NOT NULL, connection_test_revision
+FROM data_sources WHERE (organization_id,slug)=(10,$1)`, sourceSlug).Scan(&attached, &currentRevision))
+		require.False(t, attached)
+		require.Equal(t, revision, currentRevision)
+		wrongProject.Store(false)
+
+		// The same numeric project ID on a different GitLab instance does not identify this source.
+		_, err = db.Exec(ctx, `
+UPDATE data_sources SET config=jsonb_set(config,'{repository,web_url}',to_jsonb($1::text))
+WHERE (organization_id,slug)=(10,$2)`, server.URL+"/other-gitlab/nested/fixture", sourceSlug)
+		require.NoError(t, err)
+		beforeAccounts, beforeLookups := accounts.Load(), lookups.Load()
+		denied = modern(user, tool, args, http.StatusOK)
+		require.Contains(t, denied, "AUTH_FORBIDDEN")
+		require.Equal(t, beforeAccounts, accounts.Load())
+		require.Equal(t, beforeLookups, lookups.Load())
+		require.Empty(t, dispatch)
+		_, err = db.Exec(ctx, "UPDATE data_sources SET config=$1::jsonb WHERE (organization_id,slug)=(10,$2)", config, sourceSlug)
+		require.NoError(t, err)
+
+		changeDuringAccount.Store(true)
+		denied = modern(user, tool, args, http.StatusOK)
+		require.Contains(t, denied, "AUTH_FORBIDDEN")
+		require.Equal(t, beforeAccounts+1, accounts.Load())
+		require.Equal(t, beforeLookups, lookups.Load())
+		require.Empty(t, dispatch)
+
+		verifyRepositorySelectionProbe(t, ctx, db, dispatch, isolated, func() string {
+			return request(t, http.MethodPost, path+"/gitlab-connection", user, "", http.StatusNoContent)
+		})
+		for _, principal := range []struct {
+			token string
+			call  mcpFixtureCall
+		}{{user, modern}, {machine, compatibility}} {
+			body := verifyRepositorySelectionProbe(t, ctx, db, dispatch, isolated, func() string {
+				return principal.call(principal.token, tool, args, http.StatusOK)
+			})
+			require.NotContains(t, body, initialAccess)
+		}
+		var currentConfig, priorStatus string
+		var active, readOnly bool
+		require.NoError(t, db.QueryRow(ctx, `
+SELECT ds.config::text, ds.is_active, ds.read_only, ds.connection_test_revision, legacy.status
+FROM data_sources ds JOIN organization_gitlab_connections conn
+    ON (ds.organization_id,ds.credential_id,ds.organization_gitlab_connection_id)=(conn.organization_id,conn.credential_id,conn.id)
+JOIN credentials legacy ON (legacy.organization_id,legacy.slug)=(ds.organization_id,$2)
+WHERE (ds.organization_id,ds.slug)=(10,$1)`, sourceSlug, legacy.Slug).Scan(&currentConfig, &active, &readOnly, &currentRevision, &priorStatus))
+		require.Equal(t, config, currentConfig)
+		require.True(t, active)
+		require.True(t, readOnly)
+		require.Equal(t, "rotated", priorStatus)
+		require.GreaterOrEqual(t, probes.Load(), int32(3))
+
+		before := probes.Load()
+		expireAfterLookup.Store(true)
+		denied = compatibility(machine, tool, args, http.StatusOK)
+		require.Contains(t, denied, "AUTH_FORBIDDEN")
+		require.Equal(t, before, probes.Load())
+		require.Empty(t, dispatch)
+		var finalRevision int64
+		require.NoError(t, db.QueryRow(ctx, "SELECT connection_test_revision FROM data_sources WHERE (organization_id,slug)=(10,$1)", sourceSlug).Scan(&finalRevision))
+		require.Equal(t, currentRevision, finalRevision)
+	})
 }

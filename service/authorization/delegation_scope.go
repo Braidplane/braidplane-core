@@ -219,6 +219,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List saved Git repository branches for the selected data source"
 		case "listOrganizationGitLabRepositories":
 			operation = "List repositories visible to the shared GitLab connection"
+		case "attachDataSourceOrganizationGitLabConnection":
+			operation = "Attach the organization's shared GitLab connection to a saved data source"
 		case "disconnectOrganizationGitLabConnection":
 			operation = "Revoke the organization's shared GitLab connection and disable its attached data sources"
 		case "revokeMemberInvitation":

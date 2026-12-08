@@ -46,7 +46,7 @@ func (b *Broker) checkDelegatedGitBranch(ctx context.Context, id, claim uuid.UUI
 	action := model.Read
 	switch operation {
 	case datasourcessvc.ListDataSourceBranchesOperation:
-	case datasourcessvc.SelectProviderRepositoryOperation:
+	case datasourcessvc.SelectProviderRepositoryOperation, datasourcessvc.AttachGitLabConnectionOperation:
 		action = model.Update
 	default:
 		return authorization.ErrQueuedDelegationDenied
@@ -66,7 +66,7 @@ func (b *Broker) checkDelegatedGitBranch(ctx context.Context, id, claim uuid.UUI
 	if !allowed {
 		return authorization.ErrQueuedAuthorityLost
 	}
-	if action == model.Update {
+	if operation == datasourcessvc.SelectProviderRepositoryOperation {
 		allowed, err = authorization.CanWithResolvedFacts(ctx, model.Read, model.ResourceDataSources, facts)
 		if err != nil {
 			return err

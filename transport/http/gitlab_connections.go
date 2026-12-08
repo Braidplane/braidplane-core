@@ -140,7 +140,7 @@ func (s *server) AttachDataSourceOrganizationGitLabConnection(c fiber.Ctx, orgPa
 		return err
 	}
 	if err := s.datasourcesService.AttachOrganizationGitLabConnection(c.Context(), org, ds, s.eventActor(c)); err != nil {
-		return mapServiceError(err)
+		return mapServiceErrorContext(c.Context(), err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
 }

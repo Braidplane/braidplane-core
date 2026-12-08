@@ -6,11 +6,16 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/connector"
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
+	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 )
 
@@ -26,25 +31,89 @@ func (s *service) AttachOrganizationGitLabConnection(ctx context.Context, org, d
 	if err := json.Unmarshal(source.Config, &config); err != nil || config.Repository.ID == "" {
 		return ErrInvalidInput.Detail("Select a verified GitLab repository before attaching the organization connection.")
 	}
-	selection, err := json.Marshal(map[string]string{"project_id": config.Repository.ID, "base_path": config.BasePath})
-	if err != nil {
-		return err
+	delegated := authorization.DelegatedSource(ctx) != ""
+	params := credentialssvc.AttachOrganizationGitLabConnectionParams{
+		OrganizationSlug: org, DataSourceSlug: ds, ExpectedRepositoryID: config.Repository.ID,
 	}
-	_, _, credentialSlug, err := s.normalizeGitLabCreate(ctx, org, &CreateParams{ConfigJSON: selection, ReadOnly: source.ReadOnly})
-	if err != nil {
-		return err
-	}
-	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		if err := s.credentials.AttachOrganizationGitLabConnection(ctx, credentialssvc.AttachOrganizationGitLabConnectionParams{OrganizationSlug: org, DataSourceSlug: ds, ExpectedRepositoryID: config.Repository.ID, ExpectedCredentialSlug: credentialSlug}); err != nil {
+	var input authorization.Input
+	var authority mcpauth.QueuedAuthorization
+	if delegated {
+		if !s.SupportsDelegatedGitBranchListing() {
+			return connector.ErrConnectorUnavailable
+		}
+		if err := s.connectorRegistry.Require(source.Type, storedConnectorMethod(source.Type, source.Credential)); err != nil {
 			return err
 		}
-		updated, err := s.repo.FindBySlug(ctx, tx, org, ds)
+		_, issuer, valid := managedGitLabFileRepository(source.Config)
+		if !valid {
+			return authorization.ErrQueuedAuthorityLost
+		}
+		input = authorization.QueuedActorInput(authorization.Input{
+			Operation: AttachGitLabConnectionOperation, OrgSlug: &org, Action: model.Update,
+			Resource: model.ResourceDataSources, Target: model.AuthorizationTarget{Kind: "datasources", Slug: ds},
+		}, authorization.DelegatedActor(ctx))
+		authority, err = postgres.InRead(postgres.WithoutTransaction(ctx), s.txm, func(ctx context.Context, tx postgres.DBTX) (mcpauth.QueuedAuthorization, error) {
+			return authorization.DelegatedProviderBinding(ctx, tx, input)
+		})
 		if err != nil {
 			return err
+		}
+		connection, err := s.organizationGitLabForRepository(ctx, org, source.ReadOnly)
+		if err != nil {
+			return err
+		}
+		params.ExpectedCredentialSlug = connection.Credential.Slug
+		params.ExpectedCredentialVersion = credentialssvc.RuntimeCredentialVersion(connection.Credential.Slug, connection.Credential.UpdatedAt)
+		providerCtx := s.guardRepositorySource(ctx, org, source, input, authority)
+		providerCtx = gitlaboauth.WithExpectedBaseURL(providerCtx, issuer)
+		repository, err := s.credentials.ResolveProviderRepository(providerCtx, credentialssvc.ResolveProviderRepositoryParams{
+			Owner:    credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: org},
+			Provider: "gitlab", RepositoryID: config.Repository.ID, AttachSource: ds, ExpectedVersion: params.ExpectedCredentialVersion,
+		})
+		if err != nil {
+			return gitLabFileReadError(err)
+		}
+		if repository.ID != config.Repository.ID || repository.FullName != config.Repository.FullName ||
+			repository.WebURL != config.Repository.WebURL || repository.CloneURL != config.Repository.WebURL+".git" {
+			return authorization.ErrQueuedAuthorityLost
+		}
+	} else {
+		selection, err := json.Marshal(map[string]string{"project_id": config.Repository.ID, "base_path": config.BasePath})
+		if err != nil {
+			return err
+		}
+		_, _, params.ExpectedCredentialSlug, err = s.normalizeGitLabCreate(ctx, org, &CreateParams{ConfigJSON: selection, ReadOnly: source.ReadOnly})
+		if err != nil {
+			return err
+		}
+	}
+
+	var updated *repods.DataSource
+	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if delegated {
+			if err := verifyRepositoryProbeBinding(ctx, tx, input, authority); err != nil {
+				return err
+			}
+		}
+		if err := s.credentials.AttachOrganizationGitLabConnection(ctx, params); err != nil {
+			return err
+		}
+		var err error
+		updated, err = s.repo.FindBySlug(ctx, tx, org, ds)
+		if err != nil {
+			return err
+		}
+		if delegated && (updated.ConnectionTestRevision != source.ConnectionTestRevision+1 || updated.ReadOnly != source.ReadOnly ||
+			model.GitConfigurationHash(updated.Config) != model.GitConfigurationHash(source.Config)) {
+			return ErrConnectionTestConflict
 		}
 		return s.recordDataSourceEvent(ctx, tx, org, actor, updated, model.EventActionUpdate)
 	})
 	if err != nil {
+		return err
+	}
+	if delegated {
+		_, err := s.runDelegatedGitRead(ctx, org, updated, input, authority)
 		return err
 	}
 	return s.TestExistingConnection(ctx, org, ds)
@@ -61,15 +130,9 @@ func (s *service) normalizeGitLabCreate(ctx context.Context, org slug.Slug, para
 	if err := json.Unmarshal(params.ConfigJSON, &config); err != nil || strings.TrimSpace(config.ProjectID) == "" {
 		return nil, nil, "", ErrInvalidInput.Detail("Select a GitLab repository from the organization connection.")
 	}
-	connection, err := s.credentials.GetOrganizationGitLabConnection(ctx, org)
+	connection, err := s.organizationGitLabForRepository(ctx, org, params.ReadOnly)
 	if err != nil {
 		return nil, nil, "", err
-	}
-	if connection.Credential.Status != credentialssvc.CredentialStatusActive {
-		return nil, nil, "", ErrInvalidInput.Detail("Connect GitLab in organization settings before creating a managed source.")
-	}
-	if !params.ReadOnly && !slices.Contains(connection.Credential.OAuth.Scopes, "write_repository") && !slices.Contains(connection.Credential.OAuth.Scopes, "api") {
-		return nil, nil, "", ErrInvalidInput.Detail("The organization GitLab connection permits reads only. Choose read-only or reconnect with Git write permission.")
 	}
 	owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: org}
 	repository, err := s.credentials.ResolveProviderRepository(ctx, credentialssvc.ResolveProviderRepositoryParams{Owner: owner, Provider: "gitlab", RepositoryID: config.ProjectID})
@@ -94,4 +157,18 @@ func (s *service) normalizeGitLabCreate(ctx context.Context, org slug.Slug, para
 	}
 	credentialsJSON, err := json.Marshal(gitconnector.Credentials{AuthType: gitconnector.AuthTypeHTTPS, Username: "oauth2", Token: tokens.AccessToken})
 	return configJSON, credentialsJSON, connection.Credential.Slug, err
+}
+
+func (s *service) organizationGitLabForRepository(ctx context.Context, org slug.Slug, readOnly bool) (credentialssvc.OrganizationGitLabConnection, error) {
+	connection, err := s.credentials.GetOrganizationGitLabConnection(ctx, org)
+	if err != nil {
+		return credentialssvc.OrganizationGitLabConnection{}, err
+	}
+	if connection.Credential.Status != credentialssvc.CredentialStatusActive {
+		return credentialssvc.OrganizationGitLabConnection{}, ErrInvalidInput.Detail("Connect GitLab in organization settings before creating a managed source.")
+	}
+	if !readOnly && !slices.Contains(connection.Credential.OAuth.Scopes, "write_repository") && !slices.Contains(connection.Credential.OAuth.Scopes, "api") {
+		return credentialssvc.OrganizationGitLabConnection{}, ErrInvalidInput.Detail("The organization GitLab connection permits reads only. Choose read-only or reconnect with Git write permission.")
+	}
+	return connection, nil
 }

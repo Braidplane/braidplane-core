@@ -1227,7 +1227,10 @@ WHERE req.id = $13::uuid AND req.kind = 'delegated_git_branch_list'
     AND ds.deleted_at IS NULL AND ds.type = $16::text
     AND (($11::text = 'listDataSourceBranches' AND ds.is_active)
         OR ($11::text = 'selectDataSourceProviderRepository'
-            AND ds.type IN ('github', 'gitlab') AND COALESCE(btrim(ds.config #>> '{repository,id}'), '') <> ''))
+            AND ds.type IN ('github', 'gitlab') AND COALESCE(btrim(ds.config #>> '{repository,id}'), '') <> '')
+        OR ($11::text = 'attachDataSourceOrganizationGitLabConnection'
+            AND ds.type = 'gitlab' AND ds.organization_gitlab_connection_id IS NOT NULL
+            AND COALESCE(btrim(ds.config #>> '{repository,id}'), '') <> ''))
     AND ds.config = $17::jsonb AND ds.connection_test_revision = $18::bigint
     AND c.slug = $19::text AND c.updated_at = $20::timestamptz
     AND c.status = 'active' AND c.revoked_at IS NULL

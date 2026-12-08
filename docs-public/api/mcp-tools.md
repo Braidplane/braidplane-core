@@ -2257,6 +2257,32 @@ REST responses
 - `404` Organization or connection not found
 - `default` Request failed
 
+## `attach_data_source_organization_gitlab_connection`
+
+Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
+
+OpenAPI operation `attachDataSourceOrganizationGitLabConnection` uses `POST /organizations/{slug}/data-sources/{ds_slug}/gitlab-connection`.
+
+**Not covered:** Expired organization credentials need authorized Core renewal before a retry.
+
+REST responses
+
+- `204` Data source attached
+- `400` Invalid request, stale repository configuration, expired GitLab credential, or unavailable provider configuration
+- `401` Authentication required
+- `403` Required organization or data-source permissions missing
+- `404` Organization, source, or connection not found
+- `409` Configuration changed concurrently; reload and retry
+- `422` A dependency could not complete the guarded connection test
+- `429` Credential mutation limit exceeded
+- `default` Request failed
+
+**MCP structured result**
+
+```json
+{}
+```
+
 ## `select_data_source_provider_repository`
 
 Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
