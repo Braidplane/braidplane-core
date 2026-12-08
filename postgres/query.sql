@@ -4438,6 +4438,20 @@ WHERE
     AND ds.deleted_at IS NULL
 FOR UPDATE;
 
+-- name: LockProjectGitDataSource :one
+-- Credential lifecycle operations lock the credential before updating attached sources.
+WITH locked_credential AS MATERIALIZED (
+    SELECT c.organization_id, c.id FROM credentials c
+    JOIN organizations o ON o.id = c.organization_id
+    JOIN data_sources ds ON (ds.organization_id, ds.credential_id) = (c.organization_id, c.id)
+    WHERE o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('ds_slug') AND ds.deleted_at IS NULL
+    FOR SHARE OF c
+)
+SELECT ds.id FROM data_sources ds
+JOIN locked_credential c ON (ds.organization_id, ds.credential_id) = (c.organization_id, c.id)
+WHERE ds.slug = sqlc.arg('ds_slug') AND ds.deleted_at IS NULL
+FOR UPDATE OF ds;
+
 -- name: DeleteDataSource :execresult
 UPDATE data_sources ds
 SET
@@ -12367,6 +12381,22 @@ WHERE repository.repository_id = sqlc.arg('repository_id')
   AND installation.suspended_at IS NULL
   AND installation.deleted_at IS NULL;
 
+-- name: LockGitHubAppRepositoryBinding :one
+SELECT repository.id
+FROM github_app_installations installation
+JOIN organizations organization ON organization.id = installation.organization_id
+JOIN github_app_repositories repository
+  ON (repository.organization_id, repository.installation_id) = (installation.organization_id, installation.id)
+WHERE organization.slug = sqlc.arg('organization_slug')
+  AND installation.installation_id = sqlc.arg('provider_installation_id')
+  AND installation.account_id = sqlc.arg('account_id')
+  AND repository.repository_id = sqlc.arg('repository_id')
+  AND repository.full_name = sqlc.arg('full_name')
+  AND installation.suspended_at IS NULL
+  AND installation.deleted_at IS NULL
+  AND repository.removed_at IS NULL
+FOR SHARE OF installation, repository;
+
 -- name: UpdateGitHubAppInstallationLifecycle :execrows
 UPDATE github_app_installations
 SET suspended_at = CASE sqlc.arg('action')::TEXT
@@ -15268,6 +15298,46 @@ WHERE c.credential_hash = sqlc.arg('credential_hash') AND c.kind = sqlc.arg('kin
     AND (g.machine_client_id IS NOT NULL) = sqlc.arg('machine')::boolean
 FOR UPDATE OF g;
 
+-- name: LockMCPTenantGrantUse :one
+WITH eligible AS MATERIALIZED (
+    SELECT g.grant_id, g.member_id, g.machine_client_id, g.issuer, g.audience
+    FROM mcp_oauth_grants g
+    JOIN mcp_oauth_credentials t ON t.grant_id = g.grant_id
+    WHERE g.grant_id = sqlc.arg('grant_id')::bigint
+        AND g.issuer = sqlc.arg('issuer')::text AND g.audience = sqlc.arg('audience')::text
+        AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp()
+        AND t.credential_hash = sqlc.arg('credential_hash')::text AND t.kind = 'access'
+        AND t.expires_at > clock_timestamp()
+), member_principal AS MATERIALIZED (
+    SELECT e.grant_id, m.organization_id, m.id AS member_id, NULL::bigint AS api_key_id, m.role_id
+    FROM eligible e JOIN organization_members m ON m.id = e.member_id
+    JOIN users u ON u.id = m.user_id
+    FOR SHARE OF u, m
+), machine_principal AS MATERIALIZED (
+    SELECT e.grant_id, k.organization_id, NULL::integer AS member_id, k.id AS api_key_id, k.role_id
+    FROM eligible e JOIN mcp_oauth_machine_clients c
+        ON (c.issuer, c.audience, c.client_id) = (e.issuer, e.audience, e.machine_client_id)
+    JOIN api_keys k ON k.id = c.api_key_id
+    FOR SHARE OF c, k
+), principal AS MATERIALIZED (
+    SELECT * FROM member_principal UNION ALL SELECT * FROM machine_principal
+), scoped_roles AS MATERIALIZED (
+    SELECT sg.role_id FROM principal p
+    JOIN authorization_scoped_grants sg ON sg.organization_id = p.organization_id
+        AND (sg.member_id = p.member_id OR sg.api_key_id = p.api_key_id)
+    FOR SHARE OF sg
+), locked_roles AS MATERIALIZED (
+    SELECT r.id FROM roles r JOIN role_permissions rp ON rp.role_id = r.id
+    WHERE r.id IN (SELECT role_id FROM principal UNION SELECT role_id FROM scoped_roles)
+    ORDER BY r.id, rp.permission_id
+    FOR SHARE OF r, rp
+)
+SELECT g.grant_id FROM principal p
+JOIN mcp_oauth_grants g ON g.grant_id = p.grant_id
+JOIN mcp_oauth_credentials t ON t.grant_id = g.grant_id AND t.credential_hash = sqlc.arg('credential_hash')::text
+WHERE (SELECT count(*) FROM locked_roles) > 0
+FOR SHARE OF g, t;
+
 -- name: CheckActiveMCPOAuthGrant :one
 SELECT g.grant_id FROM mcp_oauth_grants g
 WHERE g.grant_id = sqlc.arg('grant_id') AND (
@@ -16165,3 +16235,35 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_git_branch
 -- name: ClaimedGitBranchAuthorization :one
 SELECT claimed_git_branch_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
     sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text, sqlc.arg('operation')::text)::jsonb AS facts;
+
+-- name: BindDelegatedODCSSource :execrows
+INSERT INTO execution_odcs_source_targets (
+    request_id, project_id, source_id, repository, branch, config_digest, connection_revision, credential_id,
+    credential_updated_at, grant_id, credential_hash, issuer, audience, principal_id, operation_scope_key,
+    github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id
+)
+SELECT req.id, p.id, ds.id, p.pipeline_backend_repo, p.pipeline_backend_tracked_branch,
+    sha256(convert_to(ds.config::text, 'UTF8')), ds.connection_test_revision, c.id, c.updated_at,
+    sqlc.arg('grant_id')::bigint, sqlc.arg('credential_hash')::text, sqlc.arg('issuer')::text,
+    sqlc.arg('audience')::text, sqlc.arg('principal_id')::text, sqlc.arg('operation_scope_key')::text,
+    sqlc.narg('github_installation_id')::bigint, sqlc.narg('github_account_id')::bigint,
+    sqlc.narg('github_token_expires_at')::timestamptz, sqlc.narg('gitlab_account_id')::text
+FROM execution_requests req
+JOIN projects p ON p.organization_id = req.organization_id AND p.slug = sqlc.arg('project_slug')::text
+JOIN data_sources ds ON ds.organization_id = p.organization_id AND ds.id = p.pipeline_backend_data_source_id
+JOIN credentials c ON c.organization_id = ds.organization_id AND c.id = ds.credential_id
+WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_odcs_source_snapshot'
+    AND req.organization_id::text = sqlc.arg('organization_id')::text
+    AND 'projects:' || p.id::text = sqlc.arg('project_target_id')::text
+    AND 'datasources:' || ds.id::text = sqlc.arg('source_target_id')::text
+    AND ds.slug = sqlc.arg('source_slug')::text
+    AND p.pipeline_backend_repo = sqlc.arg('repository')::text
+    AND p.pipeline_backend_tracked_branch = sqlc.arg('branch')::text
+    AND ds.is_active AND ds.deleted_at IS NULL AND ds.type = sqlc.arg('source_type')::text
+    AND ds.config = sqlc.arg('config')::jsonb AND ds.connection_test_revision = sqlc.arg('connection_revision')::bigint
+    AND c.slug = sqlc.arg('credential_slug')::text AND c.updated_at = sqlc.arg('credential_updated_at')::timestamptz
+    AND c.status = 'active' AND c.revoked_at IS NULL;
+
+-- name: ClaimedODCSSourceAuthorization :one
+SELECT claimed_odcs_source_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
+    sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text)::jsonb AS facts;

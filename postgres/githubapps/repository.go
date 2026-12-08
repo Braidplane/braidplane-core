@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -191,6 +192,17 @@ func (*repository) Resolve(ctx context.Context, db postgres.DBTX, installationID
 		return "", ErrNotFound.With(err)
 	}
 	return row.OrganizationSlug, err
+}
+
+func LockRepositoryBinding(ctx context.Context, tx postgres.DBTX, org slug.Slug, binding model.GitHubFileReadBinding, repositoryID int64, fullName string) error {
+	_, err := dbgen.New(tx).LockGitHubAppRepositoryBinding(ctx, dbgen.LockGitHubAppRepositoryBindingParams{
+		OrganizationSlug: org, ProviderInstallationID: binding.InstallationID, AccountID: binding.AccountID,
+		RepositoryID: repositoryID, FullName: fullName,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound.With(err)
+	}
+	return err
 }
 
 func (*repository) UpdateLifecycle(ctx context.Context, db postgres.DBTX, action string, installationID int64) error {

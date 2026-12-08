@@ -1288,6 +1288,93 @@ func (q *Queries) BindDelegatedGitBranch(ctx context.Context, arg BindDelegatedG
 	return result.RowsAffected(), nil
 }
 
+const bindDelegatedODCSSource = `-- name: BindDelegatedODCSSource :execrows
+INSERT INTO execution_odcs_source_targets (
+    request_id, project_id, source_id, repository, branch, config_digest, connection_revision, credential_id,
+    credential_updated_at, grant_id, credential_hash, issuer, audience, principal_id, operation_scope_key,
+    github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id
+)
+SELECT req.id, p.id, ds.id, p.pipeline_backend_repo, p.pipeline_backend_tracked_branch,
+    sha256(convert_to(ds.config::text, 'UTF8')), ds.connection_test_revision, c.id, c.updated_at,
+    $1::bigint, $2::text, $3::text,
+    $4::text, $5::text, $6::text,
+    $7::bigint, $8::bigint,
+    $9::timestamptz, $10::text
+FROM execution_requests req
+JOIN projects p ON p.organization_id = req.organization_id AND p.slug = $11::text
+JOIN data_sources ds ON ds.organization_id = p.organization_id AND ds.id = p.pipeline_backend_data_source_id
+JOIN credentials c ON c.organization_id = ds.organization_id AND c.id = ds.credential_id
+WHERE req.id = $12::uuid AND req.kind = 'delegated_odcs_source_snapshot'
+    AND req.organization_id::text = $13::text
+    AND 'projects:' || p.id::text = $14::text
+    AND 'datasources:' || ds.id::text = $15::text
+    AND ds.slug = $16::text
+    AND p.pipeline_backend_repo = $17::text
+    AND p.pipeline_backend_tracked_branch = $18::text
+    AND ds.is_active AND ds.deleted_at IS NULL AND ds.type = $19::text
+    AND ds.config = $20::jsonb AND ds.connection_test_revision = $21::bigint
+    AND c.slug = $22::text AND c.updated_at = $23::timestamptz
+    AND c.status = 'active' AND c.revoked_at IS NULL
+`
+
+type BindDelegatedODCSSourceParams struct {
+	GrantID              int64
+	CredentialHash       string
+	Issuer               string
+	Audience             string
+	PrincipalID          string
+	OperationScopeKey    string
+	GithubInstallationID pgtype.Int8
+	GithubAccountID      pgtype.Int8
+	GithubTokenExpiresAt pgtype.Timestamptz
+	GitlabAccountID      pgtype.Text
+	ProjectSlug          string
+	RequestID            pgtype.UUID
+	OrganizationID       string
+	ProjectTargetID      string
+	SourceTargetID       string
+	SourceSlug           string
+	Repository           string
+	Branch               string
+	SourceType           string
+	Config               []byte
+	ConnectionRevision   int64
+	CredentialSlug       string
+	CredentialUpdatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) BindDelegatedODCSSource(ctx context.Context, arg BindDelegatedODCSSourceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindDelegatedODCSSource,
+		arg.GrantID,
+		arg.CredentialHash,
+		arg.Issuer,
+		arg.Audience,
+		arg.PrincipalID,
+		arg.OperationScopeKey,
+		arg.GithubInstallationID,
+		arg.GithubAccountID,
+		arg.GithubTokenExpiresAt,
+		arg.GitlabAccountID,
+		arg.ProjectSlug,
+		arg.RequestID,
+		arg.OrganizationID,
+		arg.ProjectTargetID,
+		arg.SourceTargetID,
+		arg.SourceSlug,
+		arg.Repository,
+		arg.Branch,
+		arg.SourceType,
+		arg.Config,
+		arg.ConnectionRevision,
+		arg.CredentialSlug,
+		arg.CredentialUpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const bindDelegatedPipelineConnector = `-- name: BindDelegatedPipelineConnector :execrows
 INSERT INTO execution_pipeline_connector_targets
     (request_id, job_id, run_id, source_id, config_digest, connection_revision, credential_id, credential_revision, read_only,
@@ -3175,6 +3262,30 @@ func (q *Queries) ClaimedGitBranchAuthorization(ctx context.Context, arg Claimed
 		arg.UserScope,
 		arg.MachineScope,
 		arg.Operation,
+	)
+	var facts []byte
+	err := row.Scan(&facts)
+	return facts, err
+}
+
+const claimedODCSSourceAuthorization = `-- name: ClaimedODCSSourceAuthorization :one
+SELECT claimed_odcs_source_authorization($1::uuid, $2::uuid,
+    $3::text, $4::text)::jsonb AS facts
+`
+
+type ClaimedODCSSourceAuthorizationParams struct {
+	RequestID    pgtype.UUID
+	ClaimToken   pgtype.UUID
+	UserScope    string
+	MachineScope string
+}
+
+func (q *Queries) ClaimedODCSSourceAuthorization(ctx context.Context, arg ClaimedODCSSourceAuthorizationParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, claimedODCSSourceAuthorization,
+		arg.RequestID,
+		arg.ClaimToken,
+		arg.UserScope,
+		arg.MachineScope,
 	)
 	var facts []byte
 	err := row.Scan(&facts)
@@ -30188,6 +30299,44 @@ func (q *Queries) LockFTPArtifactQualificationBinding(ctx context.Context, arg L
 	return i, err
 }
 
+const lockGitHubAppRepositoryBinding = `-- name: LockGitHubAppRepositoryBinding :one
+SELECT repository.id
+FROM github_app_installations installation
+JOIN organizations organization ON organization.id = installation.organization_id
+JOIN github_app_repositories repository
+  ON (repository.organization_id, repository.installation_id) = (installation.organization_id, installation.id)
+WHERE organization.slug = $1
+  AND installation.installation_id = $2
+  AND installation.account_id = $3
+  AND repository.repository_id = $4
+  AND repository.full_name = $5
+  AND installation.suspended_at IS NULL
+  AND installation.deleted_at IS NULL
+  AND repository.removed_at IS NULL
+FOR SHARE OF installation, repository
+`
+
+type LockGitHubAppRepositoryBindingParams struct {
+	OrganizationSlug       slug.Slug
+	ProviderInstallationID int64
+	AccountID              int64
+	RepositoryID           int64
+	FullName               string
+}
+
+func (q *Queries) LockGitHubAppRepositoryBinding(ctx context.Context, arg LockGitHubAppRepositoryBindingParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockGitHubAppRepositoryBinding,
+		arg.OrganizationSlug,
+		arg.ProviderInstallationID,
+		arg.AccountID,
+		arg.RepositoryID,
+		arg.FullName,
+	)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockIncrementalCheckpointCommit = `-- name: LockIncrementalCheckpointCommit :one
 SELECT lock_row.id
 FROM pipeline_incremental_checkpoint_locks lock_row
@@ -30289,6 +30438,66 @@ func (q *Queries) LockMCPOAuthGrant(ctx context.Context, arg LockMCPOAuthGrantPa
 		arg.Audience,
 		arg.ClientID,
 		arg.Machine,
+	)
+	var grant_id int64
+	err := row.Scan(&grant_id)
+	return grant_id, err
+}
+
+const lockMCPTenantGrantUse = `-- name: LockMCPTenantGrantUse :one
+WITH eligible AS MATERIALIZED (
+    SELECT g.grant_id, g.member_id, g.machine_client_id, g.issuer, g.audience
+    FROM mcp_oauth_grants g
+    JOIN mcp_oauth_credentials t ON t.grant_id = g.grant_id
+    WHERE g.grant_id = $2::bigint
+        AND g.issuer = $3::text AND g.audience = $4::text
+        AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp()
+        AND t.credential_hash = $1::text AND t.kind = 'access'
+        AND t.expires_at > clock_timestamp()
+), member_principal AS MATERIALIZED (
+    SELECT e.grant_id, m.organization_id, m.id AS member_id, NULL::bigint AS api_key_id, m.role_id
+    FROM eligible e JOIN organization_members m ON m.id = e.member_id
+    JOIN users u ON u.id = m.user_id
+    FOR SHARE OF u, m
+), machine_principal AS MATERIALIZED (
+    SELECT e.grant_id, k.organization_id, NULL::integer AS member_id, k.id AS api_key_id, k.role_id
+    FROM eligible e JOIN mcp_oauth_machine_clients c
+        ON (c.issuer, c.audience, c.client_id) = (e.issuer, e.audience, e.machine_client_id)
+    JOIN api_keys k ON k.id = c.api_key_id
+    FOR SHARE OF c, k
+), principal AS MATERIALIZED (
+    SELECT grant_id, organization_id, member_id, api_key_id, role_id FROM member_principal UNION ALL SELECT grant_id, organization_id, member_id, api_key_id, role_id FROM machine_principal
+), scoped_roles AS MATERIALIZED (
+    SELECT sg.role_id FROM principal p
+    JOIN authorization_scoped_grants sg ON sg.organization_id = p.organization_id
+        AND (sg.member_id = p.member_id OR sg.api_key_id = p.api_key_id)
+    FOR SHARE OF sg
+), locked_roles AS MATERIALIZED (
+    SELECT r.id FROM roles r JOIN role_permissions rp ON rp.role_id = r.id
+    WHERE r.id IN (SELECT role_id FROM principal UNION SELECT role_id FROM scoped_roles)
+    ORDER BY r.id, rp.permission_id
+    FOR SHARE OF r, rp
+)
+SELECT g.grant_id FROM principal p
+JOIN mcp_oauth_grants g ON g.grant_id = p.grant_id
+JOIN mcp_oauth_credentials t ON t.grant_id = g.grant_id AND t.credential_hash = $1::text
+WHERE (SELECT count(*) FROM locked_roles) > 0
+FOR SHARE OF g, t
+`
+
+type LockMCPTenantGrantUseParams struct {
+	CredentialHash string
+	GrantID        int64
+	Issuer         string
+	Audience       string
+}
+
+func (q *Queries) LockMCPTenantGrantUse(ctx context.Context, arg LockMCPTenantGrantUseParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockMCPTenantGrantUse,
+		arg.CredentialHash,
+		arg.GrantID,
+		arg.Issuer,
+		arg.Audience,
 	)
 	var grant_id int64
 	err := row.Scan(&grant_id)
@@ -30557,6 +30766,33 @@ type LockPipelineWebhookReplayAttemptParams struct {
 
 func (q *Queries) LockPipelineWebhookReplayAttempt(ctx context.Context, arg LockPipelineWebhookReplayAttemptParams) (int, error) {
 	row := q.db.QueryRow(ctx, lockPipelineWebhookReplayAttempt, arg.ReceiverID, arg.DeliveryID, arg.AttemptNumber)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockProjectGitDataSource = `-- name: LockProjectGitDataSource :one
+WITH locked_credential AS MATERIALIZED (
+    SELECT c.organization_id, c.id FROM credentials c
+    JOIN organizations o ON o.id = c.organization_id
+    JOIN data_sources ds ON (ds.organization_id, ds.credential_id) = (c.organization_id, c.id)
+    WHERE o.slug = $2 AND ds.slug = $1 AND ds.deleted_at IS NULL
+    FOR SHARE OF c
+)
+SELECT ds.id FROM data_sources ds
+JOIN locked_credential c ON (ds.organization_id, ds.credential_id) = (c.organization_id, c.id)
+WHERE ds.slug = $1 AND ds.deleted_at IS NULL
+FOR UPDATE OF ds
+`
+
+type LockProjectGitDataSourceParams struct {
+	DsSlug  slug.Slug
+	OrgSlug slug.Slug
+}
+
+// Credential lifecycle operations lock the credential before updating attached sources.
+func (q *Queries) LockProjectGitDataSource(ctx context.Context, arg LockProjectGitDataSourceParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockProjectGitDataSource, arg.DsSlug, arg.OrgSlug)
 	var id int
 	err := row.Scan(&id)
 	return id, err

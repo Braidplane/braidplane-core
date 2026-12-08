@@ -516,6 +516,28 @@ type ExecutionGitBranchTarget struct {
 	Operation            string
 }
 
+type ExecutionOdcsSourceTarget struct {
+	RequestID            pgtype.UUID
+	ProjectID            int64
+	SourceID             int64
+	Repository           string
+	Branch               string
+	ConfigDigest         []byte
+	ConnectionRevision   int64
+	CredentialID         int64
+	CredentialUpdatedAt  pgtype.Timestamptz
+	GrantID              int64
+	CredentialHash       string
+	Issuer               string
+	Audience             string
+	PrincipalID          string
+	OperationScopeKey    string
+	GithubInstallationID pgtype.Int8
+	GithubAccountID      pgtype.Int8
+	GithubTokenExpiresAt pgtype.Timestamptz
+	GitlabAccountID      pgtype.Text
+}
+
 type ExecutionPipelineConnectorTarget struct {
 	RequestID             pgtype.UUID
 	JobID                 int64

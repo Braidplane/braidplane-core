@@ -162,7 +162,7 @@ getSuccessfulRunRecency,tool,,,,
 getUsersProfile,tool,,,,
 handleGoogleCallback,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 handleProviderConnectorCallback,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
-importODCSArtifacts,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+importODCSArtifacts,partial_tool,,previews or applies artifacts from the saved project Git backend,,MCP returns bounded metadata. Use the authorized REST preview for the complete manifest and original bytes.
 initiateGoogleAuth,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 inspectODCSRevision,tool,,,,
 getCachedDataSourceSchemaPage,tool,,read,,Verify bounded reconstruction and exact target authorization across pages

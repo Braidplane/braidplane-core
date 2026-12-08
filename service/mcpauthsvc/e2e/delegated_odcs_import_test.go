@@ -1,0 +1,375 @@
+package e2e
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/cgi" //nolint:gosec // Synthetic Git HTTP backend on the pinned Go toolchain.
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
+	"github.com/Braidplane/braidplane-core/pkg/repostore"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/datasources"
+	"github.com/Braidplane/braidplane-core/postgres/githubapps"
+	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/executionbroker"
+	"github.com/Braidplane/braidplane-core/service/pipelinegit"
+)
+
+type odcsImportSourceFixture struct {
+	pipelinegit.SourceResolver
+	postgres.TransactionManager
+	beforeCommit func(context.Context) error
+}
+
+func (f *odcsImportSourceFixture) RunInTx(ctx context.Context, run func(context.Context, postgres.DBTX) error) error {
+	return f.TransactionManager.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if err := run(ctx, tx); err != nil {
+			return err
+		}
+		if f.beforeCommit != nil {
+			return f.beforeCommit(ctx)
+		}
+		return nil
+	})
+}
+
+func (f *odcsImportSourceFixture) SupportsDelegatedProjectSource() bool {
+	source, ok := f.SourceResolver.(interface{ SupportsDelegatedProjectSource() bool })
+	return ok && source.SupportsDelegatedProjectSource()
+}
+
+func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, projectService pipelinegit.ProjectBackendService,
+	source *odcsImportSourceFixture,
+	request func(*testing.T, string, string, string, string, int) string,
+	userToken, machineToken string, issueUser func(*testing.T, slug.Slug) string, modern, legacy mcpFixtureCall,
+) {
+	t.Helper()
+	ctx := t.Context()
+	poolConfig := db.Config().Copy()
+	poolConfig.MaxConns = 1
+	oneConnection, err := pgxpool.NewWithConfig(ctx, poolConfig)
+	require.NoError(t, err)
+	t.Cleanup(oneConnection.Close)
+	stack := datasourcee2e.NewStack(t, oneConnection)
+	originalTransactions := source.TransactionManager
+	source.TransactionManager = stack.Txm
+	t.Cleanup(func() { source.TransactionManager = originalTransactions })
+	const (
+		project       = "odcs-import-fixture"
+		sourceSlug    = "odcs-import-git"
+		path          = "/organizations/first/projects/" + project + "/contracts/import"
+		preview       = `{"apply":false,"expected_commit":""}`
+		syntheticODCS = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"import-fixture","version":"1","schema":[]}`
+	)
+	root := t.TempDir()
+	repo := filepath.Join(root, "fixture.git")
+	git, err := exec.LookPath("git")
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(repo, "contracts"), 0o700))
+	runGit := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, git, args...)
+		cmd.Dir = repo
+		cmd.Env = repostore.SanitizedGitEnv(os.Environ(), []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"})
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", output)
+		return strings.TrimSpace(string(output))
+	}
+	runGit("init", "--initial-branch=main")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "contracts", "sample.json"), []byte(syntheticODCS), 0o600))
+	runGit("add", "contracts")
+	runGit("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--no-gpg-sign", "-m", "fixture")
+	commit := runGit("rev-parse", "HEAD")
+
+	execSQL := func(query string, args ...any) {
+		t.Helper()
+		_, err := db.Exec(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	var contacts atomic.Int32
+	var rotateDuringPreflight atomic.Bool
+	backend := &cgi.Handler{
+		Path: git,
+		Args: []string{"http-backend"},
+		Env:  []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=fixture"},
+	}
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		contacts.Add(1)
+		user, password, ok := r.BasicAuth()
+		assert.True(t, ok)
+		assert.Equal(t, "fixture", user)
+		assert.Equal(t, "synthetic-odcs-import-token", password)
+		if rotateDuringPreflight.Swap(false) {
+			_, err := db.Exec(ctx, "UPDATE data_sources SET connection_test_revision=connection_test_revision+1 WHERE organization_id=10 AND slug=$1", sourceSlug)
+			assert.NoError(t, err)
+		}
+		backend.ServeHTTP(w, r)
+	}))
+	t.Cleanup(provider.Close)
+	originalTransport := http.DefaultTransport
+	http.DefaultTransport = provider.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = originalTransport })
+
+	remote := provider.URL + "/fixture.git"
+	credential, err := stack.Credentials.CreateStaticSecret(ctx, credentialssvc.CreateStaticSecretParams{
+		Owner:          credentialssvc.CredentialOwner{OrgSlug: "first", DataSourceSlug: sourceSlug},
+		CredentialType: credentialssvc.StaticCredentialTypeGit,
+		PlaintextJSON:  []byte(`{"auth_type":"https","username":"fixture","token":"synthetic-odcs-import-token"}`),
+	})
+	require.NoError(t, err)
+	execSQL(`INSERT INTO data_sources(organization_id,credential_id,name,slug,type,is_active,config)
+SELECT 10,id,'ODCS import Git',$1,'git',true,jsonb_build_object('repo_url',$2::text,'default_branch','main','allow_private_hosts',true)
+FROM credentials WHERE organization_id=10 AND slug=$3`, sourceSlug, remote, credential.Slug)
+	execSQL(`INSERT INTO projects(organization_id,name,slug) VALUES(10,'ODCS import fixture','odcs-import-fixture');
+INSERT INTO roles(organization_id,name,slug) VALUES(10,'ODCS importer','odcs-import-fixture');
+INSERT INTO permissions(resource,action) VALUES ('projects','create'),('datasources','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.organization_id=10 AND r.slug='odcs-import-fixture'
+AND (p.resource,p.action) IN (('projects','create'),('datasources','read'));
+INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, actor.member_id,actor.api_key_id,r.id,'resource','projects',p.id FROM projects p
+JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-import-fixture')
+CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id)
+WHERE (p.organization_id,p.slug)=(10,'odcs-import-fixture');`)
+	require.NoError(t, projects.NewRepository().SetPipelineBackend(ctx, db, &projects.SetPipelineBackendParams{
+		OrgSlug: "first", Slug: project, PipelineBackendDataSourceSlug: sourceSlug,
+		PipelineBackendRepo: repostore.NormalizeRemoteURL(remote), PipelineBackendTrackedBranch: "main", PipelineBackendPipelineDir: "pipelines",
+	}))
+
+	cipher, err := crypto.NewAES256(make([]byte, 32))
+	require.NoError(t, err)
+	logger := slog.New(slog.DiscardHandler)
+	dispatch := make(proposalDispatchFixture, 1)
+	broker, err := executionbroker.New(stack.Txm, cipher, dispatch, 10*time.Second, nil, logger, testutil.FakeOperationAdmission{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, broker.Close()) })
+	executor, err := executionbroker.New(postgres.NewTransactionManager(proposalExecutorPool(t, db)), cipher, dispatch,
+		10*time.Second, connector.NewConnector, logger, testutil.FakeOperationAdmission{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, executor.Close()) })
+	source.SourceResolver, err = pipelinegit.NewRemoteSourceResolver(projectService, stack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{}), broker, 8<<20)
+	require.NoError(t, err)
+	t.Cleanup(func() { source.SourceResolver = nil })
+
+	call := func(transport mcpFixtureCall, token, body string) string {
+		return transport(token, "import_odcs_artifacts", mcpODCSArguments(t, project, "", "", body, nil), http.StatusOK)
+	}
+	execSQL(`INSERT INTO roles(organization_id,name,slug) VALUES(10,'ODCS project-only member','odcs-project-only');
+INSERT INTO users(slug,email,role,verified_at) VALUES('odcs-project-only','odcs-project-only@example.test','user',now());
+INSERT INTO organization_members(organization_id,user_id,role_id)
+SELECT 10,u.id,r.id FROM users u JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-project-only')
+WHERE u.slug='odcs-project-only';
+INSERT INTO authorization_scoped_grants(organization_id,member_id,role_id,scope,target_kind,target_id)
+SELECT 10,m.id,r.id,'resource','projects',p.id FROM projects p
+JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-import-fixture')
+JOIN users u ON u.slug='odcs-project-only'
+JOIN organization_members m ON (m.organization_id,m.user_id)=(10,u.id)
+WHERE (p.organization_id,p.slug)=(10,'odcs-import-fixture');`)
+	withoutSourceRead := call(modern, issueUser(t, "odcs-project-only"), preview)
+	require.Contains(t, withoutSourceRead, `"isError":true`, withoutSourceRead)
+	require.Zero(t, contacts.Load())
+	require.Empty(t, dispatch)
+
+	execSQL(`INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,actor.member_id,actor.api_key_id,r.id,'resource','datasources',ds.id FROM data_sources ds
+JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-import-fixture')
+CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id)
+WHERE (ds.organization_id,ds.slug)=(10,'odcs-import-git')`)
+	execute := func(request func() string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			select {
+			case id := <-dispatch:
+				if err := waitForFixtureExecution(ctx, db, id.String()); err != nil {
+					done <- err
+					return
+				}
+				_, err := executor.Process(ctx, id)
+				done <- err
+			case <-ctx.Done():
+				done <- ctx.Err()
+			}
+		}()
+		response := request()
+		require.NoError(t, <-done, response)
+		return response
+	}
+	rest := execute(func() string { return request(t, http.MethodPost, path, userToken, preview, http.StatusOK) })
+	require.Contains(t, rest, `"original":`)
+	require.Contains(t, rest, commit)
+	artifactCount := func() int {
+		t.Helper()
+		var count int
+		err := db.QueryRow(ctx, `SELECT count(*) FROM odcs_contracts c JOIN projects p ON p.id=c.project_id
+WHERE p.organization_id=10 AND p.slug=$1`, slug.Slug(project)).Scan(&count)
+		require.NoError(t, err)
+		return count
+	}
+	for _, client := range []struct {
+		transport mcpFixtureCall
+		token     string
+	}{{modern, userToken}, {legacy, machineToken}} {
+		response := execute(func() string { return call(client.transport, client.token, preview) })
+		result := mcpStructuredResult(t, response)
+		require.Contains(t, result, commit)
+		require.Contains(t, result, `"applied":false`)
+		require.Contains(t, result, `"artifact_count":1`)
+		require.Contains(t, result, "contracts/sample.json")
+		require.NotContains(t, result, `"original":`)
+	}
+	require.Zero(t, artifactCount())
+
+	apply := fmt.Sprintf(`{"apply":true,"expected_commit":%q}`, commit)
+	before := contacts.Load()
+	rotateDuringPreflight.Store(true)
+	denied := execute(func() string { return call(modern, userToken, apply) })
+	require.Contains(t, denied, `"isError":true`, denied)
+	require.Equal(t, before+1, contacts.Load())
+	require.Zero(t, artifactCount())
+
+	changed := fmt.Sprintf(`{"apply":true,"expected_commit":%q}`, strings.Repeat("0", 40))
+	conflict := execute(func() string { return call(legacy, machineToken, changed) })
+	require.Contains(t, conflict, "ODCS_IMPORT_CONFLICT", conflict)
+	require.Zero(t, artifactCount())
+
+	var checkedLocks atomic.Bool
+	checkLock := func(ctx context.Context, query string, arg any) error {
+		concurrent, err := db.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = concurrent.Rollback(ctx) }()
+		if _, err := concurrent.Exec(ctx, "SET LOCAL lock_timeout='50ms'"); err != nil {
+			return err
+		}
+		_, err = concurrent.Exec(ctx, query, arg)
+		var pgErr *pgconn.PgError
+		if !xerror.As(err, &pgErr) || pgErr.Code != "55P03" {
+			return xerror.Unexpected().With(err).Detail("concurrent authority change should wait for ODCS apply")
+		}
+		return nil
+	}
+	source.beforeCommit = func(ctx context.Context) error {
+		if err := checkLock(ctx, "UPDATE projects SET pipeline_backend_tracked_branch='other' WHERE organization_id=10 AND slug=$1", project); err != nil {
+			return err
+		}
+		if err := checkLock(ctx, `UPDATE mcp_oauth_grants SET revoked_at=clock_timestamp()
+WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$1)`, oauthflow.HashState(machineToken)); err != nil {
+			return err
+		}
+		if err := checkLock(ctx, `DELETE FROM authorization_scoped_grants
+WHERE role_id=(SELECT id FROM roles WHERE organization_id=10 AND slug=$1) AND api_key_id=15`, project); err != nil {
+			return err
+		}
+		if err := checkLock(ctx, "UPDATE credentials SET updated_at=clock_timestamp() WHERE organization_id=10 AND slug=$1", credential.Slug); err != nil {
+			return err
+		}
+		checkedLocks.Store(true)
+		return nil
+	}
+	applied := execute(func() string { return call(legacy, machineToken, apply) })
+	source.beforeCommit = nil
+	require.Contains(t, mcpStructuredResult(t, applied), `"applied":true`)
+	require.True(t, checkedLocks.Load())
+	require.Equal(t, 1, artifactCount())
+	var original []byte
+	err = db.QueryRow(ctx, `SELECT a.original FROM odcs_artifacts a
+JOIN projects p ON (p.organization_id,p.id)=(a.organization_id,a.project_id)
+WHERE (p.organization_id,p.slug)=(10,$1) AND a.source_commit=$2 AND a.source_path='contracts/sample.json'`, project, commit).Scan(&original)
+	require.NoError(t, err)
+	require.Equal(t, sha256.Sum256([]byte(syntheticODCS)), sha256.Sum256(original))
+
+	t.Run("catalog waits for credential changes before locking the source", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		rotation, err := db.Begin(ctx)
+		require.NoError(t, err)
+		defer func() { _ = rotation.Rollback(ctx) }()
+		_, err = rotation.Exec(ctx, "SELECT id FROM credentials WHERE organization_id=10 AND slug=$1 FOR UPDATE", credential.Slug)
+		require.NoError(t, err)
+		reader, err := oneConnection.Acquire(ctx)
+		require.NoError(t, err)
+		pid := reader.Conn().PgConn().PID()
+		done := make(chan error, 1)
+		go func() {
+			defer reader.Release()
+			tx, err := reader.Begin(ctx)
+			if err == nil {
+				defer func() { _ = tx.Rollback(ctx) }()
+				err = datasources.LockProjectGitDataSource(ctx, tx, "first", sourceSlug)
+			}
+			done <- err
+		}()
+		require.Eventually(t, func() bool {
+			var waiting bool
+			err := db.QueryRow(ctx, "SELECT cardinality(pg_blocking_pids($1)) > 0", pid).Scan(&waiting)
+			return err == nil && waiting
+		}, 2*time.Second, 10*time.Millisecond)
+		_, err = rotation.Exec(ctx, "SET LOCAL lock_timeout='250ms'")
+		require.NoError(t, err)
+		_, err = rotation.Exec(ctx, "UPDATE data_sources SET connection_test_revision=connection_test_revision+1 WHERE organization_id=10 AND slug=$1", sourceSlug)
+		require.NoError(t, err)
+		require.NoError(t, rotation.Commit(ctx))
+		require.NoError(t, <-done)
+	})
+
+	t.Run("catalog apply locks the exact managed GitHub binding", func(t *testing.T) {
+		const installationID, accountID, repositoryID = int64(24947), int64(24948), int64(24949)
+		const repository = "import-fixture/contracts"
+		execSQL(`WITH installation AS (
+  INSERT INTO github_app_installations(organization_id,installation_id,account_id,account_login,account_type,repository_selection)
+  VALUES (10,24947,24948,'import-fixture','Organization','selected') RETURNING id
+)
+INSERT INTO github_app_repositories(organization_id,installation_id,repository_id,full_name,owner_login,name)
+SELECT 10,id,24949,'import-fixture/contracts','import-fixture','contracts' FROM installation`)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM github_app_repositories
+WHERE organization_id=10 AND repository_id=24949;
+DELETE FROM github_app_installations WHERE organization_id=10 AND installation_id=24947`)
+			require.NoError(t, err)
+		})
+		binding := model.GitHubFileReadBinding{InstallationID: installationID, AccountID: accountID}
+		transactions := postgres.NewTransactionManager(oneConnection)
+		require.NoError(t, transactions.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			if err := githubapps.LockRepositoryBinding(ctx, tx, "first", binding, repositoryID, repository); err != nil {
+				return err
+			}
+			if err := checkLock(ctx, "UPDATE github_app_installations SET suspended_at=now() WHERE installation_id=$1", installationID); err != nil {
+				return err
+			}
+			return checkLock(ctx, "UPDATE github_app_repositories SET removed_at=now() WHERE organization_id=10 AND repository_id=$1", repositoryID)
+		}))
+		execSQL("UPDATE github_app_repositories SET removed_at=now() WHERE organization_id=10 AND repository_id=$1", repositoryID)
+		err := transactions.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			return githubapps.LockRepositoryBinding(ctx, tx, "first", binding, repositoryID, repository)
+		})
+		require.ErrorIs(t, err, githubapps.ErrNotFound)
+	})
+}

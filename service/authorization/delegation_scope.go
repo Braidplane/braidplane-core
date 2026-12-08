@@ -275,6 +275,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Refresh a data source's cached schema from the provider"
 		case "executeQuery":
 			operation = "Run a supported saved read query against its configured data source"
+		case "importODCSArtifacts":
+			operation = "Preview or import data contract artifacts from the project's saved Git source"
 		case "listODCSContracts":
 			operation = "List data contracts in a project"
 		case "getODCSContract":

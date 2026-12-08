@@ -4,10 +4,13 @@ import (
 	"context"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 )
 
@@ -46,6 +49,7 @@ type SourceResolver interface {
 // SourceRequest selects the project whose configured pipeline backend should be used.
 type SourceRequest struct {
 	ProjectSlug slug.Slug
+	Operation   string
 }
 
 // Source is a resolved git source ready for pipeline reconciliation.
@@ -53,6 +57,7 @@ type SourceRequest struct {
 // Cleanup belongs to the current synchronous reconcile source lifecycle. Outbound
 // worker-owned repository lifecycles do not leak to service callers.
 type Source struct {
+	VerifyTransaction func(context.Context, postgres.DBTX) error
 	RepoStore         repostore.RepoStore
 	Cleanup           func()
 	DataSourceSlug    slug.Slug
@@ -68,12 +73,13 @@ type resolver struct {
 }
 
 type RemoteSourceRequest struct {
-	OrganizationSlug slug.Slug                       `json:"organization_slug"`
-	DataSourceSlug   slug.Slug                       `json:"data_source_slug"`
-	Auth             datasourcessvc.GitExecutionAuth `json:"auth"`
-	Branch           string                          `json:"branch"`
-	MaxBytes         int64                           `json:"max_bytes"`
-	MaxFiles         int                             `json:"max_files"`
+	Delegated        *datasourcessvc.DelegatedGitProjectSource `json:"delegated,omitempty"`
+	OrganizationSlug slug.Slug                                 `json:"organization_slug"`
+	DataSourceSlug   slug.Slug                                 `json:"data_source_slug"`
+	Auth             datasourcessvc.GitExecutionAuth           `json:"auth"`
+	Branch           string                                    `json:"branch"`
+	MaxBytes         int64                                     `json:"max_bytes"`
+	MaxFiles         int                                       `json:"max_files"`
 }
 
 type RemoteSourceSnapshot struct {
@@ -85,6 +91,12 @@ type RemoteSourceSnapshot struct {
 
 type RemoteSourceExecutor interface {
 	ExecuteGitSourceSnapshot(context.Context, RemoteSourceRequest) (*RemoteSourceSnapshot, error)
+}
+
+type delegatedProjectSourcePreparer interface {
+	PrepareDelegatedProjectSource(context.Context, slug.Slug, datasourcessvc.DelegatedGitProjectSource) (
+		context.Context, datasourcessvc.GitExecutionAuth, *datasourcessvc.DelegatedGitProjectSource, error,
+	)
 }
 
 type remoteSourceResolver struct {
@@ -110,6 +122,12 @@ func NewRemoteSourceResolver(
 	}, nil
 }
 
+func (r *remoteSourceResolver) SupportsDelegatedProjectSource() bool {
+	_, prepares := r.gitAuthResolver.(delegatedProjectSourcePreparer)
+	executor, guarded := r.executor.(interface{ SupportsDelegatedProjectSource() bool })
+	return prepares && guarded && executor.SupportsDelegatedProjectSource()
+}
+
 func (r *remoteSourceResolver) Resolve(
 	ctx context.Context,
 	orgSlug slug.Slug,
@@ -119,23 +137,51 @@ func (r *remoteSourceResolver) Resolve(
 	if err != nil {
 		return nil, err
 	}
-	auth, err := r.gitAuthResolver.ResolveGitExecutionAuth(ctx, orgSlug, backend.DataSourceSlug)
-	if err != nil {
-		return nil, xerror.Wrapf("resolve Git execution auth: %w", err)
-	}
-	snapshot, err := r.executor.ExecuteGitSourceSnapshot(ctx, RemoteSourceRequest{
+	request := RemoteSourceRequest{
 		OrganizationSlug: orgSlug, DataSourceSlug: backend.DataSourceSlug,
-		Auth: *auth, Branch: strings.TrimSpace(backend.TrackedBranch),
-		MaxBytes: r.maxBytes, MaxFiles: r.maxFiles,
-	})
+		Branch: strings.TrimSpace(backend.TrackedBranch), MaxBytes: r.maxBytes, MaxFiles: r.maxFiles,
+	}
+	if authorization.DelegatedSource(ctx) != "" {
+		if !r.SupportsDelegatedProjectSource() || req.Operation != datasourcessvc.ImportODCSArtifactsOperation {
+			return nil, authorization.ErrQueuedDelegationDenied
+		}
+		preparer := r.gitAuthResolver.(delegatedProjectSourcePreparer)
+		ctx, request.Auth, request.Delegated, err = preparer.PrepareDelegatedProjectSource(ctx, orgSlug, datasourcessvc.DelegatedGitProjectSource{
+			Project: req.ProjectSlug, Source: backend.DataSourceSlug, Repository: backend.Repo, Branch: request.Branch,
+		})
+		if err != nil {
+			return nil, err
+		}
+		defer clear(request.Auth.CredentialsJSON)
+		if request.Delegated == nil || !providercall.HasCheck(ctx) {
+			return nil, authorization.ErrQueuedDelegationDenied
+		}
+	} else {
+		auth, err := r.gitAuthResolver.ResolveGitExecutionAuth(ctx, orgSlug, backend.DataSourceSlug)
+		if err != nil {
+			return nil, xerror.Wrapf("resolve Git execution auth: %w", err)
+		}
+		request.Auth = *auth
+	}
+	snapshot, err := r.executor.ExecuteGitSourceSnapshot(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	return &Source{
+	source := &Source{
 		RepoStore: NewSnapshotRepoStore(snapshot.Files), Cleanup: func() {},
 		DataSourceSlug: backend.DataSourceSlug, SourceRepo: snapshot.SourceRepo,
 		SourceRef: snapshot.SourceRef, LastAppliedCommit: snapshot.LastAppliedCommit,
-	}, nil
+	}
+	if request.Delegated != nil {
+		if snapshot.SourceRepo == nil || *snapshot.SourceRepo != backend.Repo {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+		source.VerifyTransaction = request.Delegated.VerifyTransaction
+	}
+	return source, nil
 }
 
 // NewSourceResolver creates a production git source resolver.
@@ -166,6 +212,9 @@ func (r *resolver) Resolve(
 	orgSlug slug.Slug,
 	req SourceRequest,
 ) (*Source, error) {
+	if authorization.DelegatedSource(ctx) != "" {
+		return nil, authorization.ErrQueuedDelegationDenied
+	}
 	backend, err := r.resolveProjectBackend(ctx, orgSlug, req)
 	if err != nil {
 		return nil, err

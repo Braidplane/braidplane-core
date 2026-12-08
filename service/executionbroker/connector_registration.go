@@ -38,7 +38,7 @@ func (b *Broker) checkQueuedGitConnector(kind string, plaintext []byte) error {
 		return b.registry.Require(model.DataSourceTypeGitlab, "")
 	}
 	switch kind {
-	case kindGitWrite, kindGitDelete, kindGitProposal, kindGitCreationProposal, kindDelegatedGitHubDraft, kindDelegatedGitHubCreation, kindDelegatedGitDraft, kindDelegatedGitCreation, kindGitProposalRefresh, kindDelegatedProposalRefresh, kindGitRepository, kindGitSource, kindGitBranchList, kindDelegatedGitBranchList:
+	case kindGitWrite, kindGitDelete, kindGitProposal, kindGitCreationProposal, kindDelegatedGitHubDraft, kindDelegatedGitHubCreation, kindDelegatedGitDraft, kindDelegatedGitCreation, kindGitProposalRefresh, kindDelegatedProposalRefresh, kindGitRepository, kindGitSource, kindDelegatedODCSSource, kindGitBranchList, kindDelegatedGitBranchList:
 		var request struct {
 			Auth struct {
 				DataSourceType model.DataSourceType `json:"data_source_type"`

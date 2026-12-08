@@ -15,22 +15,30 @@ import (
 
 func (b *Broker) SupportsDelegatedGitBranchListing() bool { return b != nil }
 
-func bindDelegatedGitBranch(ctx context.Context, tx postgres.DBTX, id uuid.UUID, request datasourcessvc.GitBranchRequest) error {
-	credential, revision, ok := strings.Cut(request.Auth.CredentialReference, "/")
+func guardedGitReadTarget(id uuid.UUID, auth datasourcessvc.GitExecutionAuth, binding *datasourcessvc.DelegatedGitBranchBinding) (requestrepo.GitBranchTarget, error) {
+	credential, revision, ok := strings.Cut(auth.CredentialReference, "/")
 	at, err := time.Parse(time.RFC3339Nano, revision)
-	if !ok || credential == "" || err != nil || request.Delegated == nil {
-		return authorization.ErrQueuedAuthorityLost
+	if !ok || credential == "" || err != nil || binding == nil {
+		return requestrepo.GitBranchTarget{}, authorization.ErrQueuedAuthorityLost
 	}
 	target := requestrepo.GitBranchTarget{
-		RequestID: id, Operation: request.Delegated.GitOperation(), Source: request.Delegated.Source, SourceType: request.Auth.DataSourceType,
-		Config: request.Delegated.Config, ConnectionRevision: request.Delegated.Revision,
-		Credential: credential, CredentialUpdatedAt: at, Authority: request.Delegated.Authorization,
+		RequestID: id, Operation: binding.GitOperation(), Source: binding.Source, SourceType: auth.DataSourceType,
+		Config: binding.Config, ConnectionRevision: binding.Revision,
+		Credential: credential, CredentialUpdatedAt: at, Authority: binding.Authorization,
 	}
-	if access := request.Auth.GitHubFileRead; access != nil {
+	if access := auth.GitHubFileRead; access != nil {
 		target.GitHubBinding, target.GitHubTokenExpiresAt = access.Binding, access.Token.ExpiresAt
 	}
-	if access := request.Auth.GitLabFileRead; access != nil {
+	if access := auth.GitLabFileRead; access != nil {
 		target.GitLabAccountID = access.AccountID
+	}
+	return target, nil
+}
+
+func bindDelegatedGitBranch(ctx context.Context, tx postgres.DBTX, id uuid.UUID, request datasourcessvc.GitBranchRequest) error {
+	target, err := guardedGitReadTarget(id, request.Auth, request.Delegated)
+	if err != nil {
+		return err
 	}
 	bound, err := requestrepo.New().BindDelegatedGitBranch(ctx, tx, target)
 	if err != nil {

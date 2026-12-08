@@ -3926,9 +3926,11 @@
     },
     {
       "id": "importODCSArtifacts",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "previews or applies ODCS artifacts from the saved project Git backend",
+      "acceptance": "project create, exact saved data source read, isolated Git dispatch and immutable preview commit",
+      "pendingVariant": "MCP returns bounded metadata. Use the authorized REST preview for the complete manifest and original bytes.",
+      "tool": "import_odcs_artifacts",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/contracts/import",
@@ -3936,14 +3938,19 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
-          "projects:create"
+          "projects:create",
+          "datasources:read"
         ],
         "selectors": [
-          "projects:create=projects"
-        ]
+          "projects:create=projects",
+          "datasources:read=datasources"
+        ],
+        "conditions": "Delegated import requires read access to the saved Git data source"
       }
     },
     {
@@ -91845,6 +91852,250 @@
           {
             "status": "404",
             "description": "Artifact not found for this revision and provenance key",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "import_odcs_artifacts",
+      "operation": "importODCSArtifacts",
+      "successStatus": "200",
+      "effect": "previews or applies ODCS artifacts from the saved project Git backend",
+      "acceptance": "project create, exact saved data source read, isolated Git dispatch and immutable preview commit",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/contracts/import",
+        "description": "Preview or explicitly apply contracts/ YAML and JSON artifacts from the configured project Git backend. Apply requires the exact previewed commit. No pipeline references are upgraded. Requires projects:create on the project and datasources:read on its saved Git data source, along with delegated user change consent or an active machine scope. Returns the commit and artifact count with metadata when it fits the MCP result limit. Use the authorized Core REST import preview for the complete manifest.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "properties": {
+                    "apply": {
+                      "enum": [
+                        false
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "properties": {
+                    "apply": {
+                      "enum": [
+                        true
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "expected_commit": {
+                      "pattern": "^[0-9a-f]{40}$",
+                      "type": "string"
+                    }
+                  },
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "properties": {
+                "apply": {
+                  "type": "boolean"
+                },
+                "expected_commit": {
+                  "description": "Empty for initial preview; exact full commit SHA required for apply.",
+                  "pattern": "^$|^[0-9a-f]{40}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "apply",
+                "expected_commit"
+              ],
+              "type": "object"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "ODCSArtifactImportMCPEntry": {
+              "additionalProperties": false,
+              "properties": {
+                "artifact_digest": {
+                  "type": "string"
+                },
+                "contract_slug": {
+                  "type": "string"
+                },
+                "digest": {
+                  "type": "string"
+                },
+                "format": {
+                  "enum": [
+                    "json",
+                    "yaml"
+                  ],
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "revision_slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "contract_slug",
+                "revision_slug",
+                "path",
+                "format",
+                "digest",
+                "artifact_digest"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "applied": {
+              "type": "boolean"
+            },
+            "artifact_count": {
+              "maximum": 128,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "artifacts": {
+              "items": {
+                "$ref": "#/$defs/ODCSArtifactImportMCPEntry"
+              },
+              "maxItems": 128,
+              "type": "array"
+            },
+            "commit": {
+              "pattern": "^[0-9a-f]{40}$",
+              "type": "string"
+            },
+            "details_truncated": {
+              "description": "The manifest metadata exceeded the MCP result size limit.",
+              "type": "boolean"
+            },
+            "source_repo": {
+              "description": "Public Git repository identity for the manifest.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "commit",
+            "applied",
+            "artifact_count",
+            "details_truncated"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Complete immutable import manifest; original bytes are base64 encoded.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid artifact or request",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Project or configured Git source not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Commit or identity conflict",
             "mediaTypes": [
               "application/json"
             ]

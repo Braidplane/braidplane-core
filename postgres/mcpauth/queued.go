@@ -16,6 +16,15 @@ type QueuedAuthorization struct {
 	OperationScopeKey, RequestDigest      string
 }
 
+// LockTenantGrantUse serializes the final write with mutations of its originating authorization.
+func LockTenantGrantUse(ctx context.Context, tx postgres.DBTX, binding QueuedAuthorization) error {
+	_, err := dbgen.New(tx).LockMCPTenantGrantUse(ctx, dbgen.LockMCPTenantGrantUseParams{
+		GrantID: binding.GrantID, Issuer: binding.Issuer, Audience: binding.Audience,
+		CredentialHash: binding.CredentialHash,
+	})
+	return mapError(err)
+}
+
 func SaveQueuedAuthorization(ctx context.Context, tx postgres.DBTX, binding QueuedAuthorization) error {
 	count, err := dbgen.New(tx).SaveQueuedDelegatedAuthorization(ctx, dbgen.SaveQueuedDelegatedAuthorizationParams{
 		JobID: binding.JobID, GrantID: binding.GrantID, CredentialHash: binding.CredentialHash,

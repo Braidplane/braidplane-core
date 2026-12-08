@@ -20,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 )
 
@@ -73,11 +74,19 @@ func validateArtifactKey(repo, commit, filePath string) error {
 	return nil
 }
 
+func (s *ArtifactImporter) SupportsDelegatedProjectSource() bool {
+	if s == nil {
+		return false
+	}
+	source, ok := s.source.(interface{ SupportsDelegatedProjectSource() bool })
+	return ok && source.SupportsDelegatedProjectSource()
+}
+
 func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, apply bool, expectedCommit string) (*model.ODCSArtifactImport, error) {
 	if apply && !fullCommit.MatchString(expectedCommit) {
 		return nil, ErrArtifact.WithPublicDetail("apply requires the exact full commit from preview")
 	}
-	source, err := s.source.Resolve(ctx, org, pipelinegit.SourceRequest{ProjectSlug: project})
+	source, err := s.source.Resolve(ctx, org, pipelinegit.SourceRequest{ProjectSlug: project, Operation: datasourcessvc.ImportODCSArtifactsOperation})
 	if err != nil {
 		return nil, err
 	}
@@ -159,14 +168,19 @@ func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, a
 	}
 	result := &model.ODCSArtifactImport{Commit: commit, Applied: apply, Artifacts: make([]model.ODCSArtifact, 0, len(admitted))}
 	run := s.txm.RunRead
-	if apply {
+	if apply || source.VerifyTransaction != nil {
 		run = s.txm.RunInTx
 	}
 	err = run(ctx, func(ctx context.Context, db postgres.DBTX) error {
 		// Serialize catalog creation and verify the backend has not changed while Git was read.
+		if source.VerifyTransaction != nil {
+			if err := source.VerifyTransaction(ctx, db); err != nil {
+				return err
+			}
+		}
 		var p *projects.Project
 		var err error
-		if apply {
+		if apply && source.VerifyTransaction == nil {
 			p, err = s.projects.FindBySlugForUpdate(ctx, db, org, project)
 		} else {
 			p, err = s.projects.FindBySlug(ctx, db, org, project)
@@ -239,6 +253,9 @@ func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, a
 				}
 			}
 			result.Artifacts = append(result.Artifacts, a)
+		}
+		if source.VerifyTransaction != nil {
+			return source.VerifyTransaction(ctx, db)
 		}
 		return nil
 	})

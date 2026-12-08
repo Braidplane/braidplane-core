@@ -102,7 +102,6 @@ type projectAudit struct {
 }
 
 // Resolving a Git source would require a live repository. This fixture only reads retained artifacts.
-type unavailableArtifactSource struct{ pipelinegit.SourceResolver }
 
 func (a *projectAudit) EnqueueRequired(_ context.Context, _ postgres.DBTX, _ slug.Slug, actor model.EventActor, _ eventrecorder.Event) (workerproducer.EventRecordJob, error) {
 	a.actors = append(a.actors, actor)
@@ -343,7 +342,8 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	bindingService := datasourcerefssvc.New(txm, datasourcerefs.NewRepository(), dataSources, eventtest.NewProducer(nil))
 	contractRepo := odcscontracts.NewRepository()
 	contracts := odcscontractsvc.New(txm, contractRepo, projectRepo, compiledplans.NewRepository())
-	artifacts := odcscontractsvc.NewArtifactImporter(txm, contractRepo, projectRepo, unavailableArtifactSource{})
+	artifactSource := &odcsImportSourceFixture{TransactionManager: txm}
+	artifacts := odcscontractsvc.NewArtifactImporter(artifactSource, contractRepo, projectRepo, artifactSource)
 	environmentService := environmentssvc.New(txm, environmentRepo, audit, environmentssvc.WithCredentialService(sourceStack.Credentials))
 	roleService := rolessvc.New(txm, roles.NewRepository(), permissions.NewRepository(), eventtest.NewProducer(eventsService))
 	apiKeyRepository := &observedAPIKeyMetadata{Repository: apikeys.NewRepository()}
@@ -1965,6 +1965,13 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 				request(t, http.MethodGet, second+cachedSchemaPage, token, "", http.StatusUnauthorized)
 			}
 		})
+	})
+	t.Run("delegated ODCS import binds the exact Git backend", func(t *testing.T) {
+		checkDelegatedODCSImport(t, db, projectService, artifactSource,
+			request, userToken, machineToken, func(t *testing.T, user slug.Slug) string {
+				return issueBrowserToken(t, user, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			}, newMCPFixtureCall(t, server, tokens),
+			newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("ODCS reads use project and contract authority", func(t *testing.T) {
 		const (
