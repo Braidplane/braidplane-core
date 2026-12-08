@@ -31,9 +31,10 @@ import (
 
 func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 	activateErr := xerror.Unavailable(xerror.DataSource).Detail("persist active binding")
-	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings", "legacy failed row", "duplicate hook on Link page", "expired setup without hook", "provider list unavailable", "null hook list", "modern callback substitution", "expired setup with deleted hook", "failed edit with deleted hook"} {
+	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings", "legacy failed row", "duplicate hook on Link page", "expired setup without hook", "provider list unavailable", "null hook list", "modern callback substitution", "expired setup with deleted hook", "failed edit with deleted hook", "invalid next page", "incomplete total pages"} {
 		t.Run(scenario, func(t *testing.T) {
 			retryMissingHook := scenario == "expired setup without hook" || scenario == "expired setup with deleted hook" || scenario == "failed edit with deleted hook"
+			unconfirmedPagination := scenario == "invalid next page" || scenario == "incomplete total pages"
 			var callback string
 			var hookCalls, lookupCalls, rotations int
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -77,6 +78,15 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 					}
 					if scenario == "duplicate hook on Link page" && r.URL.Query().Get("page") == "1" {
 						w.Header().Set("Link", `<https://unsent.example.test/hooks?page=2>; rel="next"`)
+					}
+					if unconfirmedPagination {
+						if scenario == "invalid next page" {
+							w.Header().Set("X-Next-Page", "invalid")
+						} else {
+							w.Header().Set("X-Total-Pages", "2")
+						}
+						writeGitLabJSON(t, w, []string{})
+						return
 					}
 					if scenario == "null hook list" {
 						writeGitLabJSON(t, w, nil)
@@ -151,7 +161,7 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 				repo.binding.EncryptedSigningToken, err = svc.encrypt(repo.binding.Organization, repo.binding.DataSource, secrets)
 				require.NoError(t, err)
 			}
-			if scenario == "provider list unavailable" || scenario == "null hook list" || scenario == "modern callback substitution" {
+			if unconfirmedPagination || scenario == "provider list unavailable" || scenario == "null hook list" || scenario == "modern callback substitution" {
 				repo.binding.RetryAvailable = true
 				require.Error(t, ensure())
 				require.Equal(t, 1, lookupCalls)

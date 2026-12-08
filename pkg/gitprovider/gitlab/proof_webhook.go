@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	gogitlab "gitlab.com/gitlab-org/api/client-go/v2"
@@ -117,11 +118,8 @@ func (c *Client) RecoverProofWebhook(ctx context.Context, projectID, hookID int6
 			}
 			found = result
 		}
-		if response == nil {
-			break
-		}
-		next, ok := nextProjectPage(response)
-		if !ok || (next != 0 && next != page+1) {
+		next, ok := nextProofWebhookPage(response, page)
+		if !ok {
 			break
 		}
 		if next == 0 {
@@ -133,6 +131,30 @@ func (c *Client) RecoverProofWebhook(ctx context.Context, projectID, hookID int6
 		page = next
 	}
 	return ProofWebhook{}, ErrProofWebhookSetupUnconfirmed
+}
+
+func nextProofWebhookPage(response *gogitlab.Response, page int64) (int64, bool) {
+	if response == nil || response.Response == nil {
+		return 0, false
+	}
+	next, ok := nextProjectPage(response)
+	if !ok || (next != 0 && next != page+1) {
+		return 0, false
+	}
+	// The SDK discards pagination parse errors, which cannot establish absence.
+	if raw := response.Header.Get("X-Next-Page"); raw != "" {
+		reported, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || reported != next {
+			return 0, false
+		}
+	}
+	if raw := response.Header.Get("X-Total-Pages"); raw != "" {
+		total, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || !(total >= page || (total == 0 && page == 1)) || ((next > 0) != (page < total)) {
+			return 0, false
+		}
+	}
+	return next, true
 }
 
 func matchesProofWebhookRoute(raw, routePath string) bool {
