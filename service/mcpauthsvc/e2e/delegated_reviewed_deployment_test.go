@@ -7,14 +7,20 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
+	"github.com/Braidplane/braidplane-core/pkg/proofidentity"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 )
 
-func checkReviewedDeployment(t *testing.T, db *pgxpool.Pool, readOnly, writer, machine, hash string,
+func checkReviewedDeployment(t *testing.T, db *pgxpool.Pool, bindingService proofreceiptsvc.BindingResolver, readOnly, writer, machine, hash string,
 	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall, admission *observedAdmission,
 ) {
 	t.Helper()
@@ -118,7 +124,162 @@ WHERE r.id IN (72, 2150) AND (p.resource,p.action)=('pipelines','update')`)
 	require.NoError(t, json.Unmarshal([]byte(raw), &deployment))
 	require.EqualValues(t, 3, deployment.Revision)
 	checkRevision(3)
+	t.Run("requires exact Proof receipt and source at preview and confirmation", func(t *testing.T) {
+		seedReviewedDeploymentProof(t, db, bindingService, hash)
+		exec(`
+DELETE FROM role_permissions rp USING permissions p
+WHERE rp.role_id=72 AND rp.permission_id=p.id AND (p.resource,p.action)=('pipelines','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,2150,'resource','pipelines',71),(10,NULL,15,2150,'resource','pipelines',71);`)
+		defer exec(`INSERT INTO role_permissions (role_id,permission_id) SELECT 72,id FROM permissions
+WHERE (resource,action)=('pipelines','read') ON CONFLICT DO NOTHING`)
+		checkProof := func(method, token string, receipt slug.Slug, status int) string {
+			t.Helper()
+			return request(t, http.MethodPost, target+method, token, fmt.Sprintf(`{"spec_hash":%q,"proof_receipt_slug":%q}`, hash, receipt), status)
+		}
+		const first = "reviewed-deploy-proof"
+		const second = "reviewed-deploy-alternative"
+		for _, token := range []string{writer, machine} {
+			checkProof("/deployment:preview", token, first, http.StatusForbidden)
+		}
+		grantReceipt := func(receipt string) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, actor.member, actor.key, 2150, 'resource', 'proof_receipts', r.id
+FROM proof_receipts r CROSS JOIN (VALUES (19,NULL::bigint),(NULL::bigint,15)) actor(member,key)
+WHERE r.project_environment_id=2150 AND r.slug=$1;`, receipt)
+			require.NoError(t, err)
+		}
+		grantReceipt(first)
+		checkProof("/deployment:preview", writer, first, http.StatusForbidden)
+		exec(`
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,202,'resource','datasources',2151),(10,NULL,15,202,'resource','datasources',2151);`)
+		defer exec(`DELETE FROM authorization_scoped_grants WHERE role_id=202 AND target_kind='datasources' AND target_id=2151`)
+		checkProof("/deployment:preview", writer, second, http.StatusForbidden)
+		grantReceipt(second)
+		withProof := func(raw, receipt string) string {
+			return strings.TrimSuffix(raw, "}") + fmt.Sprintf(`,"proof_receipt_slug":%q}`, receipt)
+		}
+		parsePreview := func(raw, receipt string) api.PipelineDeploymentPreview {
+			t.Helper()
+			var selected api.PipelineDeploymentPreview
+			require.NoError(t, json.Unmarshal([]byte(raw), &selected))
+			require.NotNil(t, selected.ProofReceiptSlug)
+			require.Equal(t, receipt, *selected.ProofReceiptSlug)
+			return selected
+		}
+		request(t, http.MethodPost, target+":deploy", writer,
+			withProof(body(preview(writer), "reviewed-deploy-qa"), first), http.StatusConflict)
+		checkRevision(3)
+		selected := parsePreview(checkProof("/deployment:preview", writer, first, http.StatusOK), first)
+		raw := modern(writer, "preview_deployment_targets", args(fmt.Sprintf(`{"spec_hash":%q,"proof_receipt_slug":%q}`, hash, first)), http.StatusOK)
+		require.Equal(t, selected, parsePreview(mcpStructuredResult(t, raw), first))
+		confirmed := body(selected, "reviewed-deploy-qa")
+		request(t, http.MethodPost, target+":deploy", writer, confirmed, http.StatusConflict)
+		request(t, http.MethodPost, target+":deploy", writer, withProof(confirmed, second), http.StatusConflict)
+		checkRevision(3)
+		exec(`DELETE FROM authorization_scoped_grants WHERE member_id=19 AND role_id=202 AND target_kind='datasources' AND target_id=2151`)
+		request(t, http.MethodPost, target+":deploy", writer, withProof(confirmed, first), http.StatusForbidden)
+		checkRevision(3)
+		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,202,'resource','datasources',2151)`)
+		var linked api.PipelineDeployment
+		result := mcpStructuredResult(t, modern(writer, tool, args(withProof(confirmed, first)), http.StatusOK))
+		require.NoError(t, json.Unmarshal([]byte(result), &linked))
+		require.NotNil(t, linked.ProofLink)
+		require.Equal(t, first, linked.ProofLink.ReceiptId)
+		checkRevision(4)
+		selected = parsePreview(mcpStructuredResult(t, legacy(machine, "preview_deployment_targets",
+			args(fmt.Sprintf(`{"spec_hash":%q,"proof_receipt_slug":%q}`, hash, second)), http.StatusOK)), second)
+		result = mcpStructuredResult(t, legacy(machine, tool, args(withProof(body(selected, "reviewed-deploy-qa"), second)), http.StatusOK))
+		require.NoError(t, json.Unmarshal([]byte(result), &linked))
+		require.NotNil(t, linked.ProofLink)
+		require.Equal(t, second, linked.ProofLink.ReceiptId)
+		checkRevision(5)
+		var links int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM proof_lifecycle_links
+WHERE project_environment_id=2150 AND kind='deployment'`).Scan(&links))
+		require.Equal(t, 2, links)
+		exec(`UPDATE proof_receipts SET receipt=jsonb_set(receipt, '{candidate,head_sha}', to_jsonb(repeat('e',40)))
+WHERE project_environment_id=2150 AND slug='reviewed-deploy-proof'`)
+		requireMCPErrorCode(t, modern(writer, "preview_deployment_targets",
+			args(fmt.Sprintf(`{"spec_hash":%q,"proof_receipt_slug":%q}`, hash, first)), http.StatusOK), "PROOF_RECEIPT_LINK_MISMATCH")
+		checkRevision(5)
+	})
 	var runs int
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_runs WHERE project_environment_id=2150`).Scan(&runs))
 	require.Zero(t, runs)
+}
+
+func seedReviewedDeploymentProof(t *testing.T, db *pgxpool.Pool, bindingService proofreceiptsvc.BindingResolver, hash string) {
+	t.Helper()
+	ctx := t.Context()
+	const repoSlug = "reviewed-proof-repo"
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(ctx), `
+DELETE FROM proof_lifecycle_links WHERE project_environment_id=2150;
+DELETE FROM proof_receipts WHERE project_environment_id=2150;
+DELETE FROM proof_evidence WHERE project_environment_id=2150;
+DELETE FROM proof_change_candidates WHERE mapping_id IN (SELECT id FROM proof_change_candidate_mappings WHERE project_environment_id=2150);
+DELETE FROM proof_change_candidate_mappings WHERE project_environment_id=2150;
+DELETE FROM data_sources WHERE id=2151 AND slug='reviewed-proof-repo';
+DELETE FROM credentials WHERE id=2151 AND slug='reviewed-proof-key';
+UPDATE pipeline_versions SET git_commit_sha=NULL WHERE id=202;`)
+		require.NoError(t, err)
+	})
+	_, err := db.Exec(ctx, `
+INSERT INTO credentials (id,organization_id,slug,kind,status,credential_type,encrypted_payload)
+VALUES (2151,10,'reviewed-proof-key','static_secret','active','github','synthetic-unresolvable-proof-key'::bytea);
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active)
+VALUES (2151,10,2151,'reviewed-proof-repo','Reviewed proof source','github','{"repository":{"id":"42"}}',true);
+INSERT INTO proof_change_candidate_mappings (organization_id,project_id,project_environment_id,data_source_id,provider,provider_connection_id,repository_id,target_ref,pipeline_path)
+VALUES (10,11,2150,2151,'github','42','42','refs/heads/main','pipelines/catalog.json');
+UPDATE pipeline_versions SET git_commit_sha=repeat('c',40) WHERE id=202;`)
+	require.NoError(t, err)
+	var canonical []byte
+	require.NoError(t, db.QueryRow(ctx, `SELECT spec_jsonb FROM pipeline_versions WHERE id=202`).Scan(&canonical))
+	pipeline, err := pipelinevalidate.Load("pipelines/catalog.json", canonical)
+	require.NoError(t, err)
+	resolved, err := bindingService.ResolvePipelineDataSourceRefs(ctx, "first", "visible", "reviewed-deploy-qa", pipeline)
+	require.NoError(t, err)
+	binding, err := proofidentity.BindingFingerprint(resolved.Resolutions)
+	require.NoError(t, err)
+	capability, err := proofidentity.CapabilityFingerprint(resolved.Pipeline, resolved.Resolutions)
+	require.NoError(t, err)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	spec := "sha256:" + hash
+	for i, receiptSlug := range []slug.Slug{"reviewed-deploy-proof", "reviewed-deploy-alternative"} {
+		receipt := model.ProofReceipt{
+			ID: receiptSlug, SchemaVersion: model.ProofReceiptSchemaVersion, CreatedAt: now, RetainUntil: now.Add(time.Hour),
+			Candidate: model.ProofCandidateIdentity{
+				OrganizationSlug: "first", ProjectSlug: "visible", EnvironmentSlug: "reviewed-deploy-qa",
+				ProviderConnectionSlug: repoSlug, RepositoryID: "42", ChangeRequestID: fmt.Sprint(i + 1), HeadSHA: strings.Repeat("c", 40),
+				TargetRef: "refs/heads/main", PipelinePath: "pipelines/catalog.json", SpecHash: spec, BindingFingerprint: binding,
+				CapabilityFingerprint: capability, CompilerVersion: "fixture-compiler", PolicyVersion: "fixture-policy",
+			},
+			Claims: []model.ProofClaim{{
+				Identity:    model.ProofClaimIdentity{Family: model.ProofClaimFamilySourceIdentity, PipelineVersionHash: spec, SemanticPath: "/source"},
+				Description: "Synthetic proof link", RequiredEvidenceLevel: model.ProofEvidenceLevelStatic, Verdict: model.ProofVerdictUnverified,
+			}},
+		}
+		receipt.AggregateVerdict = model.AggregateProofVerdict(receipt.Claims)
+		require.NoError(t, receipt.Validate())
+		raw, err := json.Marshal(receipt)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, `
+WITH candidate AS (
+    INSERT INTO proof_change_candidates (organization_id,mapping_id,slug,candidate_key,change_request_id,source_ref,head_sha,source_sha256,spec_hash,canonical_spec)
+    SELECT 10,m.id,$1,$2,$3,'feature',repeat('c',40),$4,$5,$6 FROM proof_change_candidate_mappings m WHERE m.project_environment_id=2150 RETURNING id,mapping_id
+), evidence AS (
+    INSERT INTO proof_evidence (organization_id,project_id,project_environment_id,mapping_id,candidate_id,spec_hash,binding_fingerprint,capability_fingerprint,kind,digest,source_identifier,observed_at)
+    SELECT 10,11,2150,mapping_id,id,$5,$7,$8,'validation',$4,$2,$9 FROM candidate RETURNING id,mapping_id,candidate_id
+)
+INSERT INTO proof_receipts (organization_id,project_id,project_environment_id,mapping_id,candidate_id,evidence_id,slug,receipt_key,spec_hash,binding_fingerprint,capability_fingerprint,compiler_version,policy_version,aggregate_verdict,receipt,created_at,retain_until)
+SELECT 10,11,2150,mapping_id,candidate_id,id,$1,$2,$5,$7,$8,'fixture-compiler','fixture-policy','unverified',$10,$9,$11 FROM evidence;`,
+			receipt.ID, receipt.ID.String()+"-key", receipt.Candidate.ChangeRequestID, "sha256:"+strings.Repeat("a", 64),
+			spec, canonical, binding, capability, now, raw, receipt.RetainUntil)
+		require.NoError(t, err)
+	}
 }

@@ -2285,7 +2285,7 @@ func (s *service) Deploy(
 ) (*PipelineDeploymentDetail, error) {
 	delegated := authorization.DelegatedSource(ctx) != ""
 	if delegated && (req.PreviewDigest == nil || req.ExpectedRevision == nil || req.CompiledPlanDigest != nil || req.ResolutionDigest != nil ||
-		len(req.ResolutionInputs) != 0 || req.SourceEnvironmentSlug != nil || req.ProofReceiptSlug != nil) {
+		len(req.ResolutionInputs) != 0 || req.SourceEnvironmentSlug != nil) {
 		return nil, ErrDelegatedDeploymentReviewRequired
 	}
 	if req.ExpectedRevision != nil && *req.ExpectedRevision < 0 {
@@ -2355,7 +2355,7 @@ func (s *service) Deploy(
 			return nil, err
 		}
 	}
-	if req.ProofReceiptSlug != nil {
+	if req.ProofReceiptSlug != nil && !delegated {
 		deploymentSpec, err = s.pipelineStore.FindSpec(ctx, orgSlug, projectSlug, pipelineSlug)
 		if err != nil {
 			return nil, xerror.Wrapf("find pipeline spec for proof receipt link: %w", xerror.Unexpected().With(err))
@@ -2405,6 +2405,10 @@ func (s *service) Deploy(
 			if baselineErr != nil {
 				return baselineErr
 			}
+			scope := ExecutionScope{Org: orgSlug, Project: projectSlug, Environment: environmentSlug, Pipeline: pipelineSlug}
+			if err := s.bindReviewedDeploymentProof(ctx, tx, scope, version, req, candidate); err != nil {
+				return err
+			}
 			digest, digestErr := candidate.digest(orgSlug, projectSlug, environmentSlug, version, req, baseline)
 			if digestErr != nil {
 				return digestErr
@@ -2433,9 +2437,8 @@ func (s *service) Deploy(
 		if resolutionDigest != nil && req.ProofReceiptSlug != nil {
 			return ErrProofReceiptLinkMismatch
 		}
-		var receipt *proofreceipts.Receipt
-		if req.ProofReceiptSlug != nil {
-			receipt, err = s.proofLinks.FindBySlug(ctx, tx, orgSlug, projectSlug, environmentSlug, *req.ProofReceiptSlug)
+		if req.ProofReceiptSlug != nil && !delegated {
+			receipt, err := s.proofLinks.FindBySlug(ctx, tx, orgSlug, projectSlug, environmentSlug, *req.ProofReceiptSlug)
 			if xerror.Is(err, proofreceipts.ErrReceiptNotFound) {
 				return ErrProofReceiptLinkMismatch.With(err)
 			}

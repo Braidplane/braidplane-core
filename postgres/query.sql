@@ -11728,6 +11728,11 @@ WITH inserted AS (
     )
     ON CONFLICT (organization_id, receipt_key) DO NOTHING
     RETURNING *
+), fenced AS (
+    -- Change the prior row version so an older deployment snapshot cannot lock it.
+    UPDATE proof_receipts prior SET retain_until = prior.retain_until
+    FROM inserted
+    WHERE prior.organization_id = inserted.organization_id AND prior.id = inserted.supersedes_receipt_id
 )
 SELECT *, FALSE AS superseded
 FROM inserted
@@ -11782,6 +11787,16 @@ WHERE LEAST(r.retain_until, r.created_at + interval '168 hours') > statement_tim
     AND p.slug = sqlc.arg('project_slug')
     AND e.slug = sqlc.arg('environment_slug')
     AND r.slug = sqlc.arg('receipt_slug');
+
+-- name: LockReviewedDeploymentProof :one
+SELECT r.id
+FROM proof_receipts r
+JOIN organizations o ON o.id = r.organization_id
+JOIN proof_change_candidate_mappings m ON m.organization_id = r.organization_id AND m.id = r.mapping_id
+JOIN data_sources ds ON ds.organization_id = m.organization_id AND ds.id = m.data_source_id
+WHERE o.slug = sqlc.arg('org_slug') AND r.slug = sqlc.arg('receipt_slug')
+    AND ds.id = sqlc.arg('source_id')::bigint AND ds.deleted_at IS NULL
+FOR SHARE OF r, ds, m NOWAIT;
 
 -- name: ListProofReceipts :many
 SELECT r.*, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (

@@ -140,10 +140,13 @@ func TestDelegatedCoreOperations(t *testing.T) {
 	}
 	db := e2edb.OpenIsolatedPostgresPool(t, "delegated Core operations")
 	_, err := db.Exec(t.Context(), `
--- Keep service-created IDs separate from the fixed IDs used by the subtests.
-ALTER SEQUENCE roles_id_seq RESTART WITH 10000;
-ALTER SEQUENCE credentials_id_seq RESTART WITH 10000;
-ALTER SEQUENCE data_sources_id_seq RESTART WITH 10000;
+-- Service-created rows must not reuse fixed IDs shared across these subtests.
+ALTER SEQUENCE roles_id_seq RESTART WITH 100000;
+ALTER SEQUENCE credentials_id_seq RESTART WITH 100000;
+ALTER SEQUENCE data_sources_id_seq RESTART WITH 100000;
+ALTER SEQUENCE projects_id_seq RESTART WITH 100000;
+ALTER SEQUENCE environments_id_seq RESTART WITH 100000;
+ALTER SEQUENCE project_environments_id_seq RESTART WITH 100000;
 INSERT INTO organizations (id,name,slug) VALUES (10,'First','first'),(20,'Second','second');
 INSERT INTO projects (id,organization_id,name,slug)
 VALUES (11,10,'Visible first','visible'),(12,10,'Hidden first','hidden'),(21,20,'Visible second','visible');
@@ -1560,7 +1563,7 @@ AND (entity_slug,actor_type,actor_slug) IN (
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkPipelineCatalog(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens, admission)
+		checkPipelineCatalog(t, db, bindingService, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens, admission)
 	})
 	t.Run("readiness requires each bound source, environment and operation", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
@@ -2611,6 +2614,11 @@ SELECT 57,id FROM permissions WHERE (resource,action) IN (('projects','create'),
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,57,'project','projects',11),(10,NULL,15,57,'project','projects',11);
 `)
+		t.Cleanup(func() {
+			admission.afterWriteCheck = nil
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=57`)
+			require.NoError(t, err)
+		})
 		writeUser := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		mcpCall := newMCPFixtureCall(t, server, tokens)

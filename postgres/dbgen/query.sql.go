@@ -9111,6 +9111,11 @@ WITH inserted AS (
     )
     ON CONFLICT (organization_id, receipt_key) DO NOTHING
     RETURNING id, organization_id, project_id, project_environment_id, mapping_id, candidate_id, evidence_id, slug, receipt_key, spec_hash, binding_fingerprint, capability_fingerprint, compiler_version, policy_version, aggregate_verdict, receipt, supersedes_receipt_id, created_at, retain_until, delegated_publication_job_id
+), fenced AS (
+    -- Change the prior row version so an older deployment snapshot cannot lock it.
+    UPDATE proof_receipts prior SET retain_until = prior.retain_until
+    FROM inserted
+    WHERE prior.organization_id = inserted.organization_id AND prior.id = inserted.supersedes_receipt_id
 )
 SELECT id, organization_id, project_id, project_environment_id, mapping_id, candidate_id, evidence_id, slug, receipt_key, spec_hash, binding_fingerprint, capability_fingerprint, compiler_version, policy_version, aggregate_verdict, receipt, supersedes_receipt_id, created_at, retain_until, delegated_publication_job_id, FALSE AS superseded
 FROM inserted
@@ -30997,6 +31002,30 @@ func (q *Queries) LockProtectedBindingEnvironmentsForDataSourceRef(ctx context.C
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockReviewedDeploymentProof = `-- name: LockReviewedDeploymentProof :one
+SELECT r.id
+FROM proof_receipts r
+JOIN organizations o ON o.id = r.organization_id
+JOIN proof_change_candidate_mappings m ON m.organization_id = r.organization_id AND m.id = r.mapping_id
+JOIN data_sources ds ON ds.organization_id = m.organization_id AND ds.id = m.data_source_id
+WHERE o.slug = $1 AND r.slug = $2
+    AND ds.id = $3::bigint AND ds.deleted_at IS NULL
+FOR SHARE OF r, ds, m NOWAIT
+`
+
+type LockReviewedDeploymentProofParams struct {
+	OrgSlug     slug.Slug
+	ReceiptSlug slug.Slug
+	SourceID    int64
+}
+
+func (q *Queries) LockReviewedDeploymentProof(ctx context.Context, arg LockReviewedDeploymentProofParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockReviewedDeploymentProof, arg.OrgSlug, arg.ReceiptSlug, arg.SourceID)
+	var id int
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lockRunRecencyScope = `-- name: LockRunRecencyScope :exec

@@ -25,6 +25,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
@@ -71,6 +72,12 @@ type deploymentPreviewCandidate struct {
 	resolved        *datasourcerefssvc.ResolvedPipeline
 	targets         []deploymentPreviewState
 	refSyncRequired bool
+	proof           *deploymentPreviewProof
+}
+
+type deploymentPreviewProof struct {
+	SourceID int64
+	Receipt  model.ProofReceipt
 }
 
 type deploymentPreviewComparison struct {
@@ -80,7 +87,8 @@ type deploymentPreviewComparison struct {
 
 func (s *service) PreviewDeployment(ctx context.Context, org, project, environment, pipeline slug.Slug, req DeployPipelineRequest) (*PipelineDeploymentPreview, error) {
 	// A stored resolution carries old runtime values without stable value identities.
-	if req.PreviewAccess == nil || (authorization.DelegatedSource(ctx) != "" && req.ResolutionDigest != nil) {
+	if req.PreviewAccess == nil || (authorization.DelegatedSource(ctx) != "" && req.ResolutionDigest != nil) ||
+		(authorization.DelegatedSource(ctx) == "" && req.ProofReceiptSlug != nil) {
 		return nil, ErrDeploymentPreviewDenied
 	}
 	return postgres.InTx(postgres.WithConsistentSnapshot(ctx), s.txm, func(ctx context.Context, db postgres.DBTX) (*PipelineDeploymentPreview, error) {
@@ -100,6 +108,9 @@ func (s *service) PreviewDeployment(ctx context.Context, org, project, environme
 		candidate, err := s.deploymentPreviewCandidate(ctx, db, org, project, environment, version, req, true)
 		if err != nil {
 			return nil, previewResolutionError(err)
+		}
+		if err := s.bindReviewedDeploymentProof(ctx, db, ExecutionScope{Org: org, Project: project, Environment: environment, Pipeline: pipeline}, version, req, candidate); err != nil {
+			return nil, err
 		}
 		baseline, err := s.deploymentPreviewBaseline(ctx, db, org, project, environment, pipeline, current, req)
 		if err != nil {
@@ -430,6 +441,65 @@ func (s *service) resolveDeploymentPreviewBaseline(ctx context.Context, db postg
 	return deploymentPreviewComparison{Status: "live", Targets: baseline.targets}, nil
 }
 
+func (s *service) bindReviewedDeploymentProof(ctx context.Context, db postgres.DBTX, scope ExecutionScope, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, candidate *deploymentPreviewCandidate) error {
+	if authorization.DelegatedSource(ctx) == "" || req.ProofReceiptSlug == nil {
+		return nil
+	}
+	if candidate.plan != nil {
+		return ErrProofReceiptLinkMismatch
+	}
+	if err := authorization.CheckPipelineInputRead(ctx, scope.Org, authorization.Input{
+		Resource: model.ResourcePipelines, CheckPurpose: "receipt",
+		Target: model.AuthorizationTarget{Kind: "proof_receipts", Slug: *req.ProofReceiptSlug, ProjectSlug: scope.Project, EnvironmentSlug: scope.Environment},
+	}); err != nil {
+		return err
+	}
+	receipt, err := s.proofLinks.FindBySlug(ctx, db, scope.Org, scope.Project, scope.Environment, *req.ProofReceiptSlug)
+	if xerror.Is(err, proofreceipts.ErrReceiptNotFound) {
+		return ErrProofReceiptLinkMismatch
+	}
+	if err != nil {
+		return err
+	}
+	if receipt.SourceSlug == "" || receipt.SourceID <= 0 {
+		return ErrDeploymentPreviewDenied
+	}
+	if err := authorization.CheckPipelineInputRead(ctx, scope.Org, authorization.Input{
+		Resource:         model.ResourceDataSources,
+		Target:           model.AuthorizationTarget{Kind: "datasources", Slug: receipt.SourceSlug},
+		ExpectedTargetID: fmt.Sprintf("datasources:%d", receipt.SourceID),
+	}); err != nil {
+		return err
+	}
+	if receipt.Value.Operational != nil || receipt.Value.DeployedCompatibility != nil {
+		return ErrProofReceiptLinkMismatch
+	}
+	if req.PreviewDigest != nil {
+		if _, err := dbgen.New(db).LockReviewedDeploymentProof(ctx, dbgen.LockReviewedDeploymentProofParams{
+			OrgSlug: scope.Org, ReceiptSlug: *req.ProofReceiptSlug, SourceID: receipt.SourceID,
+		}); err != nil {
+			return err
+		}
+	}
+	spec, err := s.pipelineStore.FindSpec(ctx, scope.Org, scope.Project, scope.Pipeline)
+	if err != nil {
+		return err
+	}
+	binding, err := proofBindingFingerprint(candidate.resolved)
+	if err != nil {
+		return err
+	}
+	capability, err := proofCapabilityFingerprint(candidate.resolved)
+	if err != nil {
+		return err
+	}
+	if !proofReceiptMatchesDeployment(receipt, scope.Org, scope.Project, scope.Environment, version, spec, binding, capability) {
+		return ErrProofReceiptLinkMismatch
+	}
+	candidate.proof = &deploymentPreviewProof{SourceID: receipt.SourceID, Receipt: receipt.Value}
+	return nil
+}
+
 func (candidate *deploymentPreviewCandidate) digest(org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, baseline deploymentPreviewComparison) (string, error) {
 	type inputRevision struct{ Key, Type, Revision string }
 	guard := struct {
@@ -443,11 +513,12 @@ func (candidate *deploymentPreviewCandidate) digest(org, project, environment sl
 		Inputs             []inputRevision
 		Baseline           deploymentPreviewComparison
 		RefSyncRequired    bool
+		Proof              *deploymentPreviewProof `json:"proof,omitempty"`
 	}{
 		Scope:   [4]slug.Slug{org, project, environment, version.PipelineSlug},
 		Version: version.SpecHash, VersionID: version.ID, DeploymentRevision: *req.ExpectedRevision,
 		Compiled: req.CompiledPlanDigest, Rollback: req.ResolutionDigest, Targets: candidate.targets, Baseline: baseline,
-		RefSyncRequired: candidate.refSyncRequired,
+		RefSyncRequired: candidate.refSyncRequired, Proof: candidate.proof,
 	}
 	var inputs []deploymentplan.Input
 	if candidate.plan != nil {

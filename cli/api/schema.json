@@ -10438,6 +10438,9 @@
           "preview_digest": {
             "type": "string"
           },
+          "proof_receipt_slug": {
+            "$ref": "#/components/schemas/Slug"
+          },
           "target_changes": {
             "items": {
               "$ref": "#/components/schemas/PipelineDeploymentTargetChange"
@@ -10479,6 +10482,14 @@
           "compiled_plan_digest": {
             "pattern": "^sha256:[0-9a-f]{64}$",
             "type": "string"
+          },
+          "proof_receipt_slug": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Slug"
+              }
+            ],
+            "description": ""
           },
           "resolution_digest": {
             "pattern": "^sha256:[0-9a-f]{64}$",

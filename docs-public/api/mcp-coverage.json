@@ -2146,9 +2146,9 @@
     {
       "id": "deployPipeline",
       "status": "partial_tool",
-      "effects": "deploys the reviewed flat pipeline version without running it",
+      "effects": "deploys the reviewed flat pipeline version with its optional reviewed Proof receipt without running it",
       "acceptance": "exact target and input authorization, protected confirmation and stale preview rejection",
-      "pendingVariant": "Compiled plans and rollback and Proof links and reference reconciliation still require separate delegated authorization",
+      "pendingVariant": "Compiled plans and rollback and reference reconciliation and deployed-compatibility Proof receipts require separate delegated authorization",
       "tool": "confirm_pipeline_deployment",
       "policy": {
         "method": "POST",
@@ -2172,12 +2172,13 @@
           "pipelines:update=deployment_targets",
           "pipelines:read=deployment_targets",
           "pipelines:read@authored=pipelines",
+          "pipelines:read@receipt=proof_receipts",
           "environments:read=project_environments",
           "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
           "datasources:read=datasources|binding.data_source_bindings",
           "queries:read=queries|datasources"
         ],
-        "conditions": "Delegated confirmation requires the exact preview and revision and checks authored pipeline and current inputs"
+        "conditions": "Delegated confirmation requires the exact preview and revision and checks authored pipeline and current inputs plus any selected Proof receipt and its source"
       }
     },
     {
@@ -5711,13 +5712,14 @@
         "selectors": [
           "pipelines:read=deployment_targets",
           "pipelines:read@authored=pipelines",
+          "pipelines:read@receipt=proof_receipts",
           "environments:read=project_environments",
           "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
           "datasources:read=datasources|binding.data_source_bindings",
           "queries:read=queries|datasources",
           "projects:read=contracts"
         ],
-        "conditions": "Delegated preview checks authored and deployment scope plus selected inputs"
+        "conditions": "Delegated preview checks authored and deployment scope plus selected inputs and any selected Proof receipt and its source"
       }
     },
     {
@@ -101656,6 +101658,14 @@
                   "pattern": "^sha256:[0-9a-f]{64}$",
                   "type": "string"
                 },
+                "proof_receipt_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "For delegated callers, bind a retained static Proof receipt to the reviewed flat deployment. The same receipt is required at confirmation."
+                },
                 "resolution_inputs": {
                   "additionalProperties": {
                     "$ref": "#/$defs/DeploymentResolutionInput"
@@ -101839,6 +101849,9 @@
             "preview_digest": {
               "type": "string"
             },
+            "proof_receipt_slug": {
+              "$ref": "#/$defs/Slug"
+            },
             "target_changes": {
               "items": {
                 "$ref": "#/$defs/PipelineDeploymentTargetChange"
@@ -101892,7 +101905,7 @@
       "name": "confirm_pipeline_deployment",
       "operation": "deployPipeline",
       "successStatus": "200",
-      "effect": "deploys the reviewed flat pipeline version without running it",
+      "effect": "deploys the reviewed flat pipeline version with its optional reviewed Proof receipt without running it",
       "acceptance": "exact target and input authorization, protected confirmation and stale preview rejection",
       "contract": {
         "method": "POST",
@@ -102034,6 +102047,9 @@
                   "description": "Required digest returned by deployment preview. Include the revision returned by preview, including revision 0 for a first deployment.",
                   "pattern": "^sha256:[0-9a-f]{64}$",
                   "type": "string"
+                },
+                "proof_receipt_slug": {
+                  "$ref": "#/$defs/NullableSlug"
                 },
                 "protected_environment_confirmation": {
                   "$ref": "#/$defs/NullableSlug"
