@@ -72,6 +72,10 @@ func (s *service) enqueueDelegatedProjectGitCleanup(ctx context.Context, tx post
 	if err != nil {
 		return xerror.Unexpected().With(err)
 	}
+	kind, err := model.DataSourceTypeString(source.SourceType)
+	if err != nil || !executor.SupportsDelegatedProjectGitCleanupSource(kind) {
+		return ErrDelegatedProjectGitCleanupUnavailable
+	}
 	var config gitconnector.Config
 	if err := json.Unmarshal(source.Config, &config); err != nil {
 		return xerror.Unexpected().With(err)
@@ -85,7 +89,7 @@ func (s *service) enqueueDelegatedProjectGitCleanup(ctx context.Context, tx post
 		OrganizationSlug: org, ProjectSlug: project, DataSourceSlug: source.SourceSlug,
 		SourceID: source.SourceID, CredentialID: source.CredentialID, ConnectionRevision: source.ConnectionTestRevision,
 		Provider: model.GitProviderBinding{
-			Provider: model.DataSourceTypeGit.String(), ConfigDigest: model.GitConfigurationHash(source.Config),
+			Provider: kind.String(), ConfigDigest: model.GitConfigurationHash(source.Config),
 			CredentialVersion: credentialssvc.RuntimeCredentialVersion(source.CredentialSlug, source.CredentialUpdatedAt.Time),
 		},
 		Repository: repository, Branch: branch, PipelineDir: dir, Files: files, Actor: actor, Delegated: true,

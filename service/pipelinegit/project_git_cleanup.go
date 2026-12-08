@@ -28,7 +28,8 @@ func ExecuteResolvedProjectGitCleanup(ctx context.Context, request RemoteProject
 		repostore.ValidateRepositoryPath(args.PipelineDir) != nil || strings.Contains(args.PipelineDir, "\\") || len(args.Files) == 0 {
 		return authorization.ErrQueuedDelegationDenied
 	}
-	if args.Provider.Provider != model.DataSourceTypeGit.String() || authRequest.DataSourceType != model.DataSourceTypeGit ||
+	kind := args.StaticGitSourceType()
+	if kind == model.DataSourceTypeUnknown || authRequest.DataSourceType != kind ||
 		!authRequest.GitWritable || authRequest.GitDataSourceSlug != args.DataSourceSlug.String() ||
 		authRequest.GitConfigurationHash != args.Provider.ConfigDigest || model.GitConfigurationHash(authRequest.ConfigJSON) != args.Provider.ConfigDigest ||
 		authRequest.CredentialReference != args.Provider.CredentialVersion || authRequest.GitHubProposalAuthority != nil ||

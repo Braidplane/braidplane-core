@@ -30,19 +30,20 @@ INSERT INTO role_permissions (role_id,permission_id) SELECT 81261,id FROM permis
 INSERT INTO credentials (id, organization_id, slug, kind, credential_type, status, encrypted_payload)
 VALUES (81260,10,'remote-fixture-static','static_secret','git','active','synthetic');
 INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active)
-VALUES (81260,10,81260,'remote-fixture-source','Remote fixture source','git',
-    '{"repo_url":"https://git.example.test/fixtures/cleanup.git","default_branch":"main"}',true);
+SELECT id,10,81260,'remote-fixture-source-' || type,'Remote fixture source ' || type,type,
+    '{"repo_url":"https://git.example.test/fixtures/cleanup.git","default_branch":"main"}',true
+FROM (VALUES (81260,'git'),(81261,'github'),(81262,'gitlab')) AS fixture(id,type);
 INSERT INTO projects (id,organization_id,name,slug,pipeline_backend_data_source_id,pipeline_backend_repo,pipeline_backend_tracked_branch,pipeline_backend_pipeline_dir)
-SELECT id,10,slug,slug,81260,'https://git.example.test/fixtures/cleanup.git',slug,slug
-FROM (VALUES (81261,'remote-fixture-rest'),(81262,'remote-fixture-modern'),(81263,'remote-fixture-legacy'),
-    (81264,'remote-fixture-no-scope'),(81265,'remote-fixture-no-source-access')) AS fixture(id,slug);
+SELECT id,10,slug,slug,source_id,'https://git.example.test/fixtures/cleanup.git',slug,slug
+FROM (VALUES (81261,'remote-fixture-rest',81260),(81262,'remote-fixture-modern',81261),(81263,'remote-fixture-legacy',81262),
+    (81264,'remote-fixture-no-scope',81260),(81265,'remote-fixture-no-source-access',81260)) AS fixture(id,slug,source_id);
 INSERT INTO pipeline_specs (id,project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit)
 SELECT id,id,'pipe','{}',slug || '/pipe.yml','refs/heads/' || slug,repeat('a',40) FROM projects WHERE id BETWEEN 81261 AND 81265;
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 VALUES (10,19,NULL,81260,'resource','projects',81261),(10,19,NULL,81260,'resource','projects',81262),
        (10,NULL,15,81260,'resource','projects',81263),(10,19,NULL,81260,'resource','projects',81264),
        (10,19,NULL,81260,'resource','projects',81265),(10,19,NULL,81261,'resource','datasources',81260),
-       (10,NULL,15,81261,'resource','datasources',81260);
+       (10,19,NULL,81261,'resource','datasources',81261),(10,NULL,15,81261,'resource','datasources',81262);
 `)
 	require.NoError(t, err)
 	baseActors, baseRecords := len(audit.actors), len(audit.records)
@@ -53,7 +54,7 @@ VALUES (10,19,NULL,81260,'resource','projects',81261),(10,19,NULL,81260,'resourc
 DELETE FROM river_job WHERE kind='project_git_cleanup' AND args->>'project_slug' IN ('remote-fixture-rest','remote-fixture-modern','remote-fixture-legacy');
 DELETE FROM authorization_scoped_grants WHERE role_id IN (81260,81261);
 DELETE FROM projects WHERE id BETWEEN 81261 AND 81265;
-DELETE FROM data_sources WHERE id=81260;
+DELETE FROM data_sources WHERE id BETWEEN 81260 AND 81262;
 DELETE FROM credentials WHERE id=81260;
 DELETE FROM roles WHERE id IN (81260,81261);
 `)
@@ -98,7 +99,9 @@ WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash
 SELECT count(*) FROM river_job job JOIN queued_delegated_authorizations binding ON binding.cleanup_job_id=job.id
 WHERE job.kind='project_git_cleanup' AND job.queue='project_git_cleanup_delegated'
   AND job.args->>'project_slug' IN ('remote-fixture-rest','remote-fixture-modern','remote-fixture-legacy')
-  AND job.args->>'data_source_slug'='remote-fixture-source'
+  AND job.args #>> '{provider,provider}' = CASE job.args->>'project_slug'
+    WHEN 'remote-fixture-rest' THEN 'git' WHEN 'remote-fixture-modern' THEN 'github' WHEN 'remote-fixture-legacy' THEN 'gitlab' END
+  AND job.args->>'data_source_slug'='remote-fixture-source-' || (job.args #>> '{provider,provider}')
   AND job.args #>> '{files,0,path}'=(job.args->>'project_slug') || '/pipe.yml'
   AND binding.target_id='projects:' || binding.project_id AND binding.additional_targets_digest <> ''`).Scan(&exact))
 	require.Equal(t, 3, exact)

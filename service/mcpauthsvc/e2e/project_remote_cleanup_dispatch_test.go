@@ -23,6 +23,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
@@ -44,7 +45,7 @@ type projectCleanupGitFixture struct {
 	stack                   *datasourcee2e.Stack
 }
 
-func newProjectCleanupGitFixture(t *testing.T, ctx context.Context, db *pgxpool.Pool, org slug.Slug) projectCleanupGitFixture {
+func newProjectCleanupGitFixture(t *testing.T, ctx context.Context, db *pgxpool.Pool, org slug.Slug, kind model.DataSourceType) projectCleanupGitFixture {
 	t.Helper()
 	root, seed := t.TempDir(), t.TempDir()
 	git, err := exec.LookPath("git")
@@ -98,10 +99,10 @@ func newProjectCleanupGitFixture(t *testing.T, ctx context.Context, db *pgxpool.
 	remote := server.URL + "/fixture.git"
 	var credentialID int
 	require.NoError(t, db.QueryRow(ctx, `
-UPDATE data_sources SET credential_id=credentials.id,
+UPDATE data_sources SET credential_id=credentials.id, type=$3,
     config=jsonb_build_object('repo_url',$1::text,'default_branch','main','allow_private_hosts',true)
 FROM credentials WHERE data_sources.id=81251 AND credentials.organization_id=81250 AND credentials.slug=$2
-RETURNING credentials.id`, remote, credential.Slug).Scan(&credentialID))
+RETURNING credentials.id`, remote, credential.Slug, kind.String()).Scan(&credentialID))
 	_, err = db.Exec(ctx, "UPDATE projects SET pipeline_backend_repo=$1 WHERE id=81252", remote)
 	require.NoError(t, err)
 	return projectCleanupGitFixture{git: git, repo: repo, remote: remote, base: base, credentialSlug: credential.Slug, credentialID: credentialID, pushes: pushes, stack: stack}

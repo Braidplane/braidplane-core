@@ -70076,7 +70076,7 @@
       "contract": {
         "method": "DELETE",
         "path": "/organizations/{slug}/projects/{project_slug}",
-        "description": "Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git sources with static credentials.\n",
+        "description": "Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, including saved GitHub and GitLab remotes.\n",
         "inputSchema": {
           "$defs": {
             "Slug": {

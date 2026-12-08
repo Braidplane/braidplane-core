@@ -38,6 +38,15 @@ func TestDeletedProjectCleanupRechecksExactClaimAndLiveAuthority(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires disposable PostgreSQL")
 	}
+	for _, kind := range []model.DataSourceType{model.DataSourceTypeGit, model.DataSourceTypeGithub, model.DataSourceTypeGitlab} {
+		t.Run(kind.String(), func(t *testing.T) {
+			checkDeletedProjectCleanupAuthority(t, kind)
+		})
+	}
+}
+
+func checkDeletedProjectCleanupAuthority(t *testing.T, kind model.DataSourceType) {
+	t.Helper()
 	ctx := t.Context()
 	pool := e2edb.OpenIsolatedPostgresPool(t, "deleted project cleanup authority")
 	tx, err := pool.Begin(ctx)
@@ -202,16 +211,21 @@ VALUES (81250, 81250, 81251, 'resource', 'projects', 81252), (81250, 81250, 8125
 `)
 	require.NoError(t, tx.Commit(ctx))
 	t.Run("deletion and its exact cleanup job commit together", func(t *testing.T) {
-		checkProjectGitCleanupAdmission(t, pool, userContext, org)
+		checkProjectGitCleanupAdmission(t, pool, userContext, org, kind)
 	})
 }
 
 type availableProjectGitCleanupExecutor struct {
 	pipelinegit.RemoteSourceExecutor
-	execute func(context.Context, authorization.DeletedProjectCleanupClaim, model.ProjectGitCleanupArgs) error
+	execute        func(context.Context, authorization.DeletedProjectCleanupClaim, model.ProjectGitCleanupArgs) error
+	disabledSource model.DataSourceType
 }
 
 func (availableProjectGitCleanupExecutor) SupportsDelegatedProjectGitCleanup() bool { return true }
+
+func (e availableProjectGitCleanupExecutor) SupportsDelegatedProjectGitCleanupSource(kind model.DataSourceType) bool {
+	return kind != e.disabledSource
+}
 
 func (e *availableProjectGitCleanupExecutor) ExecuteDelegatedProjectGitCleanup(ctx context.Context, claim authorization.DeletedProjectCleanupClaim, args model.ProjectGitCleanupArgs) error {
 	if e.execute == nil {
@@ -229,7 +243,7 @@ func (p failedCleanupAuditProducer) EnqueueRequired(context.Context, postgres.DB
 	return producer.EventRecordJob{}, p.err
 }
 
-func checkProjectGitCleanupAdmission(t *testing.T, pool *pgxpool.Pool, ctx context.Context, org slug.Slug) {
+func checkProjectGitCleanupAdmission(t *testing.T, pool *pgxpool.Pool, ctx context.Context, org slug.Slug, kind model.DataSourceType) {
 	t.Helper()
 	client, err := queue.NewEnqueueOnly(pool)
 	require.NoError(t, err)
@@ -255,13 +269,28 @@ FROM river_job WHERE kind='project_git_cleanup' AND args->>'project_slug'=$1`, p
 	}
 	require.Error(t, newService(audit).DeleteProject(ctx, org, project, options, actor))
 	assertNoDeletion()
-	useExecutor := projectssvc.WithRemotePipelineBackendExecution(&availableProjectGitCleanupExecutor{}, 1024)
+	remote := &availableProjectGitCleanupExecutor{}
+	useExecutor := projectssvc.WithRemotePipelineBackendExecution(remote, 1024)
 	svc := newService(audit, useExecutor)
 	require.ErrorIs(t, svc.DeleteProject(ctx, org, project, options, actor), authorization.ErrQueuedDelegationDenied)
 	assertNoDeletion()
-	fixture := newProjectCleanupGitFixture(t, ctx, pool, org)
+	fixture := newProjectCleanupGitFixture(t, ctx, pool, org, kind)
 	_, err = pool.Exec(ctx, "UPDATE pipeline_specs SET source_path='pipelines/pipe.yml', last_applied_commit=$1 WHERE id=81252", fixture.base)
 	require.NoError(t, err)
+	remote.disabledSource = kind
+	require.ErrorIs(t, svc.DeleteProject(ctx, org, project, options, actor), projectssvc.ErrDelegatedProjectGitCleanupUnavailable)
+	assertNoDeletion()
+	remote.disabledSource = model.DataSourceTypeUnknown
+	if kind != model.DataSourceTypeGit {
+		for _, field := range []string{"repository", "RePoSITORY", "repoſitory"} {
+			_, err := pool.Exec(ctx, `UPDATE data_sources SET config=config || jsonb_build_object($1::text, '{"id":"42"}'::jsonb) WHERE id=81251`, field)
+			require.NoError(t, err)
+			require.ErrorIs(t, svc.DeleteProject(ctx, org, project, options, actor), projectssvc.ErrDelegatedProjectGitCleanupUnavailable)
+			assertNoDeletion()
+			_, err = pool.Exec(ctx, "UPDATE data_sources SET config=config-$1::text WHERE id=81251", field)
+			require.NoError(t, err)
+		}
+	}
 	auditFailure := fmt.Errorf("synthetic required audit failure")
 	require.ErrorIs(t, newService(failedCleanupAuditProducer{err: auditFailure}, useExecutor).DeleteProject(ctx, org, project, options, actor), auditFailure)
 	assertNoDeletion()
@@ -278,7 +307,7 @@ WHERE kind='project_git_cleanup' AND args->>'project_slug'=$1 RETURNING id, atte
 		Branch: "main", PipelineDir: "pipelines", Actor: actor, Delegated: true,
 		Files: []model.ProjectGitCleanupFile{{PipelineSlug: "pipe", Path: "pipelines/pipe.yml", Commit: fixture.base}},
 	}, args)
-	require.Equal(t, "git", args.Provider.Provider)
+	require.Equal(t, kind.String(), args.Provider.Provider)
 	require.Len(t, args.Provider.ConfigDigest, 64)
 	require.True(t, strings.HasPrefix(args.Provider.CredentialVersion, fixture.credentialSlug.String()+"/"))
 	input := authorization.QueuedActorInput(authorization.Input{
@@ -429,6 +458,10 @@ FROM river_job j WHERE q.job_id=j.id AND j.id=$1`, target.JobID)
 		require.Empty(t, lookup(lease, aliasTarget))
 	}
 	exec("ROLLBACK TO SAVEPOINT other_organization")
+	exec("SAVEPOINT changed_source_type")
+	exec("UPDATE data_sources SET type='http' WHERE id=$1", args.SourceID)
+	require.Empty(t, lookup(lease, target))
+	exec("ROLLBACK TO SAVEPOINT changed_source_type")
 	exec("SAVEPOINT rotated_credential")
 	exec("UPDATE credentials SET updated_at=updated_at+interval '1 second' WHERE id=$1", args.CredentialID)
 	require.Empty(t, lookup(lease, target))
