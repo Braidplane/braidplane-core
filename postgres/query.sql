@@ -2062,6 +2062,30 @@ WHERE
 ORDER BY
     e.slug ASC;
 
+-- name: LockReviewedRefBindings :one
+WITH reviewed_ref AS MATERIALIZED (
+    SELECT r.id, r.pipeline_spec_id, ps.project_id, p.organization_id
+    FROM data_source_refs r
+    JOIN pipeline_specs ps ON ps.id = r.pipeline_spec_id AND ps.deleted_at IS NULL
+    JOIN projects p ON p.id = ps.project_id
+    JOIN organizations o ON o.id = p.organization_id
+    WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+        AND ps.slug = sqlc.arg('pipeline_slug') AND r.slug = sqlc.arg('data_source_ref_slug')
+    FOR NO KEY UPDATE OF r NOWAIT
+), locked_bindings AS MATERIALIZED (
+    SELECT b.id
+    FROM reviewed_ref r
+    JOIN data_source_bindings b ON b.data_source_ref_id = r.id AND b.pipeline_spec_id = r.pipeline_spec_id
+        AND b.project_id = r.project_id AND b.organization_id = r.organization_id
+    JOIN project_environments pe ON pe.id = b.project_environment_id
+        AND pe.project_id = r.project_id AND pe.organization_id = r.organization_id
+    JOIN environments e ON e.id = pe.environment_id AND e.organization_id = r.organization_id
+    JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = r.organization_id
+    ORDER BY b.id
+    FOR SHARE OF b, ds, pe, e NOWAIT
+)
+SELECT (SELECT count(*) FROM locked_bindings)::bigint FROM reviewed_ref;
+
 -- name: ProjectEnvironmentEnabled :one
 SELECT EXISTS (
     SELECT 1

@@ -249,6 +249,94 @@ WHERE project_environment_id=4011 AND digest=$1`, *deployed.CurrentResolutionDig
 	exec(`UPDATE data_sources SET config=jsonb_set(config,'{bucket}','"changed-after-deploy"') WHERE id=4011`)
 	require.ErrorIs(t, service.ValidateCompletionExecutionContext(ctx, "first", "visible", "scoped-deploy-qa", snapshot), pipelinesvc.ErrDeploymentPreviewDenied)
 
+	t.Run("expands a shared reference only with exact authority and a stable review", func(t *testing.T) {
+		t.Cleanup(func() {
+			*beforeResolve = nil
+			_, err := db.Exec(context.WithoutCancel(t.Context()), `
+DELETE FROM authorization_scoped_grants WHERE role_id=4015 OR (role_id=4011 AND target_id=4012 AND target_kind='environments') OR (role_id=4012 AND target_id=4012 AND target_kind IN ('data_source_bindings','datasources'));
+DELETE FROM roles WHERE id=4015;
+DELETE FROM data_source_bindings WHERE id=4012;
+DELETE FROM project_environments WHERE id=4012;
+DELETE FROM environments WHERE id=4012;
+DELETE FROM data_sources WHERE id=4012;`)
+			require.NoError(t, err)
+		})
+		exec(`UPDATE data_sources SET config=$1 WHERE id=4011`, config)
+		exec(`
+INSERT INTO environments (id,organization_id,slug,name) VALUES (4012,10,'scoped-deploy-other','Private other deployment');
+INSERT INTO project_environments (id,organization_id,project_id,environment_id) VALUES (4012,10,11,4012);
+INSERT INTO data_source_bindings (id,organization_id,project_id,pipeline_spec_id,project_environment_id,data_source_ref_id,data_source_id)
+ VALUES (4012,10,11,4011,4012,4011,4011);
+INSERT INTO roles (id,organization_id,name,slug) VALUES (4015,10,'Scoped reference writer','scoped-reference-writer');
+INSERT INTO permissions (resource,action) VALUES ('datasources','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 4015,id FROM permissions WHERE (resource,action)=('datasources','update');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+ VALUES (10,19,NULL,4012,'resource','data_source_refs',4011),(10,NULL,15,4012,'resource','data_source_refs',4011);
+UPDATE data_source_refs SET required_capabilities=ARRAY['pipeline_source'] WHERE id=4011;`)
+		const grantsToOtherBinding = `
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+ VALUES (10,19,NULL,4012,'resource','data_source_bindings',4012),(10,NULL,15,4012,'resource','data_source_bindings',4012),
+        (10,19,NULL,4011,'environment','environments',4012),(10,NULL,15,4011,'environment','environments',4012);`
+		expansionApplied := func() bool {
+			t.Helper()
+			var applied bool
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT 'pipeline_sink'=ANY(required_capabilities) FROM data_source_refs WHERE id=4011`).Scan(&applied))
+			return applied
+		}
+		raw := request(t, http.MethodPost, base+"/deployment:preview", user, candidate, http.StatusForbidden)
+		require.NotContains(t, raw, "scoped-deploy-other")
+		requireMCPErrorCode(t, legacyCall(machine, previewTool, args(candidate), http.StatusOK), "AUTH_FORBIDDEN")
+		exec(grantsToOtherBinding)
+		exec(`INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active)
+ VALUES (4012,10,4011,'scoped-storage-other','Other private storage','s3',$1,true)`, config)
+		exec(`UPDATE data_source_bindings SET data_source_id=4012 WHERE id=4012`)
+		request(t, http.MethodPost, base+"/deployment:preview", user, candidate, http.StatusForbidden)
+		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+ VALUES (10,19,NULL,4012,'resource','datasources',4012),(10,NULL,15,4012,'resource','datasources',4012);`)
+		review := preview(user, candidate, call)
+		require.NotNil(t, review.ReferenceExpansions)
+		require.Equal(t, []api.PipelineDeploymentReferenceExpansion{{
+			ReferenceSlug: "objects", CurrentCapabilities: []api.DataSourceRefCapability{"pipeline_source"},
+			RequiredCapabilities: []api.DataSourceRefCapability{"pipeline_source", "pipeline_sink"}, AffectedBindings: 2,
+		}}, *review.ReferenceExpansions)
+		require.False(t, expansionApplied())
+		request(t, http.MethodPost, base+":deploy", user, confirm(candidate, review), http.StatusForbidden)
+		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+ VALUES (10,19,NULL,4015,'resource','data_source_refs',4011),(10,NULL,15,4015,'resource','data_source_refs',4011);`)
+		exec(`UPDATE environments SET protected=true WHERE id=4012`)
+		requireMCPErrorCode(t, call(user, previewTool, args(candidate), http.StatusOK), "DATA_SOURCE_REF_EXPANSION_REQUIRES_CONFIRMATION")
+		requireMCPErrorCode(t, call(user, deployTool, args(confirm(candidate, review)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+		exec(`UPDATE environments SET protected=false WHERE id=4012`)
+		exec(`UPDATE data_source_bindings SET updated_at=updated_at+interval '1 second' WHERE id=4012`)
+		requireMCPErrorCode(t, call(user, deployTool, args(confirm(candidate, review)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+		require.False(t, expansionApplied())
+
+		review = preview(user, candidate, call)
+		var changed bool
+		*beforeResolve = func(ctx context.Context, target model.AuthorizationTarget) error {
+			if changed || target.Kind != "data_source_refs" || target.Slug != "objects" {
+				return nil
+			}
+			_, err := db.Exec(ctx, `UPDATE data_sources SET is_active=false WHERE id=4012`)
+			changed = err == nil
+			return err
+		}
+		requireMCPErrorCode(t, call(user, deployTool, args(confirm(candidate, review)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+		require.True(t, changed)
+		*beforeResolve = nil
+		exec(`UPDATE data_sources SET is_active=true WHERE id=4012`)
+		require.False(t, expansionApplied())
+
+		review = preview(machine, candidate, legacyCall)
+		mcpStructuredResult(t, legacyCall(machine, deployTool, args(confirm(candidate, review)), http.StatusOK))
+		require.True(t, expansionApplied())
+		require.Nil(t, preview(user, candidate, call).ReferenceExpansions)
+		exec(`UPDATE data_source_refs SET required_capabilities=ARRAY['pipeline_source'] WHERE id=4011`)
+		review = preview(user, candidate, call)
+		request(t, http.MethodPost, base+":deploy", user, confirm(candidate, review), http.StatusOK)
+		require.True(t, expansionApplied())
+	})
+
 	var runs, requests int
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT
  (SELECT count(*) FROM pipeline_runs WHERE project_environment_id=4011),

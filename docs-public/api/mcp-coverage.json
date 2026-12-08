@@ -2148,7 +2148,7 @@
       "status": "partial_tool",
       "effects": "deploys the reviewed flat or compiled pipeline version without running it and supports a reviewed Proof receipt for flat deployments",
       "acceptance": "exact target and input authorization, protected confirmation and stale preview rejection",
-      "pendingVariant": "Runtime values without a matching retained identity and revision, FTP artifact rollback without a matching retained storage qualification, and reference reconciliation require separate delegated authorization",
+      "pendingVariant": "Missing references require explicit creation and binding. References bound in protected environments require explicit protected reference updates. Runtime values without a matching retained identity and revision and FTP artifact rollback without a matching retained storage qualification require separate delegated authorization.",
       "tool": "confirm_pipeline_deployment",
       "policy": {
         "method": "POST",
@@ -2166,6 +2166,7 @@
           "pipelines:read",
           "environments:read",
           "datasources:read",
+          "datasources:update",
           "queries:read",
           "projects:read"
         ],
@@ -2178,7 +2179,11 @@
           "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
           "datasources:read=datasources|binding.data_source_bindings",
           "queries:read=queries|datasources",
-          "projects:read=contracts"
+          "projects:read=contracts",
+          "environments:read@ref_expansion=project_environments",
+          "datasources:read@ref_expansion=binding.data_source_refs|binding.data_source_bindings|datasources",
+          "datasources:update=binding.data_source_refs",
+          "datasources:update@ref_expansion=binding.data_source_refs"
         ],
         "conditions": "Delegated confirmation requires the exact preview and revision and checks authored pipeline and current inputs plus any selected Proof receipt and its source"
       }
@@ -5720,7 +5725,9 @@
           "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
           "datasources:read=datasources|binding.data_source_bindings",
           "queries:read=queries|datasources",
-          "projects:read=contracts"
+          "projects:read=contracts",
+          "environments:read@ref_expansion=project_environments",
+          "datasources:read@ref_expansion=binding.data_source_refs|binding.data_source_bindings|datasources"
         ],
         "conditions": "Delegated preview checks authored and deployment scope plus selected inputs and any selected Proof receipt and its source"
       }
@@ -101585,7 +101592,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview",
-        "description": "Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution when bindings still match. Any saved runtime input must have a retained identity and a currently readable, matching revision. A retained specialization must reproduce the same executable from the pinned template and saved inputs. Delegated review includes a scoped S3 plan when the saved source matches the pinned object scope. FTP artifact deployments need an enabled artifact capability and operator-qualified storage. Delegated FTP rollback also needs the same retained storage qualification. Use a native preview for other retained resolutions. Obtain the confirmation digest with the principal that will authorize deployment.\n",
+        "description": "Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details. Expanding an existing data source reference requires read access to that reference and every affected environment, binding, and data source. References bound in protected environments require an explicit reference update with protected confirmation before deployment. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution when bindings still match. Any saved runtime input must have a retained identity and a currently readable, matching revision. A retained specialization must reproduce the same executable from the pinned template and saved inputs. Delegated review includes a scoped S3 plan when the saved source matches the pinned object scope. FTP artifact deployments need an enabled artifact capability and operator-qualified storage. Delegated FTP rollback also needs the same retained storage qualification. Use a native preview for other retained resolutions. Obtain the confirmation digest with the principal that will authorize deployment.\n",
         "inputSchema": {
           "$defs": {
             "DeploymentResolutionInput": {
@@ -101751,6 +101758,47 @@
         },
         "outputSchema": {
           "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "PipelineDeploymentReferenceExpansion": {
+              "properties": {
+                "affected_bindings": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "current_capabilities": {
+                  "items": {
+                    "$ref": "#/$defs/DataSourceRefCapability"
+                  },
+                  "type": "array"
+                },
+                "reference_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "required_capabilities": {
+                  "items": {
+                    "$ref": "#/$defs/DataSourceRefCapability"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "reference_slug",
+                "current_capabilities",
+                "required_capabilities",
+                "affected_bindings"
+              ],
+              "type": "object"
+            },
             "PipelineDeploymentTarget": {
               "properties": {
                 "data_source_slug": {
@@ -101859,6 +101907,12 @@
             "proof_receipt_slug": {
               "$ref": "#/$defs/Slug"
             },
+            "reference_expansions": {
+              "items": {
+                "$ref": "#/$defs/PipelineDeploymentReferenceExpansion"
+              },
+              "type": "array"
+            },
             "target_changes": {
               "items": {
                 "$ref": "#/$defs/PipelineDeploymentTargetChange"
@@ -101924,7 +101978,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy",
-        "description": "Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. For an FTP artifact deployment, the reviewed storage qualification must still match. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. Repeat any Proof receipt selected at preview. Its deployed-compatibility evidence must still match the current baseline. Use preview_deployment_targets in MCP. This operation does not run the pipeline.\n",
+        "description": "Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. For an FTP artifact deployment, the reviewed storage qualification must still match. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. Repeat any Proof receipt selected at preview. Its deployed-compatibility evidence must still match the current baseline. Use preview_deployment_targets in MCP. This operation does not run the pipeline. Reviewed reference expansions also require update access to each changed reference and read access to all affected environments, bindings, and data sources.\n",
         "inputSchema": {
           "$defs": {
             "DeploymentResolutionInput": {

@@ -1561,8 +1561,12 @@ func (f *fakeDataSourceRefsService) ResolvePipelineDataSourceRefs(
 	return &datasourcerefssvc.ResolvedPipeline{Pipeline: pipeline}, nil
 }
 
-func (f *fakeDataSourceRefsService) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, _, pipeline *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+func (f *fakeDataSourceRefsService) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, _, pipeline *pipelinespec.Pipeline, _ bool) (*datasourcerefssvc.ResolvedPipeline, error) {
 	return f.ResolvePipelineDataSourceRefs(ctx, org, project, environment, pipeline)
+}
+
+func (f *fakeDataSourceRefsService) ApplyReviewedRefExpansions(context.Context, slug.Slug, slug.Slug, slug.Slug, []datasourcerefssvc.ReviewedRefExpansion, model.EventActor) (*datasourcerefssvc.PipelineDataSourceRefSyncResult, error) {
+	return &datasourcerefssvc.PipelineDataSourceRefSyncResult{}, nil
 }
 
 func (f *fakeDataSourceRefsService) SyncPipelineDataSourceRefs(

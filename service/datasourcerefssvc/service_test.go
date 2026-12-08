@@ -52,7 +52,7 @@ func TestService_PreviewResolvesRegisteredConnectorBinding(t *testing.T) {
 	svc.registry = registry
 	pipeline := newPipelineWithLogicalRef("feed")
 	pipeline.Steps[0].Query.OperationType = "registered"
-	resolved, err := svc.PreviewPipelineDataSourceRefs(t.Context(), "acme", "operations", "dev", pipeline, pipeline)
+	resolved, err := svc.PreviewPipelineDataSourceRefs(t.Context(), "acme", "operations", "dev", pipeline, pipeline, false)
 	require.NoError(t, err)
 	require.Len(t, resolved.Resolutions, 1)
 	require.Equal(t, connectorID, resolved.Resolutions[0].DataSourceType)

@@ -2225,8 +2225,12 @@ func (r noopScheduleE2EPipelineRuntimeResolver) ResolvePipelineDataSourceRefs(
 	return &datasourcerefssvc.ResolvedPipeline{Pipeline: pipeline, Resolutions: r.resolutions}, nil
 }
 
-func (noopScheduleE2EPipelineRuntimeResolver) PreviewPipelineDataSourceRefs(_ context.Context, _, _, _ slug.Slug, _, pipeline *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+func (noopScheduleE2EPipelineRuntimeResolver) PreviewPipelineDataSourceRefs(_ context.Context, _, _, _ slug.Slug, _, pipeline *pipelinespec.Pipeline, _ bool) (*datasourcerefssvc.ResolvedPipeline, error) {
 	return &datasourcerefssvc.ResolvedPipeline{Pipeline: pipeline}, nil
+}
+
+func (noopScheduleE2EPipelineRuntimeResolver) ApplyReviewedRefExpansions(context.Context, slug.Slug, slug.Slug, slug.Slug, []datasourcerefssvc.ReviewedRefExpansion, model.EventActor) (*datasourcerefssvc.PipelineDataSourceRefSyncResult, error) {
+	return &datasourcerefssvc.PipelineDataSourceRefSyncResult{}, nil
 }
 
 func (noopScheduleE2EPipelineRuntimeResolver) SyncPipelineDataSourceRefs(

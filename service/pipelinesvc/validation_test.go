@@ -1513,6 +1513,10 @@ type fakeDataSourceRefResolver struct {
 	resolveCalls        int
 }
 
+func (f *fakeDataSourceRefResolver) ApplyReviewedRefExpansions(context.Context, slug.Slug, slug.Slug, slug.Slug, []datasourcerefssvc.ReviewedRefExpansion, model.EventActor) (*datasourcerefssvc.PipelineDataSourceRefSyncResult, error) {
+	return &datasourcerefssvc.PipelineDataSourceRefSyncResult{}, nil
+}
+
 func (f *fakeDataSourceRefResolver) SyncPipelineDataSourceRefs(
 	_ context.Context,
 	_, _ slug.Slug,
@@ -1560,7 +1564,7 @@ func (f *fakeDataSourceRefResolver) ResolvePipelineDataSourceRefs(
 	return f.resolvePipelineDataSourceRefs(environmentSlug, pipeline)
 }
 
-func (f *fakeDataSourceRefResolver) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, _, pipeline *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+func (f *fakeDataSourceRefResolver) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, _, pipeline *pipelinespec.Pipeline, _ bool) (*datasourcerefssvc.ResolvedPipeline, error) {
 	return f.ResolvePipelineDataSourceRefs(ctx, org, project, environment, pipeline)
 }
 

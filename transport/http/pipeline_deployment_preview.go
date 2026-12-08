@@ -82,6 +82,17 @@ func (s *server) previewDeployment(ctx context.Context, org, project, environmen
 		}
 		result.TargetChanges = append(result.TargetChanges, item)
 	}
+	if len(preview.ReferenceExpansions) > 0 {
+		expansions := make([]api.PipelineDeploymentReferenceExpansion, 0, len(preview.ReferenceExpansions))
+		for _, expansion := range preview.ReferenceExpansions {
+			expansions = append(expansions, api.PipelineDeploymentReferenceExpansion{
+				ReferenceSlug: expansion.Slug.String(), AffectedBindings: expansion.AffectedBindings,
+				CurrentCapabilities:  dataSourceRefCapabilitiesToAPI(expansion.CurrentCapabilities),
+				RequiredCapabilities: dataSourceRefCapabilitiesToAPI(expansion.Capabilities),
+			})
+		}
+		result.ReferenceExpansions = &expansions
+	}
 	return result, nil
 }
 

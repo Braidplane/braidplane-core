@@ -10441,6 +10441,12 @@
           "proof_receipt_slug": {
             "$ref": "#/components/schemas/Slug"
           },
+          "reference_expansions": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineDeploymentReferenceExpansion"
+            },
+            "type": "array"
+          },
           "target_changes": {
             "items": {
               "$ref": "#/components/schemas/PipelineDeploymentTargetChange"
@@ -10509,6 +10515,36 @@
         },
         "required": [
           "spec_hash"
+        ],
+        "type": "object"
+      },
+      "PipelineDeploymentReferenceExpansion": {
+        "properties": {
+          "affected_bindings": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "current_capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/DataSourceRefCapability"
+            },
+            "type": "array"
+          },
+          "reference_slug": {
+            "$ref": "#/components/schemas/Slug"
+          },
+          "required_capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/DataSourceRefCapability"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "reference_slug",
+          "current_capabilities",
+          "required_capabilities",
+          "affected_bindings"
         ],
         "type": "object"
       },

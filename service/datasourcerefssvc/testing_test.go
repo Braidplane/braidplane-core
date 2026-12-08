@@ -155,6 +155,10 @@ func (r *fakeDataSourceRefsRepository) FindDataSourceRefBySlug(
 	return repoRefFromModel(ref), nil
 }
 
+func (r *fakeDataSourceRefsRepository) LockReviewedRefBindings(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, slug.Slug) error {
+	return nil
+}
+
 func (r *fakeDataSourceRefsRepository) LockDataSourceRef(ctx context.Context, tx postgres.DBTX, org, project, pipeline, ref slug.Slug) error {
 	_, err := r.FindDataSourceRefBySlug(ctx, tx, org, project, pipeline, ref)
 	return err

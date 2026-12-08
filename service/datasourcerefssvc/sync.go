@@ -336,6 +336,10 @@ func (s *service) syncExistingPipelineDataSourceRef(
 		return pipelineDataSourceRefSyncItem(existing, PipelineDataSourceRefSyncStatusUnchanged), nil
 	}
 
+	return s.saveExpandedRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, existing, nextCapabilities, actor)
+}
+
+func (s *service) saveExpandedRef(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug, pipelineSlug slug.Slug, existing *model.DataSourceRef, nextCapabilities []model.DataSourceRefCapability, actor model.EventActor) (PipelineDataSourceRefSyncItem, error) {
 	repoRef, err := s.repo.UpdateDataSourceRef(ctx, tx, orgSlug, projectSlug, pipelineSlug, existing.Slug, datasourcerefs.UpdateDataSourceRefParams{
 		Name:                 existing.Name,
 		DataSourceType:       existing.DataSourceType,
@@ -523,6 +527,10 @@ func (s *service) validateSafeCapabilityExpansion(
 	if err != nil {
 		return err
 	}
+	return s.validateExpansionBindings(pipelineSlug, existing, nextCapabilities, diagnosticReq, bindings)
+}
+
+func (s *service) validateExpansionBindings(pipelineSlug slug.Slug, existing *model.DataSourceRef, nextCapabilities []model.DataSourceRefCapability, diagnosticReq pipelineDataSourceRefRequirement, bindings []*datasourcerefs.DataSourceBinding) error {
 	nextRef := &model.DataSourceRef{
 		PipelineSlug:         pipelineSlug,
 		Slug:                 existing.Slug,

@@ -31089,6 +31089,50 @@ func (q *Queries) LockReviewedODCSRevision(ctx context.Context, arg LockReviewed
 	return digest, err
 }
 
+const lockReviewedRefBindings = `-- name: LockReviewedRefBindings :one
+WITH reviewed_ref AS MATERIALIZED (
+    SELECT r.id, r.pipeline_spec_id, ps.project_id, p.organization_id
+    FROM data_source_refs r
+    JOIN pipeline_specs ps ON ps.id = r.pipeline_spec_id AND ps.deleted_at IS NULL
+    JOIN projects p ON p.id = ps.project_id
+    JOIN organizations o ON o.id = p.organization_id
+    WHERE o.slug = $1 AND p.slug = $2
+        AND ps.slug = $3 AND r.slug = $4
+    FOR NO KEY UPDATE OF r NOWAIT
+), locked_bindings AS MATERIALIZED (
+    SELECT b.id
+    FROM reviewed_ref r
+    JOIN data_source_bindings b ON b.data_source_ref_id = r.id AND b.pipeline_spec_id = r.pipeline_spec_id
+        AND b.project_id = r.project_id AND b.organization_id = r.organization_id
+    JOIN project_environments pe ON pe.id = b.project_environment_id
+        AND pe.project_id = r.project_id AND pe.organization_id = r.organization_id
+    JOIN environments e ON e.id = pe.environment_id AND e.organization_id = r.organization_id
+    JOIN data_sources ds ON ds.id = b.data_source_id AND ds.organization_id = r.organization_id
+    ORDER BY b.id
+    FOR SHARE OF b, ds, pe, e NOWAIT
+)
+SELECT (SELECT count(*) FROM locked_bindings)::bigint FROM reviewed_ref
+`
+
+type LockReviewedRefBindingsParams struct {
+	OrgSlug           slug.Slug
+	ProjectSlug       slug.Slug
+	PipelineSlug      slug.Slug
+	DataSourceRefSlug slug.Slug
+}
+
+func (q *Queries) LockReviewedRefBindings(ctx context.Context, arg LockReviewedRefBindingsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockReviewedRefBindings,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.PipelineSlug,
+		arg.DataSourceRefSlug,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const lockRunRecencyScope = `-- name: LockRunRecencyScope :exec
 SELECT pg_advisory_xact_lock(hashtextextended(
     $1::text || '/' || $2::text || '/' ||

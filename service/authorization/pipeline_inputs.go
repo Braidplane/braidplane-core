@@ -56,6 +56,19 @@ func CanRecordPipelineImpact(ctx context.Context, org, project, pipeline slug.Sl
 	})
 }
 
+// CanExpandDeploymentReference checks the exact reference write during deployment confirmation.
+func CanExpandDeploymentReference(ctx context.Context, org, project, pipeline, ref slug.Slug) (bool, error) {
+	access, _ := ctx.Value(pipelineInputAuthorizationKey{}).(pipelineInputAuthorization)
+	if access.operation != "deployPipeline" {
+		return false, errPipelineInputForbidden
+	}
+	return canAccessPipelineInput(ctx, org, access.policy, Input{
+		Operation: access.operation, Action: model.Update, Resource: model.ResourceDataSources,
+		ProjectDataSourceBindings: true, CheckPurpose: "ref_expansion",
+		Target: model.AuthorizationTarget{Kind: "data_source_refs", ProjectSlug: project, ParentSlug: pipeline, Slug: ref},
+	})
+}
+
 func canAccessPipelineInput(ctx context.Context, org slug.Slug, policy Service, input Input) (bool, error) {
 	identity, _ := ctx.Value(delegatedPrincipalKey{}).(delegatedIdentity)
 	principal := identity.principal

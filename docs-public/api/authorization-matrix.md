@@ -236,6 +236,11 @@ storage. A delegated FTP rollback additionally requires the same retained
 qualification. Use the native preview for other retained or provider-scoped
 plans. A static Proof receipt with deployed-compatibility evidence must match
 the current baseline before it can be linked to a reviewed flat deployment.
+Reference expansion requires `environments:read` on every affected environment
+and `datasources:read` on the reference, every binding, and every bound source. Deployment confirmation also requires
+`datasources:update` on each reference being expanded. A reference bound in a
+protected environment must be updated through the reference endpoint with
+protected confirmation before deploying.
 Obtain the preview digest with the deployment principal.
 
 Delegated callers can pause execution with read and update authority on the

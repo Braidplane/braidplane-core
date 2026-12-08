@@ -49,6 +49,7 @@ type PipelineDeploymentPreview struct {
 	DeploymentRevision                                               int64
 	Targets                                                          []DeploymentPreviewTarget
 	Changes                                                          []DeploymentPreviewChange
+	ReferenceExpansions                                              []datasourcerefssvc.ReviewedRefExpansion
 }
 
 type DeploymentPreviewTarget struct {
@@ -70,12 +71,13 @@ type deploymentPreviewState struct {
 }
 
 type deploymentPreviewCandidate struct {
-	plan            *deploymentplan.Plan
-	authored        *pipelinespec.Pipeline
-	resolved        *datasourcerefssvc.ResolvedPipeline
-	targets         []deploymentPreviewState
-	refSyncRequired bool
-	proof           *deploymentPreviewProof
+	plan                  *deploymentplan.Plan
+	authored              *pipelinespec.Pipeline
+	resolved              *datasourcerefssvc.ResolvedPipeline
+	targets               []deploymentPreviewState
+	refSyncRequired       bool
+	reviewedRefExpansions []datasourcerefssvc.ReviewedRefExpansion
+	proof                 *deploymentPreviewProof
 }
 
 type deploymentPreviewProof struct {
@@ -121,6 +123,7 @@ func (s *service) PreviewDeployment(ctx context.Context, org, project, environme
 		if err != nil {
 			return nil, err
 		}
+		preview.ReferenceExpansions = candidate.reviewedRefExpansions
 		preview.Targets = make([]DeploymentPreviewTarget, 0, len(candidate.targets))
 		for _, state := range candidate.targets {
 			preview.Targets = append(preview.Targets, state.Target)
@@ -167,8 +170,11 @@ func (s *service) deploymentPreviewCandidate(ctx context.Context, db postgres.DB
 		if !previewRefSync || s.dataSourceRefResolver == nil {
 			return s.resolveDeploymentRefs(ctx, org, project, env, executable)
 		}
-		resolved, err := s.dataSourceRefResolver.PreviewPipelineDataSourceRefs(ctx, org, project, env, authored, executable)
-		candidate.refSyncRequired = resolved != nil && resolved.RefSyncRequired
+		resolved, err := s.dataSourceRefResolver.PreviewPipelineDataSourceRefs(ctx, org, project, env, authored, executable, req.PreviewDigest != nil)
+		if resolved != nil {
+			candidate.refSyncRequired = resolved.RefSyncRequired
+			candidate.reviewedRefExpansions = resolved.ReviewedRefExpansions
+		}
 		return resolved, err
 	}
 	plan, err := s.prepareDeploymentResolution(ctx, db, org, project, env, version, req, false, resolveRefs)
@@ -548,13 +554,14 @@ func (candidate *deploymentPreviewCandidate) digest(org, project, environment sl
 		Inputs                []inputRevision
 		Baseline              deploymentPreviewComparison
 		RefSyncRequired       bool
-		Proof                 *deploymentPreviewProof `json:"proof,omitempty"`
-		ArtifactQualification string                  `json:"artifactQualification,omitempty"`
+		ReviewedRefExpansions []datasourcerefssvc.ReviewedRefExpansion `json:"refExpansions,omitempty"`
+		Proof                 *deploymentPreviewProof                  `json:"proof,omitempty"`
+		ArtifactQualification string                                   `json:"artifactQualification,omitempty"`
 	}{
 		Scope:   [4]slug.Slug{org, project, environment, version.PipelineSlug},
 		Version: version.SpecHash, VersionID: version.ID, DeploymentRevision: *req.ExpectedRevision,
 		Compiled: req.CompiledPlanDigest, Rollback: req.ResolutionDigest, Targets: candidate.targets, Baseline: baseline,
-		RefSyncRequired: candidate.refSyncRequired, Proof: candidate.proof,
+		RefSyncRequired: candidate.refSyncRequired, ReviewedRefExpansions: candidate.reviewedRefExpansions, Proof: candidate.proof,
 	}
 	var inputs []deploymentplan.Input
 	if candidate.plan != nil {
@@ -603,7 +610,7 @@ func deploymentPreviewChanges(before, after []deploymentPreviewState) []Deployme
 }
 
 func previewResolutionError(err error) error {
-	if xerror.Is(err, ErrDeploymentPreviewDenied) || xerror.Is(err, ErrDeploymentArtifactUnavailable) || xerror.Is(err, ErrProjectEnvironmentNotFound) ||
+	if xerror.Is(err, datasourcerefssvc.ErrReviewedRefExpansionProtected) || xerror.Is(err, ErrDeploymentPreviewDenied) || xerror.Is(err, ErrDeploymentArtifactUnavailable) || xerror.Is(err, ErrProjectEnvironmentNotFound) ||
 		xerror.Is(err, context.Canceled) || xerror.Is(err, context.DeadlineExceeded) {
 		return err
 	}
