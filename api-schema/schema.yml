@@ -1569,7 +1569,7 @@ paths:
         Enabling requires explicit project, environment, ref and pipeline paths.
         Disabling preserves targets and immutable history without disabling Git operations.
         Check publication is separate from assessment and environment observation policy.
-        Delegated clients can use enable_data_source_proof to enable assessments and optional provider checks for a saved GitHub or GitLab repository.
+        Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
       operationId: setDataSourceProofConfiguration
       tags: [proof]
       requestBody:
@@ -1626,7 +1626,7 @@ paths:
     post:
       summary: Enable recurring Proof assessments for a managed Git repository
       description: |
-        Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+        Enables or updates recurring assessments for exact project, environment, ref and pipeline targets on the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Use disable_data_source_proof to stop assessments and provider checks while retaining targets and history.
         GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.
         Provider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.
       operationId: enableDataSourceProof
@@ -20646,7 +20646,7 @@ components:
           type: string
           minLength: 1
           maxLength: 255
-          description: The ID of the data source's currently verified GitHub repository.
+          description: The ID of the data source's currently verified GitHub or GitLab repository.
         publish_checks:
           type: boolean
           default: false

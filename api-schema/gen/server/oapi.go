@@ -10163,7 +10163,7 @@ type DataSourceListResponse struct {
 
 // DataSourceProofActivation defines model for DataSourceProofActivation.
 type DataSourceProofActivation struct {
-	// ExpectedRepositoryId The ID of the data source's currently verified GitHub repository.
+	// ExpectedRepositoryId The ID of the data source's currently verified GitHub or GitLab repository.
 	ExpectedRepositoryId string `json:"expected_repository_id"`
 
 	// PublishChecks Publish provider checks for future assessments under the originating authorization.

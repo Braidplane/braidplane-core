@@ -10164,7 +10164,7 @@ type DataSourceListResponse struct {
 
 // DataSourceProofActivation defines model for DataSourceProofActivation.
 type DataSourceProofActivation struct {
-	// ExpectedRepositoryId The ID of the data source's currently verified GitHub repository.
+	// ExpectedRepositoryId The ID of the data source's currently verified GitHub or GitLab repository.
 	ExpectedRepositoryId string `json:"expected_repository_id"`
 
 	// PublishChecks Publish provider checks for future assessments under the originating authorization.
@@ -31532,7 +31532,7 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// Delegated clients can use enable_data_source_proof to enable assessments and optional provider checks for a saved GitHub or GitLab repository.
+	// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31545,7 +31545,7 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// Delegated clients can use enable_data_source_proof to enable assessments and optional provider checks for a saved GitHub or GitLab repository.
+	// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -31554,7 +31554,7 @@ type ClientInterface interface {
 
 	// EnableDataSourceProofWithBody Enable recurring Proof assessments for a managed Git repository
 	//
-	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+	// Enables or updates recurring assessments for exact project, environment, ref and pipeline targets on the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Use disable_data_source_proof to stop assessments and provider checks while retaining targets and history.
 	// GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.
 	// Provider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.
 	//
@@ -31565,7 +31565,7 @@ type ClientInterface interface {
 
 	// EnableDataSourceProof Enable recurring Proof assessments for a managed Git repository
 	//
-	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+	// Enables or updates recurring assessments for exact project, environment, ref and pipeline targets on the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Use disable_data_source_proof to stop assessments and provider checks while retaining targets and history.
 	// GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.
 	// Provider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.
 	//
@@ -35376,7 +35376,7 @@ func (c *Client) GetDataSourceProofConfiguration(ctx context.Context, slug SlugP
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// Delegated clients can use enable_data_source_proof to enable assessments and optional provider checks for a saved GitHub or GitLab repository.
+// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
 //
 // Takes any type of body and a specified content type.
 //
@@ -35399,7 +35399,7 @@ func (c *Client) SetDataSourceProofConfigurationWithBody(ctx context.Context, sl
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// Delegated clients can use enable_data_source_proof to enable assessments and optional provider checks for a saved GitHub or GitLab repository.
+// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -35418,7 +35418,7 @@ func (c *Client) SetDataSourceProofConfiguration(ctx context.Context, slug SlugP
 
 // EnableDataSourceProofWithBody Enable recurring Proof assessments for a managed Git repository
 //
-// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+// Enables or updates recurring assessments for exact project, environment, ref and pipeline targets on the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Use disable_data_source_proof to stop assessments and provider checks while retaining targets and history.
 // GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.
 // Provider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.
 //
@@ -35439,7 +35439,7 @@ func (c *Client) EnableDataSourceProofWithBody(ctx context.Context, slug SlugPar
 
 // EnableDataSourceProof Enable recurring Proof assessments for a managed Git repository
 //
-// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+// Enables or updates recurring assessments for exact project, environment, ref and pipeline targets on the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Use disable_data_source_proof to stop assessments and provider checks while retaining targets and history.
 // GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.
 // Provider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.
 //
@@ -57985,7 +57985,7 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// Delegated clients can use enable_data_source_proof to enable assessments and optional provider checks for a saved GitHub or GitLab repository.
+	// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57998,7 +57998,7 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// Delegated clients can use enable_data_source_proof to enable assessments and optional provider checks for a saved GitHub or GitLab repository.
+	// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58007,7 +58007,7 @@ type ClientWithResponsesInterface interface {
 
 	// EnableDataSourceProofWithBodyWithResponse Enable recurring Proof assessments for a managed Git repository
 	//
-	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+	// Enables or updates recurring assessments for exact project, environment, ref and pipeline targets on the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Use disable_data_source_proof to stop assessments and provider checks while retaining targets and history.
 	// GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.
 	// Provider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.
 	//
@@ -58018,7 +58018,7 @@ type ClientWithResponsesInterface interface {
 
 	// EnableDataSourceProofWithResponse Enable recurring Proof assessments for a managed Git repository
 	//
-	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+	// Enables or updates recurring assessments for exact project, environment, ref and pipeline targets on the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Use disable_data_source_proof to stop assessments and provider checks while retaining targets and history.
 	// GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.
 	// Provider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.
 	//
@@ -78729,7 +78729,7 @@ func (c *ClientWithResponses) GetDataSourceProofConfigurationWithResponse(ctx co
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// Delegated clients can use enable_data_source_proof to enable assessments and optional provider checks for a saved GitHub or GitLab repository.
+// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78748,7 +78748,7 @@ func (c *ClientWithResponses) SetDataSourceProofConfigurationWithBodyWithRespons
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// Delegated clients can use enable_data_source_proof to enable assessments and optional provider checks for a saved GitHub or GitLab repository.
+// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78763,7 +78763,7 @@ func (c *ClientWithResponses) SetDataSourceProofConfigurationWithResponse(ctx co
 
 // EnableDataSourceProofWithBodyWithResponse Enable recurring Proof assessments for a managed Git repository
 //
-// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+// Enables or updates recurring assessments for exact project, environment, ref and pipeline targets on the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Use disable_data_source_proof to stop assessments and provider checks while retaining targets and history.
 // GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.
 // Provider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.
 //
@@ -78780,7 +78780,7 @@ func (c *ClientWithResponses) EnableDataSourceProofWithBodyWithResponse(ctx cont
 
 // EnableDataSourceProofWithResponse Enable recurring Proof assessments for a managed Git repository
 //
-// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+// Enables or updates recurring assessments for exact project, environment, ref and pipeline targets on the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Use disable_data_source_proof to stop assessments and provider checks while retaining targets and history.
 // GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.
 // Provider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.
 //

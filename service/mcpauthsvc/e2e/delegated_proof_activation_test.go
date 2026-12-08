@@ -165,6 +165,34 @@ WHERE mapping.data_source_id=9571 AND mapping.disabled_at IS NULL`).Scan(&mappin
 	require.Equal(t, 1, fixture.reads)
 	require.Equal(t, 1, fixture.compiles)
 
+	const settingsRoute = "/organizations/first/data-sources/proof-activation/proof"
+	const sourceArgs = `{"path":{"ds_slug":"proof-activation"}}`
+	const disabled = `{"data_source_slug":"proof-activation","enabled":false,"publish_checks":false}`
+	const disableBody = `{"enabled":false,"publish_checks":true,"expected_repository_id":"","targets":[]}`
+	const retainedDisabled = `"publish_checks":false`
+	currentPath := "pipelines/runs.yaml"
+	for _, principal := range []struct {
+		token string
+		call  mcpFixtureCall
+		path  string
+	}{{user, calls[0], "pipelines/modern.yaml"}, {machine, calls[1], "pipelines/legacy.yaml"}} {
+		disabledState := mcpStructuredResult(t, principal.call(principal.token, "disable_data_source_proof", sourceArgs, http.StatusOK))
+		require.JSONEq(t, disabled, disabledState)
+		retained := mcpStructuredResult(t, principal.call(user, "get_data_source_proof_configuration", sourceArgs, http.StatusOK))
+		require.Contains(t, retained, currentPath)
+		require.Contains(t, retained, retainedDisabled)
+		update := strings.Replace(publishArgs, "pipelines/runs.yaml", principal.path, 1)
+		require.JSONEq(t, publishResponse, mcpStructuredResult(t, principal.call(user, tool, update, http.StatusOK)))
+		currentPath = principal.path
+		saved := request(t, http.MethodGet, settingsRoute, user, "", http.StatusOK)
+		require.Contains(t, saved, currentPath)
+		require.Contains(t, saved, `"publish_checks":true`)
+	}
+	retained := request(t, http.MethodPut, settingsRoute, user, disableBody, http.StatusOK)
+	require.Contains(t, retained, currentPath)
+	require.Contains(t, retained, retainedDisabled)
+	require.NotContains(t, retained, "pipelines/modern.yaml")
+
 	setAvailable(false)
 	t.Cleanup(func() { setAvailable(true) })
 	require.Contains(t, request(t, http.MethodPost, path, user, body, http.StatusServiceUnavailable), "PROOF_ACTIVATION_UNAVAILABLE")

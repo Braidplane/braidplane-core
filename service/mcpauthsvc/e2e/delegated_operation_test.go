@@ -495,6 +495,8 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 		require.Equal(t, []model.EventActor{
 			model.UserEventActor("member"), model.UserEventActor("member"), model.UserEventActor("member"),
 			model.UserEventActor("member"), model.UserEventActor("member"), model.UserEventActor("member"), model.APIKeyEventActor("worker"),
+			model.UserEventActor("member"), model.UserEventActor("member"), model.APIKeyEventActor("worker"),
+			model.UserEventActor("member"), model.UserEventActor("member"),
 		}, audit.actors[auditStart:])
 	})
 	t.Run("GitLab Proof activation needs separate consent and installation support", func(t *testing.T) {
