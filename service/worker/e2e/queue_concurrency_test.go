@@ -5,6 +5,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	workerhostsvc "github.com/Braidplane/braidplane-core/service/worker"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
 // workerE2EQueueConcurrency returns positive registrar capacities for worker-host integration tests.
