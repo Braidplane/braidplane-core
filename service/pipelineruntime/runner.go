@@ -2858,7 +2858,7 @@ func (r *Runner) Run(
 	persistTerminal := func() error {
 		runResult.Metadata.Incremental, runResult.IncrementalDiagnostics = incrementalRunVisibility(
 			req.Pipeline, req.Incremental, incrementalInputs, incrementalObservations, transitions,
-			timeline.Failure, originalGraph, succeededSinks,
+			timeline, originalGraph, succeededSinks,
 		)
 		runResult.Timeline.Events = timeline.Events
 		runResult.Timeline.Events = append(runResult.Timeline.Events, checkpointTimelineEvents(runCompletedAt, transitions, runResult.IncrementalDiagnostics)...)
@@ -4093,15 +4093,20 @@ func incrementalRunVisibility(
 	inputs map[slug.Slug]*pipelinerun.IncrementalCheckpointInput,
 	observations map[slug.Slug]*pipelinerun.IncrementalCheckpointObservation,
 	transitions []pipelinerun.IncrementalCheckpointTransition,
-	failure *pipelinerun.FailureContext,
+	timeline pipelinerun.RunTimeline,
 	g *pipelinegraph.Graph,
 	succeededSinks map[slug.Slug]bool,
 ) (pipelinerun.IncrementalRunSummary, pipelinerun.IncrementalRunDiagnostics) {
 	if len(inputs) == 0 && len(observations) == 0 && !pipelineHasIncrementalSource(pipeline) {
-		return fullIncrementalRunSummary(), emptyIncrementalRunDiagnostics()
+		summary := fullIncrementalRunSummary()
+		diagnostics := emptyIncrementalRunDiagnostics()
+		diagnostics.ReplaySafety = fullRunReplaySafety(timeline, g)
+		summary.ReplaySafetyStatus = diagnostics.ReplaySafety.Status
+		summary.ReplayBlockedReason = diagnostics.ReplaySafety.BlockedReason
+		return summary, diagnostics
 	}
 
-	replaySafety := incrementalReplaySafety(failure, g, succeededSinks)
+	replaySafety := incrementalReplaySafety(timeline.Failure, g, succeededSinks)
 	summary := pipelinerun.IncrementalRunSummary{
 		Mode:                incrementalRunMode(options),
 		ReplaySafetyStatus:  replaySafety.Status,
@@ -4442,6 +4447,37 @@ func compactDisplayValue(value any) string {
 		return text[:77] + "..."
 	}
 	return text
+}
+
+func fullRunReplaySafety(timeline pipelinerun.RunTimeline, g *pipelinegraph.Graph) pipelinerun.IncrementalReplaySafety {
+	failure := timeline.Failure
+	if failure == nil || failure.Side != failureSideSink {
+		return pipelinerun.IncrementalReplaySafety{Status: "safe"}
+	}
+	succeededSinks := make(map[slug.Slug]bool)
+	for _, sink := range successfulSinkStepsBeforeFailure(timeline) {
+		succeededSinks[sink] = true
+	}
+	sink, reason, blocked := replayUnsafeSiblingSink(g, failure.Step, succeededSinks)
+	if !blocked {
+		sink = failure.Step
+		for _, snapshot := range timeline.Snapshots {
+			if snapshot.Step != sink {
+				continue
+			}
+			if snapshot.Input.SinkReplayDecision == sinkReplayDecisionUnresolvedEffect || snapshot.Input.SinkEffectState == pipelinerun.SinkEffectStateInProgress {
+				reason = "The destination write is still unconfirmed. Verify the destination before retrying."
+				if snapshot.Input.SinkEffectState == pipelinerun.SinkEffectStateSucceeded {
+					reason = "The destination write was confirmed and has no safe replay strategy."
+				}
+			}
+			break
+		}
+	}
+	if reason == "" {
+		return pipelinerun.IncrementalReplaySafety{Status: "safe"}
+	}
+	return pipelinerun.IncrementalReplaySafety{Status: checkpointStatusBlocked, BlockedSink: sink.String(), BlockedReason: reason}
 }
 
 // incrementalReplaySafety exposes immediate replay blockers for failed sink
