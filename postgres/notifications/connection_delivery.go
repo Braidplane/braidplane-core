@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -35,8 +37,13 @@ func (*repository) FinishConnectionDelivery(ctx context.Context, db postgres.DBT
 	if err != nil {
 		return err
 	}
+	var destinationType pgtype.Text
+	if params.DestinationType != model.AlertDestinationTypeUnknown {
+		destinationType = pgtype.Text{String: params.DestinationType.String(), Valid: true}
+	}
 	count, err := dbgen.New(db).FinishConnectionDelivery(ctx, dbgen.FinishConnectionDeliveryParams{
-		OrgSlug: params.OrgSlug, AttemptSlug: params.AttemptSlug, ProviderAttempt: attempt,
+		DestinationType: destinationType,
+		OrgSlug:         params.OrgSlug, AttemptSlug: params.AttemptSlug, ProviderAttempt: attempt,
 		Status: params.Status.String(), JobState: params.JobState, Now: postgres.ToTimestamptz(params.Now),
 		RetryAfterAt:  postgres.ToNullableTimestamptz(params.RetryAfterAt),
 		ErrorCategory: postgres.ToNullableText(params.ErrorCategory), ErrorMessage: postgres.ToNullableText(params.ErrorMessage),

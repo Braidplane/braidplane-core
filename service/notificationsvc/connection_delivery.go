@@ -120,8 +120,14 @@ func (s *service) dispatchConnectionNotification(ctx context.Context, work *repo
 		// Provider I/O runs after the claim commits; no database transaction spans the request.
 		deliveryErr = s.sendConnectionMessage(ctx, work.OrgSlug, work.DestinationType, work.NonSecretConfig, text)
 	}
+	return s.finishNotificationClaim(ctx, work.OrgSlug, model.AlertDestinationTypeUnknown, claim, deliveryErr)
+}
+
+func (s *service) finishNotificationClaim(ctx context.Context, org slug.Slug, destinationType model.AlertDestinationType,
+	claim reponotifications.ConnectionDeliveryClaim, deliveryErr error,
+) error {
 	finished := reponotifications.FinishConnectionDeliveryParams{
-		OrgSlug: work.OrgSlug, AttemptSlug: claim.Slug, ProviderAttempt: claim.ProviderAttempt,
+		OrgSlug: org, DestinationType: destinationType, AttemptSlug: claim.Slug, ProviderAttempt: claim.ProviderAttempt,
 		Status: model.AlertDeliveryAttemptStatusSent, Now: s.clk.Now().UTC(), JobState: "completed", ProviderResponseMetadata: json.RawMessage(`{}`),
 	}
 	if deliveryErr != nil {
@@ -146,10 +152,11 @@ func (s *service) dispatchConnectionNotification(ctx context.Context, work *repo
 			retryAt := finished.Now.Add(delay)
 			finished.RetryAfterAt = &retryAt
 			safe.RetryAfter = delay
-			finished.ProviderResponseMetadata, err = json.Marshal(map[string]string{"retry_at": retryAt.Format(time.RFC3339)})
+			metadata, err := json.Marshal(map[string]string{"retry_at": retryAt.Format(time.RFC3339)})
 			if err != nil {
 				return xerror.Wrapf("encode delivery retry metadata: %w", err)
 			}
+			finished.ProviderResponseMetadata = metadata
 		}
 	}
 	finalizeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

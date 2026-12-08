@@ -59,7 +59,7 @@ func validationNotificationAuthority(org, project, environment, pipeline slug.Sl
 func (s *service) ProcessQueuedCandidate(ctx context.Context, jobID int64, args jobs.NotificationCandidateArgs) error {
 	var input authorization.Input
 	var additional []authorization.Input
-	if args.Delegated != (args.DelegatedActor != nil) || (args.AllowSlack && !args.Delegated) {
+	if args.Delegated != (args.DelegatedActor != nil) || ((args.AllowSlack || args.AllowEmail) && !args.Delegated) {
 		return authorization.ErrQueuedDelegationDenied
 	}
 	if args.Delegated {
@@ -84,11 +84,11 @@ func (s *service) ProcessQueuedCandidate(ctx context.Context, jobID int64, args 
 			}
 		}
 		result, err := s.createCandidateWithDelivery(ctx, args.Candidate, !args.Delegated)
-		if err != nil || !args.Delegated || !args.AllowSlack || result == nil || !result.created {
+		if err != nil || !args.Delegated || (!args.AllowSlack && !args.AllowEmail) || result == nil || !result.created {
 			return err
 		}
 		return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-			return s.enqueueValidationSlackDeliveries(ctx, tx, args, result.Record.Slug)
+			return s.enqueueValidationDeliveries(ctx, tx, args, result.Record.Slug)
 		})
 	}, additional...)
 }

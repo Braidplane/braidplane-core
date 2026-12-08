@@ -13,6 +13,7 @@ import (
 type NotificationCandidateArgs struct {
 	Delegated        bool                        `json:"delegated,omitempty"`
 	AllowSlack       bool                        `json:"allow_slack,omitempty"`
+	AllowEmail       bool                        `json:"allow_email,omitempty"`
 	OrganizationSlug slug.Slug                   `json:"organization_slug" river:"unique"`
 	ObservationSlug  slug.Slug                   `json:"observation_slug" river:"unique"`
 	Candidate        model.NotificationCandidate `json:"candidate"`
@@ -52,5 +53,18 @@ func (SlackNotificationCandidateArgs) Kind() string { return SlackNotificationCa
 func (a SlackNotificationCandidateArgs) InsertOpts() river.InsertOpts {
 	opts := NotificationCandidateArgs(a).InsertOpts()
 	opts.Queue = SlackNotificationCandidateQueue
+	return opts
+}
+
+// EmailNotificationCandidateQueue isolates candidates whose digest includes email consent.
+const EmailNotificationCandidateQueue = "notification_candidate_email_delegated"
+
+type EmailNotificationCandidateArgs NotificationCandidateArgs
+
+func (EmailNotificationCandidateArgs) Kind() string { return EmailNotificationCandidateQueue }
+
+func (a EmailNotificationCandidateArgs) InsertOpts() river.InsertOpts {
+	opts := NotificationCandidateArgs(a).InsertOpts()
+	opts.Queue = EmailNotificationCandidateQueue
 	return opts
 }

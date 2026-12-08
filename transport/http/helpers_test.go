@@ -3475,6 +3475,10 @@ func (*fakePipelinesService) FailUnadmittedRun(context.Context, slug.Slug, slug.
 	return nil
 }
 
+func (*fakeNotificationsService) ProcessQueuedValidationEmail(context.Context, int64, jobs.EmailSendArgs, func(context.Context, model.NotificationEmailRecipient, model.NotificationEmail) error) error {
+	return nil
+}
+
 func (*fakeNotificationsService) ProcessQueuedCandidate(context.Context, int64, jobs.NotificationCandidateArgs) error {
 	return nil
 }

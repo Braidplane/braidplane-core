@@ -202,6 +202,13 @@ func (p *emailProducer) EnqueueNotification(
 	})
 }
 
+// EnqueueDelegatedValidationEmail sends the pinned application payload to the existing email queue.
+func (p *emailProducer) EnqueueDelegatedValidationEmail(ctx context.Context, tx postgres.DBTX, args jobs.EmailSendArgs) (queue.QueuedJob, error) {
+	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
+		Args: jobs.DelegatedValidationEmailArgs(args), Queue: jobs.DelegatedValidationEmailQueue,
+	})
+}
+
 func (p *emailProducer) enqueueSend(
 	ctx context.Context,
 	tx postgres.DBTX,

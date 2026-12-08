@@ -9,9 +9,11 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/email"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
@@ -27,6 +29,18 @@ var errEmailVerificationExpired = xerror.New(xerror.KindInvalidInput, "EMAIL_VER
 type AlertDeliveryAttemptRecorder interface {
 	MarkAlertDeliveryAttemptSent(ctx context.Context, params notificationsvc.MarkAlertDeliveryAttemptSentParams) error
 	MarkAlertDeliveryAttemptFailed(ctx context.Context, params notificationsvc.MarkAlertDeliveryAttemptFailedParams) error
+}
+
+// ValidationEmailProcessor checks and dispatches a queued delegated validation email.
+type ValidationEmailProcessor interface {
+	ProcessQueuedValidationEmail(context.Context, int64, jobs.EmailSendArgs, func(context.Context, model.NotificationEmailRecipient, model.NotificationEmail) error) error
+}
+
+// WithValidationEmailProcessor binds queued authorization to the existing SMTP worker.
+func WithValidationEmailProcessor(processor ValidationEmailProcessor) EmailSendWorkerOption {
+	return func(w *emailSendWorker) {
+		w.validationEmailProcessor = processor
+	}
 }
 
 // EmailSendWorkerOption customizes optional worker collaborators.
@@ -54,6 +68,20 @@ func NewEmailSendWorker(
 	logger *slog.Logger,
 	options ...EmailSendWorkerOption,
 ) river.Worker[jobs.EmailSendArgs] {
+	return newEmailSendWorker(emailSvc, tokenCipher, logger, options...)
+}
+
+// NewEmailSendWorkers shares one limiter across the native and delegated email queues.
+func NewEmailSendWorkers(emailSvc email.Service, tokenCipher crypto.AES256, logger *slog.Logger,
+	options ...EmailSendWorkerOption,
+) (river.Worker[jobs.EmailSendArgs], river.Worker[jobs.DelegatedValidationEmailArgs]) {
+	worker := newEmailSendWorker(emailSvc, tokenCipher, logger, options...)
+	return worker, &delegatedValidationEmailWorker{worker: worker}
+}
+
+func newEmailSendWorker(emailSvc email.Service, tokenCipher crypto.AES256, logger *slog.Logger,
+	options ...EmailSendWorkerOption,
+) *emailSendWorker {
 	worker := &emailSendWorker{
 		emailSvc:    emailSvc,
 		tokenCipher: tokenCipher,
@@ -75,6 +103,7 @@ type emailSendWorker struct {
 	sendLimiter                  httpsecurity.AbuseLimiter
 	tokenCipher                  crypto.AES256
 	alertDeliveryAttemptRecorder AlertDeliveryAttemptRecorder
+	validationEmailProcessor     ValidationEmailProcessor
 	logger                       *slog.Logger
 }
 
@@ -82,6 +111,26 @@ func (w *emailSendWorker) Work(
 	ctx context.Context,
 	job *river.Job[jobs.EmailSendArgs],
 ) error {
+	if job.Args.Delegated || job.Args.ValidationEmail != nil {
+		return xerror.Wrapf("cancel notification email: %w", river.JobCancel(authorization.ErrQueuedDelegationDenied))
+	}
+	return w.process(ctx, job)
+}
+
+type delegatedValidationEmailWorker struct {
+	river.WorkerDefaults[jobs.DelegatedValidationEmailArgs]
+	worker *emailSendWorker
+}
+
+func (w *delegatedValidationEmailWorker) Work(ctx context.Context, job *river.Job[jobs.DelegatedValidationEmailArgs]) error {
+	args := jobs.EmailSendArgs(job.Args)
+	if job.JobRow == nil || !args.Delegated || args.ValidationEmail == nil {
+		return xerror.Wrapf("cancel notification email: %w", river.JobCancel(authorization.ErrQueuedDelegationDenied))
+	}
+	return w.worker.process(ctx, &river.Job[jobs.EmailSendArgs]{JobRow: job.JobRow, Args: args})
+}
+
+func (w *emailSendWorker) process(ctx context.Context, job *river.Job[jobs.EmailSendArgs]) error {
 	args := job.Args
 	if verificationExpired(job, time.Now()) {
 		return xerror.Wrapf("cancel expired verification email: %w", river.JobCancel(errEmailVerificationExpired))
@@ -103,6 +152,27 @@ func (w *emailSendWorker) Work(
 	}
 	if verificationExpired(job, time.Now()) {
 		return xerror.Wrapf("cancel expired verification email: %w", river.JobCancel(errEmailVerificationExpired))
+	}
+
+	delegated := args.Delegated || args.ValidationEmail != nil
+	if delegated && w.validationEmailProcessor == nil {
+		return xerror.Wrapf("cancel notification email: %w", river.JobCancel(authorization.ErrQueuedDelegationDenied))
+	}
+	if w.validationEmailProcessor != nil {
+		var jobID int64
+		if job.JobRow != nil {
+			jobID = job.ID
+		}
+		err := w.validationEmailProcessor.ProcessQueuedValidationEmail(ctx, jobID, args, w.emailSvc.Notification)
+		if err != nil {
+			if disposition := notificationDeliveryJobDisposition(err); disposition != nil {
+				return disposition
+			}
+			return err
+		}
+		if delegated {
+			return nil
+		}
 	}
 
 	user := args.User.ToUser()

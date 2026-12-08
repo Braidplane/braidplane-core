@@ -66,6 +66,8 @@ func (r EmailRecipient) ToUser() model.User {
 
 // EmailSendArgs is the durable River payload for sending outbound email.
 type EmailSendArgs struct {
+	Delegated                bool                             `json:"delegated,omitempty"`
+	ValidationEmail          *ValidationEmailDelivery         `json:"validation_email,omitempty"`
 	Type                     EmailType                        `json:"type"`
 	User                     EmailRecipient                   `json:"user"`
 	Invitation               model.MemberInvitationEmail      `json:"invitation,omitempty"`
@@ -82,6 +84,15 @@ type EmailSendArgs struct {
 	Body                     string                           `json:"body,omitempty"`
 }
 
+// ValidationEmailDelivery identifies a pinned recipient without putting its address in River.
+type ValidationEmailDelivery struct {
+	ValidationAlertDelivery
+	RecordSlug      slug.Slug `json:"record_slug"`
+	DestinationSlug slug.Slug `json:"destination_slug"`
+	AlertPolicySlug slug.Slug `json:"alert_policy_slug"`
+	RecipientIndex  int       `json:"recipient_index"`
+}
+
 func (EmailSendArgs) Kind() string {
 	return "email_send"
 }
@@ -91,5 +102,18 @@ func (a EmailSendArgs) InsertOpts() river.InsertOpts {
 	if a.Type.UsesAccountSendBudget() {
 		opts.Priority = 1
 	}
+	return opts
+}
+
+// DelegatedValidationEmailQueue is isolated from workers that only understand native email jobs.
+const DelegatedValidationEmailQueue = "validation_email_delegated"
+
+type DelegatedValidationEmailArgs EmailSendArgs
+
+func (DelegatedValidationEmailArgs) Kind() string { return "validation_email_delegated" }
+
+func (a DelegatedValidationEmailArgs) InsertOpts() river.InsertOpts {
+	opts := EmailSendArgs(a).InsertOpts()
+	opts.Queue = DelegatedValidationEmailQueue
 	return opts
 }

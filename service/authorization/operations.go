@@ -33,6 +33,7 @@ const (
 	OperationRecordPipelineValidation           = "recordPipelineValidation"
 	OperationPublishValidationNotification      = "publishValidationNotification"
 	OperationDeliverValidationSlackNotification = "deliverValidationSlackNotification"
+	OperationDeliverValidationEmailNotification = "deliverValidationEmailNotification"
 	OperationUpdatePipeline                     = "updatePipeline"
 	OperationEnableDataSourceProof              = "enableDataSourceProof"
 )
@@ -116,6 +117,10 @@ var operationRoutes, operationRules = func() (map[string]string, map[string]oper
 		sources:   []string{string(SourceDelegatedUser)},
 		selectors: parseSelectors("pipelines:update=deployment_targets pipelines:read=pipelines environments:read=project_environments datasources:read=organization alert_policies:read=alert_policies alert_destinations:read=alert_destinations"),
 	}
+	if _, duplicate := rules[OperationDeliverValidationEmailNotification]; duplicate {
+		panic("duplicate authorization operation " + OperationDeliverValidationEmailNotification)
+	}
+	rules[OperationDeliverValidationEmailNotification] = rules[OperationDeliverValidationSlackNotification]
 	return routes, rules
 }()
 
