@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/cgi" //nolint:gosec // Synthetic Git HTTP backend on the pinned Go toolchain.
 	"net/http/httptest"
@@ -15,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -192,4 +195,136 @@ func TestGuardedGitHTTPSPush(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOrdinaryGitHTTPSPushReportsUnconfirmedReply(t *testing.T) {
+	for _, fault := range []string{"connection close", "keep-alive", "reply deadline", "output limit", "reply without sideband"} {
+		t.Run(fault, func(t *testing.T) { testOrdinaryGitHTTPSPushReportsUnconfirmedReply(t, fault) })
+	}
+}
+
+func testOrdinaryGitHTTPSPushReportsUnconfirmedReply(t *testing.T, fault string) {
+	t.Helper()
+	ctx := t.Context()
+	gitPath, err := exec.LookPath("git")
+	require.NoError(t, err)
+	root, seed := t.TempDir(), t.TempDir()
+	remote := filepath.Join(root, "fixture.git")
+	require.NoError(t, runGit(ctx, seed, "init", "--initial-branch=main"))
+	require.NoError(t, os.WriteFile(filepath.Join(seed, "file.csv"), []byte("name\ninitial\n"), 0o600))
+	require.NoError(t, runGit(ctx, seed, "add", "--", "file.csv"))
+	require.NoError(t, runGit(ctx, seed, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--no-gpg-sign", "-m", "seed"))
+	require.NoError(t, runGit(ctx, root, "clone", "--bare", seed, remote))
+
+	backend := &cgi.Handler{
+		Path: gitPath, Args: []string{"http-backend"},
+		Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=fixture"},
+	}
+	var denyAccess atomic.Bool
+	var receiveRequests, committedUpdates atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, token, _ := r.BasicAuth()
+		if denyAccess.Load() || user != "fixture" || token != "fixture-token" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="fixture"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if fault == "reply without sideband" && r.Method == http.MethodGet && r.URL.Query().Get("service") == "git-receive-pack" {
+			servePushDiscoveryWithoutSideband(t, backend, w, r)
+			return
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/fixture.git/git-receive-pack" {
+			backend.ServeHTTP(w, r)
+			return
+		}
+		receiveRequests.Add(1)
+		reply := httptest.NewRecorder()
+		backend.ServeHTTP(reply, r)
+		if strings.Contains(reply.Body.String(), "ok refs/heads/main") {
+			committedUpdates.Add(1)
+			switch fault {
+			case "output limit":
+			case "reply deadline":
+				<-r.Context().Done()
+				return
+			default:
+				conn, _, err := w.(http.Hijacker).Hijack()
+				if err != nil {
+					t.Errorf("cut Git success reply: %v", err)
+					return
+				}
+				_ = conn.Close()
+				return
+			}
+		}
+		w.Header().Set("Content-Type", reply.Header().Get("Content-Type"))
+		w.WriteHeader(reply.Code)
+		_, _ = w.Write(reply.Body.Bytes())
+	}))
+	server.Config.SetKeepAlivesEnabled(fault != "connection close" && fault != "reply without sideband")
+	t.Cleanup(server.Close)
+	ca := filepath.Join(root, "fixture.pem")
+	require.NoError(t, os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600))
+	trust := []string{"GIT_SSL_CAINFO=" + ca, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
+	env := HTTPSAuthEnv(trust, "fixture", "fixture-token")
+	url := server.URL + "/fixture.git"
+	store, repo, cleanup, err := CloneRemote(ctx, url, "main", env)
+	require.NoError(t, err)
+	t.Cleanup(cleanup)
+	require.NoError(t, store.WriteFile(ctx, "file.csv", []byte("name\nupdated\n"), "fixture write"))
+	opts := PushOptions{ReportUnconfirmed: true}
+
+	denyAccess.Store(true)
+	err = PushRemote(ctx, repo, url, env, opts)
+	require.ErrorIs(t, err, ErrRepositorySetup)
+	require.NotErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+	require.Zero(t, receiveRequests.Load())
+	denyAccess.Store(false)
+
+	hook := filepath.Join(remote, "hooks", "pre-receive")
+	require.NoError(t, os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700))
+	err = PushRemote(ctx, repo, url, env, opts)
+	require.ErrorIs(t, err, ErrRepositorySetup)
+	require.NotErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+	before, _, err := runGitCommandOutput(ctx, remote, nil, "show", "refs/heads/main:file.csv")
+	require.NoError(t, err)
+	require.Equal(t, "name\ninitial", before)
+	require.NoError(t, os.Remove(hook))
+	if fault == "output limit" {
+		hook := filepath.Join(remote, "hooks", "post-receive")
+		output := "#!/bin/sh\nprintf '%s\\n' '" + strings.Repeat("x", gitCommandErrorMax*2) + "'\n"
+		require.NoError(t, os.WriteFile(hook, []byte(output), 0o700))
+	}
+
+	pushCtx := ctx
+	if fault == "reply deadline" {
+		var cancel context.CancelFunc
+		pushCtx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+	}
+	err = PushRemote(pushCtx, repo, url, env, opts)
+	require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+	require.Contains(t, xerror.PublicDetail(err), "Check the destination branch and file")
+	require.EqualValues(t, 1, committedUpdates.Load())
+	after, _, err := runGitCommandOutput(ctx, remote, nil, "show", "refs/heads/main:file.csv")
+	require.NoError(t, err)
+	require.Equal(t, "name\nupdated", after)
+}
+
+func servePushDiscoveryWithoutSideband(t *testing.T, backend http.Handler, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	reply := httptest.NewRecorder()
+	backend.ServeHTTP(reply, r)
+	service, serviceErr := readGitPushPacket(reply.Body)
+	flush, flushErr := readGitPushPacket(reply.Body)
+	ref, refErr := readGitPushPacket(reply.Body)
+	if serviceErr != nil || flushErr != nil || refErr != nil || flush != "0000" || !strings.Contains(ref, " side-band-64k") {
+		t.Error("invalid Git receive-pack advertisement for synthetic no-sideband push")
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	ref = strings.Replace(ref[4:], " side-band-64k", "", 1)
+	w.Header().Set("Content-Type", reply.Header().Get("Content-Type"))
+	_, _ = fmt.Fprintf(w, "%s%s%04x%s", service, flush, len(ref)+4, ref)
+	_, _ = io.Copy(w, reply.Body)
 }

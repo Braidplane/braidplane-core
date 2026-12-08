@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"sort"
 	"strings"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -363,6 +365,12 @@ func (gitRemoteAdapter) PushRemote(
 	if strings.TrimSpace(opts.Refspec) != "" {
 		args = append(args, opts.Refspec)
 	}
+	if opts.ReportUnconfirmed {
+		env = withGitEnvOverrides(env, "LC_ALL=C")
+		var cancel context.CancelFunc
+		ctx, cancel = gitCommandContext(ctx)
+		defer cancel()
+	}
 
 	stderrMsg, err := runGitCommand(ctx, repoDir, env, args...)
 	if err != nil {
@@ -370,14 +378,44 @@ func (gitRemoteAdapter) PushRemote(
 			stderrMsg = err.Error()
 		}
 		publicDetail := gitRemoteCommandPublicDetail("push", stderrMsg)
-		return ErrRepositorySetup.Detailf(
+		pushErr := ErrRepositorySetup.Detailf(
 			"git push %q: %s",
 			safeRepoURL,
 			sanitizeGitOutput(stderrMsg),
 		).WithPublicDetail(publicDetail)
+		if opts.ReportUnconfirmed {
+			var exit *exec.ExitError
+			interrupted := ctx.Err() != nil && xerror.As(err, &exit) && exit.ExitCode() == -1
+			if interrupted || xerror.Is(err, errGitCommandOutputExceeded) || pushReplyUnconfirmed(stderrMsg) {
+				return writegate.ErrAcknowledgementUncertain.With(pushErr).
+					WithPublicDetail("Git could not confirm the push. Check the destination branch and file before retrying.")
+			}
+		}
+		return pushErr
 	}
 
 	return nil
+}
+
+func pushReplyUnconfirmed(stderr string) bool {
+	var refUpdateFailed, staleRefReported bool
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "send-pack: unexpected disconnect while reading sideband packet" || line == "fatal: the remote end hung up unexpectedly":
+			return true
+		case strings.HasPrefix(line, "! [remote rejected] "):
+			// A native HTTP retry can get a stale-ref rejection after the first update landed.
+			if strings.HasSuffix(line, " (incorrect old value provided)") {
+				return true
+			}
+			refUpdateFailed = refUpdateFailed || strings.HasSuffix(line, " (failed to update ref)")
+		case strings.HasPrefix(line, "remote: error: cannot lock ref '"):
+			staleRefReported = staleRefReported || strings.Contains(line, "': is at ") && strings.Contains(line, " but expected ")
+		}
+	}
+	// Older receive-pack versions report the stale-ref detail separately from the generic status.
+	return refUpdateFailed && staleRefReported
 }
 
 func (a githubRemoteAdapter) CheckRemote(ctx context.Context, repoURL string, env []string) error {

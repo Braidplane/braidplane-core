@@ -141,8 +141,10 @@ content. CSV input stays raw for CSV output. JSON and spreadsheet output require
 structured input, so CSV-to-JSON or CSV-to-spreadsheet needs an explicit transform.
 
 Delegated pipeline writes use the saved default branch and credential of an
-HTTPS or SSH connection. For SSH, save the login and trusted host key. If
-Core reports an uncertain push outcome, check the branch before retrying the run.
+HTTPS or SSH connection. For SSH, save the login and trusted host key.
+
+If Core reports an uncertain push outcome, compare the destination branch and
+file with the intended change before retrying.
 
 Structured reads are bounded full-file/full-object operations; `format: file`
 uses retained streaming. There is no watermark or cursor

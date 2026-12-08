@@ -32,8 +32,9 @@ type RemoteBranch struct {
 
 // PushOptions controls git push behavior for PushRemote.
 type PushOptions struct {
-	Force   bool
-	Refspec string
+	Force             bool
+	Refspec           string
+	ReportUnconfirmed bool // Report a missing ref update reply for ordinary file writes.
 }
 
 // RepoStore abstracts a content-addressed file store.
