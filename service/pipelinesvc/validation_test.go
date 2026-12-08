@@ -1564,7 +1564,7 @@ func (f *fakeDataSourceRefResolver) ResolvePipelineDataSourceRefs(
 	return f.resolvePipelineDataSourceRefs(environmentSlug, pipeline)
 }
 
-func (f *fakeDataSourceRefResolver) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, _, pipeline *pipelinespec.Pipeline, _ bool) (*datasourcerefssvc.ResolvedPipeline, error) {
+func (f *fakeDataSourceRefResolver) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, _, pipeline *pipelinespec.Pipeline, _ bool, _ *slug.Slug) (*datasourcerefssvc.ResolvedPipeline, error) {
 	return f.ResolvePipelineDataSourceRefs(ctx, org, project, environment, pipeline)
 }
 

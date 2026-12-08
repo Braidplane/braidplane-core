@@ -11187,10 +11187,11 @@ type PipelineDeploymentPreviewRequest struct {
 
 // PipelineDeploymentReferenceExpansion defines model for PipelineDeploymentReferenceExpansion.
 type PipelineDeploymentReferenceExpansion struct {
-	AffectedBindings     int                       `json:"affected_bindings"`
-	CurrentCapabilities  []DataSourceRefCapability `json:"current_capabilities"`
-	ReferenceSlug        Slug                      `json:"reference_slug"`
-	RequiredCapabilities []DataSourceRefCapability `json:"required_capabilities"`
+	AffectedBindings                 int                       `json:"affected_bindings"`
+	CurrentCapabilities              []DataSourceRefCapability `json:"current_capabilities"`
+	ProtectedEnvironmentConfirmation *Slug                     `json:"protected_environment_confirmation,omitempty"`
+	ReferenceSlug                    Slug                      `json:"reference_slug"`
+	RequiredCapabilities             []DataSourceRefCapability `json:"required_capabilities"`
 }
 
 // PipelineDeploymentRequest defines model for PipelineDeploymentRequest.

@@ -14536,6 +14536,9 @@ type PipelineDeploymentReferenceExpansion struct {
 	AffectedBindings    int                       `json:"affected_bindings"`
 	CurrentCapabilities []DataSourceRefCapability `json:"current_capabilities"`
 
+	// ProtectedEnvironmentConfirmation Pass this exact environment slug at deployment confirmation to expand the reference's capability contract.
+	ProtectedEnvironmentConfirmation *Slug `json:"protected_environment_confirmation,omitempty"`
+
 	// ReferenceSlug URL-friendly identifier
 	//
 	// Example: acme-corp

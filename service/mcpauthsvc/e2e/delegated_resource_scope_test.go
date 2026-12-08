@@ -355,6 +355,47 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		review = preview(user, candidate, call)
 		request(t, http.MethodPost, base+":deploy", user, confirm(candidate, review), http.StatusOK)
 		require.True(t, expansionApplied())
+
+		const resetContract = `UPDATE data_source_refs SET required_capabilities=ARRAY['pipeline_source'] WHERE id=4011`
+		const targetEnvironment = "scoped-deploy-qa"
+		confirmProtected := func(review api.PipelineDeploymentPreview, environment string) string {
+			return strings.TrimSuffix(confirm(candidate, review), "}") + fmt.Sprintf(`,"protected_environment_confirmation":%q}`, environment)
+		}
+		exec(resetContract)
+		unprotectedReview := preview(user, candidate, call)
+		exec(`UPDATE environments SET protected=true WHERE id=4011`)
+		requireMCPErrorCode(t, call(user, deployTool, args(confirmProtected(unprotectedReview, targetEnvironment)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+		protectedReview := preview(user, candidate, call)
+		require.NotNil(t, protectedReview.ReferenceExpansions)
+		require.Len(t, *protectedReview.ReferenceExpansions, 1)
+		expansion := (*protectedReview.ReferenceExpansions)[0]
+		require.NotNil(t, expansion.ProtectedEnvironmentConfirmation)
+		require.Equal(t, targetEnvironment, *expansion.ProtectedEnvironmentConfirmation)
+		requireMCPErrorCode(t, call(user, deployTool, args(confirm(candidate, protectedReview)), http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+		requireMCPErrorCode(t, call(user, deployTool, args(confirmProtected(protectedReview, "scoped-deploy-other")), http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+
+		exec(`UPDATE environments SET protected=true WHERE id=4012`)
+		requireMCPErrorCode(t, call(user, previewTool, args(candidate), http.StatusOK), "DATA_SOURCE_REF_EXPANSION_REQUIRES_CONFIRMATION")
+		requireMCPErrorCode(t, call(user, deployTool, args(confirmProtected(protectedReview, targetEnvironment)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+		exec(`UPDATE environments SET protected=false WHERE id=4012`)
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=4015 AND member_id=19`)
+		request(t, http.MethodPost, base+":deploy", user, confirmProtected(protectedReview, targetEnvironment), http.StatusForbidden)
+		require.False(t, expansionApplied())
+		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+ VALUES (10,19,4015,'resource','data_source_refs',4011)`)
+
+		for _, client := range []struct {
+			token  string
+			invoke mcpFixtureCall
+		}{{user, call}, {machine, legacyCall}} {
+			review := preview(client.token, candidate, client.invoke)
+			mcpStructuredResult(t, client.invoke(client.token, deployTool, args(confirmProtected(review, targetEnvironment)), http.StatusOK))
+			require.True(t, expansionApplied())
+			exec(resetContract)
+		}
+		review = preview(user, candidate, call)
+		request(t, http.MethodPost, base+":deploy", user, confirmProtected(review, targetEnvironment), http.StatusOK)
+		require.True(t, expansionApplied())
 	})
 
 	var runs, requests int

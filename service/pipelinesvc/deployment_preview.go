@@ -170,7 +170,7 @@ func (s *service) deploymentPreviewCandidate(ctx context.Context, db postgres.DB
 		if !previewRefSync || s.dataSourceRefResolver == nil {
 			return s.resolveDeploymentRefs(ctx, org, project, env, executable)
 		}
-		resolved, err := s.dataSourceRefResolver.PreviewPipelineDataSourceRefs(ctx, org, project, env, authored, executable, req.PreviewDigest != nil)
+		resolved, err := s.dataSourceRefResolver.PreviewPipelineDataSourceRefs(ctx, org, project, env, authored, executable, req.PreviewDigest != nil, req.ProtectedEnvironmentConfirmation)
 		if resolved != nil {
 			candidate.refSyncRequired = resolved.RefSyncRequired
 			candidate.reviewedRefExpansions = resolved.ReviewedRefExpansions
