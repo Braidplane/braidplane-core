@@ -1372,6 +1372,8 @@ paths:
         Refreshes the existing connection for its verified GitLab instance and account. Requires organization
         update access and current change consent for delegated callers. Core retains the refreshed credential
         internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+        With source update permission, use attach_data_source_organization_gitlab_connection after renewal
+        to attach the shared grant to a saved source.
       operationId: refreshOrganizationGitLabConnection
       tags: [data-sources]
       parameters:
@@ -1458,7 +1460,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/gitlab-connection:
     post:
       summary: Explicitly attach an existing GitLab source to its organization's shared connection
-      description: Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
+      description: Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor. If the grant expires, a caller with organization update permission can run refresh_organization_gitlab_connection before retrying attachment. The attachment itself requires permission to update the selected data source.
       operationId: attachDataSourceOrganizationGitLabConnection
       tags: [data-sources]
       parameters:
