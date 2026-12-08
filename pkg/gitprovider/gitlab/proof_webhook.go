@@ -102,13 +102,14 @@ func (c *Client) RecoverProofWebhook(ctx context.Context, projectID, hookID int6
 		if response == nil {
 			break
 		}
-		if response.NextPage == 0 && found.HookID > 0 {
-			return found, nil
-		}
-		if response.NextPage <= page {
+		next, ok := nextProjectPage(response)
+		if !ok || (next != 0 && next != page+1) {
 			break
 		}
-		page = response.NextPage
+		if next == 0 && found.HookID > 0 {
+			return found, nil
+		}
+		page = next
 	}
 	return ProofWebhook{}, ErrProofWebhookSetupUnconfirmed
 }

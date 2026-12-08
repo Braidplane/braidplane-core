@@ -27,7 +27,7 @@ import (
 
 func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 	activateErr := xerror.Unavailable(xerror.DataSource).Detail("persist active binding")
-	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings"} {
+	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings", "legacy failed row", "duplicate hook on Link page"} {
 		t.Run(scenario, func(t *testing.T) {
 			var callback string
 			var hookCalls int
@@ -56,6 +56,9 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 					}
 					writeGitLabJSON(t, w, map[string]any{"id": 9, "project_id": 42})
 				case "GET /api/v4/projects/42/hooks":
+					if scenario == "duplicate hook on Link page" && r.URL.Query().Get("page") == "1" {
+						w.Header().Set("Link", `<https://unsent.example.test/hooks?page=2>; rel="next"`)
+					}
 					projectID := 42
 					if scenario == "different project" {
 						projectID = 43
@@ -113,11 +116,23 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 				svc, err = New(testutil.FakeTransactionManager{}, repo, cipher, "https://new-app.example", gitprovider.Config{BaseURL: server.URL, AllowPrivateHosts: true, AllowPlaintext: true})
 				require.NoError(t, err)
 			}
+			if scenario == "legacy failed row" {
+				secrets, err := svc.decrypt(repo.binding)
+				require.NoError(t, err)
+				secrets.CallbackURL = ""
+				repo.binding.Status = "failed"
+				repo.binding.EncryptedSigningToken, err = svc.encrypt(repo.binding.Organization, repo.binding.DataSource, secrets)
+				require.NoError(t, err)
+			}
 			err = ensure()
 			require.Equal(t, 1, hookCalls)
-			require.Len(t, repo.saved, 1)
+			if scenario == "legacy failed row" {
+				require.Len(t, repo.saved, 2)
+			} else {
+				require.Len(t, repo.saved, 1)
+			}
 			require.Equal(t, firstHash, repo.binding.RouteKeyHash)
-			if scenario == "different project" || scenario == "missing hook" {
+			if scenario == "different project" || scenario == "missing hook" || scenario == "duplicate hook on Link page" {
 				require.ErrorIs(t, err, gitlabprovider.ErrProofWebhookSetupUnconfirmed)
 				require.Empty(t, repo.activated)
 				return

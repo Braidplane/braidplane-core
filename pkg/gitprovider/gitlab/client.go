@@ -144,7 +144,7 @@ func (c *Client) ListOpenProposals(
 		if !guarded || len(results) > 1 {
 			return results, nil
 		}
-		next, ok := nextProposalPage(response)
+		next, ok := nextProjectPage(response)
 		if !ok || (next != 0 && (page == 10 || next != opts.Page+1)) {
 			return nil, xerror.Unavailable(xerror.RepoFile).Detail("GitLab proposal lookup could not be completed")
 		}
@@ -155,7 +155,7 @@ func (c *Client) ListOpenProposals(
 	}
 }
 
-func nextProposalPage(response *gogitlab.Response) (int64, bool) {
+func nextProjectPage(response *gogitlab.Response) (int64, bool) {
 	if response.NextLink == "" {
 		return response.NextPage, true
 	}

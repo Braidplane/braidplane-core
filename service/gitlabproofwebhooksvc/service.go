@@ -101,10 +101,14 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 		switch binding.Status {
 		case "active":
 			return nil
-		case "pending":
+		case "pending", "failed":
 			secrets, err := s.decrypt(binding)
 			if err != nil {
 				return err
+			}
+			// Older binaries also marked uncertain writes as failed.
+			if binding.Status == "failed" && secrets.CallbackURL != "" {
+				break
 			}
 			callbackURL := secrets.CallbackURL
 			if callbackURL == "" {
@@ -115,6 +119,11 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 				return err
 			}
 			binding.HookID = hook.HookID
+			if binding.Status == "failed" {
+				if err := s.claim(ctx, binding); err != nil {
+					return err
+				}
+			}
 			return s.activate(ctx, binding)
 		}
 	}
