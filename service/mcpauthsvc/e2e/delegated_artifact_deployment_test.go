@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/connector/ftp"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
@@ -112,6 +113,7 @@ INSERT INTO role_permissions (role_id,permission_id) SELECT 4001,id FROM permiss
 	type target struct {
 		pipeline       slug.Slug
 		hash, compiled string
+		retained       string
 	}
 	var targets []target
 	for _, spec := range []struct {
@@ -176,11 +178,14 @@ CROSS JOIN (VALUES
 	}
 	produce, consume := targets[0], targets[1]
 	requestBody := func(tgt target) string {
+		if tgt.retained != "" {
+			return fmt.Sprintf(`{"spec_hash":%q,"resolution_digest":%q}`, tgt.hash, tgt.retained)
+		}
 		return fmt.Sprintf(`{"spec_hash":%q,"compiled_plan_digest":%q}`, tgt.hash, tgt.compiled)
 	}
 	confirmBody := func(tgt target, preview api.PipelineDeploymentPreview) string {
-		return fmt.Sprintf(`{"spec_hash":%q,"compiled_plan_digest":%q,"preview_digest":%q,"expected_revision":%d}`,
-			tgt.hash, tgt.compiled, preview.PreviewDigest, preview.DeploymentRevision)
+		body := requestBody(tgt)
+		return fmt.Sprintf(`%s,"preview_digest":%q,"expected_revision":%d}`, body[:len(body)-1], preview.PreviewDigest, preview.DeploymentRevision)
 	}
 	preview := func(token string, tgt target, invoke mcpFixtureCall) api.PipelineDeploymentPreview {
 		t.Helper()
@@ -240,7 +245,42 @@ INSERT INTO braidplane_admin.ftp_artifact_qualifications (project_environment_id
 	require.JSONEq(t, deployed, request(t, http.MethodGet, base+consumer+"/deployment", machine, "", http.StatusOK))
 	updated := request(t, http.MethodPost, base+producer+":deploy", user, confirmBody(produce, preview(user, produce, call)), http.StatusOK)
 	require.Contains(t, updated, `"revision":2`)
-	require.Contains(t, call(user, "execute_pipeline", args(produce, "{}"), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
+	for _, c := range []struct {
+		tgt            target
+		initial, token string
+		invoke         mcpFixtureCall
+	}{{produce, updated, user, call}, {consume, deployed, machine, legacyCall}} {
+		var state api.PipelineDeployment
+		require.NoError(t, json.Unmarshal([]byte(c.initial), &state))
+		require.NotNil(t, state.CurrentResolutionDigest)
+		rollback := c.tgt
+		rollback.retained = *state.CurrentResolutionDigest
+		review := preview(c.token, rollback, c.invoke)
+		if rollback.pipeline == consumer {
+			exec(`UPDATE braidplane_admin.ftp_artifact_qualifications SET directory='alternate-nested' WHERE project_environment_id=4001`)
+			requireMCPErrorCode(t, c.invoke(c.token, previewTool, args(rollback, requestBody(rollback)), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
+			requireMCPErrorCode(t, c.invoke(c.token, deployTool, args(rollback, confirmBody(rollback, review)), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
+			exec(`UPDATE braidplane_admin.ftp_artifact_qualifications SET directory='qualified-nested' WHERE project_environment_id=4001`)
+		}
+		var retained []byte
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT materialization FROM pipeline_deployment_resolutions
+WHERE project_environment_id=4001 AND pipeline_slug=$1 AND digest=$2`, rollback.pipeline, rollback.retained).Scan(&retained))
+		stored, err := deploymentplan.Read(retained, rollback.retained)
+		require.NoError(t, err)
+		require.NotEmpty(t, stored.ArtifactQualificationDigest)
+		stored.ArtifactQualificationDigest = ""
+		legacy, legacyDigest, err := deploymentplan.Encode(*stored)
+		require.NoError(t, err)
+		exec(`INSERT INTO pipeline_deployment_resolutions(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization)
+VALUES (11,4001,$1,$2,$3,$4)`, rollback.pipeline, stored.TemplateDigest, legacyDigest, legacy)
+		legacyRollback := rollback
+		legacyRollback.retained = legacyDigest
+		requireMCPErrorCode(t, c.invoke(c.token, previewTool, args(legacyRollback, requestBody(legacyRollback)), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
+		confirmed := mcpStructuredResult(t, c.invoke(c.token, deployTool, args(rollback, confirmBody(rollback, review)), http.StatusOK))
+		require.JSONEq(t, confirmed, request(t, http.MethodGet, base+rollback.pipeline.String()+"/deployment", c.token, "", http.StatusOK))
+	}
+	requireMCPErrorCode(t, call(user, "execute_pipeline", args(produce, "{}"), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
+	requireMCPErrorCode(t, legacyCall(machine, "execute_pipeline", args(consume, "{}"), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
 	var runs, deliveries, requests int
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT
  (SELECT count(*) FROM pipeline_runs WHERE project_environment_id=4001),

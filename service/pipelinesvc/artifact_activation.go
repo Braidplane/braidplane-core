@@ -2,7 +2,9 @@ package pipelinesvc
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"path"
 
 	"github.com/jackc/pgx/v5"
@@ -51,21 +53,32 @@ func qualifiedFTPStorage(ctx context.Context, txm postgres.TransactionManager, o
 	})
 }
 
-func (s *service) reviewArtifactQualifications(ctx context.Context, db postgres.DBTX, plan *deploymentplan.Plan) ([]QualifiedFTPStorage, error) {
+func (s *service) reviewArtifactQualificationDigest(ctx context.Context, db postgres.DBTX, plan *deploymentplan.Plan) (string, error) {
 	if s.artifact == nil {
-		return nil, ErrDeploymentArtifactUnavailable
+		return "", ErrDeploymentArtifactUnavailable
 	}
 	if err := requireArtifactGate(ctx, db); err != nil {
 		if xerror.Is(err, errArtifactHandoffDisabled) {
-			return nil, ErrDeploymentArtifactUnavailable
+			return "", ErrDeploymentArtifactUnavailable
 		}
-		return nil, err
+		return "", err
 	}
 	compiled, err := contractplan.Read(plan.CompiledPlan, plan.CompiledDigest)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return s.artifactTargetQualifications(ctx, plan, compiled)
+	qualifications, err := s.artifactTargetQualifications(ctx, plan, compiled)
+	if err != nil {
+		return "", err
+	}
+	if len(qualifications) == 0 {
+		return "", ErrDeploymentPreviewDenied
+	}
+	encoded, err := json.Marshal(qualifications)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(encoded)), nil
 }
 
 func (s *service) artifactTargetQualifications(ctx context.Context, plan *deploymentplan.Plan, compiled *contractplan.Plan) ([]QualifiedFTPStorage, error) {

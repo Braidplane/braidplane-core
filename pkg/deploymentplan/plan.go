@@ -53,6 +53,8 @@ type Plan struct {
 	CompiledPlan     json.RawMessage                 `json:"compiled_plan"`
 	Pipeline         *pipelinespec.Pipeline          `json:"pipeline"`
 	Targets          []Target                        `json:"targets"`
+
+	ArtifactQualificationDigest string `json:"artifact_qualification_digest,omitempty"`
 }
 
 func Encode(plan Plan) ([]byte, string, error) {
@@ -89,6 +91,9 @@ func Read(raw []byte, expected string) (*Plan, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&plan); err != nil || !validDigest(plan.TemplateDigest) || plan.RevalidatedFrom != "" && !validDigest(plan.RevalidatedFrom) || plan.FormatVersion != FormatVersion || plan.Pipeline == nil {
 		return nil, ErrInvalid.With(err)
+	}
+	if plan.ArtifactQualificationDigest != "" && (!validDigest(plan.ArtifactQualificationDigest) || !plan.Pipeline.UsesArtifactHandoff()) {
+		return nil, ErrInvalid
 	}
 	for _, id := range []slug.Slug{plan.Organization, plan.Project, plan.Environment, plan.Pipeline.Metadata.Slug} {
 		if _, err := slug.New(id.String()); err != nil {

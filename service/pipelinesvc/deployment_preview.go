@@ -76,7 +76,6 @@ type deploymentPreviewCandidate struct {
 	targets         []deploymentPreviewState
 	refSyncRequired bool
 	proof           *deploymentPreviewProof
-	qualifications  []QualifiedFTPStorage
 }
 
 type deploymentPreviewProof struct {
@@ -180,7 +179,14 @@ func (s *service) deploymentPreviewCandidate(ctx context.Context, db postgres.DB
 	if plan != nil {
 		candidate.targets, err = s.deploymentPreviewTargets(ctx, db, org, project, env, plan.Pipeline, plan.Targets, plan, req)
 		if err == nil && plan.Pipeline.UsesArtifactHandoff() && authorization.DelegatedSource(ctx) != "" {
-			candidate.qualifications, err = s.reviewArtifactQualifications(ctx, db, plan)
+			digest, err := s.reviewArtifactQualificationDigest(ctx, db, plan)
+			if err != nil {
+				return nil, err
+			}
+			if req.ResolutionDigest != nil && plan.ArtifactQualificationDigest != digest {
+				return nil, ErrDeploymentPreviewDenied
+			}
+			plan.ArtifactQualificationDigest = digest
 		}
 		return candidate, err
 	}
@@ -522,27 +528,28 @@ func (s *service) bindReviewedDeploymentProof(ctx context.Context, db postgres.D
 func (candidate *deploymentPreviewCandidate) digest(org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, baseline deploymentPreviewComparison) (string, error) {
 	type inputRevision struct{ Key, Type, Revision string }
 	guard := struct {
-		Scope              [4]slug.Slug
-		Version            string
-		VersionID          int64
-		DeploymentRevision int64
-		Compiled, Rollback *string
-		Executable         string
-		Targets            []deploymentPreviewState
-		Inputs             []inputRevision
-		Baseline           deploymentPreviewComparison
-		RefSyncRequired    bool
-		Proof              *deploymentPreviewProof `json:"proof,omitempty"`
-		Qualifications     []QualifiedFTPStorage   `json:"qualifications,omitempty"`
+		Scope                 [4]slug.Slug
+		Version               string
+		VersionID             int64
+		DeploymentRevision    int64
+		Compiled, Rollback    *string
+		Executable            string
+		Targets               []deploymentPreviewState
+		Inputs                []inputRevision
+		Baseline              deploymentPreviewComparison
+		RefSyncRequired       bool
+		Proof                 *deploymentPreviewProof `json:"proof,omitempty"`
+		ArtifactQualification string                  `json:"artifactQualification,omitempty"`
 	}{
 		Scope:   [4]slug.Slug{org, project, environment, version.PipelineSlug},
 		Version: version.SpecHash, VersionID: version.ID, DeploymentRevision: *req.ExpectedRevision,
 		Compiled: req.CompiledPlanDigest, Rollback: req.ResolutionDigest, Targets: candidate.targets, Baseline: baseline,
-		RefSyncRequired: candidate.refSyncRequired, Proof: candidate.proof, Qualifications: candidate.qualifications,
+		RefSyncRequired: candidate.refSyncRequired, Proof: candidate.proof,
 	}
 	var inputs []deploymentplan.Input
 	if candidate.plan != nil {
 		inputs, guard.Executable = candidate.plan.Inputs, candidate.plan.CompiledDigest
+		guard.ArtifactQualification = candidate.plan.ArtifactQualificationDigest
 	} else {
 		inputs = candidate.resolved.Inputs
 	}

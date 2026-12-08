@@ -141,7 +141,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 	}
 	delegated := authorization.DelegatedSource(ctx) != ""
 	if portable.UsesArtifactHandoff() {
-		if delegated && (!reviewingPlan || req.CompiledPlanDigest == nil) {
+		if delegated && (!reviewingPlan || (old != nil && old.ArtifactQualificationDigest == "")) {
 			return nil, ErrDeploymentPreviewDenied
 		}
 		if !delegated {
@@ -220,6 +220,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		}
 	}
 	if old != nil {
+		plan.ArtifactQualificationDigest = old.ArtifactQualificationDigest
 		if revalidateOnly {
 			plan.RevalidatedFrom = old.RevalidatedFrom
 		} else {
