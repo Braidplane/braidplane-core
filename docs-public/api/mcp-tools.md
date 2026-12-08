@@ -306,12 +306,13 @@ REST responses
 
 ## `enable_data_source_proof`
 
-Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling. Use signed-in Core settings to enable provider check publication.
 
 
 OpenAPI operation `enableDataSourceProof` uses `POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation`.
 
-**Not covered:** GitLab webhook setup and provider check publication use signed-in Core settings.
+**Not covered:** Provider check publication uses signed-in Core settings.
 
 REST responses
 
@@ -320,7 +321,7 @@ REST responses
 - `401` A delegated credential is required
 - `403` Required repository or target authority is missing
 - `404` Source or target was not found
-- `503` The GitHub App and Proof webhook are unavailable on this installation
+- `503` The selected repository provider or Proof webhook is unavailable on this installation
 - `default` Request failed
 
 ## `disable_data_source_proof`
@@ -329,7 +330,7 @@ Disable Proof assessments and check publication for one repository data source. 
 
 OpenAPI operation `setDataSourceProofConfiguration` uses `PUT /organizations/{slug}/data-sources/{ds_slug}/proof`.
 
-**Not covered:** GitLab webhook setup and provider check publication use signed-in Core settings.
+**Not covered:** Provider check publication uses signed-in Core settings.
 
 REST responses
 

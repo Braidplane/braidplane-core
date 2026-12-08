@@ -39,3 +39,24 @@ func DelegatedProviderBinding(ctx context.Context, db postgres.DBTX, input Input
 	}
 	return binding, nil
 }
+
+// DelegatedGitLabProofWebhookBinding checks the existing source policy and separate live provider consent.
+func DelegatedGitLabProofWebhookBinding(ctx context.Context, db postgres.DBTX, input Input) (mcpauth.QueuedAuthorization, error) {
+	if input.Operation != OperationEnableDataSourceProof || input.Action != model.Update || input.Resource != model.ResourceDataSources ||
+		!DelegatedOperationInScope(ctx, OperationSetupGitLabProofWebhook) {
+		return mcpauth.QueuedAuthorization{}, ErrQueuedDelegationDenied
+	}
+	binding, err := DelegatedProviderBinding(ctx, db, input)
+	if err != nil {
+		return mcpauth.QueuedAuthorization{}, err
+	}
+	input.Action = model.Read
+	if _, err := DelegatedProviderBinding(ctx, db, input); err != nil {
+		return mcpauth.QueuedAuthorization{}, err
+	}
+	input.Operation = OperationSetupGitLabProofWebhook
+	if err := checkQueuedCredential(ctx, db, binding, input); err != nil {
+		return mcpauth.QueuedAuthorization{}, err
+	}
+	return binding, nil
+}

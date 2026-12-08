@@ -30898,7 +30898,7 @@ type ServerInterface interface {
 	// SetDataSourceProofConfiguration Configure optional Proof assessments for a managed Git data source
 	// (PUT /organizations/{slug}/data-sources/{ds_slug}/proof)
 	SetDataSourceProofConfiguration(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
-	// EnableDataSourceProof Enable recurring Proof assessments for a GitHub data source
+	// EnableDataSourceProof Enable recurring Proof assessments for a managed Git repository
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation)
 	EnableDataSourceProof(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
 	// RefreshDataSourceProviderGrant Refresh data source provider grant
@@ -58326,7 +58326,7 @@ type StrictServerInterface interface {
 	// SetDataSourceProofConfiguration Configure optional Proof assessments for a managed Git data source
 	// (PUT /organizations/{slug}/data-sources/{ds_slug}/proof)
 	SetDataSourceProofConfiguration(ctx context.Context, request SetDataSourceProofConfigurationRequestObject) (SetDataSourceProofConfigurationResponseObject, error)
-	// EnableDataSourceProof Enable recurring Proof assessments for a GitHub data source
+	// EnableDataSourceProof Enable recurring Proof assessments for a managed Git repository
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation)
 	EnableDataSourceProof(ctx context.Context, request EnableDataSourceProofRequestObject) (EnableDataSourceProofResponseObject, error)
 	// RefreshDataSourceProviderGrant Refresh data source provider grant

@@ -31495,7 +31495,7 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
+	// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub or GitLab repository. Use signed-in Core settings to enable provider check publication.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31508,25 +31508,27 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
+	// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub or GitLab repository. Use signed-in Core settings to enable provider check publication.
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with PUT /organizations/{slug}/data-sources/{ds_slug}/proof (the `SetDataSourceProofConfiguration` operationId).
 	SetDataSourceProofConfiguration(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body SetDataSourceProofConfigurationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// EnableDataSourceProofWithBody Enable recurring Proof assessments for a GitHub data source
+	// EnableDataSourceProofWithBody Enable recurring Proof assessments for a managed Git repository
 	//
-	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+	// GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling. Use signed-in Core settings to enable provider check publication.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation (the `EnableDataSourceProof` operationId).
 	EnableDataSourceProofWithBody(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// EnableDataSourceProof Enable recurring Proof assessments for a GitHub data source
+	// EnableDataSourceProof Enable recurring Proof assessments for a managed Git repository
 	//
-	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+	// GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling. Use signed-in Core settings to enable provider check publication.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -35335,7 +35337,7 @@ func (c *Client) GetDataSourceProofConfiguration(ctx context.Context, slug SlugP
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
+// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub or GitLab repository. Use signed-in Core settings to enable provider check publication.
 //
 // Takes any type of body and a specified content type.
 //
@@ -35358,7 +35360,7 @@ func (c *Client) SetDataSourceProofConfigurationWithBody(ctx context.Context, sl
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
+// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub or GitLab repository. Use signed-in Core settings to enable provider check publication.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -35375,9 +35377,10 @@ func (c *Client) SetDataSourceProofConfiguration(ctx context.Context, slug SlugP
 	return c.Client.Do(req)
 }
 
-// EnableDataSourceProofWithBody Enable recurring Proof assessments for a GitHub data source
+// EnableDataSourceProofWithBody Enable recurring Proof assessments for a managed Git repository
 //
-// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+// GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling. Use signed-in Core settings to enable provider check publication.
 //
 // Takes any type of body and a specified content type.
 //
@@ -35394,9 +35397,10 @@ func (c *Client) EnableDataSourceProofWithBody(ctx context.Context, slug SlugPar
 	return c.Client.Do(req)
 }
 
-// EnableDataSourceProof Enable recurring Proof assessments for a GitHub data source
+// EnableDataSourceProof Enable recurring Proof assessments for a managed Git repository
 //
-// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+// GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling. Use signed-in Core settings to enable provider check publication.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -57940,7 +57944,7 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
+	// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub or GitLab repository. Use signed-in Core settings to enable provider check publication.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57953,25 +57957,27 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
+	// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub or GitLab repository. Use signed-in Core settings to enable provider check publication.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with PUT /organizations/{slug}/data-sources/{ds_slug}/proof (the `SetDataSourceProofConfiguration` operationId).
 	SetDataSourceProofConfigurationWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body SetDataSourceProofConfigurationJSONRequestBody, reqEditors ...RequestEditorFn) (*SetDataSourceProofConfigurationResponse, error)
 
-	// EnableDataSourceProofWithBodyWithResponse Enable recurring Proof assessments for a GitHub data source
+	// EnableDataSourceProofWithBodyWithResponse Enable recurring Proof assessments for a managed Git repository
 	//
-	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+	// GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling. Use signed-in Core settings to enable provider check publication.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation (the `EnableDataSourceProof` operationId).
 	EnableDataSourceProofWithBodyWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EnableDataSourceProofResponse, error)
 
-	// EnableDataSourceProofWithResponse Enable recurring Proof assessments for a GitHub data source
+	// EnableDataSourceProofWithResponse Enable recurring Proof assessments for a managed Git repository
 	//
-	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+	// GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling. Use signed-in Core settings to enable provider check publication.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -78680,7 +78686,7 @@ func (c *ClientWithResponses) GetDataSourceProofConfigurationWithResponse(ctx co
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
+// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub or GitLab repository. Use signed-in Core settings to enable provider check publication.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78699,7 +78705,7 @@ func (c *ClientWithResponses) SetDataSourceProofConfigurationWithBodyWithRespons
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
+// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub or GitLab repository. Use signed-in Core settings to enable provider check publication.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78712,9 +78718,10 @@ func (c *ClientWithResponses) SetDataSourceProofConfigurationWithResponse(ctx co
 	return ParseSetDataSourceProofConfigurationResponse(rsp)
 }
 
-// EnableDataSourceProofWithBodyWithResponse Enable recurring Proof assessments for a GitHub data source
+// EnableDataSourceProofWithBodyWithResponse Enable recurring Proof assessments for a managed Git repository
 //
-// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+// GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling. Use signed-in Core settings to enable provider check publication.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78727,9 +78734,10 @@ func (c *ClientWithResponses) EnableDataSourceProofWithBodyWithResponse(ctx cont
 	return ParseEnableDataSourceProofResponse(rsp)
 }
 
-// EnableDataSourceProofWithResponse Enable recurring Proof assessments for a GitHub data source
+// EnableDataSourceProofWithResponse Enable recurring Proof assessments for a managed Git repository
 //
-// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+// Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
+// GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling. Use signed-in Core settings to enable provider check publication.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

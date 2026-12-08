@@ -1441,7 +1441,8 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				extension,
 			).WithInventoryService(inventorysvc.New(txm)).WithConnectorRegistry(connectorRegistry).
 				WithSnowflakeWorkloadIdentity(datasourceConfig.SnowflakeWIFIssuer != "").
-				WithGitHubProofActivation(githubProofActivationConfigured)
+				WithGitHubProofActivation(githubProofActivationConfigured).
+				WithGitLabProofActivation(providerRegistry["gitlab"] != nil)
 
 			swagger, err := extension.Document()
 			if err != nil {

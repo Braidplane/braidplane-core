@@ -2391,9 +2391,10 @@
     {
       "id": "enableDataSourceProof",
       "status": "partial_tool",
-      "effects": "enables recurring Proof assessments for exact targets on a saved GitHub repository",
+      "effects": "enables recurring Proof assessments for exact targets on a saved GitHub or GitLab repository",
+      "sensitiveChannel": "GitLab setup requires explicit provider webhook consent",
       "acceptance": "current source and target authorization retained from the originating OAuth grant or machine registration",
-      "pendingVariant": "GitLab webhook setup and provider check publication use signed-in Core settings.",
+      "pendingVariant": "Provider check publication uses signed-in Core settings.",
       "tool": "enable_data_source_proof",
       "policy": {
         "method": "POST",
@@ -6689,9 +6690,9 @@
       "id": "setDataSourceProofConfiguration",
       "status": "partial_tool",
       "effects": "disables Proof and provider check publication without contacting the provider",
-      "sensitiveChannel": "enable_data_source_proof enables retained GitHub assessments",
+      "sensitiveChannel": "enable_data_source_proof enables retained GitHub and GitLab assessments",
       "acceptance": "exact source scope, organization pipeline update permission and required audit",
-      "pendingVariant": "GitLab webhook setup and provider check publication use signed-in Core settings.",
+      "pendingVariant": "Provider check publication uses signed-in Core settings.",
       "tool": "disable_data_source_proof",
       "policy": {
         "method": "PUT",
@@ -12958,12 +12959,12 @@
       "name": "enable_data_source_proof",
       "operation": "enableDataSourceProof",
       "successStatus": "200",
-      "effect": "enables recurring Proof assessments for exact targets on a saved GitHub repository",
+      "effect": "enables recurring Proof assessments for exact targets on a saved GitHub or GitLab repository",
       "acceptance": "current source and target authorization retained from the originating OAuth grant or machine registration",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/proof/activation",
-        "description": "Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.\n",
+        "description": "Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.\nGitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling. Use signed-in Core settings to enable provider check publication.\n",
         "inputSchema": {
           "$defs": {
             "DataSourceProofActivation": {
@@ -13140,7 +13141,7 @@
           },
           {
             "status": "503",
-            "description": "The GitHub App and Proof webhook are unavailable on this installation",
+            "description": "The selected repository provider or Proof webhook is unavailable on this installation",
             "mediaTypes": [
               "application/json"
             ]
