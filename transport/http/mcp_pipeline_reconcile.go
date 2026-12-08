@@ -9,6 +9,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 )
 
 func (s *server) prepareMCPReconcilePipelines(raw json.RawMessage) (MCPInvocation, error) {
@@ -35,7 +36,7 @@ func (s *server) prepareMCPReconcilePipelines(raw json.RawMessage) (MCPInvocatio
 			_, err := s.authorizeRequest(ctx, read, false)
 			return err
 		}
-		preflight := func() error {
+		preflight := func(ctx context.Context) error {
 			if s.environmentsService == nil || s.dataSourceRefsService == nil || s.queriesService == nil {
 				return xerror.ExecutionUnavailable().Detail("reconciliation readiness is unavailable")
 			}
@@ -49,11 +50,24 @@ func (s *server) prepareMCPReconcilePipelines(raw json.RawMessage) (MCPInvocatio
 		reader := s.readinessOperationReader(org, func(ctx context.Context, target model.AuthorizationTarget) error {
 			return authorizeRead(ctx, model.ResourceQueries, target)
 		})
-		result, err := s.reconcilePipelineSource(ctx, org, path.Project, input.UserSlug, reqctx.AuditActor(ctx), request, preflight, reader)
+		buildReport := func(ctx context.Context, result *pipelinesvc.ReconcilePipelinesResult) (mcpReconcileResult, error) {
+			response := s.reconcilePipelineReport(ctx, org, path.Project, result, func() error { return preflight(ctx) }, reader)
+			return boundMCPReconcileResult(response)
+		}
+		var captured *mcpReconcileResult
+		request.CaptureResult = func(ctx context.Context, result *pipelinesvc.ReconcilePipelinesResult) error {
+			bounded, err := buildReport(ctx, result)
+			captured = &bounded
+			return err
+		}
+		result, err := s.reconcilePipelineSource(ctx, org, path.Project, input.UserSlug, reqctx.AuditActor(ctx), request)
 		if err != nil {
 			return nil, err
 		}
-		return boundMCPReconcileResult(result)
+		if captured != nil {
+			return *captured, nil
+		}
+		return buildReport(ctx, result)
 	})
 	invocation.Action = model.Update
 	return invocation, nil

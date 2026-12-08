@@ -15,6 +15,8 @@ type recordingPipelineGitTxManager struct {
 	rollbackErr error
 }
 
+type recordingPipelineGitTxKey struct{}
+
 func (m *recordingPipelineGitTxManager) RunInTx(
 	ctx context.Context,
 	fn func(context.Context, postgres.DBTX) error,
@@ -24,7 +26,7 @@ func (m *recordingPipelineGitTxManager) RunInTx(
 	if tx == nil {
 		tx = &fakeDBTX{}
 	}
-	err := fn(ctx, tx)
+	err := fn(context.WithValue(ctx, recordingPipelineGitTxKey{}, m), tx)
 	if err != nil {
 		m.rollbackErr = err
 	}
