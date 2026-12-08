@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
@@ -110,16 +111,37 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 			if binding.Status == "failed" && secrets.CallbackURL != "" {
 				break
 			}
-			callbackURL := secrets.CallbackURL
-			if callbackURL == "" {
-				callbackURL = s.callbackURL(secrets.RouteKey)
+			routePath := routePrefix + secrets.RouteKey
+			hook, err := client.RecoverProofWebhook(ctx, projectID, binding.HookID, secrets.CallbackURL, routePath)
+			if xerror.Is(err, gitlabprovider.ErrProofWebhookMissing) && binding.RetryAvailable && binding.HookID == 0 {
+				// Confirm absence again after the setup lease before allowing another create.
+				hook, err = client.RecoverProofWebhook(ctx, projectID, 0, secrets.CallbackURL, routePath)
+				if xerror.Is(err, gitlabprovider.ErrProofWebhookMissing) {
+					break
+				}
 			}
-			hook, err := client.RecoverProofWebhook(ctx, projectID, binding.HookID, callbackURL)
+			if xerror.Is(err, gitlabprovider.ErrProofWebhookMissing) {
+				return gitlabprovider.ErrProofWebhookSetupUnconfirmed
+			}
 			if err != nil {
 				return err
 			}
 			binding.HookID = hook.HookID
+			currentCallback := s.callbackURL(secrets.RouteKey)
+			if hook.CallbackURL != currentCallback {
+				secrets.CallbackURL = currentCallback
+				binding.EncryptedSigningToken, err = s.encrypt(org, dataSource, secrets)
+				if err != nil {
+					return err
+				}
+				binding.PreviousRouteKeyHash = binding.RouteKeyHash
+				if err := s.claim(ctx, binding); err != nil {
+					return err
+				}
+				return s.applySetup(ctx, client, binding, secrets)
+			}
 			if binding.Status == "failed" {
+				binding.PreviousRouteKeyHash = binding.RouteKeyHash
 				if err := s.claim(ctx, binding); err != nil {
 					return err
 				}
@@ -143,12 +165,18 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 	hash := sha256.Sum256([]byte(secrets.RouteKey))
 	pending := gitlabproofwebhooks.Binding{
 		Organization: org, DataSource: dataSource, ProjectID: projectID, HookID: binding.HookID,
-		RouteKeyHash: hex.EncodeToString(hash[:]), EncryptedSigningToken: encrypted,
+		RouteKeyHash: hex.EncodeToString(hash[:]), EncryptedSigningToken: encrypted, PreviousRouteKeyHash: binding.RouteKeyHash,
 	}
 	if err := s.claim(ctx, pending); err != nil {
 		return err
 	}
-	hook, err := client.EnsureProofWebhook(ctx, projectID, secrets.CallbackURL, secrets.SigningToken, binding.HookID)
+	return s.applySetup(ctx, client, pending, secrets)
+}
+
+func (s *Service) applySetup(ctx context.Context, client *gitlabprovider.Client, pending gitlabproofwebhooks.Binding, secrets secretPayload) error {
+	setupCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	hook, err := client.EnsureProofWebhook(setupCtx, pending.ProjectID, secrets.CallbackURL, secrets.SigningToken, pending.HookID)
+	cancel()
 	if err != nil {
 		if xerror.Is(err, gitlabprovider.ErrProofWebhookSetupUnconfirmed) {
 			return err

@@ -12104,7 +12104,8 @@ SELECT
     webhook.hook_id,
     webhook.status,
     webhook.route_key_hash,
-    webhook.encrypted_signing_token
+    webhook.encrypted_signing_token,
+    (webhook.updated_at < clock_timestamp() - INTERVAL '15 minutes')::boolean AS retry_available
 FROM gitlab_proof_webhooks webhook
 JOIN organizations organization ON organization.id = webhook.organization_id
 JOIN data_sources data_source
@@ -12170,11 +12171,14 @@ ON CONFLICT (organization_id, data_source_id) DO UPDATE SET
     route_key_hash = EXCLUDED.route_key_hash,
     encrypted_signing_token = EXCLUDED.encrypted_signing_token,
     updated_at = NOW()
-WHERE gitlab_proof_webhooks.status = 'failed'
-    OR (gitlab_proof_webhooks.status = 'active' AND gitlab_proof_webhooks.project_id <> EXCLUDED.project_id)
-    OR (
-        gitlab_proof_webhooks.status = 'pending'
-        AND gitlab_proof_webhooks.updated_at < NOW() - INTERVAL '15 minutes'
+WHERE gitlab_proof_webhooks.route_key_hash = sqlc.arg('previous_route_key_hash')::text
+    AND (
+        gitlab_proof_webhooks.status = 'failed'
+        OR (gitlab_proof_webhooks.status = 'active' AND gitlab_proof_webhooks.project_id <> EXCLUDED.project_id)
+        OR (
+            gitlab_proof_webhooks.status = 'pending'
+            AND gitlab_proof_webhooks.updated_at < clock_timestamp() - INTERVAL '15 minutes'
+        )
     )
 RETURNING *;
 

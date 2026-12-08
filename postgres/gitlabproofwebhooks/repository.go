@@ -24,6 +24,8 @@ type Binding struct {
 	Status                string
 	RouteKeyHash          string
 	EncryptedSigningToken []byte
+	RetryAvailable        bool
+	PreviousRouteKeyHash  string
 }
 
 type Repository interface {
@@ -46,7 +48,7 @@ func (*repository) GetByDataSource(ctx context.Context, db postgres.DBTX, org, d
 	if err != nil {
 		return Binding{}, err
 	}
-	return Binding{Organization: row.OrganizationSlug, DataSource: row.DataSourceSlug, ProjectID: row.ProjectID, HookID: row.HookID, Status: row.Status, RouteKeyHash: row.RouteKeyHash, EncryptedSigningToken: row.EncryptedSigningToken}, nil
+	return Binding{Organization: row.OrganizationSlug, DataSource: row.DataSourceSlug, ProjectID: row.ProjectID, HookID: row.HookID, Status: row.Status, RouteKeyHash: row.RouteKeyHash, EncryptedSigningToken: row.EncryptedSigningToken, RetryAvailable: row.RetryAvailable}, nil
 }
 
 func (*repository) GetByRoute(ctx context.Context, db postgres.DBTX, routeKeyHash string) (Binding, error) {
@@ -64,7 +66,7 @@ func (*repository) ClaimSetup(ctx context.Context, db postgres.DBTX, binding Bin
 	_, err := dbgen.New(db).ClaimGitLabProofWebhookSetup(ctx, dbgen.ClaimGitLabProofWebhookSetupParams{
 		OrganizationSlug: binding.Organization, DataSourceSlug: binding.DataSource,
 		ProjectID: binding.ProjectID, HookID: binding.HookID, RouteKeyHash: binding.RouteKeyHash,
-		EncryptedSigningToken: binding.EncryptedSigningToken,
+		EncryptedSigningToken: binding.EncryptedSigningToken, PreviousRouteKeyHash: binding.PreviousRouteKeyHash,
 	})
 	if xerror.Is(err, pgx.ErrNoRows) {
 		return ErrSetupInProgress.With(err)

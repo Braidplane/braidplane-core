@@ -2891,11 +2891,14 @@ ON CONFLICT (organization_id, data_source_id) DO UPDATE SET
     route_key_hash = EXCLUDED.route_key_hash,
     encrypted_signing_token = EXCLUDED.encrypted_signing_token,
     updated_at = NOW()
-WHERE gitlab_proof_webhooks.status = 'failed'
-    OR (gitlab_proof_webhooks.status = 'active' AND gitlab_proof_webhooks.project_id <> EXCLUDED.project_id)
-    OR (
-        gitlab_proof_webhooks.status = 'pending'
-        AND gitlab_proof_webhooks.updated_at < NOW() - INTERVAL '15 minutes'
+WHERE gitlab_proof_webhooks.route_key_hash = $7::text
+    AND (
+        gitlab_proof_webhooks.status = 'failed'
+        OR (gitlab_proof_webhooks.status = 'active' AND gitlab_proof_webhooks.project_id <> EXCLUDED.project_id)
+        OR (
+            gitlab_proof_webhooks.status = 'pending'
+            AND gitlab_proof_webhooks.updated_at < clock_timestamp() - INTERVAL '15 minutes'
+        )
     )
 RETURNING id, organization_id, data_source_id, project_id, hook_id, status, route_key_hash, encrypted_signing_token, created_at, updated_at
 `
@@ -2907,6 +2910,7 @@ type ClaimGitLabProofWebhookSetupParams struct {
 	EncryptedSigningToken []byte
 	DataSourceSlug        slug.Slug
 	OrganizationSlug      slug.Slug
+	PreviousRouteKeyHash  string
 }
 
 func (q *Queries) ClaimGitLabProofWebhookSetup(ctx context.Context, arg ClaimGitLabProofWebhookSetupParams) (GitlabProofWebhook, error) {
@@ -2917,6 +2921,7 @@ func (q *Queries) ClaimGitLabProofWebhookSetup(ctx context.Context, arg ClaimGit
 		arg.EncryptedSigningToken,
 		arg.DataSourceSlug,
 		arg.OrganizationSlug,
+		arg.PreviousRouteKeyHash,
 	)
 	var i GitlabProofWebhook
 	err := row.Scan(
@@ -18947,7 +18952,8 @@ SELECT
     webhook.hook_id,
     webhook.status,
     webhook.route_key_hash,
-    webhook.encrypted_signing_token
+    webhook.encrypted_signing_token,
+    (webhook.updated_at < clock_timestamp() - INTERVAL '15 minutes')::boolean AS retry_available
 FROM gitlab_proof_webhooks webhook
 JOIN organizations organization ON organization.id = webhook.organization_id
 JOIN data_sources data_source
@@ -18973,6 +18979,7 @@ type GetGitLabProofWebhookByDataSourceRow struct {
 	Status                string
 	RouteKeyHash          string
 	EncryptedSigningToken []byte
+	RetryAvailable        bool
 }
 
 func (q *Queries) GetGitLabProofWebhookByDataSource(ctx context.Context, arg GetGitLabProofWebhookByDataSourceParams) (GetGitLabProofWebhookByDataSourceRow, error) {
@@ -18988,6 +18995,7 @@ func (q *Queries) GetGitLabProofWebhookByDataSource(ctx context.Context, arg Get
 		&i.Status,
 		&i.RouteKeyHash,
 		&i.EncryptedSigningToken,
+		&i.RetryAvailable,
 	)
 	return i, err
 }

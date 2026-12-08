@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
@@ -27,10 +28,10 @@ import (
 
 func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 	activateErr := xerror.Unavailable(xerror.DataSource).Detail("persist active binding")
-	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings", "legacy failed row", "duplicate hook on Link page"} {
+	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings", "legacy failed row", "duplicate hook on Link page", "expired setup without hook"} {
 		t.Run(scenario, func(t *testing.T) {
 			var callback string
-			var hookCalls int
+			var hookCalls, lookupCalls, rotations int
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, "Bearer synthetic-access", r.Header.Get("Authorization"))
 				assert.Empty(t, r.Header.Get("PRIVATE-TOKEN"))
@@ -50,12 +51,22 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 						writeGitLabJSON(t, w, map[string]any{"message": callback + " " + payload["signing_token"].(string)})
 						return
 					}
-					if scenario != "lost activation commit" && scenario != "provider rejected settings" {
+					if scenario != "lost activation commit" && scenario != "provider rejected settings" &&
+						(scenario != "expired setup without hook" || hookCalls == 1) {
 						w.WriteHeader(http.StatusBadGateway)
 						return
 					}
 					writeGitLabJSON(t, w, map[string]any{"id": 9, "project_id": 42})
+				case "PUT /api/v4/projects/42/hooks/9":
+					rotations++
+					var payload map[string]any
+					if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload)) {
+						return
+					}
+					assert.Equal(t, "https://new-app.example"+strings.TrimPrefix(callback, "https://app.example"), payload["url"])
+					writeGitLabJSON(t, w, map[string]any{"id": 9, "project_id": 42, "url": payload["url"]})
 				case "GET /api/v4/projects/42/hooks":
+					lookupCalls++
 					if scenario == "duplicate hook on Link page" && r.URL.Query().Get("page") == "1" {
 						w.Header().Set("Link", `<https://unsent.example.test/hooks?page=2>; rel="next"`)
 					}
@@ -63,7 +74,7 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 					if scenario == "different project" {
 						projectID = 43
 					}
-					if scenario == "missing hook" {
+					if scenario == "missing hook" || scenario == "expired setup without hook" {
 						writeGitLabJSON(t, w, []string{})
 						return
 					}
@@ -112,7 +123,7 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 			}
 			require.Equal(t, "pending", repo.binding.Status)
 			require.Empty(t, repo.failed)
-			if scenario == "lost provider response" {
+			if scenario == "legacy failed row" {
 				svc, err = New(testutil.FakeTransactionManager{}, repo, cipher, "https://new-app.example", gitprovider.Config{BaseURL: server.URL, AllowPrivateHosts: true, AllowPlaintext: true})
 				require.NoError(t, err)
 			}
@@ -124,9 +135,22 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 				repo.binding.EncryptedSigningToken, err = svc.encrypt(repo.binding.Organization, repo.binding.DataSource, secrets)
 				require.NoError(t, err)
 			}
+			if scenario == "expired setup without hook" {
+				require.ErrorIs(t, ensure(), gitlabprovider.ErrProofWebhookSetupUnconfirmed)
+				require.Equal(t, 1, lookupCalls)
+				require.Equal(t, 1, hookCalls)
+				repo.binding.RetryAvailable = true
+				require.NoError(t, ensure())
+				require.Equal(t, 3, lookupCalls)
+				require.Equal(t, 2, hookCalls)
+				require.Equal(t, firstHash, repo.saved[1].PreviousRouteKeyHash)
+				require.Equal(t, "active", repo.binding.Status)
+				return
+			}
 			err = ensure()
 			require.Equal(t, 1, hookCalls)
 			if scenario == "legacy failed row" {
+				require.Equal(t, 1, rotations)
 				require.Len(t, repo.saved, 2)
 			} else {
 				require.Len(t, repo.saved, 1)
@@ -276,6 +300,9 @@ func (r *fakeBindingRepo) GetByRoute(_ context.Context, _ postgres.DBTX, routeKe
 func (r *fakeBindingRepo) ClaimSetup(_ context.Context, _ postgres.DBTX, binding gitlabproofwebhooks.Binding) error {
 	if r.claimErr != nil {
 		return r.claimErr
+	}
+	if r.binding.RouteKeyHash != binding.PreviousRouteKeyHash {
+		return gitlabproofwebhooks.ErrSetupInProgress
 	}
 	r.saved = append(r.saved, binding)
 	binding.Status = "pending"
