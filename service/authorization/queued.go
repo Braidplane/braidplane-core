@@ -55,11 +55,12 @@ func MatchesProposalAuthority(ctx context.Context, saved, queued model.PipelineP
 }
 
 type QueuedPublication struct {
-	JobID      int64
-	Input      Input
-	Request    any
-	Additional []Input
-	Verify     func(context.Context, postgres.DBTX) error
+	FTPArtifactProducer bool
+	JobID               int64
+	Input               Input
+	Request             any
+	Additional          []Input
+	Verify              func(context.Context, postgres.DBTX) error
 }
 
 type standingCompletionPublication struct {
@@ -109,6 +110,12 @@ func StandingCompletionClaimFromContext(ctx context.Context) (StandingCompletion
 // WithQueuedPublication carries the bound request to its runtime result stores.
 func WithQueuedPublication(ctx context.Context, publication QueuedPublication) context.Context {
 	return context.WithValue(ctx, queuedPublicationKey{}, publication)
+}
+
+// IsQueuedFTPArtifactProducer identifies a producer on the separately authorized manual run path.
+func IsQueuedFTPArtifactProducer(ctx context.Context) bool {
+	publication, ok := ctx.Value(queuedPublicationKey{}).(QueuedPublication)
+	return ok && publication.FTPArtifactProducer && publication.JobID > 0 && publication.Input.Operation == "executePipeline"
 }
 
 // HasQueuedPublication identifies runtime work bound to an original delegated job.
@@ -438,6 +445,26 @@ func QueuedActorInput(input Input, actor model.EventActor) Input {
 		return input
 	}
 	return input
+}
+
+// CheckQueuedFTPArtifactConsent rechecks the publication scope on the credential retained by an admitted manual run.
+func CheckQueuedFTPArtifactConsent(ctx context.Context, db postgres.DBTX, jobID int64, input Input, expectedScope string) error {
+	if jobID <= 0 || input.Operation != "executePipeline" || input.OrgSlug == nil ||
+		expectedScope == "" || expectedScope != DelegationScopeKey(input.Source, OperationPublishPipelineFTPArtifact) {
+		return ErrQueuedAuthorityLost
+	}
+	binding, err := mcpauth.FindQueuedAuthorization(ctx, db, jobID)
+	if xerror.Is(err, mcpauth.ErrNotFound) {
+		return ErrQueuedAuthorityLost
+	}
+	if err != nil {
+		return err
+	}
+	if binding.OperationScopeKey != DelegationScopeKey(input.Source, input.Operation) {
+		return ErrQueuedAuthorityLost
+	}
+	input.Operation = OperationPublishPipelineFTPArtifact
+	return checkQueuedCredential(ctx, db, binding, input)
 }
 
 func checkQueuedCredential(ctx context.Context, db postgres.DBTX, binding mcpauth.QueuedAuthorization, input Input) error {

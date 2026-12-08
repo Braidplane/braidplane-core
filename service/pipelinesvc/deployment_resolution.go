@@ -386,7 +386,7 @@ func (s *service) queuedPipelineAtAdmission(ctx context.Context, org, project, e
 	if err != nil || !plan.Matches(org, project, environment, version.PipelineSlug) {
 		return nil, deploymentplan.ErrInvalid.With(err)
 	}
-	if plan.Pipeline.UsesArtifactHandoff() {
+	if plan.Pipeline.UsesArtifactHandoff() && !authorization.DelegatedOperationInScope(ctx, authorization.OperationPublishPipelineFTPArtifact) {
 		return nil, ErrDeploymentPreviewDenied
 	}
 	return plan.Pipeline, nil

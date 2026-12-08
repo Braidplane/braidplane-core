@@ -504,7 +504,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		{Component: "PipelineDeploymentRequest", Property: "source_environment_slug", FromInput: true},
 	}},
 	{"bootstrap_pipeline_checkpoints", "bootstrapPipelineCheckpoints", "204", "initializes incremental source checkpoints without starting a run", "exact deployed pipeline, protected environment and initial-only commit", nil},
-	{"execute_pipeline", "executePipeline", "202", "queues a manual run or backfill for the selected deployed pipeline", "exact deployed pipeline, protected environment and original worker authority", nil},
+	{"execute_pipeline", "executePipeline", "202", "queues a manual run or backfill for the selected deployment. Manual FTP artifact publication requires dedicated consent and qualified storage", "exact deployment, protected-environment confirmation when required, and originating worker authority including the saved FTP write when present", nil},
 	{
 		"read_run_progress", "getPipelineRunProgress", "200", "reads a retained page of attempt progress", "bounded polling for one authorized attempt",
 		[]apischema.MCPFieldOmission{{Component: "PipelineRunMetadata", Property: "source"}},

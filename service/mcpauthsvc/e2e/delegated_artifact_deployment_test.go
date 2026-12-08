@@ -18,11 +18,13 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 )
 
@@ -289,7 +291,13 @@ FROM pipeline_deployment_resolutions WHERE project_environment_id=4001 AND pipel
 			reviewedConsumerDigest = *state.CurrentResolutionDigest
 		}
 	}
+	producerScope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationPublishPipelineFTPArtifact)
+	userHash := oauthflow.HashState(user)
+	exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys=array_remove(g.operation_scope_keys,$2)
+ FROM mcp_oauth_credentials c WHERE g.grant_id=c.grant_id AND c.credential_hash=$1`, userHash, producerScope)
 	requireMCPErrorCode(t, call(user, "execute_pipeline", args(produce, "{}"), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
+	exec(`UPDATE mcp_oauth_grants g SET operation_scope_keys=array_append(g.operation_scope_keys,$2)
+ FROM mcp_oauth_credentials c WHERE g.grant_id=c.grant_id AND c.credential_hash=$1`, userHash, producerScope)
 	requireMCPErrorCode(t, legacyCall(machine, "execute_pipeline", args(consume, "{}"), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
 	var runs, deliveries, requests int
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT

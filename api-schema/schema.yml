@@ -8569,7 +8569,7 @@ paths:
         and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline,
         and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires
         read permission on the downstream pipeline and an unprotected environment. Ordinary completion activation
-        uses latest_deployed or pins the currently deployed authored version with a captured resolution.
+        uses latest_deployed or pins an authored version with a retained resolution in the selected environment.
         Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer
         version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query.
         Delegated callers create webhooks disabled without a signing key. An independently authorized
@@ -8813,7 +8813,7 @@ paths:
         Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read
         on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs
         pipelines:execute on the downstream deployment in an unprotected environment. Ordinary completion activation
-        uses latest_deployed or pins the currently deployed authored version with a captured resolution. At upstream
+        uses latest_deployed or pins an authored version with a retained resolution in the selected environment. At upstream
         completion, a pinned trigger uses the newest captured resolution for that authored version.
         Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer
         version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query.
@@ -9705,8 +9705,10 @@ paths:
         protected-environment confirmation. Delegated users also need change
         consent, and registered machines need an active grant. Each delegated
         worker attempt and result write rechecks the initiating grant and
-        original access credential. Delegated calls to this operation cannot produce
-        FTP handoff artifacts. A completion trigger is required to consume a handoff artifact.
+        original access credential. A delegated manual run can publish an FTP handoff artifact
+        with dedicated consent, an unprotected environment, qualified storage, read permission on
+        the bound data source and execute permission on the saved write query.
+        Backfills cannot publish handoff artifacts. A completion trigger is required to consume an artifact.
         Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
       tags:
         - pipelines

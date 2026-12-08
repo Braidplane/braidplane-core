@@ -3,11 +3,16 @@ package pipelinetriggersvc
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 )
@@ -55,6 +60,12 @@ func bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, e
 	if err != nil {
 		return err
 	}
+	if trigger.Type == model.PipelineTriggerTypeCompletion && trigger.VersionPolicy.Mode == model.PipelineTriggerVersionPolicyModePinned {
+		if err := validateRetainedCompletionPin(ctx, tx, target, ptr.Value(trigger.VersionPolicy.PinnedVersionHash)); err != nil {
+			return err
+		}
+		return authorization.SaveStandingTriggerDelegation(ctx, tx, target, operation)
+	}
 	if deployment.CurrentResolutionDigest == nil {
 		return ErrDelegatedTriggerActivation.WithPublicDetail("Deploy a captured pipeline resolution before enabling a delegated trigger.")
 	}
@@ -76,6 +87,28 @@ func bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, e
 		}
 	}
 	return authorization.SaveStandingTriggerDelegation(ctx, tx, target, operation)
+}
+
+func validateRetainedCompletionPin(ctx context.Context, tx postgres.DBTX, target authorization.StandingTriggerTarget, versionHash string) error {
+	refused := ErrDelegatedTriggerActivation.WithPublicDetail("Deploy the pinned pipeline version with a captured resolution before enabling this completion trigger.")
+	row, err := dbgen.New(tx).FindRetainedCompletionResolution(ctx, dbgen.FindRetainedCompletionResolutionParams{
+		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment,
+		PipelineSlug: target.Pipeline.String(), VersionHash: versionHash,
+	})
+	if xerror.Is(err, pgx.ErrNoRows) {
+		return refused
+	}
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	plan, err := deploymentplan.Read(row.Materialization, row.Digest)
+	if err != nil || !plan.Matches(target.Org, target.Project, target.Environment, target.Pipeline) || plan.TemplateDigest != row.CompiledDigest {
+		return refused.With(err)
+	}
+	if plan.Pipeline.UsesArtifactHandoff() {
+		return ErrDelegatedTriggerActivation.WithPublicDetail("Delegated completion triggers require a pipeline without artifact handoff.")
+	}
+	return nil
 }
 
 func standingCompletionConfig(completion *model.PipelineTriggerCompletionConfig) bool {
