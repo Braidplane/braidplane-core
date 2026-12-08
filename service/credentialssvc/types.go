@@ -87,6 +87,7 @@ type ProviderAccount struct {
 }
 
 type OAuthTokenSet struct {
+	HubSpotBaseURL  string          `json:"hubspot_base_url,omitempty"`
 	GitLabBaseURL   string          `json:"gitlab_base_url,omitempty"`
 	SlackWebhookURL string          `json:"slack_webhook_url,omitempty"`
 	HTTPApp         *HTTPOAuthApp   `json:"http_app,omitempty"`

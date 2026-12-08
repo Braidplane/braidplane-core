@@ -6018,9 +6018,9 @@
     {
       "id": "refreshDataSourceProviderGrant",
       "status": "partial_tool",
-      "effects": "refreshes an authorized saved GitLab OAuth grant",
-      "sensitiveChannel": "Core’s encrypted credential store and verified GitLab issuer",
-      "acceptance": "exact source update and live issuer and account checks at provider dispatch",
+      "effects": "refreshes an authorized saved GitLab or HubSpot OAuth grant",
+      "sensitiveChannel": "Core’s encrypted credential store and verified provider issuer",
+      "acceptance": "exact source update and verified issuer, account and scopes for the renewed grant",
       "pendingVariant": "Other OAuth providers require their own delegated refresh checks",
       "tool": "refresh_data_source_provider_grant",
       "policy": {
@@ -6040,7 +6040,7 @@
         "selectors": [
           "datasources:update=datasources"
         ],
-        "conditions": "Delegated refresh requires the exact GitLab grant and a verified issuer and account"
+        "conditions": "Delegated refresh requires the exact GitLab or HubSpot grant and a verified issuer and account"
       }
     },
     {
@@ -60084,12 +60084,12 @@
       "name": "refresh_data_source_provider_grant",
       "operation": "refreshDataSourceProviderGrant",
       "successStatus": "200",
-      "effect": "refreshes an authorized saved GitLab OAuth grant",
-      "acceptance": "exact source update and live issuer and account checks at provider dispatch",
+      "effect": "refreshes an authorized saved GitLab or HubSpot OAuth grant",
+      "acceptance": "exact source update and verified issuer, account and scopes for the renewed grant",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh",
-        "description": "Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.",
+        "description": "Refreshes an existing OAuth grant. Delegated callers can refresh a saved GitLab or HubSpot grant owned by the authorized data source when its issuer, account and scopes can be verified. Existing OAuth clients must renew consent and machines must re-register to use this broadened operation. Reconnect in Core if the existing provider grant has no verified issuer or its renewal cannot be verified.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -60365,7 +60365,7 @@
           },
           {
             "status": "422",
-            "description": "The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.",
+            "description": "The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED or HUBSPOT_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.",
             "mediaTypes": [
               "application/json"
             ]

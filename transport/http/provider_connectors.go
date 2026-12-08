@@ -367,7 +367,7 @@ func (s *server) RefreshDataSourceProviderGrant(
 	if err != nil {
 		return mapServiceError(err)
 	}
-	if err := s.requireDelegatedGitLabGrantRefresh(c.Context(), source); err != nil {
+	if err := s.requireDelegatedDataSourceGrantRefresh(c.Context(), source); err != nil {
 		return mapServiceErrorContext(c.Context(), err)
 	}
 	if err := chargeAuthorizedOrganizationAbuseControl(c, orgSlug.String(), "credential.mutation", true); err != nil {
@@ -380,13 +380,13 @@ func (s *server) RefreshDataSourceProviderGrant(
 	return c.JSON(metadata)
 }
 
-func (s *server) requireDelegatedGitLabGrantRefresh(ctx context.Context, source *datasourcessvc.DataSource) error {
+func (s *server) requireDelegatedDataSourceGrantRefresh(ctx context.Context, source *datasourcessvc.DataSource) error {
 	if authorization.DelegatedSource(ctx) == "" {
 		return nil
 	}
-	if !s.mcpGitLabGrantRefreshAvailable() || source.Type != model.DataSourceTypeGitlab || source.OrganizationGitLabConnection ||
-		source.Credential == nil || source.Credential.Status != credentialssvc.CredentialStatusActive || source.Credential.OAuth.Provider != "gitlab" {
-		return connector.ErrConnectorUnavailable.WithPublicDetail("Delegated refresh requires a configured GitLab connector and an active grant owned by the data source.")
+	if source == nil || !s.delegatedDataSourceGrantRefreshAvailable(source.Type) || source.OrganizationGitLabConnection ||
+		source.Credential == nil || source.Credential.Status != credentialssvc.CredentialStatusActive || source.Credential.OAuth.Provider != source.Type.String() {
+		return connector.ErrConnectorUnavailable.WithPublicDetail("Delegated refresh requires a configured GitLab or HubSpot connector and an active grant owned by the data source.")
 	}
 	return nil
 }

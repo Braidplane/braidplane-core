@@ -2,19 +2,27 @@ package credentialssvc
 
 import (
 	"context"
+	"slices"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
+	hubspotoauth "github.com/Braidplane/braidplane-core/pkg/hubspot/oauth"
 	"github.com/Braidplane/braidplane-core/postgres"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
-func (s *service) refreshDelegatedGitLabGrant(ctx context.Context, grant CredentialGrant, params RefreshGrantParams) (CredentialMetadata, error) {
+// DelegatedHubSpotGrantRefreshAvailable reports whether the configured adapter renews on the official issuer.
+func (s *service) DelegatedHubSpotGrantRefreshAvailable() bool {
+	provider, ok := s.providers[model.DataSourceTypeHubSpot.String()].(interface{ SupportsGuardedRefresh() bool })
+	return ok && provider.SupportsGuardedRefresh()
+}
+
+func (s *service) refreshDelegatedGrant(ctx context.Context, grant CredentialGrant, params RefreshGrantParams) (CredentialMetadata, error) {
 	owner := grant.Owner
-	if owner != params.Owner || grant.Provider != model.DataSourceTypeGitlab.String() {
+	if owner != params.Owner {
 		return CredentialMetadata{}, authorization.ErrQueuedDelegationDenied
 	}
 	input := authorization.Input{Action: model.Update, OrgSlug: &owner.OrgSlug}
@@ -43,14 +51,29 @@ func (s *service) refreshDelegatedGitLabGrant(ctx context.Context, grant Credent
 	if err != nil {
 		return CredentialMetadata{}, err
 	}
-	if tokens.GitLabBaseURL == "" || grant.Account.ID == "" || tokens.Account.ID != grant.Account.ID {
-		if owner.Kind == CredentialOwnerKindDataSource {
-			return CredentialMetadata{}, ErrInvalidInput.WithPublicDetail("Reconnect this data source in Core to confirm the GitLab instance and account.")
+	switch grant.Provider {
+	case model.DataSourceTypeGitlab.String():
+		if tokens.GitLabBaseURL == "" || grant.Account.ID == "" || tokens.Account.ID != grant.Account.ID {
+			if owner.Kind == CredentialOwnerKindDataSource {
+				return CredentialMetadata{}, ErrInvalidInput.WithPublicDetail("Reconnect this data source in Core to confirm the GitLab instance and account.")
+			}
+			return CredentialMetadata{}, ErrGitLabRepositoryGrantUnverified
 		}
-		return CredentialMetadata{}, ErrGitLabRepositoryGrantUnverified
+		ctx = gitlaboauth.WithExpectedBaseURL(ctx, tokens.GitLabBaseURL)
+		ctx = gitlaboauth.WithExpectedRefreshAccount(ctx, grant.Account.ID)
+		ctx = gitlaboauth.WithVerifiedRefresh(ctx)
+	case model.DataSourceTypeHubSpot.String():
+		if owner.Kind != CredentialOwnerKindDataSource || !s.DelegatedHubSpotGrantRefreshAvailable() {
+			return CredentialMetadata{}, authorization.ErrQueuedDelegationDenied
+		}
+		if tokens.HubSpotBaseURL != hubspotoauth.OfficialAPIBaseURL || !hubspotoauth.ValidAccountID(grant.Account.ID) ||
+			tokens.Account.ID != grant.Account.ID || !sameHubSpotGrantScopes(grant.Scopes, tokens.Scopes) {
+			return CredentialMetadata{}, ErrHubSpotGrantReconnectRequired
+		}
+		ctx = hubspotoauth.WithVerifiedRefresh(ctx)
+	default:
+		return CredentialMetadata{}, authorization.ErrQueuedDelegationDenied
 	}
-	ctx = gitlaboauth.WithExpectedBaseURL(ctx, tokens.GitLabBaseURL)
-	ctx = gitlaboauth.WithExpectedRefreshAccount(ctx, grant.Account.ID)
 
 	var admitted mcpauth.QueuedAuthorization
 	expected := grant
@@ -66,7 +89,7 @@ func (s *service) refreshDelegatedGitLabGrant(ctx context.Context, grant Credent
 				if err != nil {
 					return err
 				}
-				if source.ConnectionTestRevision != expectedRevision {
+				if source.Type.String() != grant.Provider || source.ConnectionTestRevision != expectedRevision {
 					return authorization.ErrQueuedAuthorityLost
 				}
 			}
@@ -89,7 +112,6 @@ func (s *service) refreshDelegatedGitLabGrant(ctx context.Context, grant Credent
 	if err := check(ctx); err != nil {
 		return CredentialMetadata{}, err
 	}
-	ctx = gitlaboauth.WithVerifiedRefresh(ctx)
 	refreshed, err := s.refreshGrant(ctx, grant, s.now(), params.Actor)
 	if err != nil {
 		return CredentialMetadata{}, err
@@ -100,4 +122,10 @@ func (s *service) refreshDelegatedGitLabGrant(ctx context.Context, grant Credent
 		return CredentialMetadata{}, err
 	}
 	return metadataFromGrant(refreshed), nil
+}
+
+func sameHubSpotGrantScopes(expected, received []string) bool {
+	want := slices.Compact(slices.Sorted(slices.Values(expected)))
+	got := slices.Compact(slices.Sorted(slices.Values(received)))
+	return len(want) != 0 && slices.Equal(want, got)
 }

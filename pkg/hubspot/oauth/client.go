@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -19,14 +20,18 @@ import (
 )
 
 const (
-	defaultAPIBaseURL           = "https://api.hubapi.com"
+	// OfficialAPIBaseURL is the issuer used for delegated HubSpot renewals.
+	OfficialAPIBaseURL          = "https://api.hubapi.com"
 	defaultAuthorizationBaseURL = "https://app.hubspot.com"
+	tokenResponseLimit          = 64 * 1024
 )
 
 var (
 	// ErrInvalidGrant identifies rejected authorization codes and refresh tokens.
 	ErrInvalidGrant = xerror.New(xerror.KindInvalidInput, "HUBSPOT_INVALID_GRANT", "HubSpot OAuth invalid grant")
-	scopePlan       = ScopePlan{
+	// ErrRefreshVerificationIncomplete identifies an accepted renewal whose token response cannot be trusted.
+	ErrRefreshVerificationIncomplete = xerror.New(xerror.KindUnauthorized, "HUBSPOT_REFRESH_VERIFICATION_INCOMPLETE", "HubSpot grant verification did not complete")
+	scopePlan                        = ScopePlan{
 		Required: []string{"oauth", "crm.objects.contacts.read"},
 		Optional: []string{
 			"crm.objects.companies.read",
@@ -64,6 +69,7 @@ type AuthorizationURLParams struct {
 
 // TokenSet is HubSpot's normalized OAuth token response.
 type TokenSet struct {
+	APIBaseURL   string
 	AccessToken  string
 	RefreshToken string
 	ExpiresAt    time.Time
@@ -98,7 +104,7 @@ func New(config Config) (*Client, error) {
 
 	apiBaseURL := strings.TrimRight(strings.TrimSpace(config.BaseURL), "/")
 	if apiBaseURL == "" {
-		apiBaseURL = defaultAPIBaseURL
+		apiBaseURL = OfficialAPIBaseURL
 	}
 	parsed, err := url.Parse(apiBaseURL)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
@@ -122,7 +128,7 @@ func New(config Config) (*Client, error) {
 		authorizationBaseURL: authorizationBaseURL,
 		client: &http.Client{
 			Timeout:       10 * time.Second,
-			Transport:     providercall.HTTPTransport{Base: transportsecurity.HTTPTransport(nil, config.AllowPlaintext), MaxResponseBytes: 64 * 1024},
+			Transport:     providercall.HTTPTransport{Base: transportsecurity.HTTPTransport(nil, config.AllowPlaintext), MaxResponseBytes: tokenResponseLimit},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}, nil
@@ -157,6 +163,32 @@ func (c *Client) AuthorizationURL(params AuthorizationURLParams) (string, error)
 // ExchangeCode exchanges a one-time authorization code for a normalized token set.
 func (c *Client) ExchangeCode(ctx context.Context, code string) (TokenSet, error) {
 	return c.exchange(ctx, url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {c.redirectURI}})
+}
+
+type (
+	expectedBaseURLKey struct{}
+	verifiedRefreshKey struct{}
+)
+
+// WithExpectedBaseURL binds renewal to the issuer that supplied the stored grant.
+func WithExpectedBaseURL(ctx context.Context, baseURL string) context.Context {
+	return context.WithValue(ctx, expectedBaseURLKey{}, baseURL)
+}
+
+// WithVerifiedRefresh requires an explicit renewal to quarantine an unreadable accepted response.
+func WithVerifiedRefresh(ctx context.Context) context.Context {
+	return context.WithValue(ctx, verifiedRefreshKey{}, true)
+}
+
+// RequiresVerifiedRefresh reports whether a caller requested strict renewal verification.
+func RequiresVerifiedRefresh(ctx context.Context) bool {
+	required, _ := ctx.Value(verifiedRefreshKey{}).(bool)
+	return required
+}
+
+// SupportsGuardedRefresh reports whether the client uses the verified HubSpot API origin.
+func (c *Client) SupportsGuardedRefresh() bool {
+	return c.apiBaseURL == OfficialAPIBaseURL
 }
 
 // Refresh exchanges a refresh token while preserving HubSpot's granted scopes.
@@ -194,7 +226,12 @@ func (c *Client) Revoke(ctx context.Context, refreshToken string) error {
 
 // exchange sends an OAuth token grant and returns only the provider response fields callers need.
 func (c *Client) exchange(ctx context.Context, form url.Values) (TokenSet, error) {
-	if providercall.HasCheck(ctx) && c.apiBaseURL != defaultAPIBaseURL {
+	refreshing := form.Get("grant_type") == "refresh_token"
+	verified := refreshing && RequiresVerifiedRefresh(ctx)
+	if expected, bound := ctx.Value(expectedBaseURLKey{}).(string); refreshing && bound && expected != c.apiBaseURL {
+		return TokenSet{}, xerror.Forbidden(xerror.DataSource).Detail("HubSpot renewal issuer no longer matches the saved grant")
+	}
+	if (verified || providercall.HasCheck(ctx)) && !c.SupportsGuardedRefresh() {
 		return TokenSet{}, xerror.Forbidden(xerror.DataSource).Detail("guarded HubSpot renewal requires the official HubSpot API origin")
 	}
 	form.Set("client_id", c.clientID)
@@ -206,22 +243,46 @@ func (c *Client) exchange(ctx context.Context, form url.Values) (TokenSet, error
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := c.client.Do(req)
 	if err != nil {
+		var incomplete providercall.SuccessfulResponseBodyError
+		if verified && xerror.As(err, &incomplete) {
+			return TokenSet{}, ErrRefreshVerificationIncomplete.With(err)
+		}
 		return TokenSet{}, xerror.Unavailable(xerror.DataSource).With(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return TokenSet{}, providerError(resp.StatusCode, resp.Body, form.Get("grant_type") == "refresh_token")
+		if verified && resp.StatusCode != http.StatusBadRequest {
+			return TokenSet{}, providerError(resp.StatusCode, http.NoBody, false)
+		}
+		return TokenSet{}, providerError(resp.StatusCode, resp.Body, refreshing)
 	}
 
 	var response tokenResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&response); err != nil {
-		return TokenSet{}, xerror.Unavailable(xerror.DataSource).With(err)
+	responseError := xerror.Unavailable(xerror.DataSource)
+	if verified {
+		responseError = ErrRefreshVerificationIncomplete
+		body, err := io.ReadAll(io.LimitReader(resp.Body, tokenResponseLimit+1))
+		if err != nil {
+			return TokenSet{}, responseError.With(err)
+		}
+		if len(body) > tokenResponseLimit {
+			return TokenSet{}, responseError.Detail("HubSpot OAuth response exceeded the byte limit")
+		}
+		if err := json.Unmarshal(body, &response); err != nil {
+			return TokenSet{}, responseError.With(err)
+		}
+		if response.ExpiresIn <= 0 || response.ExpiresIn > math.MaxInt64/int64(time.Second) {
+			return TokenSet{}, responseError.Detail("HubSpot OAuth response did not include a valid expiration")
+		}
+	} else if err := json.NewDecoder(io.LimitReader(resp.Body, tokenResponseLimit)).Decode(&response); err != nil {
+		return TokenSet{}, responseError.With(err)
 	}
 	if strings.TrimSpace(response.AccessToken) == "" {
-		return TokenSet{}, xerror.Unavailable(xerror.DataSource).Detail("HubSpot OAuth response did not include an access token")
+		return TokenSet{}, responseError.Detail("HubSpot OAuth response did not include an access token")
 	}
 
 	return TokenSet{
+		APIBaseURL:   c.apiBaseURL,
 		AccessToken:  response.AccessToken,
 		RefreshToken: response.RefreshToken,
 		ExpiresAt:    time.Now().UTC().Add(time.Duration(response.ExpiresIn) * time.Second),
