@@ -16,7 +16,7 @@ import (
 func testCompletionReadFence(
 	t *testing.T, ctx context.Context, pool *pgxpool.Pool, api *executionbroker.Broker,
 	org slug.Slug, project, environment int64, req executionbroker.FTPArtifactRequest, foreignReceipt uuid.UUID,
-	calls, writes *atomic.Int64, failTransport *atomic.Bool,
+	calls, writes *atomic.Int64, failTransport *atomic.Bool, proxy *ftpRenameProxy,
 ) {
 	t.Helper()
 	exec := func(sql string, args ...any) {
@@ -165,10 +165,38 @@ func testCompletionReadFence(
 	require.Equal(t, before+2, calls.Load())
 	require.Equal(t, beforeWrites, writes.Load())
 
-	// Legacy readers cannot skip the delegated authority on a bound receipt.
+	// Legacy readers cannot skip the completion authority on a bound receipt.
 	legacy := req
 	legacy.CompletionSnapshotID, legacy.ConsumerAttempt = 0, ""
 	_, err = api.ReadFTPArtifact(ctx, legacy)
 	require.ErrorContains(t, err, "artifact_binding_refused")
 	require.Equal(t, before+2, calls.Load())
+
+	t.Run("revoked query access stops the FTP transfer before RETR", func(t *testing.T) {
+		const grantQuery = `INSERT INTO role_permissions(role_id,permission_id)
+		    SELECT r.id,perm.id FROM roles r JOIN organizations o ON o.id=r.organization_id CROSS JOIN permissions perm
+		    WHERE o.slug=$1 AND r.slug='handoff-editor' AND perm.resource='queries' AND perm.action='execute'`
+		const revokeQuery = `DELETE FROM role_permissions rp USING roles r, organizations o, permissions perm
+		    WHERE rp.role_id=r.id AND r.organization_id=o.id AND o.slug=$1 AND r.slug='handoff-editor'
+		        AND rp.permission_id=perm.id AND perm.resource='queries' AND perm.action='execute'`
+		exec(grantQuery, org)
+		beforeRetrievals := proxy.retrievals.Load()
+		revoked := make(chan error, 1)
+		beforePassive := func() {
+			_, err := pool.Exec(ctx, revokeQuery, org)
+			revoked <- err
+		}
+		proxy.beforePassive.Store(&beforePassive)
+		t.Cleanup(func() { proxy.beforePassive.Store(nil) })
+		_, err := api.ReadFTPArtifact(ctx, req)
+		require.ErrorIs(t, err, executionbroker.ErrFTPArtifactBindingRefused)
+		select {
+		case err := <-revoked:
+			require.NoError(t, err)
+		default:
+			t.Fatal("FTP never requested a passive connection")
+		}
+		require.Equal(t, beforeRetrievals, proxy.retrievals.Load())
+		require.Equal(t, beforeWrites, writes.Load())
+	})
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/filedata"
 	"github.com/Braidplane/braidplane-core/connector/ftp"
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/jsonvalue"
@@ -336,10 +337,13 @@ func (b *Broker) readFTPArtifact(ctx context.Context, request requestrepo.Reques
 	if err != nil {
 		return encryptedResponse{ErrorCode: artifactBindingRefused}, false
 	}
-	if err := b.checkFTPArtifactDispatch(ctx, authority, &req); err != nil {
+	check := func(ctx context.Context) error {
+		return b.checkFTPArtifactDispatch(ctx, authority, &req)
+	}
+	if err := check(ctx); err != nil {
 		return encryptedResponse{ErrorCode: artifactReadDispatchError(err)}, false
 	}
-	providerCtx, cancel := artifactProviderContext(ctx, req.Limits.ConnectorTimeout)
+	providerCtx, cancel := artifactProviderContext(providercall.WithCheck(ctx, check), req.Limits.ConnectorTimeout)
 	defer cancel()
 	conn, closeConn, err := b.openFTPArtifact(providerCtx, req)
 	if err != nil {
@@ -351,7 +355,7 @@ func (b *Broker) readFTPArtifact(ctx context.Context, request requestrepo.Reques
 	if err != nil {
 		return encryptedResponse{ErrorCode: artifactReadError(ctx, err)}, false
 	}
-	if err := b.checkFTPArtifactDispatch(ctx, authority, &req); err != nil {
+	if err := check(ctx); err != nil {
 		return encryptedResponse{ErrorCode: artifactReadDispatchError(err)}, false
 	}
 	encoded, err := json.Marshal(rows)
@@ -369,6 +373,10 @@ func artifactProviderContext(ctx context.Context, timeout time.Duration) (contex
 }
 
 func artifactReadError(ctx context.Context, err error) string {
+	var denied providercall.DispatchDeniedError
+	if xerror.Is(err, ErrFTPArtifactBindingRefused) || xerror.As(err, &denied) {
+		return artifactReadDispatchError(err)
+	}
 	if xerror.Is(err, ftp.ErrArtifactChanged) {
 		return artifactReadChanged
 	}
