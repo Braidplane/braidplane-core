@@ -78,8 +78,8 @@ func retryProofWebhookError(err error) bool {
 		}
 		return false
 	}
-	var typed *xerror.Error
-	if xerror.As(err, &typed) && typed == err {
+	//nolint:errorlint // Inspect this error before walking wrapped or joined causes.
+	if typed, ok := err.(*xerror.Error); ok {
 		kind := typed.Kind()
 		return kind == xerror.KindConnectionFailed || kind == xerror.KindTimeout || kind == xerror.KindUnavailable || kind == xerror.KindInternal
 	}
