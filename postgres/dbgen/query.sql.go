@@ -703,8 +703,14 @@ func (q *Queries) AppendRetainedFileChunk(ctx context.Context, arg AppendRetaine
 
 const artifactProducerCompletionAuthority = `-- name: ArtifactProducerCompletionAuthority :one
 SELECT COALESCE((
-    SELECT jsonb_build_object('authority', authority.facts, 'writer_content', writer->'content', 'reader_content', reader->'content')
+    SELECT jsonb_build_object('authority', authority.facts, 'writer_content', writer->'content', 'reader_content', reader->'content',
+        'trigger_slug', t.slug, 'trigger_revision', t.revision, 'consumer_pipeline', t.pipeline_slug,
+        'read_query', read_query.slug, 'read_query_id', read_query.id, 'data_source', artifact_source.slug,
+        'standing_origin', CASE WHEN origin.principal_id IS NOT NULL THEN jsonb_build_object(
+            'TriggerID', t.id, 'UpstreamPipelineID', producer_spec.id, 'DownstreamPipelineID', t.pipeline_id,
+            'UpstreamPipeline', producer_spec.slug) END)
     FROM pipeline_triggers t
+    LEFT JOIN pipeline_trigger_delegations origin ON (origin.pipeline_trigger_id, origin.trigger_revision) = (t.id, t.revision)
     JOIN project_environments pe ON pe.id = t.project_environment_id AND pe.project_id = t.project_id AND pe.deleted_at IS NULL
     JOIN organizations o ON o.id = pe.organization_id AND o.slug = $1
     JOIN projects p ON p.id = pe.project_id AND p.organization_id = o.id AND p.slug = $2
@@ -712,8 +718,10 @@ SELECT COALESCE((
         AND e.deleted_at IS NULL AND NOT e.protected
     JOIN pipeline_completion_trigger_revisions grant_record ON grant_record.project_environment_id = pe.id
         AND grant_record.trigger_id = t.id AND grant_record.revision = t.revision AND grant_record.revoked_at IS NULL
+    JOIN pipeline_specs producer_spec ON producer_spec.project_id = pe.project_id
+        AND producer_spec.slug = $4::text AND producer_spec.deleted_at IS NULL
     JOIN pipeline_deployment_resolutions producer_plan ON producer_plan.project_environment_id = pe.id
-        AND producer_plan.pipeline_slug = $4::text AND producer_plan.digest = $5::text
+        AND producer_plan.pipeline_slug = producer_spec.slug AND producer_plan.digest = $5::text
     JOIN pipeline_versions consumer_version ON consumer_version.project_id = pe.project_id AND consumer_version.id = t.pinned_pipeline_version_id
         AND consumer_version.pipeline_slug = t.pipeline_slug
     JOIN pipeline_deployments consumer ON consumer.project_environment_id = pe.id AND consumer.pipeline_slug = t.pipeline_slug
@@ -751,8 +759,9 @@ SELECT COALESCE((
         ON consumer_storage.config_digest = consumer_target->>'config_digest'
         AND consumer_storage.directory = producer_storage.directory
         AND consumer_storage.credential_reference = producer_storage.credential_reference
-    CROSS JOIN LATERAL (SELECT public.pipeline_completion_scoped_authority(o.id, pe.id, to_jsonb(t), false) AS facts) authority
-    WHERE authority.facts->>'valid' = 'true'
+    CROSS JOIN LATERAL (SELECT CASE WHEN origin.principal_id IS NULL
+        THEN public.pipeline_completion_scoped_authority(o.id, pe.id, to_jsonb(t), false) END AS facts) authority
+    WHERE (origin.principal_id IS NOT NULL OR authority.facts->>'valid' = 'true')
         AND t.enabled AND t.trigger_type = 'completion' AND t.version_policy = 'pinned'
         AND t.completion_config->>'condition' = 'success' AND t.completion_config->>'execution_grant_enabled' = 'true'
         AND t.completion_config->>'upstream_pipeline_slug' = $4::text
@@ -17930,6 +17939,8 @@ func (q *Queries) FindScopedProofObservationJob(ctx context.Context, arg FindSco
 
 const findStandingTriggerDelegation = `-- name: FindStandingTriggerDelegation :one
 SELECT d.operation, d.operation_scope_key, d.principal_id,
+    COALESCE(trigger.trigger_type = 'completion'
+        AND jsonb_typeof(trigger.completion_config->'artifact_handoff') = 'object', false)::boolean AS artifact_handoff,
     trigger.id AS trigger_id, trigger.pipeline_id, trigger.project_environment_id,
     COALESCE(u.user_slug, '')::text AS user_slug, COALESCE(m.api_key_slug, '')::text AS api_key_slug,
     COALESCE(u.operation_scope_keys, m.operation_scope_keys, '{}'::text[]) AS operation_scope_keys,
@@ -17967,6 +17978,7 @@ type FindStandingTriggerDelegationRow struct {
 	Operation            string
 	OperationScopeKey    string
 	PrincipalID          string
+	ArtifactHandoff      bool
 	TriggerID            int
 	PipelineID           int64
 	ProjectEnvironmentID int64
@@ -17990,6 +18002,7 @@ func (q *Queries) FindStandingTriggerDelegation(ctx context.Context, arg FindSta
 		&i.Operation,
 		&i.OperationScopeKey,
 		&i.PrincipalID,
+		&i.ArtifactHandoff,
 		&i.TriggerID,
 		&i.PipelineID,
 		&i.ProjectEnvironmentID,
@@ -37007,6 +37020,8 @@ JOIN environments e ON (e.id, e.organization_id) = (pe.environment_id, pe.organi
 WHERE o.slug = $8 AND p.slug = $9 AND e.slug = $10
     AND trigger.slug = $11 AND trigger.revision = $12
     AND trigger.enabled AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    AND COALESCE(trigger.trigger_type = 'completion'
+        AND jsonb_typeof(trigger.completion_config->'artifact_handoff') = 'object', false) = $13::boolean
     AND (trigger.trigger_type NOT IN ('schedule', 'webhook') OR trigger.version_policy <> 'pinned' OR pin.id IS NOT NULL)
 `
 
@@ -37023,6 +37038,7 @@ type SaveStandingTriggerDelegationParams struct {
 	EnvironmentSlug   slug.Slug
 	TriggerSlug       slug.Slug
 	TriggerRevision   int64
+	ArtifactHandoff   bool
 }
 
 func (q *Queries) SaveStandingTriggerDelegation(ctx context.Context, arg SaveStandingTriggerDelegationParams) (int64, error) {
@@ -37039,6 +37055,7 @@ func (q *Queries) SaveStandingTriggerDelegation(ctx context.Context, arg SaveSta
 		arg.EnvironmentSlug,
 		arg.TriggerSlug,
 		arg.TriggerRevision,
+		arg.ArtifactHandoff,
 	)
 	if err != nil {
 		return 0, err

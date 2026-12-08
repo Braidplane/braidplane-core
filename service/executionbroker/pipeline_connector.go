@@ -167,7 +167,10 @@ func (b *Broker) checkPipelineConnector(ctx context.Context, id, claim uuid.UUID
 		if strings.HasPrefix(facts.Pipeline.PrincipalID, "api_key:") {
 			source = authorization.SourceDelegatedMachine
 		}
-		if facts.StandingScope == "" || facts.StandingScope != authorization.DelegationScopeKey(source, operation) {
+		standingScope := facts.StandingScope == authorization.DelegationScopeKey(source, operation)
+		artifactScope := facts.StandingCompletion.Valid &&
+			facts.StandingScope == authorization.StandingArtifactTriggerScopeKey(source, operation)
+		if facts.StandingScope == "" || !standingScope && !artifactScope {
 			return authorization.ErrQueuedAuthorityLost
 		}
 		allowed, err := authorization.CanWithResolvedFacts(ctx, action, model.ResourcePipelineTriggers, related)

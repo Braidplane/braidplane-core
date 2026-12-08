@@ -70,7 +70,7 @@ createODCSRevision,tool,,,,
 createOrganization,tool,,,,
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,tool,,,,
-createPipelineTrigger,partial_tool,,creates a schedule or ordinary completion trigger or a disabled webhook; enabled revisions retain their originating authorization,prepare_pipeline_webhook_secret_rotation opens first-party signing-key review for a disabled webhook,Artifact handoff completion needs its own authorized execution path.
+createPipelineTrigger,partial_tool,,creates schedules and completion triggers or disabled webhooks; active artifact handoffs need dedicated consent and qualified endpoints,prepare_pipeline_webhook_secret_rotation opens first-party signing-key review for a disabled webhook,Webhook signing key creation uses first-party confirmation.
 createProject,tool,,,project admission and actor attribution,
 createProjectRepository,partial_tool,,saves the private repository target for first-party review,first-party Core browser,Provider setup continues through independently authorized native access. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.
 createQuery,tool,,,,
@@ -105,7 +105,7 @@ disconnectNotificationConnection,tool,,,,
 disconnectOrganizationGitHubAppConnection,tool,,product state change,,
 disconnectOrganizationGitLabConnection,tool,,,,
 enableProjectEnvironment,tool,,,,
-executePipeline,partial_tool,,queues the selected manual run or backfill,,Producing or consuming FTP handoff artifacts requires separate retained delegated authority.
+executePipeline,partial_tool,,queues the selected manual run or backfill,,Delegated manual FTP artifact production requires dedicated retained authority.
 executeQuery,tool,,,,
 exportSecurityAuditEvents,tool,,,,
 formatPipelineSpec,tool,,,submitted spec only,
@@ -294,7 +294,7 @@ updateOrganization,tool,,,,
 updateOrganizationRetentionPolicy,tool,,updates retained policy for scheduled maintenance,,
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updatePipeline,tool,,,,
-updatePipelineTrigger,partial_tool,,replaces an exact trigger definition and binds enabled schedules with preflight and existing keyed webhooks and ordinary completion triggers to their originating authorization,,Artifact handoff completion activation requires its own authorized execution path.
+updatePipelineTrigger,partial_tool,,replaces the exact trigger revision and binds enabled schedules and completion triggers and existing keyed webhooks to originating authorization,,Delegated ordinary triggers pinned to a different authored version require native activation.
 updateProject,tool,,,exact project metadata update,
 updateQuery,tool,,,,
 updateRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate

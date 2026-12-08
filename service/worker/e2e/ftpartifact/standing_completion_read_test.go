@@ -42,10 +42,10 @@ func testStandingArtifactRead(t *testing.T, ctx context.Context, pool *pgxpool.P
 	var revoke string
 	var revokeKey any
 	var principal string
-	scope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation)
+	scope := authorization.StandingArtifactTriggerScopeKey(authorization.SourceDelegatedUser, operation)
 	if machine {
 		actorType, editor = "api_key", "artifact-machine"
-		scope = authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation)
+		scope = authorization.StandingArtifactTriggerScopeKey(authorization.SourceDelegatedMachine, operation)
 		require.NoError(t, pool.QueryRow(ctx, `WITH token AS (
 		    INSERT INTO api_keys(organization_id,name,slug,token_hash,token_prefix,role_id)
 		    SELECT o.id,'Artifact machine',$2::text,$2::text,'fixture',r.id

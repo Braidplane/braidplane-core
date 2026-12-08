@@ -22,6 +22,7 @@ import (
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 )
 
@@ -42,7 +43,7 @@ func (b unexpectedArtifactDispatch) ReadFTPArtifact(context.Context, executionbr
 	return nil, xerror.Unexpected()
 }
 
-func checkReviewedArtifactDeployment(t *testing.T, db *pgxpool.Pool, user, machine string,
+func checkReviewedArtifactDeployment(t *testing.T, db *pgxpool.Pool, user, machine, native string,
 	request func(*testing.T, string, string, string, string, int) string, call, legacyCall mcpFixtureCall,
 ) {
 	t.Helper()
@@ -245,6 +246,7 @@ INSERT INTO braidplane_admin.ftp_artifact_qualifications (project_environment_id
 	require.JSONEq(t, deployed, request(t, http.MethodGet, base+consumer+"/deployment", machine, "", http.StatusOK))
 	updated := request(t, http.MethodPost, base+producer+":deploy", user, confirmBody(produce, preview(user, produce, call)), http.StatusOK)
 	require.Contains(t, updated, `"revision":2`)
+	var reviewedConsumerDigest string
 	for _, c := range []struct {
 		tgt            target
 		initial, token string
@@ -271,13 +273,21 @@ WHERE project_environment_id=4001 AND pipeline_slug=$1 AND digest=$2`, rollback.
 		stored.ArtifactQualificationDigest = ""
 		legacy, legacyDigest, err := deploymentplan.Encode(*stored)
 		require.NoError(t, err)
-		exec(`INSERT INTO pipeline_deployment_resolutions(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization)
-VALUES (11,4001,$1,$2,$3,$4)`, rollback.pipeline, stored.TemplateDigest, legacyDigest, legacy)
+		exec(`INSERT INTO pipeline_deployment_resolutions
+(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization,created_at)
+SELECT project_id,project_environment_id,pipeline_slug,compiled_digest,$2,$3,created_at - interval '1 second'
+FROM pipeline_deployment_resolutions WHERE project_environment_id=4001 AND pipeline_slug=$1 AND digest=$4`,
+			rollback.pipeline, legacyDigest, legacy, rollback.retained)
 		legacyRollback := rollback
 		legacyRollback.retained = legacyDigest
 		requireMCPErrorCode(t, c.invoke(c.token, previewTool, args(legacyRollback, requestBody(legacyRollback)), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
 		confirmed := mcpStructuredResult(t, c.invoke(c.token, deployTool, args(rollback, confirmBody(rollback, review)), http.StatusOK))
 		require.JSONEq(t, confirmed, request(t, http.MethodGet, base+rollback.pipeline.String()+"/deployment", c.token, "", http.StatusOK))
+		if rollback.pipeline == consumer {
+			require.NoError(t, json.Unmarshal([]byte(confirmed), &state))
+			require.NotNil(t, state.CurrentResolutionDigest)
+			reviewedConsumerDigest = *state.CurrentResolutionDigest
+		}
 	}
 	requireMCPErrorCode(t, call(user, "execute_pipeline", args(produce, "{}"), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
 	requireMCPErrorCode(t, legacyCall(machine, "execute_pipeline", args(consume, "{}"), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
@@ -289,4 +299,17 @@ VALUES (11,4001,$1,$2,$3,$4)`, rollback.pipeline, stored.TemplateDigest, legacyD
 	require.Zero(t, runs)
 	require.Zero(t, deliveries)
 	require.Zero(t, requests)
+	t.Run("activates and captures an authorized artifact handoff", func(t *testing.T) {
+		plans, err := dbgen.New(db).LoadArtifactCompletionPlans(t.Context(), dbgen.LoadArtifactCompletionPlansParams{
+			OrgSlug: "first", ProjectSlug: "visible", EnvironmentSlug: "artifact-deployment-qa",
+			ProducerSlug: produce.pipeline.String(), ConsumerSlug: consume.pipeline.String(), ConsumerVersion: consume.hash,
+		})
+		require.NoError(t, err)
+		require.NotEmpty(t, reviewedConsumerDigest)
+		require.Equal(t, reviewedConsumerDigest, plans.ConsumerDigest)
+		resolution, err := deploymentplan.Read(plans.ConsumerPlan, plans.ConsumerDigest)
+		require.NoError(t, err)
+		require.NotEmpty(t, resolution.ArtifactQualificationDigest)
+		checkArtifactTriggerActivation(t, db, user, machine, native, consume.hash, request, call, legacyCall)
+	})
 }

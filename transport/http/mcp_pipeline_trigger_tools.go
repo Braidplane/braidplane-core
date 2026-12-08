@@ -117,7 +117,7 @@ func delegatedTriggerToolSchema(raw json.RawMessage, operation string) (json.Raw
 	}
 	const activation = `,{"required":["completion"],"properties":{
 		"type":{"const":"completion"},"enabled":{"const":true},
-		"completion":{"required":["execution_grant_enabled"],"properties":{"execution_grant_enabled":{"const":true}},"not":{"required":["artifact_handoff"]}}
+		"completion":{"required":["execution_grant_enabled"],"properties":{"execution_grant_enabled":{"const":true}}}
 	}}`
 	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{"anyOf":[
 		{"anyOf":[

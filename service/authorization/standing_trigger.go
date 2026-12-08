@@ -20,6 +20,7 @@ import (
 type StandingTriggerTarget struct {
 	Org, Project, Environment, Trigger, Pipeline slug.Slug
 	Revision                                     int64
+	ArtifactHandoff                              bool
 }
 
 type standingSchedulePublication struct {
@@ -159,10 +160,14 @@ func RequeueStandingScheduleRetry(ctx context.Context, tx postgres.DBTX, attempt
 
 // SaveStandingTriggerDelegation binds the exact revision in its activation transaction.
 func SaveStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target StandingTriggerTarget, operation string) error {
-	input := QueuedActorInput(Input{Operation: operation, OrgSlug: &target.Org}, DelegatedActor(ctx))
+	scopeOperation := operation
+	if target.ArtifactHandoff {
+		scopeOperation = standingArtifactTriggerScopeOperation(operation)
+	}
+	input := QueuedActorInput(Input{Operation: scopeOperation, OrgSlug: &target.Org}, DelegatedActor(ctx))
 	principal, matches := delegationMatchesInput(ctx, input)
 	credential, bound := ctx.Value(delegatedCredentialKey{}).(mcpauth.QueuedAuthorization)
-	scopeKey := DelegationScopeKey(input.Source, operation)
+	scopeKey := DelegationScopeKey(input.Source, scopeOperation)
 	if !matches || !bound || credential.GrantID <= 0 || scopeKey == "" {
 		return ErrQueuedDelegationDenied
 	}
@@ -172,7 +177,7 @@ func SaveStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, target
 	}
 	params := dbgen.SaveStandingTriggerDelegationParams{
 		OrgSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment,
-		TriggerSlug: target.Trigger, TriggerRevision: target.Revision,
+		TriggerSlug: target.Trigger, TriggerRevision: target.Revision, ArtifactHandoff: target.ArtifactHandoff,
 		Operation: operation, OperationScopeKey: scopeKey, PrincipalID: principal.PrincipalID,
 		Issuer: credential.Issuer, Audience: credential.Audience,
 	}
@@ -255,6 +260,9 @@ func checkStandingTriggerDelegation(ctx context.Context, tx postgres.DBTX, targe
 		Organization: target.Org, User: slug.Slug(binding.UserSlug), APIKey: slug.Slug(binding.ApiKeySlug), PrincipalID: binding.PrincipalID,
 	}
 	scopeKey := DelegationScopeKey(principal.Source(), binding.Operation)
+	if binding.ArtifactHandoff {
+		scopeKey = StandingArtifactTriggerScopeKey(principal.Source(), binding.Operation)
+	}
 	if !binding.CurrentRevision.Bool || scopeKey == "" || scopeKey != binding.OperationScopeKey {
 		return DelegatedPrincipal{}, ErrQueuedAuthorityLost
 	}

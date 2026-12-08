@@ -8568,9 +8568,10 @@ paths:
         authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create
         and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline,
         and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires
-        read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin
-        the currently deployed authored version. Activation requires an unprotected environment and a captured
-        resolution. Delegated completion activation supports ordinary runs without artifact handoff.
+        read permission on the downstream pipeline and an unprotected environment. Ordinary completion activation
+        uses latest_deployed or pins the currently deployed authored version with a captured resolution.
+        Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer
+        version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query.
         Delegated callers create webhooks disabled without a signing key. An independently authorized
         operator can issue the key through the webhook secret rotation flow. A delegated update can enable the
         webhook in an unprotected environment with a captured deployment resolution. Native webhook creation
@@ -8811,10 +8812,11 @@ paths:
         and a pinned webhook retains its captured deployment after redeployment.
         Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read
         on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs
-        pipelines:execute on the downstream deployment in an unprotected environment. Enable its execution grant
-        and use latest_deployed or pin the currently deployed authored version. Activation requires a captured
-        resolution. At upstream completion, a pinned trigger uses the newest captured resolution for that authored
-        version. Delegated completion activation supports ordinary runs without artifact handoff.
+        pipelines:execute on the downstream deployment in an unprotected environment. Ordinary completion activation
+        uses latest_deployed or pins the currently deployed authored version with a captured resolution. At upstream
+        completion, a pinned trigger uses the newest captured resolution for that authored version.
+        Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer
+        version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query.
       tags:
         - pipelines
       operationId: updatePipelineTrigger
@@ -9703,9 +9705,9 @@ paths:
         protected-environment confirmation. Delegated users also need change
         consent, and registered machines need an active grant. Each delegated
         worker attempt and result write rechecks the initiating grant and
-        original access credential. Delegated runs cannot produce or consume
-        FTP handoff artifacts. Callers with pipelines:read on the run can poll
-        the run detail until it reaches a terminal state.
+        original access credential. Delegated calls to this operation cannot produce
+        FTP handoff artifacts. A completion trigger is required to consume a handoff artifact.
+        Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
       tags:
         - pipelines
       operationId: executePipeline
