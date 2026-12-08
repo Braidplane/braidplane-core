@@ -48,10 +48,13 @@ deployments block loopback and private network endpoints; your laptop’s
 
 Use one authentication method: API key, bearer, Basic, or OAuth. Leave
 credentials empty for a public endpoint. Do not put authentication tokens or
-API keys in operation examples or saved query parameters. Register an OAuth app
-with the API provider, save the connection, then use **Connect HTTP API** to
-complete authorization. Use the [API reference](../api/index.md) for API and
-CLI request fields.
+API keys in operation examples or saved query parameters.
+
+Register an OAuth app with the API provider. For authorization-code OAuth, use
+the HTTPS callback URL your Core operator configured. Its path is exactly
+`/provider-connectors/http/callback`. Save the connection and select **Connect
+HTTP API** to complete authorization. See the [API reference](../api/index.md)
+for API and CLI request fields.
 
 ## Test and discover
 
