@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	githubprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/github"
@@ -142,6 +143,125 @@ func TestTokenPreservesProviderContentsPermission(t *testing.T) {
 	expected.InstallationID = 9
 	expected.AccountID = 2
 	require.Equal(t, expected, token)
+}
+
+func TestTokenForProjectCleanupRechecksAuthorityBeforeRelease(t *testing.T) {
+	t.Parallel()
+	lost := xerror.Forbidden(xerror.Organization)
+	for _, tc := range []struct {
+		name         string
+		missingGuard bool
+		parentDenied bool
+		revoked      bool
+		disconnected bool
+		removedRepo  bool
+		wrongAccount bool
+		wrongName    bool
+		calls        int
+		want         error
+	}{
+		{name: "returns only the selected binding", calls: 1},
+		{name: "missing dispatch check", missingGuard: true, want: ErrInvalidInstall},
+		{name: "parent check denied", parentDenied: true, want: lost},
+		{name: "origin revoked after mint", revoked: true, calls: 1, want: lost},
+		{name: "installation disconnected during mint", disconnected: true, calls: 1, want: ErrInvalidInstall},
+		{name: "repository removed during mint", removedRepo: true, calls: 1, want: ErrInvalidInstall},
+		{name: "different saved account", wrongAccount: true, want: ErrInvalidInstall},
+		{name: "different repository name returned", wrongName: true, calls: 1, want: ErrInvalidInstall},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			if !tc.missingGuard {
+				ctx = providercall.WithCheck(ctx, func(context.Context) error {
+					if tc.parentDenied {
+						return lost
+					}
+					return nil
+				})
+			}
+			var revoked bool
+			scope := ProposalTokenScope{
+				InstallationID: 9, AccountID: 2, RepositoryID: 42, RepositoryName: "acme/pipelines",
+				Authorize: func(context.Context) error {
+					if revoked {
+						return lost
+					}
+					return nil
+				},
+			}
+			if tc.wrongAccount {
+				scope.AccountID = 8
+			}
+			repo := &fakeRepository{
+				installation: &githubapps.Installation{InstallationID: 9, AccountID: 2},
+				repositories: []githubapps.RepositoryBinding{{ID: 42, FullName: "acme/pipelines"}},
+			}
+			txm := &cleanupSnapshotTxManager{}
+			var calls, transactionsAtDispatch int
+			provider := cleanupInstallationProvider{issue: func(ctx context.Context, id int64, repos []int64) (InstallationToken, error) {
+				calls++
+				require.NoError(t, providercall.CheckDispatch(ctx))
+				transactionsAtDispatch = txm.transactions
+				require.Positive(t, transactionsAtDispatch)
+				require.Equal(t, repositoryTokenProjectCleanup, ctx.Value(repositoryTokenPurposeKey{}))
+				require.EqualValues(t, 9, id)
+				require.Equal(t, []int64{42}, repos)
+				token := InstallationToken{
+					Token: "fixture-cleanup", ExpiresAt: time.Now().Add(time.Hour), AppID: 3,
+					RepositoryID: 42, RepositoryName: "acme/pipelines", ContentsPermission: "write",
+				}
+				if tc.wrongName {
+					token.RepositoryName = "acme/other"
+				}
+				revoked = tc.revoked
+				if tc.disconnected {
+					repo.installation.DeletedAt = new(time.Now())
+				}
+				if tc.removedRepo {
+					repo.repositories = nil
+				}
+				return token, nil
+			}}
+			svc, err := New(txm, repo, &provider, &fakeEvents{}, "https://github.com/apps/braidplane/installations/new")
+			require.NoError(t, err)
+			svc.audit = successfulGithubAudit
+			scope.Purpose = repositoryTokenProjectCleanup
+			_, err = svc.TokenForProposal(ctx, "acme", scope)
+			require.ErrorIs(t, err, ErrInvalidInstall)
+			require.Zero(t, calls)
+			token, err := svc.TokenForProjectCleanup(ctx, "acme", scope)
+			require.Equal(t, tc.calls, calls)
+			if tc.want != nil {
+				require.ErrorIs(t, err, tc.want)
+				require.Empty(t, token)
+				return
+			}
+			require.NoError(t, err)
+			require.Greater(t, txm.transactions, transactionsAtDispatch)
+			require.EqualValues(t, 9, token.InstallationID)
+			require.EqualValues(t, 2, token.AccountID)
+			require.Equal(t, "write", token.ContentsPermission)
+		})
+	}
+}
+
+type cleanupSnapshotTxManager struct {
+	testutil.FakeTransactionManager
+	transactions int
+}
+
+func (m *cleanupSnapshotTxManager) RunInTx(ctx context.Context, fn func(context.Context, postgres.DBTX) error) error {
+	m.transactions++
+	return m.FakeTransactionManager.RunInTx(ctx, fn)
+}
+
+type cleanupInstallationProvider struct {
+	fakeProvider
+	issue func(context.Context, int64, []int64) (InstallationToken, error)
+}
+
+func (p *cleanupInstallationProvider) InstallationToken(ctx context.Context, id int64, repositories []int64) (InstallationToken, error) {
+	return p.issue(ctx, id, repositories)
 }
 
 func TestCompleteRejectsExpiredStateAndInstallationMismatch(t *testing.T) {
