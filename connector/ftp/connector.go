@@ -491,11 +491,19 @@ func (provider ftpProvider) WriteFile(
 	req remotefile.WriteRequest,
 ) (writeResult *remotefile.WriteResult, err error) {
 	c := provider.connector
+	guarded := providercall.HasCheck(ctx)
+	// A buffered write under delegated authority covers the authorized target path.
+	if req.Overwrite && !guarded {
+		if err := c.writeStagedFile(ctx, ctx, req.Target, bytes.NewReader(req.Content)); err != nil {
+			return nil, err
+		}
+		return &remotefile.WriteResult{WrittenBytes: len(req.Content)}, nil
+	}
+
 	finish, err := c.beginOperation(ctx)
 	if err != nil {
 		return nil, err
 	}
-	guarded := providercall.HasCheck(ctx)
 	var attempted bool
 	defer func() {
 		checkErr := finish()
