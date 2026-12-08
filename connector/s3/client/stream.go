@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 )
 
 const streamPartBytes = 8 * 1024 * 1024
@@ -66,9 +67,10 @@ type StreamWriteRequest struct {
 
 // StreamWriteResult distinguishes a complete acknowledgement from an uncertain one.
 type StreamWriteResult struct {
-	WrittenBytes   int64
-	SHA256         string
-	OutcomeUnknown bool
+	WrittenBytes          int64
+	SHA256                string
+	OutcomeUnknown        bool
+	CompletionUnconfirmed bool // The completion request received no definitive reply.
 }
 
 // PutObjectStream uploads sequential bounded parts, publishing only after input
@@ -93,7 +95,7 @@ func (c *Client) PutObjectStream(ctx context.Context, req StreamWriteRequest) (_
 		Bucket: aws.String(req.Bucket), Key: aws.String(req.Key), ContentType: aws.String(req.ContentType), Metadata: cloneMetadata(req.Metadata),
 	}, writeOptions...)
 	if err != nil {
-		if guarded && !multipartStartRejected(err) {
+		if guarded && !multipartRequestRejected(err) {
 			return &StreamWriteResult{OutcomeUnknown: true}, mapProviderError(err)
 		}
 		return nil, mapProviderError(err)
@@ -166,7 +168,7 @@ func (c *Client) PutObjectStream(ctx context.Context, req StreamWriteRequest) (_
 			return nil, denied
 		}
 		skipAbort = guarded
-		return &StreamWriteResult{OutcomeUnknown: true}, mapProviderError(err)
+		return &StreamWriteResult{OutcomeUnknown: true, CompletionUnconfirmed: !multipartRequestRejected(err)}, mapProviderError(err)
 	}
 	skipAbort = true
 	if guarded {
@@ -180,10 +182,17 @@ func (c *Client) PutObjectStream(ctx context.Context, req StreamWriteRequest) (_
 	return &StreamWriteResult{WrittenBytes: req.SizeBytes, SHA256: hex.EncodeToString(digest)}, nil
 }
 
-func multipartStartRejected(err error) bool {
+func multipartRequestRejected(err error) bool {
 	var denied providercall.DispatchDeniedError
 	if xerror.As(err, &denied) {
 		return true
+	}
+	var apiError smithy.APIError
+	if xerror.As(err, &apiError) {
+		switch apiError.ErrorCode() {
+		case "RequestTimeout", "RequestTimeoutException":
+			return false
+		}
 	}
 	var response interface{ HTTPStatusCode() int }
 	if xerror.As(err, &response) {

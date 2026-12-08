@@ -47,8 +47,12 @@ func (p s3ObjectProvider) WriteFileFrom(ctx context.Context, req remotefile.Stre
 		return req.Reference.SizeBytes, nil
 	}
 	result, err := client.PutObjectStream(ctx, s3client.StreamWriteRequest{Bucket: p.bucket, Key: req.Target, Body: req.Body, SizeBytes: req.Reference.SizeBytes, MaxBytes: max(req.Reference.SizeBytes, int64(1)), SHA256: req.Reference.SHA256, ContentType: req.ContentType, Metadata: req.Metadata, Overwrite: req.Overwrite})
-	if guarded && result != nil && result.OutcomeUnknown {
-		return 0, writegate.ErrAcknowledgementUncertain.With(err)
+	if result != nil && result.OutcomeUnknown && (guarded || result.CompletionUnconfirmed) {
+		uncertain := writegate.ErrAcknowledgementUncertain.With(err)
+		if !guarded {
+			uncertain = uncertain.WithPublicDetail("S3 did not confirm multipart completion. Compare the destination with the source before retrying.")
+		}
+		return 0, uncertain
 	}
 	if err != nil {
 		return 0, err

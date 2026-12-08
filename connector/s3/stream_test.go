@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/connector/types"
@@ -14,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/filestreamfixture"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -21,8 +23,9 @@ import (
 func TestS3ConnectorStreamsRetainedFileThroughSDKAndWriteGuard(t *testing.T) {
 	t.Parallel()
 	content := bytes.Repeat([]byte("file"), 10000)
-	published := false
-	uploads := 0
+	var published, loseCompletion atomic.Bool
+	var completionStatus atomic.Int32
+	var uploads atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet:
@@ -30,7 +33,7 @@ func TestS3ConnectorStreamsRetainedFileThroughSDKAndWriteGuard(t *testing.T) {
 			w.Header().Set("Content-Type", "application/octet-stream")
 			_, _ = w.Write(content)
 		case r.Method == http.MethodPost && r.URL.Query().Has("uploads"):
-			uploads++
+			uploads.Add(1)
 			_, _ = io.WriteString(w, `<InitiateMultipartUploadResult><UploadId>fixture-upload</UploadId></InitiateMultipartUploadResult>`)
 		case r.Method == http.MethodPut:
 			body, err := io.ReadAll(r.Body)
@@ -39,8 +42,29 @@ func TestS3ConnectorStreamsRetainedFileThroughSDKAndWriteGuard(t *testing.T) {
 			w.Header().Set("ETag", `"part"`)
 		case r.Method == http.MethodPost:
 			assert.Equal(t, "*", r.Header.Get("If-None-Match"))
-			published = true
+			switch completionStatus.Load() {
+			case http.StatusForbidden:
+				w.Header().Set("Content-Type", "application/xml")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = io.WriteString(w, `<Error><Code>AccessDenied</Code></Error>`)
+				return
+			case http.StatusBadRequest:
+				w.Header().Set("Content-Type", "application/xml")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `<Error><Code>RequestTimeout</Code></Error>`)
+				return
+			}
+			published.Store(true)
+			if loseCompletion.Load() {
+				conn, _, err := w.(http.Hijacker).Hijack()
+				if assert.NoError(t, err) {
+					assert.NoError(t, conn.Close())
+				}
+				return
+			}
 			_, _ = io.WriteString(w, `<CompleteMultipartUploadResult><ETag>"complete"</ETag></CompleteMultipartUploadResult>`)
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected request: %s", r.Method)
 			w.WriteHeader(400)
@@ -64,12 +88,12 @@ func TestS3ConnectorStreamsRetainedFileThroughSDKAndWriteGuard(t *testing.T) {
 	prepared, err := connector.Execute(writegate.WithBeforeWrite(ctx, func(_ context.Context) error { return writegate.ErrSkipped }), operation, params, limits)
 	require.NoError(t, err)
 	require.ErrorIs(t, prepared.Error(), writegate.ErrSkipped)
-	require.Zero(t, uploads)
+	require.Zero(t, uploads.Load())
 	output, err := connector.Execute(ctx, operation, params, limits)
 	require.NoError(t, err)
 	require.NoError(t, output.Error())
-	require.True(t, published)
-	require.Equal(t, 1, uploads)
+	require.True(t, published.Load())
+	require.EqualValues(t, 1, uploads.Load())
 	written, ok := output.File()
 	require.True(t, ok)
 	require.Equal(t, len(content), *written.WrittenBytes)
@@ -80,5 +104,23 @@ func TestS3ConnectorStreamsRetainedFileThroughSDKAndWriteGuard(t *testing.T) {
 	confirmed, ok := reconciled.File()
 	require.True(t, ok)
 	require.Equal(t, len(content), *confirmed.WrittenBytes)
-	require.Equal(t, 1, uploads, "readback must not initiate another multipart write")
+	require.EqualValues(t, 1, uploads.Load(), "readback must not initiate another multipart write")
+
+	loseCompletion.Store(true)
+	uncertain, err := connector.Execute(ctx, operation, params, limits)
+	require.NoError(t, err)
+	require.ErrorIs(t, uncertain.Error(), writegate.ErrAcknowledgementUncertain)
+	require.Contains(t, xerror.PublicDetail(uncertain.Error()), "Compare the destination with the source before retrying")
+	require.EqualValues(t, 2, uploads.Load())
+
+	completionStatus.Store(http.StatusBadRequest)
+	timedOut, err := connector.Execute(ctx, operation, params, limits)
+	require.NoError(t, err)
+	require.ErrorIs(t, timedOut.Error(), writegate.ErrAcknowledgementUncertain)
+
+	completionStatus.Store(http.StatusForbidden)
+	rejected, err := connector.Execute(ctx, operation, params, limits)
+	require.NoError(t, err)
+	require.ErrorIs(t, rejected.Error(), xerror.Forbidden(xerror.DataSource))
+	require.NotErrorIs(t, rejected.Error(), writegate.ErrAcknowledgementUncertain)
 }
