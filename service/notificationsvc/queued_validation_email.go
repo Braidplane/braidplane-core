@@ -120,8 +120,10 @@ func (s *service) ProcessQueuedValidationEmail(ctx context.Context, jobID int64,
 			return recordErr
 		}
 		if activeLease != nil {
-			return &DeliveryError{Category: "delivery_pending", Message: "Email delivery is waiting for its active sender",
-				Retryable: true, RetryAfter: max(time.Second, activeLease.Sub(now))}
+			return &DeliveryError{
+				Category: "delivery_pending", Message: "Email delivery is waiting for its active sender",
+				Retryable: true, RetryAfter: max(time.Second, activeLease.Sub(now)),
+			}
 		}
 	}
 	if err != nil {
