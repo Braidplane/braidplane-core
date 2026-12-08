@@ -20276,7 +20276,7 @@ type UpdateDataSourceRef1 = interface{}
 type UpdateDataSourceRequest struct {
 	Config *DataSourceConfig `json:"config,omitempty"`
 
-	// IsActive Snowflake only. False disables the connection and requests WIF revocation; true requests provisioning again but WIF remains inactive until explicit verification passes.
+	// IsActive Snowflake only. False disables the connection and requests workload identity revocation. Delegated requests accept only false.
 	IsActive *bool `json:"is_active,omitempty"`
 
 	// Name Human-readable display name

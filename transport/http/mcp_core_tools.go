@@ -69,7 +69,7 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			if err != nil {
 				return nil, err
 			}
-			contract.Description += " Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema."
+			contract.Description += " Returns the source slug, display name and read-only state, plus the active state when disabling Snowflake. Use get_data_source to read the retained configuration or cached schema."
 			for i := range contract.Responses {
 				if contract.Responses[i].Status == tool.SuccessStatus {
 					contract.Responses[i].Example = dataSourceUpdateReceipt{
@@ -403,10 +403,9 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"refresh_data_source_provider_grant", "refreshDataSourceProviderGrant", "200", "refreshes an authorized saved GitLab or HubSpot OAuth grant", "exact source update and verified issuer, account and scopes for the renewed grant", nil},
 	{"prepare_stored_data_source_connection_test", "prepareStoredDataSourceConnectionTest", "200", "opens browser review to test the selected saved connection", "exact source update, no provider contact before independent browser confirmation", nil},
 	{
-		"update_data_source", "updateDataSource", "200", "renames a data source or makes an eligible source read-only without a connection test", "exact source read and update permissions with durable audit",
+		"update_data_source", "updateDataSource", "200", "renames a data source, makes an eligible source read-only, or disables Snowflake without a connection test", "exact source read and update permissions with durable audit",
 		[]apischema.MCPFieldOmission{
 			{Component: "UpdateDataSourceRequest", Property: "config", FromInput: true},
-			{Component: "UpdateDataSourceRequest", Property: "is_active", FromInput: true},
 		},
 	},
 	{"archive_data_source", "deleteDataSource", "204", "archives a data source after its project pipeline backend references are removed", "exact data source scope, write consent, admission, and audit actor parity", nil},

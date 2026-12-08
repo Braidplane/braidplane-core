@@ -31,7 +31,7 @@ func (a *dataSourceUpdateAudit) EnqueueRequired(ctx context.Context, tx postgres
 		if err != nil {
 			return producer.EventRecordJob{}, err
 		}
-		if record.EntitySlug == "update-connection" && record.Action == model.EventActionUpdate {
+		if (record.EntitySlug == "update-connection" || record.EntitySlug == "update-snowflake") && record.Action == model.EventActionUpdate {
 			return producer.EventRecordJob{}, xerror.Unexpected().Detail("synthetic data source audit outage")
 		}
 	}
@@ -46,6 +46,9 @@ func checkDataSourceUpdate(t *testing.T, db *pgxpool.Pool, audit *dataSourceUpda
 	const tool = "update_data_source"
 	const rename = `{"name":"Renamed through MCP"}`
 	const readOnly = `{"read_only":true}`
+	const deactivate = `{"is_active":false}`
+	const activate = `{"is_active":true}`
+	const snowflakePath = "/organizations/first/data-sources/update-snowflake"
 	args := func(source, body string) string {
 		return fmt.Sprintf(`{"path":{"ds_slug":%q},"body":%s}`, source, body)
 	}
@@ -58,12 +61,16 @@ func checkDataSourceUpdate(t *testing.T, db *pgxpool.Pool, audit *dataSourceUpda
 INSERT INTO credentials (id,organization_id,slug,kind,status,credential_type,encrypted_payload) VALUES
  (3961,10,'update-connection-key','static_secret','active','postgres','synthetic-unresolvable-connection-key'::bytea),
  (3962,20,'update-connection-key','static_secret','active','postgres','synthetic-foreign-key'::bytea),
- (3963,10,'update-git-key','static_secret','active','git','synthetic-unresolvable-git-key'::bytea);
+ (3963,10,'update-git-key','static_secret','active','git','synthetic-unresolvable-git-key'::bytea),
+ (3964,10,'update-snowflake-key','static_secret','active','snowflake','synthetic-unresolvable-snowflake-key'::bytea);
 INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active,read_only,last_tested_at,test_error,connection_test_revision) VALUES
  (3961,10,3961,'update-connection','Original local','postgres','{"host":"update.example.test","port":5432,"database":"fixture","ssl_mode":"verify-full","password":"synthetic-private-config"}',true,false,'2026-01-02T03:04:05Z','synthetic-private-diagnostic',9),
  (3962,20,3962,'update-connection','Original foreign','postgres','{}',false,false,NULL,NULL,1),
  (3963,10,3961,'update-sibling','Original sibling','postgres','{}',false,false,NULL,NULL,1),
- (3964,10,3963,'update-git','Original Git','git','{"repo_url":"https://git.example.test/fixture"}',true,false,NULL,NULL,1);
+ (3964,10,3963,'update-git','Original Git','git','{"repo_url":"https://git.example.test/fixture"}',true,false,NULL,NULL,1),
+ (3965,10,3964,'update-snowflake','Synthetic Snowflake','snowflake','{"account":"xy12345","warehouse":"FIXTURE_WH","database":"FIXTURE_DB","schema":"PUBLIC","role":"FIXTURE_ROLE"}',true,false,'2026-01-02T03:04:05Z',NULL,7);
+INSERT INTO snowflake_wif_bindings(organization_id,data_source_id,issuer,account,state,verified_at)
+ VALUES(10,3965,'https://identity.example.test','xy12345','ready',now());
 INSERT INTO roles (id,organization_id,name,slug) VALUES
  (3961,10,'Update exact source','update-exact-source'),(3962,10,'Read exact source','read-exact-source');
 INSERT INTO permissions (resource,action) VALUES ('datasources','read'),('datasources','update') ON CONFLICT DO NOTHING;
@@ -71,15 +78,17 @@ INSERT INTO role_permissions (role_id,permission_id) SELECT 3961,id FROM permiss
  UNION ALL SELECT 3962,id FROM permissions WHERE (resource,action)=('datasources','read');
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
  (10,19,NULL,3961,'resource','datasources',3961),(10,NULL,15,3961,'resource','datasources',3961),
- (10,19,NULL,3961,'resource','datasources',3964),(10,NULL,15,3961,'resource','datasources',3964);
+ (10,19,NULL,3961,'resource','datasources',3964),(10,NULL,15,3961,'resource','datasources',3964),
+ (10,19,NULL,3961,'resource','datasources',3965),(10,NULL,15,3961,'resource','datasources',3965);
 INSERT INTO projects (organization_id,slug,name) VALUES (10,'readonly-backend-fixture','Read-only fixture');`)
 	t.Cleanup(func() {
 		audit.unavailable = false
 		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (3961,3962);
 DELETE FROM roles WHERE id IN (3961,3962);
 DELETE FROM projects WHERE organization_id=10 AND slug='readonly-backend-fixture';
-DELETE FROM data_sources WHERE id BETWEEN 3961 AND 3964;
-DELETE FROM credentials WHERE id BETWEEN 3961 AND 3963;`)
+DELETE FROM snowflake_wif_bindings WHERE organization_id=10 AND data_source_id=3965;
+DELETE FROM data_sources WHERE id BETWEEN 3961 AND 3965;
+DELETE FROM credentials WHERE id BETWEEN 3961 AND 3964;`)
 		require.NoError(t, err)
 	})
 	request(t, http.MethodPatch, path, writer, rename, http.StatusForbidden)
@@ -87,7 +96,8 @@ DELETE FROM credentials WHERE id BETWEEN 3961 AND 3963;`)
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
  (10,19,NULL,3962,'resource','datasources',3961),(10,NULL,15,3962,'resource','datasources',3961),
- (10,19,NULL,3962,'resource','datasources',3964),(10,NULL,15,3962,'resource','datasources',3964);`)
+ (10,19,NULL,3962,'resource','datasources',3964),(10,NULL,15,3962,'resource','datasources',3964),
+ (10,19,NULL,3962,'resource','datasources',3965),(10,NULL,15,3962,'resource','datasources',3965);`)
 	request(t, http.MethodPatch, path, reader, rename, http.StatusForbidden)
 	requireMCPErrorCode(t, call(reader, tool, args("update-connection", rename), http.StatusOK), "AUTH_FORBIDDEN")
 	requireMCPErrorCode(t, call(writer, tool, args("update-sibling", rename), http.StatusOK), "AUTH_FORBIDDEN")
@@ -131,10 +141,51 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 	gitReadOnly := mcpStructuredResult(t, legacy(machine, tool, args("update-git", readOnly), http.StatusOK))
 	require.JSONEq(t, `{"data_source_slug":"update-git","name":"Original Git","read_only":true}`, gitReadOnly)
 	require.ErrorIs(t, projectRepo.SetPipelineBackend(t.Context(), db, &backend), projects.ErrPipelineBackendDataSourceUnavailable)
-	for _, body := range []string{`{"config":{"host":"replacement.example.test","port":5432,"database":"fixture"}}`, `{"read_only":false}`, `{"is_active":false}`} {
+	for _, body := range []string{`{"config":{"host":"replacement.example.test","port":5432,"database":"fixture"}}`, `{"read_only":false}`} {
 		request(t, http.MethodPatch, path, writer, body, http.StatusForbidden)
 		requireMCPErrorCode(t, call(writer, tool, args("update-connection", body), http.StatusOK), "VALIDATION_FAILED")
 	}
+
+	request(t, http.MethodPatch, path, writer, deactivate, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args("update-connection", deactivate), http.StatusOK), "AUTH_FORBIDDEN")
+	request(t, http.MethodPatch, snowflakePath, reader, deactivate, http.StatusForbidden)
+	requireMCPErrorCode(t, call(reader, tool, args("update-snowflake", deactivate), http.StatusOK), "AUTH_FORBIDDEN")
+	request(t, http.MethodPatch, snowflakePath, writer, activate, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args("update-snowflake", activate), http.StatusOK), "VALIDATION_FAILED")
+	checkSnowflakeState := func(expectedActive bool, wantBindingState string) {
+		t.Helper()
+		var active, desired, connectionTestUnchanged bool
+		var bindingState string
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT ds.is_active, b.desired, b.state,
+ ds.last_tested_at='2026-01-02T03:04:05Z' AND ds.test_error IS NULL
+FROM data_sources ds JOIN snowflake_wif_bindings b ON b.data_source_id=ds.id WHERE ds.id=3965`).Scan(&active, &desired, &bindingState, &connectionTestUnchanged))
+		require.Equal(t, expectedActive, active)
+		require.Equal(t, expectedActive, desired)
+		require.Equal(t, wantBindingState, bindingState)
+		require.True(t, connectionTestUnchanged)
+	}
+	audit.unavailable = true
+	request(t, http.MethodPatch, snowflakePath, writer, deactivate, http.StatusInternalServerError)
+	audit.unavailable = false
+	checkSnowflakeState(true, "ready")
+	require.Contains(t, request(t, http.MethodPatch, snowflakePath, writer, deactivate, http.StatusOK), `"is_active":false`)
+	checkSnowflakeState(false, "revoking")
+	for _, tc := range []struct {
+		invoke mcpFixtureCall
+		token  string
+	}{{call, writer}, {legacy, machine}} {
+		exec(`UPDATE data_sources SET is_active=true WHERE id=3965;
+UPDATE snowflake_wif_bindings SET desired=true,state='ready',verified_at=now() WHERE data_source_id=3965;`)
+		result := mcpStructuredResult(t, tc.invoke(tc.token, tool, args("update-snowflake", deactivate), http.StatusOK))
+		require.JSONEq(t, `{"data_source_slug":"update-snowflake","name":"Synthetic Snowflake","read_only":false,"is_active":false}`, result)
+		checkSnowflakeState(false, "revoking")
+	}
+	var userDeactivations, machineDeactivations int
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE actor_type='user' AND actor_slug='member'),
+ count(*) FILTER (WHERE actor_type='api_key' AND actor_slug='worker') FROM events
+ WHERE organization_id=10 AND entity_slug='update-snowflake' AND event_class='security_audit' AND action='update'`).Scan(&userDeactivations, &machineDeactivations))
+	require.Equal(t, 2, userDeactivations)
+	require.Equal(t, 1, machineDeactivations)
 
 	audit.unavailable = true
 	request(t, http.MethodPatch, path, writer, readOnly, http.StatusInternalServerError)

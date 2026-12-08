@@ -5137,7 +5137,8 @@ paths:
       summary: Update a data source
       description: >-
         Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source.
-        They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable.
+        They may rename it, make it read-only, or disable a Snowflake connection without retesting the connection. Disabling requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable.
+        With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes.
         Operator-provided demo connections keep their configuration and read-only mode fixed.
       tags:
         - data-sources
@@ -17803,7 +17804,7 @@ components:
           $ref: '#/components/schemas/DataSourceConfig'
         is_active:
           type: boolean
-          description: Snowflake only. False disables the connection and requests WIF revocation; true requests provisioning again but WIF remains inactive until explicit verification passes.
+          description: Snowflake only. False disables the connection and requests workload identity revocation. Delegated requests accept only false.
         read_only:
           type: boolean
           description: Whether the data source is read-only. Read-only data sources cannot be used as pipeline sinks.
@@ -17820,6 +17821,9 @@ components:
           $ref: '#/components/schemas/Name'
         read_only:
           type: boolean
+        is_active:
+          type: boolean
+          description: The connection state when the request disabled a Snowflake source.
       required:
         - data_source_slug
         - name
