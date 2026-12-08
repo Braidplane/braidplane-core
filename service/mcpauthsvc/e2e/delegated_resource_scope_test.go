@@ -241,8 +241,10 @@ WHERE project_environment_id=4011 AND digest=$1`, *deployed.CurrentResolutionDig
 	ctx := authorization.WithDelegatedPrincipal(t.Context(), principal,
 		[]string{authorization.DelegationScopeKey(principal.Source(), operation)}, func(context.Context, postgres.DBTX) error { return nil })
 	ctx = authorization.WithPipelineInputAuthorization(ctx, policy, operation)
-	snapshot := &model.PipelineCompletionSnapshot{PipelineSlug: "scoped-deployment", VersionHash: hash,
-		ResolutionDigest: *deployed.CurrentResolutionDigest, Materialization: materialization}
+	snapshot := &model.PipelineCompletionSnapshot{
+		PipelineSlug: "scoped-deployment", VersionHash: hash,
+		ResolutionDigest: *deployed.CurrentResolutionDigest, Materialization: materialization,
+	}
 	require.NoError(t, service.ValidateCompletionExecutionContext(ctx, "first", "visible", "scoped-deploy-qa", snapshot))
 	exec(`UPDATE data_sources SET config=jsonb_set(config,'{bucket}','"changed-after-deploy"') WHERE id=4011`)
 	require.ErrorIs(t, service.ValidateCompletionExecutionContext(ctx, "first", "visible", "scoped-deploy-qa", snapshot), pipelinesvc.ErrDeploymentPreviewDenied)
