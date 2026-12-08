@@ -117,15 +117,15 @@ func (s *service) ReconcilePipelines(
 	req ReconcilePipelinesRequest,
 ) (*ReconcilePipelinesResult, error) {
 	delegated := authorization.DelegatedSource(ctx) != ""
-	if delegated && !req.DryRun && req.ExpectedSource == nil {
-		return nil, xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("applying requires the exact source from a preview")
+	pipelineDir := strings.TrimSpace(req.PipelineDir)
+	if delegated && !req.DryRun && (req.ExpectedSource == nil || pipelineDir == "") {
+		return nil, xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("applying requires the exact source and pipeline directory from a preview")
 	}
 	if expected := req.ExpectedSource; expected != nil {
 		if expected.DataSourceSlug == "" || strings.TrimSpace(expected.Repo) == "" || strings.TrimSpace(expected.Ref) == "" || strings.TrimSpace(expected.Commit) == "" {
 			return nil, xerror.InvalidInput(xerror.Pipeline).Detail("expected source requires a data source, repository, ref, and commit")
 		}
 	}
-	pipelineDir := strings.TrimSpace(req.PipelineDir)
 	sourceRequest := pipelinegit.SourceRequest{ProjectSlug: projectSlug}
 	if delegated {
 		sourceRequest.Operation, sourceRequest.PipelineDir = datasourcessvc.ReconcilePipelinesOperation, pipelineDir

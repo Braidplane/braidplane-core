@@ -5793,16 +5793,18 @@
           "pipelines:read",
           "environments:read",
           "datasources:read",
-          "queries:read"
+          "queries:read",
+          "projects:read"
         ],
         "selectors": [
           "pipelines:update=projects",
           "pipelines:read=projects",
           "environments:read=projects",
           "datasources:read=datasources|organization",
-          "queries:read=queries"
+          "queries:read=queries",
+          "projects:read=contracts"
         ],
-        "conditions": "Delegated reconciliation requires read access to the saved Git data source. Additional reads apply to readiness."
+        "conditions": "Delegated reconciliation requires read access to the saved Git data source and each referenced ODCS contract. Additional reads apply to readiness."
       }
     },
     {
@@ -15981,7 +15983,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines:reconcile",
-        "description": "Reconciles pipeline specs from the project's git pipeline source into DB-canonical storage.\nApply registers the imported logical data-source references for binding without deploying a runtime version.\nPreview does not change references or bindings. Existing references and bindings remain available to deployed versions.\nThe operation is synchronous for the MVP and returns a concrete per-pipeline reconciliation report.\n Requires pipelines:update on the project and datasources:read on its saved Git data source. Delegated calls use the saved pipeline directory. Supply the complete preview source as expected_source to apply. Large reports return counts and source provenance.",
+        "description": "Reconciles pipeline specs from the project's git pipeline source into DB-canonical storage.\nApply registers the imported logical data-source references for binding without deploying a runtime version.\nPreview does not change references or bindings. Existing references and bindings remain available to deployed versions.\nThe operation is synchronous for the MVP and returns a concrete per-pipeline reconciliation report.\n Requires pipelines:update on the project and datasources:read on its saved Git data source. Delegated calls use the saved pipeline directory. Pass the complete preview source as expected_source and its pipeline_dir to apply. Saved ODCS references also require read access to each contract. Large reports return counts and source provenance.",
         "inputSchema": {
           "$defs": {
             "PipelineReconcileExpectedSource": {
@@ -16795,6 +16797,13 @@
             ]
           },
           {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
             "status": "403",
             "description": "Forbidden",
             "mediaTypes": [
@@ -16811,6 +16820,13 @@
           {
             "status": "422",
             "description": "Git source unavailable or unsupported for reconciliation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "The project Git operation rate limit was exceeded",
             "mediaTypes": [
               "application/json"
             ]

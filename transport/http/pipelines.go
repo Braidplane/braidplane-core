@@ -235,6 +235,7 @@ func (s *server) reconcilePipelineSource(
 	preflight func() error,
 	readOperation readinesssvc.OperationReader,
 ) (api.PipelineReconcileResponse, error) {
+	ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "reconcilePipelines")
 	result, err := s.pipelinesService.ReconcilePipelines(ctx, orgSlug, projectSlug, userSlug, actor, req)
 	if err != nil {
 		return api.PipelineReconcileResponse{}, err

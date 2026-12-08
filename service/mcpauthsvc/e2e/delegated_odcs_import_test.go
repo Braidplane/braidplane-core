@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -24,6 +25,7 @@ import (
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	"github.com/Braidplane/braidplane-core/pkg/odcs"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
@@ -87,9 +89,9 @@ func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, projectService pip
 		sourceSlug        = "odcs-import-git"
 		path              = "/organizations/first/projects/" + project + "/contracts/import"
 		preview           = `{"apply":false,"expected_commit":""}`
-		syntheticODCS     = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"import-fixture","version":"1","schema":[]}`
+		syntheticODCS     = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"import-fixture","version":"1","schema":[{"id":"row","name":"Rows","properties":[{"name":"id","logicalType":"integer","required":true}]}]}`
 		pipelineDirectory = "team/pipelines"
-		pipelineSpec      = `{"metadata":{"slug":"fixture-pipeline","name":"Synthetic reconcile fixture"},"steps":[{"kind":"query","slug":"read-orders","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
+		pipelineSpec      = `{"metadata":{"slug":"fixture-pipeline","name":"Synthetic reconcile fixture"},"steps":[{"kind":"query","slug":"read-orders","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders","output_contract_ref":{"contract_slug":%q,"revision_slug":%q,"schema_object_id":"row","representation":"rows"}}}]}`
 	)
 	root := t.TempDir()
 	repo := filepath.Join(root, "fixture.git")
@@ -108,7 +110,12 @@ func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, projectService pip
 	runGit("init", "--initial-branch=main")
 	require.NoError(t, os.WriteFile(filepath.Join(repo, "contracts", "sample.json"), []byte(syntheticODCS), 0o600))
 	require.NoError(t, os.MkdirAll(filepath.Join(repo, pipelineDirectory), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(repo, pipelineDirectory, "fixture.pipeline.json"), []byte(pipelineSpec), 0o600))
+	revision, err := odcs.Record(json.RawMessage(syntheticODCS), "import-fixture")
+	require.NoError(t, err)
+	contractSlug := fmt.Sprintf("odcs-%x", sha256.Sum256([]byte("import-fixture")))
+	revisionSlug := "sha256-" + strings.TrimPrefix(revision.Digest, "sha256:")
+	spec := fmt.Sprintf(pipelineSpec, contractSlug, revisionSlug)
+	require.NoError(t, os.WriteFile(filepath.Join(repo, pipelineDirectory, "fixture.pipeline.json"), []byte(spec), 0o600))
 	runGit("add", "contracts", pipelineDirectory)
 	runGit("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--no-gpg-sign", "-m", "fixture")
 	commit := runGit("rev-parse", "HEAD")
@@ -299,6 +306,20 @@ WHERE p.organization_id=10 AND p.slug=$1 AND s.slug='fixture-pipeline' AND s.del
 		require.Equal(t, before, contacts.Load())
 		require.Empty(t, dispatch)
 
+		withoutContractScope := execute(func() string { return mcp(modern, userToken, dryRun) })
+		var refused api.PipelineReconcileResponse
+		require.NoError(t, json.Unmarshal([]byte(mcpStructuredResult(t, withoutContractScope)), &refused))
+		require.Equal(t, 1, refused.Summary.Failed)
+		require.Zero(t, refused.Summary.Synced)
+		require.Zero(t, pipelineCount())
+		execSQL(`INSERT INTO role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.organization_id=10 AND r.slug='odcs-import-fixture'
+AND (p.resource,p.action)=('projects','read')`)
+		execSQL(`INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, actor.member_id,actor.api_key_id,r.id,'resource','contracts',c.id FROM odcs_contracts c
+JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-import-fixture')
+CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id)
+WHERE (c.organization_id,c.slug)=(10,$1)`, contractSlug)
 		previewREST := execute(func() string { return request(t, http.MethodPost, reconcilePath, userToken, dryRun, http.StatusOK) })
 		var report api.PipelineReconcileResponse
 		require.NoError(t, json.Unmarshal([]byte(previewREST), &report))
@@ -320,8 +341,13 @@ WHERE p.organization_id=10 AND p.slug=$1 AND s.slug='fixture-pipeline' AND s.del
 		}
 		applySource, err := json.Marshal(report.Source)
 		require.NoError(t, err)
-		apply := `{"dry_run":false,"expected_source":` + string(applySource) + "}"
+		apply := fmt.Sprintf(`{"dry_run":false,"pipeline_dir":%q,"expected_source":%s}`, report.PipelineDir, applySource)
 		before = contacts.Load()
+		execSQL("UPDATE projects SET pipeline_backend_pipeline_dir='other' WHERE organization_id=10 AND slug=$1", project)
+		require.Contains(t, mcp(legacy, machineToken, apply), "AUTH_FORBIDDEN")
+		require.Equal(t, before, contacts.Load())
+		require.Zero(t, pipelineCount())
+		execSQL("UPDATE projects SET pipeline_backend_pipeline_dir=$2 WHERE organization_id=10 AND slug=$1", project, pipelineDirectory)
 		rotateDuringPreflight.Store(true)
 		denial := execute(func() string { return mcp(modern, userToken, apply) })
 		require.Contains(t, denial, `"isError":true`, denial)
