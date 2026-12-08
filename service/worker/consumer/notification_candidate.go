@@ -32,7 +32,7 @@ func (w *notificationCandidateWorker) Work(ctx context.Context, job *river.Job[j
 	if args.Candidate.RecordSlug == nil || args.Candidate.OrgSlug != args.OrganizationSlug || *args.Candidate.RecordSlug != args.ObservationSlug {
 		return xerror.Wrapf("cancel notification candidate: %w", river.JobCancel(xerror.InvalidInput(xerror.Notification).Detail("notification candidate identity mismatch")))
 	}
-	if args.Delegated || args.DelegatedActor != nil || args.AllowSlack {
+	if args.Delegated || args.DelegatedActor != nil || args.AllowSlack || args.AllowEmail {
 		return notificationCandidateDisposition(authorization.ErrQueuedDelegationDenied)
 	}
 	_, err := w.service.CreateCandidate(ctx, args.Candidate)
@@ -57,7 +57,7 @@ type delegatedNotificationCandidateWorker struct {
 
 func (w *delegatedNotificationCandidateWorker) Work(ctx context.Context, job *river.Job[jobs.DelegatedNotificationCandidateArgs]) error {
 	args := jobs.NotificationCandidateArgs(job.Args)
-	if job.JobRow == nil || !args.Delegated || args.DelegatedActor == nil || args.AllowSlack {
+	if job.JobRow == nil || !args.Delegated || args.DelegatedActor == nil || args.AllowSlack || args.AllowEmail {
 		return notificationCandidateDisposition(authorization.ErrQueuedDelegationDenied)
 	}
 	return notificationCandidateDisposition(w.processor.ProcessQueuedCandidate(ctx, job.ID, args))
@@ -77,7 +77,27 @@ type slackNotificationCandidateWorker struct {
 
 func (w *slackNotificationCandidateWorker) Work(ctx context.Context, job *river.Job[jobs.SlackNotificationCandidateArgs]) error {
 	args := jobs.NotificationCandidateArgs(job.Args)
-	if job.JobRow == nil || !args.Delegated || args.DelegatedActor == nil || !args.AllowSlack {
+	if job.JobRow == nil || !args.Delegated || args.DelegatedActor == nil || !args.AllowSlack || args.AllowEmail {
+		return notificationCandidateDisposition(authorization.ErrQueuedDelegationDenied)
+	}
+	return notificationCandidateDisposition(w.processor.ProcessQueuedCandidate(ctx, job.ID, args))
+}
+
+func NewEmailNotificationCandidateWorker(processor DelegatedNotificationCandidateProcessor) river.Worker[jobs.EmailNotificationCandidateArgs] {
+	if processor == nil {
+		panic("nil email notification candidate processor")
+	}
+	return &emailNotificationCandidateWorker{processor: processor}
+}
+
+type emailNotificationCandidateWorker struct {
+	river.WorkerDefaults[jobs.EmailNotificationCandidateArgs]
+	processor DelegatedNotificationCandidateProcessor
+}
+
+func (w *emailNotificationCandidateWorker) Work(ctx context.Context, job *river.Job[jobs.EmailNotificationCandidateArgs]) error {
+	args := jobs.NotificationCandidateArgs(job.Args)
+	if job.JobRow == nil || !args.Delegated || args.DelegatedActor == nil || !args.AllowEmail {
 		return notificationCandidateDisposition(authorization.ErrQueuedDelegationDenied)
 	}
 	return notificationCandidateDisposition(w.processor.ProcessQueuedCandidate(ctx, job.ID, args))

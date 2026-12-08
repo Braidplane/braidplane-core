@@ -11,6 +11,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
@@ -116,6 +117,10 @@ func TestNotificationWorkerHonorsProviderRetryAndPermanentFailure(t *testing.T) 
 	err = worker.Work(t.Context(), &river.Job[jobs.NotificationDeliveryArgs]{})
 	var cancel *rivertype.JobCancelError
 	require.ErrorAs(t, err, &cancel)
+}
+
+func (*recordingNotificationDeliveryService) ProcessQueuedValidationEmail(context.Context, int64, jobs.EmailSendArgs, func(context.Context, model.NotificationEmailRecipient, model.NotificationEmail) error) error {
+	return nil
 }
 
 func (*recordingNotificationDeliveryService) ProcessQueuedCandidate(context.Context, int64, jobs.NotificationCandidateArgs) error {

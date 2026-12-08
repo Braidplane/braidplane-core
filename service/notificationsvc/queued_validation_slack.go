@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
+	"github.com/Braidplane/braidplane-core/pkg/queue"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -18,18 +20,17 @@ import (
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
-func validationSlackAuthority(args jobs.NotificationDeliveryArgs) (authorization.Input, []authorization.Input) {
-	source := args.ValidationSlack
-	input, reads := validationNotificationAuthority(args.OrganizationSlug, source.ProjectSlug, source.EnvironmentSlug,
-		source.PipelineSlug, source.Actor, authorization.OperationDeliverValidationSlackNotification)
+func validationExternalAuthority(params NotificationDeliveryJobParams, source jobs.ValidationAlertDelivery, operation string) (authorization.Input, []authorization.Input) {
+	input, reads := validationNotificationAuthority(params.OrgSlug, source.ProjectSlug, source.EnvironmentSlug,
+		source.PipelineSlug, source.Actor, operation)
 	reads = append(reads,
-		authorization.Input{Action: model.Read, Resource: model.ResourceAlertPolicies, Target: model.AuthorizationTarget{Kind: "alert_policies", Slug: args.AlertPolicySlug}},
-		authorization.Input{Action: model.Read, Resource: model.ResourceAlertDestinations, Target: model.AuthorizationTarget{Kind: "alert_destinations", Slug: args.DestinationSlug}},
+		authorization.Input{Action: model.Read, Resource: model.ResourceAlertPolicies, Target: model.AuthorizationTarget{Kind: "alert_policies", Slug: params.AlertPolicySlug}},
+		authorization.Input{Action: model.Read, Resource: model.ResourceAlertDestinations, Target: model.AuthorizationTarget{Kind: "alert_destinations", Slug: params.DestinationSlug}},
 	)
 	return input, reads
 }
 
-func validationSlackObservationDigest(refs, metadata json.RawMessage) string {
+func validationObservationDigest(refs, metadata json.RawMessage) string {
 	sum := sha256.New()
 	sum.Write(refs)
 	sum.Write([]byte{0})
@@ -37,8 +38,14 @@ func validationSlackObservationDigest(refs, metadata json.RawMessage) string {
 	return hex.EncodeToString(sum.Sum(nil))
 }
 
-func (s *service) enqueueValidationSlackDeliveries(ctx context.Context, tx postgres.DBTX, parent jobs.NotificationCandidateArgs, record slug.Slug) error {
-	if _, ok := s.connectionProviders[model.AlertDestinationTypeSlack].(pinnedConnectionProvider); !ok {
+type delegatedValidationEmailProducer interface {
+	EnqueueDelegatedValidationEmail(context.Context, postgres.DBTX, jobs.EmailSendArgs) (queue.QueuedJob, error)
+}
+
+func (s *service) enqueueValidationDeliveries(ctx context.Context, tx postgres.DBTX, parent jobs.NotificationCandidateArgs, record slug.Slug) error {
+	_, slackAvailable := s.connectionProviders[model.AlertDestinationTypeSlack].(pinnedConnectionProvider)
+	email, emailAvailable := s.emailProducer.(delegatedValidationEmailProducer)
+	if (!parent.AllowSlack || !slackAvailable) && (!parent.AllowEmail || !emailAvailable) {
 		return nil
 	}
 	targets, err := s.repo.ListDeliveryTargetsForRecord(ctx, tx, parent.OrganizationSlug, record)
@@ -46,19 +53,25 @@ func (s *service) enqueueValidationSlackDeliveries(ctx context.Context, tx postg
 		return err
 	}
 	for _, target := range targets {
-		if target.DestinationType != model.AlertDestinationTypeSlack {
+		var operation string
+		switch {
+		case target.DestinationType == model.AlertDestinationTypeSlack && parent.AllowSlack && slackAvailable:
+			operation = authorization.OperationDeliverValidationSlackNotification
+		case target.DestinationType == model.AlertDestinationTypeEmail && parent.AllowEmail && emailAvailable:
+			operation = authorization.OperationDeliverValidationEmailNotification
+		default:
 			continue
 		}
 		candidate := parent.Candidate
 		params := NotificationDeliveryJobParams{
 			OrgSlug: parent.OrganizationSlug, RecordSlug: record, DestinationSlug: target.DestinationSlug, AlertPolicySlug: target.AlertPolicySlug,
-			ValidationSlack: &jobs.ValidationSlackDelivery{
-				Actor: *parent.DelegatedActor, ProjectSlug: *candidate.ProjectSlug, EnvironmentSlug: *candidate.EnvironmentSlug,
-				PipelineSlug: slug.Slug(candidate.SourceRefs["pipeline_slug"]), ValidationSlug: slug.Slug(candidate.SourceRefs["validation_result_slug"]),
-				ObservedAt: candidate.ObservedAt, ObservationDigest: validationSlackObservationDigest(target.SourceRefs, target.SafeMetadata),
-			},
 		}
-		input, reads := validationSlackAuthority(params.JobArgs())
+		source := jobs.ValidationAlertDelivery{
+			Actor: *parent.DelegatedActor, ProjectSlug: *candidate.ProjectSlug, EnvironmentSlug: *candidate.EnvironmentSlug,
+			PipelineSlug: slug.Slug(candidate.SourceRefs["pipeline_slug"]), ValidationSlug: slug.Slug(candidate.SourceRefs["validation_result_slug"]),
+			ObservedAt: candidate.ObservedAt, ObservationDigest: validationObservationDigest(target.SourceRefs, target.SafeMetadata),
+		}
+		input, reads := validationExternalAuthority(params, source, operation)
 		authority, err := authorization.PrepareQueuedChildAuthorization(ctx, input, reads...)
 		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
 			continue
@@ -74,25 +87,36 @@ func (s *service) enqueueValidationSlackDeliveries(ctx context.Context, tx postg
 		if err != nil {
 			return err
 		}
-		credential, err := slackTestCredential(ctx, tx, destination)
-		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
-			continue
-		}
+		source.DestinationDigest, err = alertTestDestinationHash(destination)
 		if err != nil {
 			return err
 		}
-		params.ValidationSlack.DestinationDigest, err = alertTestDestinationHash(destination)
-		if err != nil {
-			return err
-		}
-		params.ValidationSlack.PolicyRevision = policy.UpdatedAt.UnixNano()
-		params.ValidationSlack.CredentialRevision = credentialssvc.AuditCredentialVersion(credential.Slug, credential.UpdatedAt)
-		queued, err := s.deliveryProducer.EnqueueNotificationDelivery(ctx, tx, params)
-		if err != nil {
-			return err
-		}
-		if err := authority.Bind(ctx, queued.ID, params.JobArgs()); err != nil {
-			return err
+		source.PolicyRevision = policy.UpdatedAt.UnixNano()
+
+		var queued queue.QueuedJob
+		if target.DestinationType == model.AlertDestinationTypeSlack {
+			credential, err := slackTestCredential(ctx, tx, destination)
+			if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			params.ValidationSlack = &jobs.ValidationSlackDelivery{
+				ValidationAlertDelivery: source, CredentialRevision: credentialssvc.AuditCredentialVersion(credential.Slug, credential.UpdatedAt),
+			}
+			queued, err = s.deliveryProducer.EnqueueNotificationDelivery(ctx, tx, params)
+			if err != nil {
+				return err
+			}
+			if err := authority.Bind(ctx, queued.ID, params.JobArgs()); err != nil {
+				return err
+			}
+		} else {
+			queued, err = s.enqueueValidationEmailRecipients(ctx, tx, email, params, source, destination, authority)
+			if err != nil {
+				return err
+			}
 		}
 		if _, err := s.repo.UpdateRecordDispatchSummary(ctx, tx, reponotifications.UpdateRecordDispatchSummaryParams{
 			OrgSlug: params.OrgSlug, RecordSlug: record, DestinationSlug: params.DestinationSlug,
@@ -131,7 +155,10 @@ func (s *service) ProcessQueuedDelivery(ctx context.Context, jobID int64, args j
 	}
 	load := func(ctx context.Context) (validationSlackWork, error) {
 		var captured validationSlackWork
-		input, reads := validationSlackAuthority(args)
+		params := NotificationDeliveryJobParams{
+			OrgSlug: args.OrganizationSlug, RecordSlug: args.RecordSlug, DestinationSlug: args.DestinationSlug, AlertPolicySlug: args.AlertPolicySlug,
+		}
+		input, reads := validationExternalAuthority(params, source.ValidationAlertDelivery, authorization.OperationDeliverValidationSlackNotification)
 		err := authorization.RunQueuedOperation(postgres.WithoutTransaction(ctx), s.txm, jobID, true, input, args,
 			func(ctx context.Context) error {
 				return s.txm.RunRead(ctx, func(ctx context.Context, tx postgres.DBTX) error {
@@ -179,52 +206,12 @@ type validationSlackWork struct {
 
 func (s *service) loadValidationSlackWork(ctx context.Context, tx postgres.DBTX, args jobs.NotificationDeliveryArgs) (validationSlackWork, error) {
 	source := args.ValidationSlack
-	if err := checkRetainedValidation(ctx, tx, args.OrganizationSlug, source.ProjectSlug, source.EnvironmentSlug,
-		source.PipelineSlug, source.ValidationSlug, source.ObservedAt); err != nil {
-		return validationSlackWork{}, err
-	}
-	work, err := s.repo.FindDeliveryWork(ctx, tx, reponotifications.FindDeliveryWorkParams{
+	params := NotificationDeliveryJobParams{
 		OrgSlug: args.OrganizationSlug, RecordSlug: args.RecordSlug, DestinationSlug: args.DestinationSlug, AlertPolicySlug: args.AlertPolicySlug,
-	})
-	if xerror.Is(err, reponotifications.ErrDeliveryNotFound) {
-		return validationSlackWork{}, authorization.ErrQueuedAuthorityLost
 	}
+	work, destination, err := s.loadValidationDestination(ctx, tx, params, source.ValidationAlertDelivery, model.AlertDestinationTypeSlack)
 	if err != nil {
 		return validationSlackWork{}, err
-	}
-	if work.DestinationType != model.AlertDestinationTypeSlack || work.NotificationType != model.NotificationTypePipelineContractFailure ||
-		work.SourceEntityType != model.EventEntityTypePipeline || work.SourceAction != model.EventActionValidate ||
-		validationSlackObservationDigest(work.SourceRefs, work.SafeMetadata) != source.ObservationDigest {
-		return validationSlackWork{}, authorization.ErrQueuedAuthorityLost
-	}
-	refs, err := decodeStringMap(work.SourceRefs, "validation notification source")
-	if err != nil {
-		return validationSlackWork{}, err
-	}
-	if refs["project_slug"] != source.ProjectSlug.String() || refs["environment_slug"] != source.EnvironmentSlug.String() ||
-		refs["pipeline_slug"] != source.PipelineSlug.String() || refs["validation_result_slug"] != source.ValidationSlug.String() {
-		return validationSlackWork{}, authorization.ErrQueuedAuthorityLost
-	}
-	destination, err := s.repo.FindAlertDestinationBySlug(ctx, tx, args.OrganizationSlug, args.DestinationSlug)
-	if xerror.Is(err, ErrDestinationNotFound) {
-		return validationSlackWork{}, authorization.ErrQueuedAuthorityLost
-	}
-	if err != nil {
-		return validationSlackWork{}, err
-	}
-	policy, err := s.repo.FindAlertPolicyBySlug(ctx, tx, args.OrganizationSlug, args.AlertPolicySlug)
-	if xerror.Is(err, ErrAlertPolicyNotFound) {
-		return validationSlackWork{}, authorization.ErrQueuedAuthorityLost
-	}
-	if err != nil {
-		return validationSlackWork{}, err
-	}
-	destinationDigest, err := alertTestDestinationHash(destination)
-	if err != nil {
-		return validationSlackWork{}, err
-	}
-	if !destination.Enabled || !policy.Enabled || destinationDigest != source.DestinationDigest || policy.UpdatedAt.UnixNano() != source.PolicyRevision {
-		return validationSlackWork{}, authorization.ErrQueuedAuthorityLost
 	}
 	credential, err := slackTestCredential(ctx, tx, destination)
 	if err != nil {
@@ -238,4 +225,58 @@ func (s *service) loadValidationSlackWork(ctx context.Context, tx postgres.DBTX,
 		return validationSlackWork{}, err
 	}
 	return validationSlackWork{work: work, connection: connection, credentialVersion: credentialssvc.RuntimeCredentialVersion(credential.Slug, credential.UpdatedAt)}, nil
+}
+
+func (s *service) loadValidationDestination(ctx context.Context, tx postgres.DBTX, params NotificationDeliveryJobParams,
+	source jobs.ValidationAlertDelivery, kind model.AlertDestinationType,
+) (*reponotifications.DeliveryWork, *reponotifications.AlertDestination, error) {
+	if err := checkRetainedValidation(ctx, tx, params.OrgSlug, source.ProjectSlug, source.EnvironmentSlug,
+		source.PipelineSlug, source.ValidationSlug, source.ObservedAt); err != nil {
+		return nil, nil, err
+	}
+	work, err := s.repo.FindDeliveryWork(ctx, tx, reponotifications.FindDeliveryWorkParams{
+		OrgSlug: params.OrgSlug, RecordSlug: params.RecordSlug, DestinationSlug: params.DestinationSlug, AlertPolicySlug: params.AlertPolicySlug,
+	})
+	if xerror.Is(err, reponotifications.ErrDeliveryNotFound) {
+		return nil, nil, authorization.ErrQueuedAuthorityLost
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if work.DestinationType != kind || work.NotificationType != model.NotificationTypePipelineContractFailure ||
+		work.SourceEntityType != model.EventEntityTypePipeline || work.SourceAction != model.EventActionValidate ||
+		validationObservationDigest(work.SourceRefs, work.SafeMetadata) != source.ObservationDigest {
+		return nil, nil, authorization.ErrQueuedAuthorityLost
+	}
+	refs, err := decodeStringMap(work.SourceRefs, "validation notification source")
+	if err != nil {
+		return nil, nil, err
+	}
+	if refs["project_slug"] != source.ProjectSlug.String() || refs["environment_slug"] != source.EnvironmentSlug.String() ||
+		refs["pipeline_slug"] != source.PipelineSlug.String() || refs["validation_result_slug"] != source.ValidationSlug.String() {
+		return nil, nil, authorization.ErrQueuedAuthorityLost
+	}
+	destination, err := s.repo.FindAlertDestinationBySlug(ctx, tx, params.OrgSlug, params.DestinationSlug)
+	if xerror.Is(err, ErrDestinationNotFound) {
+		return nil, nil, authorization.ErrQueuedAuthorityLost
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	policy, err := s.repo.FindAlertPolicyBySlug(ctx, tx, params.OrgSlug, params.AlertPolicySlug)
+	if xerror.Is(err, ErrAlertPolicyNotFound) {
+		return nil, nil, authorization.ErrQueuedAuthorityLost
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	destinationDigest, err := alertTestDestinationHash(destination)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !destination.Enabled || !policy.Enabled || !slices.Contains(policy.DestinationSlugs, params.DestinationSlug) ||
+		destinationDigest != source.DestinationDigest || policy.UpdatedAt.UnixNano() != source.PolicyRevision {
+		return nil, nil, authorization.ErrQueuedAuthorityLost
+	}
+	return work, destination, nil
 }
