@@ -251,10 +251,11 @@ VALUES (10,19,NULL,14,'resource','projects',11),(10,NULL,15,14,'resource','proje
 	machineTokens, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
 	require.NoError(t, err)
 	machineToken := machineTokens.AccessToken
-	// These three fixtures span the entire suite. Expiry cases create their own credentials.
+	// These three fixtures must outlast the 25-minute CI test timeout.
+	// Expiry cases create their own credentials.
 	updated, err := db.Exec(t.Context(), `
 UPDATE mcp_oauth_credentials
-SET expires_at = clock_timestamp() + interval '20 minutes'
+SET expires_at = clock_timestamp() + interval '30 minutes'
 WHERE credential_hash = ANY($1)`, []string{
 		oauthflow.HashState(userToken), oauthflow.HashState(accountToken), oauthflow.HashState(machineToken),
 	})
