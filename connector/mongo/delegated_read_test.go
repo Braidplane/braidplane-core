@@ -23,6 +23,7 @@ func TestDelegatedSavedReadCollection(t *testing.T) {
 		{name: "regex", raw: `{"operation":"find","collection":"orders.quarter1","filter":{"price":{"$regex":".*"}}}`},
 		{name: "projection expression", raw: `{"operation":"find","collection":"orders.quarter1","projection":{"price":"$private"}}`},
 		{name: "unordered multi field sort", raw: `{"operation":"find","collection":"orders.quarter1","sort":{"price":1,"id":1}}`},
+		{name: "ordered sort requires ordinary query", raw: `{"operation":"find","collection":"orders.quarter1","sort_fields":[{"field":"price","direction":1},{"field":"_id","direction":1}]}`},
 		{name: "aggregate output", raw: `{"operation":"aggregate","collection":"orders.quarter1","pipeline":[{"$out":"another"}]}`},
 		{name: "aggregate union", raw: `{"operation":"aggregate","collection":"orders.quarter1","pipeline":[{"$unionWith":"another"}]}`},
 		{name: "aggregate envelope filter", raw: `{"operation":"aggregate","collection":"orders.quarter1","filter":{"sku":"A"},"pipeline":[{"$limit":3}]}`},

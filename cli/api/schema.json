@@ -6819,6 +6819,27 @@
         ],
         "type": "object"
       },
+      "MongoDBSortField": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "enum": [
+              1,
+              -1
+            ],
+            "type": "integer"
+          },
+          "field": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "direction"
+        ],
+        "type": "object"
+      },
       "MongoDBStatement": {
         "description": "",
         "properties": {
@@ -6877,6 +6898,15 @@
             },
             "description": "",
             "type": "object"
+          },
+          "sort_fields": {
+            "description": "",
+            "items": {
+              "$ref": "#/components/schemas/MongoDBSortField"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "type": "array"
           },
           "type": {
             "description": "",

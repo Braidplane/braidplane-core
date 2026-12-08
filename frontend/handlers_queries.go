@@ -2125,11 +2125,19 @@ func buildMongoDBStatementFromRequest(c fiber.Ctx) (api.MongoDBStatement, string
 	}
 
 	if sortText := strings.TrimSpace(c.FormValue("mongo_sort")); sortText != "" {
-		sortValue, err := parseJSONObjectInput(sortText)
-		if err != nil {
-			return api.MongoDBStatement{}, "MongoDB sort must be a valid JSON object."
+		if strings.HasPrefix(sortText, "[") {
+			var ordered []api.MongoDBSortField
+			if err := json.Unmarshal([]byte(sortText), &ordered); err != nil {
+				return api.MongoDBStatement{}, "Enter a JSON array of MongoDB sort fields with a field and direction."
+			}
+			statementMap["sort_fields"] = ordered
+		} else {
+			sortValue, err := parseJSONObjectInput(sortText)
+			if err != nil {
+				return api.MongoDBStatement{}, "Enter a single-field JSON object or an ordered array for MongoDB sort."
+			}
+			statementMap["sort"] = sortValue
 		}
-		statementMap["sort"] = sortValue
 	}
 
 	if projectionText := strings.TrimSpace(c.FormValue("mongo_projection")); projectionText != "" {

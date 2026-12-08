@@ -2011,6 +2011,24 @@ func (e MongoDBExecutionResultResultType) Valid() bool {
 	}
 }
 
+// Defines values for MongoDBSortFieldDirection.
+const (
+	MongoDBSortFieldDirectionMinus1 MongoDBSortFieldDirection = -1
+	MongoDBSortFieldDirectionN1     MongoDBSortFieldDirection = 1
+)
+
+// Valid indicates whether the value is a known member of the MongoDBSortFieldDirection enum.
+func (e MongoDBSortFieldDirection) Valid() bool {
+	switch e {
+	case MongoDBSortFieldDirectionMinus1:
+		return true
+	case MongoDBSortFieldDirectionN1:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MongoDBStatementOperation.
 const (
 	MongoDBStatementOperationAggregate      MongoDBStatementOperation = "aggregate"
@@ -12430,6 +12448,15 @@ type MongoDBExecutionResultPayloadOperationType string
 // MongoDBExecutionResultResultType defines model for MongoDBExecutionResult.ResultType.
 type MongoDBExecutionResultResultType string
 
+// MongoDBSortField defines model for MongoDBSortField.
+type MongoDBSortField struct {
+	Direction MongoDBSortFieldDirection `json:"direction"`
+	Field     string                    `json:"field"`
+}
+
+// MongoDBSortFieldDirection defines model for MongoDBSortField.Direction.
+type MongoDBSortFieldDirection int
+
 // MongoDBStatement MongoDB query statement with native structure and {{paramName}} placeholders
 type MongoDBStatement struct {
 	// Collection MongoDB collection name
@@ -12450,7 +12477,7 @@ type MongoDBStatement struct {
 	// Example: {"_id":"{{user_id}}"}
 	Filter *map[string]interface{} `json:"filter,omitempty"`
 
-	// LimitValue Maximum documents to return
+	// LimitValue Maximum documents to return from find.
 	//
 	// Example: 100
 	LimitValue *int `json:"limit_value,omitempty"`
@@ -12465,10 +12492,13 @@ type MongoDBStatement struct {
 	// Example: {"_id":1,"email":1}
 	Projection *map[string]MongoDBStatementProjection `json:"projection,omitempty"`
 
-	// Sort MongoDB sort specification
+	// Sort Single-field MongoDB sort. Use sort_fields for an ordered compound sort.
 	//
 	// Example: {"created_at":-1}
 	Sort *map[string]MongoDBStatementSort `json:"sort,omitempty"`
+
+	// SortFields Sort fields in priority order for a regular find query. Use a single-field sort for delegated and standing-grant reads.
+	SortFields *[]MongoDBSortField `json:"sort_fields,omitempty"`
 
 	// Type Data source type discriminator
 	Type MongoDBStatementType `json:"type"`
