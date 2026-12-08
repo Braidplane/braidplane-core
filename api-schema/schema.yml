@@ -9360,8 +9360,9 @@ paths:
         definition to match the compiled snapshot. Delegated callers can
         review a retained resolution when bindings still match. Any saved
         runtime input must have a retained identity and a currently readable,
-        matching revision. Resolutions with stored specialization values need a
-        native preview. Delegated review includes a scoped S3 plan when
+        matching revision. A retained specialization must reproduce the same
+        executable from the pinned template and saved inputs. Delegated review
+        includes a scoped S3 plan when
         the saved source matches the pinned object scope. FTP artifact
         deployments need an enabled artifact capability and operator-qualified
         storage. Delegated FTP rollback also needs the same retained storage

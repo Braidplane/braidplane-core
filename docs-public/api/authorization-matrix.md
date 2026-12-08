@@ -228,8 +228,9 @@ bindings, physical sources, saved operations, and compiled contract inputs.
 A compiled operation must match the live saved definition. Delegated preview
 omits retained resolution details. A retained resolution is eligible when its
 bindings are unchanged. Any saved runtime input must have a retained identity
-and a currently readable, matching revision. Stored specialization values use
-native preview. Scoped S3 plans also require the saved source to match the pinned scope. FTP
+and a currently readable, matching revision. A retained specialization must
+reproduce the same executable from the pinned template and saved inputs.
+Scoped S3 plans also require the saved source to match the pinned scope. FTP
 artifact plans require an enabled artifact capability and operator-qualified
 storage. A delegated FTP rollback additionally requires the same retained
 qualification. Use the native preview for other retained or provider-scoped

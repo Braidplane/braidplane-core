@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,9 +12,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
+	"github.com/Braidplane/braidplane-core/pkg/odcs"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 )
 
-func checkReviewedCompiledDeployment(t *testing.T, db *pgxpool.Pool, writer, machine, hash, digest string,
+func checkReviewedCompiledDeployment(t *testing.T, db *pgxpool.Pool, writer, machine, hash, digest, projectionRevision string,
 	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
 ) {
 	t.Helper()
@@ -41,8 +45,8 @@ VALUES (10,19,NULL,2160,'resource','project_environments',2160),(10,NULL,15,2160
 DELETE FROM authorization_scoped_grants WHERE role_id=2160 OR (role_id=202 AND target_kind='data_source_bindings' AND target_id=2160);
 DELETE FROM pipeline_deployments WHERE project_environment_id=2160;
 DELETE FROM pipeline_deployment_resolutions WHERE project_environment_id=2160;
-DELETE FROM pipeline_compiled_plans WHERE project_id=11 AND authored_spec_hash=(SELECT spec_hash FROM pipeline_versions WHERE id=2161);
-DELETE FROM pipeline_versions WHERE id=2161;
+DELETE FROM pipeline_compiled_plans WHERE project_id=11 AND authored_spec_hash IN (SELECT spec_hash FROM pipeline_versions WHERE id IN (2161,2162));
+DELETE FROM pipeline_versions WHERE id IN (2161,2162);
 DELETE FROM data_source_bindings WHERE id=2160;
 DELETE FROM project_environments WHERE id=2160;
 DELETE FROM environments WHERE id=2160;
@@ -129,6 +133,62 @@ JOIN odcs_contracts c ON c.id=r.contract_id WHERE c.project_id=11 AND c.slug='co
 	resolutionCount(1)
 	t.Run("reviews and reselects an eligible retained resolution", func(t *testing.T) {
 		checkReviewedRetainedRollback(t, db, writer, machine, target, args, preview, hash, digest, storedDigest, request, modern, legacy)
+	})
+	t.Run("reconstructs the exact retained specialization", func(t *testing.T) {
+		var authored []byte
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT spec_jsonb FROM pipeline_versions WHERE id=201`).Scan(&authored))
+		pipeline, err := pipelinespec.Load("specialized.json", authored)
+		require.NoError(t, err)
+		pipeline.Steps[0].Query.OutputContractRef.RevisionSlug = "specialized"
+		pipeline.Steps[0].Query.Parameters = nil
+		authored, err = json.Marshal(pipeline)
+		require.NoError(t, err)
+		specializedHash := fmt.Sprintf("%x", sha256.Sum256(authored))
+		_, err = db.Exec(t.Context(), `INSERT INTO pipeline_versions(id,project_id,pipeline_slug,spec_jsonb,spec_hash,git_commit_sha,source_path)
+VALUES (2162,11,'catalog',$1,$2,repeat('e',40),'pipelines/specialized.json')`, authored, specializedHash)
+		require.NoError(t, err)
+		compilePath := "/organizations/first/projects/visible/pipelines/catalog/versions/" + specializedHash + "/compiled-plans?environment_slug=reviewed-compiled-qa"
+		projection := fmt.Sprintf(`{"projection":{"inputs":[{"contract_slug":"compile-contract","revision_slug":"specialized","schema_object_id":"row","digest":%q,"mapping":{"id":"specialized-rows","representation":"rows","types":["object","integer","string"]},"variables":{"KIND":{"value":"integer","revision":"template-v1"}}}]}}`, projectionRevision)
+		var compiledPlan api.PipelineCompiledPlan
+		require.NoError(t, json.Unmarshal([]byte(request(t, http.MethodPost, compilePath, writer, projection, http.StatusOK)), &compiledPlan))
+		newResolution := fmt.Sprintf(`{"spec_hash":%q,"compiled_plan_digest":%q,"resolution_inputs":{"KIND":{"value":"string","revision":"submitted-specialization-v2"}}}`, specializedHash, compiledPlan.Digest)
+		withPreview := func(body string, v api.PipelineDeploymentPreview) string {
+			return fmt.Sprintf(`%s,"preview_digest":%q,"expected_revision":%d,"protected_environment_confirmation":"reviewed-compiled-qa"}`, body[:len(body)-1], v.PreviewDigest, v.DeploymentRevision)
+		}
+		review := func(token, body string, call mcpFixtureCall) api.PipelineDeploymentPreview {
+			t.Helper()
+			raw := request(t, http.MethodPost, target+"/deployment:preview", token, body, http.StatusOK)
+			require.JSONEq(t, raw, mcpStructuredResult(t, call(token, "preview_deployment_targets", args(body), http.StatusOK)))
+			require.NotContains(t, raw, "submitted-specialization-v2")
+			var result api.PipelineDeploymentPreview
+			require.NoError(t, json.Unmarshal([]byte(raw), &result))
+			return result
+		}
+		reviewed := review(writer, newResolution, modern)
+		var deployment api.PipelineDeployment
+		require.NoError(t, json.Unmarshal([]byte(request(t, http.MethodPost, target+":deploy", writer, withPreview(newResolution, reviewed), http.StatusOK)), &deployment))
+		require.NotNil(t, deployment.CurrentResolutionDigest)
+		retained := *deployment.CurrentResolutionDigest
+		rollback := fmt.Sprintf(`{"spec_hash":%q,"resolution_digest":%q}`, specializedHash, retained)
+		reviewed = review(machine, rollback, legacy)
+		result := mcpStructuredResult(t, legacy(machine, confirmTool, args(withPreview(rollback, reviewed)), http.StatusOK))
+		require.NoError(t, json.Unmarshal([]byte(result), &deployment))
+		require.NotNil(t, deployment.CurrentResolutionDigest)
+		require.NotEqual(t, retained, *deployment.CurrentResolutionDigest)
+
+		var materialization []byte
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT materialization FROM pipeline_deployment_resolutions WHERE project_environment_id=2160 AND digest=$1`, retained).Scan(&materialization))
+		plan, err := deploymentplan.Read(materialization, retained)
+		require.NoError(t, err)
+		require.NotEqual(t, plan.TemplateDigest, plan.CompiledDigest)
+		plan.ResolutionInputs["KIND"] = odcs.ResolutionValue{Value: "integer", Revision: "changed"}
+		materialization, changed, err := deploymentplan.Encode(*plan)
+		require.NoError(t, err)
+		_, err = db.Exec(t.Context(), `INSERT INTO pipeline_deployment_resolutions(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization)
+VALUES (11,2160,'catalog',$1,$2,$3)`, plan.TemplateDigest, changed, materialization)
+		require.NoError(t, err)
+		badRollback := fmt.Sprintf(`{"spec_hash":%q,"resolution_digest":%q}`, specializedHash, changed)
+		requireMCPErrorCode(t, modern(writer, "preview_deployment_targets", args(badRollback), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
 	})
 	var runs int
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_runs WHERE project_environment_id=2160`).Scan(&runs))
