@@ -587,6 +587,7 @@ type ExecutionProjectGitCleanupTarget struct {
 	ProviderAccessStartedAt       pgtype.Timestamptz
 	GithubTokenExpiresAt          pgtype.Timestamptz
 	CredentialPreparationReserved bool
+	GitlabTokenExpiresAt          pgtype.Timestamptz
 }
 
 type ExecutionProposalRefreshTarget struct {

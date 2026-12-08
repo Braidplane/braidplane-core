@@ -13,13 +13,14 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
 // RemoteProjectGitCleanupExecutor carries a checked claim to isolated Git execution.
 type RemoteProjectGitCleanupExecutor interface {
 	SupportsDelegatedProjectGitCleanup() bool
-	SupportsDelegatedProjectGitCleanupSource(kind model.DataSourceType, managedGitHub bool) bool
+	SupportsDelegatedProjectGitCleanupSource(kind model.DataSourceType, managed bool) bool
 	ExecuteDelegatedProjectGitCleanup(context.Context, authorization.DeletedProjectCleanupClaim, model.ProjectGitCleanupArgs) error
 }
 
@@ -46,12 +47,14 @@ func projectGitCleanupAuthorization(args jobs.ProjectGitCleanupArgs) authorizati
 // Execute binds dispatch to the exact River claim, original grant and saved Git source.
 func (r *ProjectGitCleanupRunner) Execute(ctx context.Context, claim authorization.DeletedProjectCleanupClaim, args jobs.ProjectGitCleanupArgs) error {
 	kind := model.ProjectGitCleanupArgs(args).GitSourceType()
-	if !args.Delegated || !r.remote.SupportsDelegatedProjectGitCleanupSource(kind, args.Provider.GitHubInstallationID > 0) || args.SourceID <= 0 ||
+	managedGitLab := args.Provider.GitLabAccountID != ""
+	if !args.Delegated || !r.remote.SupportsDelegatedProjectGitCleanupSource(kind, args.Provider.GitHubInstallationID > 0 || managedGitLab) || args.SourceID <= 0 ||
 		args.CredentialID <= 0 || args.Repository == "" || len(args.Files) == 0 {
 		return authorization.ErrQueuedDelegationDenied
 	}
 	input := projectGitCleanupAuthorization(args)
-	check := func(ctx context.Context, reserve bool) error {
+	selectedVersion := args.Provider.CredentialVersion
+	check := func(ctx context.Context, version string, reserve bool) error {
 		return r.txm.RunInTx(postgres.WithConsistentSnapshot(postgres.WithoutTransaction(ctx)), func(ctx context.Context, tx postgres.DBTX) error {
 			if err := authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, claim, input, model.ProjectGitCleanupArgs(args)); err != nil {
 				return err
@@ -71,16 +74,19 @@ func (r *ProjectGitCleanupRunner) Execute(ctx context.Context, claim authorizati
 				Provider: source.SourceType, ConfigDigest: model.GitConfigurationHash(source.Config),
 				CredentialVersion:    credentialssvc.RuntimeCredentialVersion(source.CredentialSlug, source.CredentialUpdatedAt.Time),
 				GitHubInstallationID: source.GithubInstallationID, GitHubAccountID: source.GithubAccountID,
-				ProviderRepositoryID: source.GithubRepositoryID, GitHubRepositoryName: source.GithubRepositoryName,
+				ProviderRepositoryID: source.ProviderRepositoryID, GitHubRepositoryName: source.GithubRepositoryName,
+				GitLabAccountID: source.GitlabAccountID,
 			}
-			if current != args.Provider {
+			expected := args.Provider
+			expected.CredentialVersion = version
+			if current != expected {
 				return authorization.ErrQueuedAuthorityLost
 			}
 			repository, err := projectGitCleanupRepository(source.Config, current)
 			if err != nil || repository != args.Repository {
 				return authorization.ErrQueuedAuthorityLost
 			}
-			if current.GitHubInstallationID > 0 {
+			if current.GitHubInstallationID > 0 || managedGitLab {
 				attemptedAt := pgtype.Timestamptz{Time: claim.AttemptedAt, Valid: true}
 				var reserved bool
 				if reserve {
@@ -106,9 +112,18 @@ func (r *ProjectGitCleanupRunner) Execute(ctx context.Context, claim authorizati
 			return nil
 		})
 	}
-	if err := check(ctx, true); err != nil {
+	if err := check(ctx, selectedVersion, true); err != nil {
 		return err
 	}
-	ctx = providercall.WithCheck(ctx, func(ctx context.Context) error { return check(ctx, false) })
+	ctx = providercall.WithCheck(ctx, func(ctx context.Context) error { return check(ctx, selectedVersion, false) })
+	if managedGitLab {
+		ctx = datasourcessvc.WithGitExecutionCredentialCheck(ctx, selectedVersion, func(ctx context.Context, renewed string) error {
+			if err := check(ctx, renewed, false); err != nil {
+				return err
+			}
+			selectedVersion = renewed
+			return nil
+		})
+	}
 	return r.remote.ExecuteDelegatedProjectGitCleanup(ctx, claim, model.ProjectGitCleanupArgs(args))
 }

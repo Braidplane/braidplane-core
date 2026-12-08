@@ -1019,32 +1019,42 @@ SELECT ds.id AS source_id, c.id AS credential_id, ds.slug AS source_slug,
     ds.type AS source_type, ds.config, ds.connection_test_revision, c.slug AS credential_slug, c.updated_at AS credential_updated_at,
     COALESCE(github.installation_id, 0)::bigint AS github_installation_id,
     COALESCE(github.account_id, 0)::bigint AS github_account_id,
-    COALESCE(github.repository_id, '')::text AS github_repository_id,
+    COALESCE(github.repository_id, gitlab.repository_id, '')::text AS provider_repository_id,
+    COALESCE(gitlab.account_id, '')::text AS gitlab_account_id,
     COALESCE(github.repository_name, '')::text AS github_repository_name
 FROM projects p
 JOIN organizations org ON org.id = p.organization_id
 JOIN data_sources ds ON (ds.organization_id, ds.id) = (p.organization_id, p.pipeline_backend_data_source_id)
 JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
 LEFT JOIN LATERAL public.project_git_cleanup_github_binding(org.id, ds.config) AS github ON ds.type = 'github'
+LEFT JOIN LATERAL public.project_git_cleanup_gitlab_binding(org.id, ds.organization_gitlab_connection_id, c.id, ds.config) AS gitlab
+    ON ds.type = 'gitlab' AND c.kind = 'oauth2_grant'
 WHERE org.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
-    AND (public.project_git_cleanup_static_remote(ds.type::text, ds.config) OR github.installation_id IS NOT NULL) AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
-    AND c.kind = 'static_secret' AND c.credential_type = 'git' AND c.status = 'active' AND c.revoked_at IS NULL
+    AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+    AND c.status = 'active' AND c.revoked_at IS NULL
+    AND (gitlab.account_id IS NOT NULL OR (c.kind = 'static_secret' AND c.credential_type = 'git'
+        AND (public.project_git_cleanup_static_remote(ds.type::text, ds.config) OR github.installation_id IS NOT NULL)))
 FOR SHARE OF ds, c;
 
 -- name: FindQueuedProjectGitCleanupSource :one
 SELECT ds.type AS source_type, ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at,
     COALESCE(github.installation_id, 0)::bigint AS github_installation_id,
     COALESCE(github.account_id, 0)::bigint AS github_account_id,
-    COALESCE(github.repository_id, '')::text AS github_repository_id,
+    COALESCE(github.repository_id, gitlab.repository_id, '')::text AS provider_repository_id,
+    COALESCE(gitlab.account_id, '')::text AS gitlab_account_id,
     COALESCE(github.repository_name, '')::text AS github_repository_name
 FROM data_sources ds
 JOIN organizations org ON org.id = ds.organization_id
 JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
 LEFT JOIN LATERAL public.project_git_cleanup_github_binding(org.id, ds.config) AS github ON ds.type = 'github'
+LEFT JOIN LATERAL public.project_git_cleanup_gitlab_binding(org.id, ds.organization_gitlab_connection_id, c.id, ds.config) AS gitlab
+    ON ds.type = 'gitlab' AND c.kind = 'oauth2_grant'
 WHERE org.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('source_slug') AND ds.id = sqlc.arg('source_id')
     AND c.id = sqlc.arg('credential_id') AND ds.connection_test_revision = sqlc.arg('connection_revision')
-    AND (public.project_git_cleanup_static_remote(ds.type::text, ds.config) OR github.installation_id IS NOT NULL) AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
-    AND c.kind = 'static_secret' AND c.credential_type = 'git' AND c.status = 'active' AND c.revoked_at IS NULL;
+    AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+    AND c.status = 'active' AND c.revoked_at IS NULL
+    AND (gitlab.account_id IS NOT NULL OR (c.kind = 'static_secret' AND c.credential_type = 'git'
+        AND (public.project_git_cleanup_static_remote(ds.type::text, ds.config) OR github.installation_id IS NOT NULL)));
 
 -- name: ListOwnedProjectGitCleanupFiles :many
 SELECT s.slug, s.source_path, s.source_ref, s.last_applied_commit
@@ -15765,7 +15775,7 @@ WHERE job.id = sqlc.arg('job_id')::bigint
     AND (job.attempt, job.attempted_at) = (sqlc.arg('attempt')::integer, sqlc.arg('attempted_at')::timestamptz)
     AND job.kind = 'project_git_cleanup' AND job.queue = 'project_git_cleanup_delegated' AND job.state = 'running'
     AND NOT (job.metadata ? 'cancel_attempted_at') AND job.args->>'delegated' = 'true'
-    AND job.args #>> '{provider,github_installation_id}' IS NOT NULL
+    AND num_nonnulls(job.args #>> '{provider,github_installation_id}', job.args #>> '{provider,gitlab_account_id}') = 1
     AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
 ON CONFLICT (job_id) DO UPDATE SET
     request_id = NULL,
@@ -15773,6 +15783,7 @@ ON CONFLICT (job_id) DO UPDATE SET
     attempted_at = EXCLUDED.attempted_at,
     credential_updated_at = EXCLUDED.credential_updated_at,
     github_token_expires_at = NULL,
+    gitlab_token_expires_at = NULL,
     credential_preparation_reserved = true
 WHERE execution_project_git_cleanup_targets.attempt < EXCLUDED.attempt
     AND execution_project_git_cleanup_targets.provider_access_started_at IS NULL;
@@ -15786,8 +15797,8 @@ SELECT EXISTS (
 )::boolean;
 
 -- name: BindDelegatedProjectGitCleanup :execrows
-INSERT INTO execution_project_git_cleanup_targets (job_id, request_id, attempt, attempted_at, credential_updated_at, github_token_expires_at)
-SELECT job.id, req.id, job.attempt, job.attempted_at, credential.updated_at, sqlc.narg('github_token_expires_at')::timestamptz
+INSERT INTO execution_project_git_cleanup_targets (job_id, request_id, attempt, attempted_at, credential_updated_at, github_token_expires_at, gitlab_token_expires_at)
+SELECT job.id, req.id, job.attempt, job.attempted_at, credential.updated_at, sqlc.narg('github_token_expires_at')::timestamptz, sqlc.narg('gitlab_token_expires_at')::timestamptz
 FROM execution_requests req
 JOIN river_job job ON job.id = sqlc.arg('job_id')::bigint
 JOIN queued_delegated_authorizations binding ON binding.job_id = job.id AND binding.cleanup_job_id = job.id
@@ -15802,20 +15813,29 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_project_gi
     AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
     AND binding.additional_targets_digest <> '' AND source.slug = job.args->>'data_source_slug'
     AND source.type = job.args #>> '{provider,provider}'
-    AND public.project_git_cleanup_provider_matches(source.type::text, source.config, org.id, job.args->'provider')
-    AND CASE WHEN job.args #>> '{provider,github_installation_id}' IS NULL THEN sqlc.narg('github_token_expires_at')::timestamptz IS NULL
-        ELSE sqlc.narg('github_token_expires_at')::timestamptz > clock_timestamp()
-            AND EXISTS (SELECT 1 FROM execution_project_git_cleanup_targets reservation
-                WHERE (reservation.job_id, reservation.attempt, reservation.attempted_at) = (job.id, job.attempt, job.attempted_at)
-                    AND reservation.credential_preparation_reserved AND reservation.request_id IS NULL
-                    AND reservation.provider_access_started_at IS NULL) END
+    AND CASE WHEN job.args #>> '{provider,gitlab_account_id}' IS NOT NULL THEN
+            source.type = 'gitlab' AND credential.kind = 'oauth2_grant'
+            AND sqlc.narg('github_token_expires_at')::timestamptz IS NULL
+            AND public.project_git_cleanup_gitlab_lease_matches(
+                source.config, org.id, source.organization_gitlab_connection_id, credential.id, job.args->'provider', sqlc.narg('gitlab_token_expires_at')::timestamptz)
+        ELSE credential.kind = 'static_secret' AND credential.credential_type = 'git'
+            AND sqlc.narg('gitlab_token_expires_at')::timestamptz IS NULL
+            AND public.project_git_cleanup_provider_matches(source.type::text, source.config, org.id, job.args->'provider')
+            AND CASE WHEN job.args #>> '{provider,github_installation_id}' IS NULL
+                THEN sqlc.narg('github_token_expires_at')::timestamptz IS NULL ELSE sqlc.narg('github_token_expires_at')::timestamptz > clock_timestamp() END
+        END
+    AND (num_nonnulls(sqlc.narg('github_token_expires_at')::timestamptz, sqlc.narg('gitlab_token_expires_at')::timestamptz) = 0
+        OR EXISTS (SELECT 1 FROM execution_project_git_cleanup_targets reservation
+            WHERE (reservation.job_id, reservation.attempt, reservation.attempted_at) = (job.id, job.attempt, job.attempted_at)
+                AND reservation.credential_preparation_reserved AND reservation.request_id IS NULL
+                AND reservation.provider_access_started_at IS NULL))
     AND source.deleted_at IS NULL AND source.is_active AND NOT source.read_only
     AND source.connection_test_revision::text = job.args->>'connection_revision'
     AND encode(sha256(convert_to(source.config::text, 'UTF8')), 'hex') = job.args #>> '{provider,config_digest}'
     AND credential.id::text = job.args->>'credential_id' AND credential.updated_at = sqlc.arg('credential_updated_at')::timestamptz
     AND credential.slug = sqlc.arg('credential_slug')::text
     AND credential.slug = split_part(job.args #>> '{provider,credential_version}', '/', 1)
-    AND credential.kind = 'static_secret' AND credential.credential_type = 'git' AND credential.status = 'active' AND credential.revoked_at IS NULL
+    AND credential.status = 'active' AND credential.revoked_at IS NULL
     AND binding.project_id <> '' AND binding.target_id = 'projects:' || binding.project_id AND binding.environment_id = ''
     AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = org.id
         AND (p.id::text = binding.project_id OR p.slug = job.args->>'project_slug'))
@@ -15825,13 +15845,14 @@ ON CONFLICT (job_id) DO UPDATE SET
     attempted_at = EXCLUDED.attempted_at,
     credential_updated_at = EXCLUDED.credential_updated_at,
     github_token_expires_at = EXCLUDED.github_token_expires_at,
+    gitlab_token_expires_at = EXCLUDED.gitlab_token_expires_at,
     credential_preparation_reserved = false
 WHERE execution_project_git_cleanup_targets.provider_access_started_at IS NULL AND (
     execution_project_git_cleanup_targets.attempt < EXCLUDED.attempt OR
     ((execution_project_git_cleanup_targets.attempt, execution_project_git_cleanup_targets.attempted_at) = (EXCLUDED.attempt, EXCLUDED.attempted_at)
         AND execution_project_git_cleanup_targets.credential_preparation_reserved
         AND execution_project_git_cleanup_targets.request_id IS NULL
-        AND EXCLUDED.github_token_expires_at IS NOT NULL)
+        AND num_nonnulls(EXCLUDED.github_token_expires_at, EXCLUDED.gitlab_token_expires_at) = 1)
 );
 
 -- name: ClaimedProjectGitCleanupAuthorization :one

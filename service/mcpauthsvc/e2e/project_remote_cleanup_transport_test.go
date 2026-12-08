@@ -60,6 +60,23 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 VALUES (10,19,NULL,81260,'resource','projects',81266),(10,19,NULL,81260,'resource','projects',81267),
        (10,NULL,15,81260,'resource','projects',81268),(10,19,NULL,81261,'resource','datasources',81263),
        (10,NULL,15,81261,'resource','datasources',81263);
+INSERT INTO credentials (id, organization_id, slug, kind, status)
+VALUES (81264,10,'remote-fixture-gitlab-oauth','oauth2_grant','active');
+INSERT INTO organization_gitlab_connections (id, organization_id, credential_id) VALUES (81264,10,81264);
+INSERT INTO credential_oauth_grants (credential_id, provider, encrypted_token_set, access_token_expires_at, scopes, account)
+VALUES (81264,'gitlab','synthetic',now()+interval '1 hour',ARRAY['api'],'{"ID":"91266"}');
+INSERT INTO data_sources (id,organization_id,credential_id,organization_gitlab_connection_id,slug,name,type,config,is_active)
+VALUES (81264,10,81264,81264,'remote-fixture-managed-gitlab','Managed fixture GitLab source','gitlab',
+    '{"repository":{"id":"91267","name":"pipelines","full_name":"transport-fixture/pipelines","web_url":"https://gitlab.example.test/transport-fixture/pipelines"}}',true);
+INSERT INTO projects (id,organization_id,name,slug,pipeline_backend_data_source_id,pipeline_backend_repo,pipeline_backend_tracked_branch,pipeline_backend_pipeline_dir)
+SELECT id,10,slug,slug,81264,'https://gitlab.example.test/transport-fixture/pipelines.git',slug,slug
+FROM (VALUES (81269,'remote-fixture-gitlab-rest'),(81270,'remote-fixture-gitlab-modern'),(81271,'remote-fixture-gitlab-legacy')) AS fixture(id,slug);
+INSERT INTO pipeline_specs (id,project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit)
+SELECT id,id,'pipe','{}',slug || '/pipe.yml','refs/heads/' || slug,repeat('a',40) FROM projects WHERE id BETWEEN 81269 AND 81271;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,81260,'resource','projects',81269),(10,19,NULL,81260,'resource','projects',81270),
+       (10,NULL,15,81260,'resource','projects',81271),(10,19,NULL,81261,'resource','datasources',81264),
+       (10,NULL,15,81261,'resource','datasources',81264);
 `)
 	require.NoError(t, err)
 	baseActors, baseRecords := len(audit.actors), len(audit.records)
@@ -69,11 +86,12 @@ VALUES (10,19,NULL,81260,'resource','projects',81266),(10,19,NULL,81260,'resourc
 		_, err := db.Exec(context.WithoutCancel(ctx), `
 DELETE FROM river_job WHERE kind='project_git_cleanup' AND args->>'project_slug' LIKE 'remote-fixture-%';
 DELETE FROM authorization_scoped_grants WHERE role_id IN (81260,81261);
-DELETE FROM projects WHERE id BETWEEN 81261 AND 81268;
-DELETE FROM data_sources WHERE id BETWEEN 81260 AND 81263;
+DELETE FROM projects WHERE id BETWEEN 81261 AND 81271;
+DELETE FROM data_sources WHERE id BETWEEN 81260 AND 81264;
 DELETE FROM github_app_repositories WHERE id=81263;
 DELETE FROM github_app_installations WHERE id=81263;
-DELETE FROM credentials WHERE id=81260;
+DELETE FROM organization_gitlab_connections WHERE id=81264;
+DELETE FROM credentials WHERE id IN (81260,81264);
 DELETE FROM roles WHERE id IN (81260,81261);
 `)
 		require.NoError(t, err)
@@ -116,6 +134,16 @@ WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash
 	require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.UserEventActor("member"), model.APIKeyEventActor("worker")},
 		audit.actors[baseActors+3:])
 
+	require.Contains(t, request(t, http.MethodDelete, projects+"remote-fixture-gitlab-rest"+remoteQuery, user, "", http.StatusUnprocessableEntity), "PROJECT_REMOTE_CLEANUP_UNAVAILABLE")
+	requireMCPErrorCode(t, modern(user, "delete_project", args("remote-fixture-gitlab-modern"), http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+	_, err = db.Exec(ctx, "UPDATE credential_oauth_grants SET scopes=ARRAY['api','write_repository'] WHERE credential_id=81264")
+	require.NoError(t, err)
+	request(t, http.MethodDelete, projects+"remote-fixture-gitlab-rest"+remoteQuery, user, "", http.StatusNoContent)
+	require.JSONEq(t, "{}", mcpStructuredResult(t, modern(user, "delete_project", args("remote-fixture-gitlab-modern"), http.StatusOK)))
+	require.JSONEq(t, "{}", mcpStructuredResult(t, legacy(machine, "delete_project", args("remote-fixture-gitlab-legacy"), http.StatusOK)))
+	require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.UserEventActor("member"), model.APIKeyEventActor("worker")},
+		audit.actors[baseActors+6:])
+
 	_, err = db.Exec(ctx, "DELETE FROM authorization_scoped_grants WHERE role_id=81261 AND member_id=19")
 	require.NoError(t, err)
 	requireMCPErrorCode(t, modern(user, "delete_project", args("remote-fixture-no-source-access"), http.StatusOK), "AUTH_FORBIDDEN")
@@ -144,6 +172,15 @@ WHERE job.kind='project_git_cleanup' AND job.queue='project_git_cleanup_delegate
   AND job.args #>> '{provider,github_account_id}'='91264'
   AND job.args #>> '{provider,provider_repository_id}'='91265'
   AND job.args #>> '{provider,github_repository_name}'='transport-fixture/pipelines'
+  AND binding.target_id='projects:' || binding.project_id AND binding.additional_targets_digest <> ''`).Scan(&exact))
+	require.Equal(t, 3, exact)
+	require.NoError(t, db.QueryRow(ctx, `
+SELECT count(*) FROM river_job job JOIN queued_delegated_authorizations binding ON binding.cleanup_job_id=job.id
+WHERE job.kind='project_git_cleanup' AND job.queue='project_git_cleanup_delegated'
+  AND job.args->>'project_slug' LIKE 'remote-fixture-gitlab-%'
+  AND job.args->>'data_source_slug'='remote-fixture-managed-gitlab'
+  AND job.args #>> '{provider,gitlab_account_id}'='91266'
+  AND job.args #>> '{provider,provider_repository_id}'='91267'
   AND binding.target_id='projects:' || binding.project_id AND binding.additional_targets_digest <> ''`).Scan(&exact))
 	require.Equal(t, 3, exact)
 }

@@ -2,10 +2,12 @@ package pipelinegit
 
 import (
 	"context"
+	"encoding/json"
 	"io/fs"
 	"strings"
 	"time"
 
+	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
@@ -33,11 +35,30 @@ func ExecuteResolvedProjectGitCleanup(ctx context.Context, request RemoteProject
 	if kind == model.DataSourceTypeUnknown || authRequest.DataSourceType != kind ||
 		!authRequest.GitWritable || authRequest.GitDataSourceSlug != args.DataSourceSlug.String() ||
 		authRequest.GitConfigurationHash != args.Provider.ConfigDigest || model.GitConfigurationHash(authRequest.ConfigJSON) != args.Provider.ConfigDigest ||
-		authRequest.CredentialReference != args.Provider.CredentialVersion || authRequest.GitHubProposalAuthority != nil ||
-		authRequest.ProviderAPI != nil || authRequest.GitHubFileRead != nil || authRequest.GitLabFileRead != nil {
+		authRequest.GitHubProposalAuthority != nil || authRequest.GitHubFileRead != nil || authRequest.GitLabFileRead != nil {
 		return authorization.ErrQueuedAuthorityLost
 	}
-	if args.Provider.GitHubInstallationID > 0 {
+	var expiry *time.Time
+	switch {
+	case args.Provider.GitLabAccountID != "":
+		config, apiBase, err := datasourcessvc.GitLabProjectCleanupConfig(authRequest.ConfigJSON, args.Provider)
+		api := authRequest.ProviderAPI
+		admittedSlug, _, admitted := strings.Cut(args.Provider.CredentialVersion, "/")
+		currentSlug, currentRevision, current := strings.Cut(authRequest.CredentialReference, "/")
+		var credentials gitconnector.Credentials
+		if err != nil || authRequest.GitHubCleanupExpiresAt != nil || authRequest.GitHubContentsPermission != nil ||
+			!admitted || !current || currentSlug != admittedSlug || authRequest.GitCredentialSlug != currentSlug || authRequest.GitCredentialRevision != currentRevision ||
+			api == nil || !api.OAuth || api.GitHubAppID != 0 || api.RepositoryPath != args.Provider.ProviderRepositoryID ||
+			api.APIBaseURL != apiBase || !api.ExpiresAt.After(time.Now()) ||
+			json.Unmarshal(authRequest.CredentialsJSON, &credentials) != nil || credentials.AuthType != gitconnector.AuthTypeHTTPS ||
+			credentials.Username != "oauth2" || strings.TrimSpace(credentials.Token) == "" {
+			return authorization.ErrQueuedAuthorityLost
+		}
+		authRequest.ConfigJSON = config
+		expiry = &api.ExpiresAt
+	case authRequest.ProviderAPI != nil || authRequest.CredentialReference != args.Provider.CredentialVersion:
+		return authorization.ErrQueuedAuthorityLost
+	case args.Provider.GitHubInstallationID > 0:
 		if authRequest.GitHubCleanupExpiresAt == nil || !authRequest.GitHubCleanupExpiresAt.After(time.Now()) ||
 			authRequest.GitHubContentsPermission == nil || *authRequest.GitHubContentsPermission != "write" {
 			return authorization.ErrQueuedAuthorityLost
@@ -47,7 +68,8 @@ func ExecuteResolvedProjectGitCleanup(ctx context.Context, request RemoteProject
 			return err
 		}
 		authRequest.ConfigJSON = config
-	} else if authRequest.GitHubCleanupExpiresAt != nil {
+		expiry = authRequest.GitHubCleanupExpiresAt
+	case authRequest.GitHubCleanupExpiresAt != nil:
 		return authorization.ErrQueuedAuthorityLost
 	}
 	files := make([]repostore.GitCleanupFile, 0, len(args.Files))
@@ -59,7 +81,7 @@ func ExecuteResolvedProjectGitCleanup(ctx context.Context, request RemoteProject
 		files = append(files, repostore.GitCleanupFile{Path: file.Path, Commit: file.Commit})
 	}
 	ctx = providercall.WithCheck(ctx, func(ctx context.Context) error {
-		if expiry := authRequest.GitHubCleanupExpiresAt; expiry != nil && !expiry.After(time.Now()) {
+		if expiry != nil && !expiry.After(time.Now()) {
 			return authorization.ErrQueuedAuthorityLost
 		}
 		return check(ctx)

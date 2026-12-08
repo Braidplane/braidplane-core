@@ -3,6 +3,7 @@ package executionbroker
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/connector"
@@ -32,21 +33,23 @@ type ProjectGitCleanupExecutor struct {
 	*Broker
 	resolver      pipelinegit.GitExecutionAuthResolver
 	managedGitHub bool
+	managedGitLab bool
 }
 
-func (b *Broker) ProjectGitCleanupExecutor(resolver pipelinegit.GitExecutionAuthResolver, managedGitHub bool) *ProjectGitCleanupExecutor {
-	return &ProjectGitCleanupExecutor{Broker: b, resolver: resolver, managedGitHub: managedGitHub}
+func (b *Broker) ProjectGitCleanupExecutor(resolver pipelinegit.GitExecutionAuthResolver, managedGitHub, managedGitLab bool) *ProjectGitCleanupExecutor {
+	return &ProjectGitCleanupExecutor{Broker: b, resolver: resolver, managedGitHub: managedGitHub, managedGitLab: managedGitLab}
 }
 
 func (e *ProjectGitCleanupExecutor) SupportsDelegatedProjectGitCleanup() bool {
 	return e != nil && e.Broker != nil && e.resolver != nil
 }
 
-func (e *ProjectGitCleanupExecutor) SupportsDelegatedProjectGitCleanupSource(kind model.DataSourceType, managedGitHub bool) bool {
+func (e *ProjectGitCleanupExecutor) SupportsDelegatedProjectGitCleanupSource(kind model.DataSourceType, managed bool) bool {
 	switch kind {
 	case model.DataSourceTypeGit, model.DataSourceTypeGithub, model.DataSourceTypeGitlab:
 		return e.SupportsDelegatedProjectGitCleanup() &&
-			(!managedGitHub || (kind == model.DataSourceTypeGithub && e.managedGitHub)) &&
+			(!managed || (kind == model.DataSourceTypeGithub && e.managedGitHub) ||
+				(kind == model.DataSourceTypeGitlab && e.managedGitLab)) &&
 			e.registry.Availability(kind, connector.StoredMethod(kind, "")).Code == connector.Available
 	default:
 		return false
@@ -55,7 +58,8 @@ func (e *ProjectGitCleanupExecutor) SupportsDelegatedProjectGitCleanupSource(kin
 
 func (e *ProjectGitCleanupExecutor) ExecuteDelegatedProjectGitCleanup(ctx context.Context, claim authorization.DeletedProjectCleanupClaim, args model.ProjectGitCleanupArgs) error {
 	kind := args.GitSourceType()
-	if !e.SupportsDelegatedProjectGitCleanupSource(kind, args.Provider.GitHubInstallationID > 0) || !providercall.HasCheck(ctx) || !args.Delegated ||
+	managedGitLab := args.Provider.GitLabAccountID != ""
+	if !e.SupportsDelegatedProjectGitCleanupSource(kind, args.Provider.GitHubInstallationID > 0 || managedGitLab) || !providercall.HasCheck(ctx) || !args.Delegated ||
 		args.Provider.CredentialVersion == "" {
 		return authorization.ErrQueuedDelegationDenied
 	}
@@ -67,12 +71,14 @@ func (e *ProjectGitCleanupExecutor) ExecuteDelegatedProjectGitCleanup(ctx contex
 		return err
 	}
 	ctx = datasourcessvc.WithProjectGitCleanupCredential(ctx, args.Provider)
-	ctx = datasourcessvc.WithGitExecutionCredentialCheck(ctx, args.Provider.CredentialVersion, func(ctx context.Context, version string) error {
-		if version != args.Provider.CredentialVersion {
-			return authorization.ErrQueuedAuthorityLost
-		}
-		return providercall.Check(ctx)
-	})
+	if !managedGitLab {
+		ctx = datasourcessvc.WithGitExecutionCredentialCheck(ctx, args.Provider.CredentialVersion, func(ctx context.Context, version string) error {
+			if version != args.Provider.CredentialVersion {
+				return authorization.ErrQueuedAuthorityLost
+			}
+			return providercall.Check(ctx)
+		})
+	}
 	auth, err := e.resolver.ResolveGitExecutionAuth(ctx, args.OrganizationSlug, args.DataSourceSlug)
 	if err != nil {
 		return err
@@ -83,6 +89,9 @@ func (e *ProjectGitCleanupExecutor) ExecuteDelegatedProjectGitCleanup(ctx contex
 	defer clear(auth.CredentialsJSON)
 	if auth.DataSourceType != kind {
 		return authorization.ErrQueuedAuthorityLost
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return err
 	}
 	_, err = e.submitAndWait(ctx, args.OrganizationSlug.String(), kindDelegatedProjectGitCleanup, pipelinegit.RemoteProjectGitCleanupRequest{
 		Claim: claim, Args: args, Auth: *auth,
@@ -102,18 +111,28 @@ func projectGitCleanupClaim(request pipelinegit.RemoteProjectGitCleanupRequest) 
 
 func (b *Broker) bindDelegatedProjectGitCleanup(ctx context.Context, tx postgres.DBTX, id uuid.UUID, request pipelinegit.RemoteProjectGitCleanupRequest) error {
 	args, auth := request.Args, request.Auth
+	admittedSlug, _, _ := strings.Cut(args.Provider.CredentialVersion, "/")
 	updatedAt, err := time.Parse(time.RFC3339Nano, auth.GitCredentialRevision)
 	if err != nil || auth.GitCredentialSlug == "" || auth.DataSourceType != args.GitSourceType() || !auth.GitWritable ||
-		auth.GitDataSourceSlug != args.DataSourceSlug.String() || auth.CredentialReference != args.Provider.CredentialVersion ||
-		credentialssvc.RuntimeCredentialVersion(slug.Slug(auth.GitCredentialSlug), updatedAt) != args.Provider.CredentialVersion ||
+		auth.GitDataSourceSlug != args.DataSourceSlug.String() || auth.GitCredentialSlug != admittedSlug ||
+		credentialssvc.RuntimeCredentialVersion(slug.Slug(auth.GitCredentialSlug), updatedAt) != auth.CredentialReference ||
 		auth.GitConfigurationHash != args.Provider.ConfigDigest || model.GitConfigurationHash(auth.ConfigJSON) != args.Provider.ConfigDigest {
+		return authorization.ErrQueuedAuthorityLost
+	}
+	var gitLabExpiry *time.Time
+	if args.Provider.GitLabAccountID != "" {
+		if auth.ProviderAPI == nil {
+			return authorization.ErrQueuedAuthorityLost
+		}
+		gitLabExpiry = &auth.ProviderAPI.ExpiresAt
+	} else if auth.CredentialReference != args.Provider.CredentialVersion {
 		return authorization.ErrQueuedAuthorityLost
 	}
 	claim, err := projectGitCleanupClaim(request)
 	if err != nil {
 		return err
 	}
-	bound, err := requestrepo.New().BindDelegatedProjectGitCleanup(ctx, tx, id, claim, auth.GitCredentialSlug, updatedAt, auth.GitHubCleanupExpiresAt)
+	bound, err := requestrepo.New().BindDelegatedProjectGitCleanup(ctx, tx, id, claim, auth.GitCredentialSlug, updatedAt, auth.GitHubCleanupExpiresAt, gitLabExpiry)
 	if err != nil {
 		return err
 	}

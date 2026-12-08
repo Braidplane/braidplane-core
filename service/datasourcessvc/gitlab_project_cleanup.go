@@ -26,6 +26,18 @@ func savedGitLabCleanupRepository(raw []byte, binding model.GitProviderBinding) 
 		binding.GitHubInstallationID == 0 && binding.GitHubAccountID == 0 && binding.GitHubRepositoryName == ""
 }
 
+// GitLabProjectCleanupConfig derives a runtime destination from the exact retained GitLab repository.
+func GitLabProjectCleanupConfig(raw []byte, binding model.GitProviderBinding) ([]byte, string, error) {
+	saved, instance, valid := savedGitLabCleanupRepository(raw, binding)
+	if !valid {
+		return nil, "", authorization.ErrQueuedAuthorityLost
+	}
+	config, err := json.Marshal(gitconnector.Config{
+		RepoURL: saved.Repository.WebURL + ".git", DefaultBranch: saved.Repository.DefaultBranch, BasePath: saved.BasePath,
+	})
+	return config, instance + "/api/v4", err
+}
+
 func (s *service) resolveGitLabProjectCleanupCredential(ctx context.Context, org slug.Slug, source *repods.DataSource, binding model.GitProviderBinding) (*GitExecutionAuth, error) {
 	saved, instance, valid := savedGitLabCleanupRepository(source.Config, binding)
 	guard, guarded := ctx.Value(gitExecutionCredentialKey{}).(gitExecutionCredentialCheck)

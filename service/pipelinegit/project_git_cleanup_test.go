@@ -106,3 +106,57 @@ func TestResolvedManagedGitHubProjectCleanupRequiresExactUnexpiredScope(t *testi
 		})
 	}
 }
+
+func TestResolvedManagedGitLabProjectCleanupRequiresExactUnexpiredScope(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		change  func(*RemoteProjectGitCleanupRequest)
+		checked bool
+	}{
+		{name: "verified renewal reaches authorization fence", checked: true},
+		{name: "different GitLab repository", change: func(r *RemoteProjectGitCleanupRequest) { r.Auth.ProviderAPI.RepositoryPath = "43" }},
+		{name: "different GitLab instance", change: func(r *RemoteProjectGitCleanupRequest) {
+			r.Auth.ProviderAPI.APIBaseURL = "https://other.example.test/api/v4"
+		}},
+		{name: "different credential", change: func(r *RemoteProjectGitCleanupRequest) { r.Auth.CredentialReference = "another/renewed" }},
+		{name: "expired GitLab token", change: func(r *RemoteProjectGitCleanupRequest) { r.Auth.ProviderAPI.ExpiresAt = time.Unix(1, 0) }},
+		{name: "SSH instead of OAuth", change: func(r *RemoteProjectGitCleanupRequest) {
+			r.Auth.CredentialsJSON = []byte(`{"auth_type":"ssh","ssh_private_key":"synthetic"}`)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config := []byte(`{"repository":{"id":"42","name":"pipelines","full_name":"fixture/pipelines","web_url":"https://gitlab.example.test/prefix/fixture/pipelines"}}`)
+			digest := model.GitConfigurationHash(config)
+			request := RemoteProjectGitCleanupRequest{
+				Claim: authorization.DeletedProjectCleanupClaim{JobID: 1, Attempt: 1, AttemptedAt: time.Unix(1, 0)},
+				Args: model.ProjectGitCleanupArgs{
+					Delegated: true, DataSourceSlug: "fixture-gitlab", Repository: "https://gitlab.example.test/prefix/fixture/pipelines.git", Branch: "main", PipelineDir: "pipelines",
+					Provider: model.GitProviderBinding{
+						Provider: "gitlab", ConfigDigest: digest, CredentialVersion: "fixture/original", ProviderRepositoryID: "42", GitLabAccountID: "9",
+					},
+					Files: []model.ProjectGitCleanupFile{{Path: "pipelines/pipeline.yaml", Commit: strings.Repeat("a", 40)}},
+				},
+				Auth: datasourcessvc.GitExecutionAuth{
+					DataSourceType: model.DataSourceTypeGitlab, GitWritable: true, GitDataSourceSlug: "fixture-gitlab",
+					GitConfigurationHash: digest, CredentialReference: "fixture/renewed", ConfigJSON: config,
+					GitCredentialSlug: "fixture", GitCredentialRevision: "renewed",
+					ProviderAPI: &datasourcessvc.GitProviderAPIAccess{
+						RepositoryPath: "42", APIBaseURL: "https://gitlab.example.test/prefix/api/v4", OAuth: true, ExpiresAt: time.Now().Add(time.Hour),
+					},
+					CredentialsJSON: []byte(`{"auth_type":"https","username":"oauth2","token":"synthetic"}`),
+				},
+			}
+			if test.change != nil {
+				test.change(&request)
+			}
+			checked := false
+			err := ExecuteResolvedProjectGitCleanup(t.Context(), request, func(context.Context) error {
+				checked = true
+				return authorization.ErrQueuedAuthorityLost
+			})
+			require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+			require.Equal(t, test.checked, checked)
+		})
+	}
+}

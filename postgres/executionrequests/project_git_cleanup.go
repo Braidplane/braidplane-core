@@ -26,13 +26,16 @@ type ProjectGitCleanupAuthorization struct {
 	Source  model.AuthorizationFacts `json:"source"`
 }
 
-func (Repository) BindDelegatedProjectGitCleanup(ctx context.Context, tx postgres.DBTX, id uuid.UUID, claim ProjectGitCleanupClaim, credential string, credentialAt time.Time, githubExpiry *time.Time) (bool, error) {
-	var expires pgtype.Timestamptz
+func (Repository) BindDelegatedProjectGitCleanup(ctx context.Context, tx postgres.DBTX, id uuid.UUID, claim ProjectGitCleanupClaim, credential string, credentialAt time.Time, githubExpiry, gitLabExpiry *time.Time) (bool, error) {
+	var githubExpires, gitLabExpires pgtype.Timestamptz
 	if githubExpiry != nil {
-		expires = pgtype.Timestamptz{Time: *githubExpiry, Valid: true}
+		githubExpires = pgtype.Timestamptz{Time: *githubExpiry, Valid: true}
+	}
+	if gitLabExpiry != nil {
+		gitLabExpires = pgtype.Timestamptz{Time: *gitLabExpiry, Valid: true}
 	}
 	rows, err := dbgen.New(tx).BindDelegatedProjectGitCleanup(ctx, dbgen.BindDelegatedProjectGitCleanupParams{
-		RequestID: pgtype.UUID{Bytes: id.UUID, Valid: true}, CleanupArgs: claim.Args, GithubTokenExpiresAt: expires,
+		RequestID: pgtype.UUID{Bytes: id.UUID, Valid: true}, CleanupArgs: claim.Args, GithubTokenExpiresAt: githubExpires, GitlabTokenExpiresAt: gitLabExpires,
 		JobID: claim.JobID, Attempt: claim.Attempt, AttemptedAt: pgtype.Timestamptz{Time: claim.AttemptedAt, Valid: true},
 		CredentialSlug: credential, CredentialUpdatedAt: pgtype.Timestamptz{Time: credentialAt, Valid: true},
 	})

@@ -2129,10 +2129,9 @@
     },
     {
       "id": "deleteProject",
-      "status": "partial_tool",
+      "status": "tool",
       "effects": "permanently deletes a project and optionally queues removal of its tracked pipeline files from a saved static Git source or GitHub App repository",
       "acceptance": "exact project scope and audit. Optional remote cleanup requires separate consent, saved source read permission, and live authorization at worker dispatch",
-      "pendingVariant": "Native REST remains available for managed GitLab cleanup. Delegated cleanup requires separate consent and source read permission.",
       "tool": "delete_project",
       "policy": {
         "method": "DELETE",
@@ -70076,7 +70075,7 @@
       "contract": {
         "method": "DELETE",
         "path": "/organizations/{slug}/projects/{project_slug}",
-        "description": "Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials and saved GitHub App repositories with an active installation.\n",
+        "description": "Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, saved GitHub App repositories with an active installation, and saved GitLab repositories attached to a verified organization connection with API and Git write access.\n",
         "inputSchema": {
           "$defs": {
             "Slug": {

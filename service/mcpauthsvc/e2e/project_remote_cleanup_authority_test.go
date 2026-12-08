@@ -48,9 +48,12 @@ func TestDeletedProjectCleanupRechecksExactClaimAndLiveAuthority(t *testing.T) {
 	t.Run("managed GitHub", func(t *testing.T) {
 		checkDeletedProjectCleanupAuthority(t, model.DataSourceTypeGithub, true)
 	})
+	t.Run("managed GitLab", func(t *testing.T) {
+		checkDeletedProjectCleanupAuthority(t, model.DataSourceTypeGitlab, true)
+	})
 }
 
-func checkDeletedProjectCleanupAuthority(t *testing.T, kind model.DataSourceType, managedGitHub bool) {
+func checkDeletedProjectCleanupAuthority(t *testing.T, kind model.DataSourceType, managed bool) {
 	t.Helper()
 	ctx := t.Context()
 	pool := e2edb.OpenIsolatedPostgresPool(t, "deleted project cleanup authority")
@@ -216,21 +219,21 @@ VALUES (81250, 81250, 81251, 'resource', 'projects', 81252), (81250, 81250, 8125
 `)
 	require.NoError(t, tx.Commit(ctx))
 	t.Run("deletion and its exact cleanup job commit together", func(t *testing.T) {
-		checkProjectGitCleanupAdmission(t, pool, userContext, org, kind, managedGitHub)
+		checkProjectGitCleanupAdmission(t, pool, userContext, org, kind, managed)
 	})
 }
 
 type availableProjectGitCleanupExecutor struct {
 	pipelinegit.RemoteSourceExecutor
-	execute               func(context.Context, authorization.DeletedProjectCleanupClaim, model.ProjectGitCleanupArgs) error
-	disabledSource        model.DataSourceType
-	disabledManagedGitHub bool
+	execute         func(context.Context, authorization.DeletedProjectCleanupClaim, model.ProjectGitCleanupArgs) error
+	disabledSource  model.DataSourceType
+	disabledManaged bool
 }
 
 func (availableProjectGitCleanupExecutor) SupportsDelegatedProjectGitCleanup() bool { return true }
 
-func (e availableProjectGitCleanupExecutor) SupportsDelegatedProjectGitCleanupSource(kind model.DataSourceType, managedGitHub bool) bool {
-	return kind != e.disabledSource && (!managedGitHub || !e.disabledManagedGitHub)
+func (e availableProjectGitCleanupExecutor) SupportsDelegatedProjectGitCleanupSource(kind model.DataSourceType, managed bool) bool {
+	return kind != e.disabledSource && (!managed || !e.disabledManaged)
 }
 
 func (e *availableProjectGitCleanupExecutor) ExecuteDelegatedProjectGitCleanup(ctx context.Context, claim authorization.DeletedProjectCleanupClaim, args model.ProjectGitCleanupArgs) error {
@@ -249,7 +252,7 @@ func (p failedCleanupAuditProducer) EnqueueRequired(context.Context, postgres.DB
 	return producer.EventRecordJob{}, p.err
 }
 
-func checkProjectGitCleanupAdmission(t *testing.T, pool *pgxpool.Pool, ctx context.Context, org slug.Slug, kind model.DataSourceType, managedGitHub bool) {
+func checkProjectGitCleanupAdmission(t *testing.T, pool *pgxpool.Pool, ctx context.Context, org slug.Slug, kind model.DataSourceType, managed bool) {
 	t.Helper()
 	client, err := queue.NewEnqueueOnly(pool)
 	require.NoError(t, err)
@@ -280,8 +283,11 @@ FROM river_job WHERE kind='project_git_cleanup' AND args->>'project_slug'=$1`, p
 	svc := newService(audit, useExecutor)
 	require.ErrorIs(t, svc.DeleteProject(ctx, org, project, options, actor), authorization.ErrQueuedDelegationDenied)
 	assertNoDeletion()
+	managedGitHub := managed && kind == model.DataSourceTypeGithub
+	managedGitLab := managed && kind == model.DataSourceTypeGitlab
 	var fixture projectCleanupGitFixture
-	if managedGitHub {
+	switch {
+	case managedGitHub:
 		fixture = projectCleanupGitFixture{
 			base: strings.Repeat("a", 40), remote: "github.com/fixture-cleanup/pipelines",
 			credentialID: 81251, credentialSlug: "cleanup-git-credential",
@@ -294,7 +300,21 @@ VALUES (81251,81250,932,922,'fixture-cleanup','Organization','selected');
 INSERT INTO github_app_repositories (id, organization_id, installation_id, repository_id, full_name, owner_login, name, removed_at)
 VALUES (81251,81250,81251,942,'fixture-cleanup/pipelines','fixture-cleanup','pipelines',now());`)
 		require.NoError(t, err)
-	} else {
+	case managedGitLab:
+		fixture = projectCleanupGitFixture{
+			base: strings.Repeat("a", 40), remote: "https://gitlab.example.test/fixture-cleanup/pipelines.git",
+			credentialID: 81251, credentialSlug: "cleanup-git-credential",
+		}
+		_, err = pool.Exec(ctx, `
+UPDATE credentials SET kind='oauth2_grant', credential_type=NULL, encrypted_payload=NULL WHERE id=81251;
+INSERT INTO credential_oauth_grants (credential_id, provider, encrypted_token_set, access_token_expires_at, scopes, account)
+VALUES (81251,'gitlab','synthetic',now()+interval '1 hour',ARRAY['read_api','write_repository'],'{"ID":"922"}');
+INSERT INTO organization_gitlab_connections (id, organization_id, credential_id) VALUES (81251,81250,81251);
+UPDATE data_sources SET type='gitlab', organization_gitlab_connection_id=81251,
+    config='{"repository":{"id":"942","name":"pipelines","full_name":"fixture-cleanup/pipelines","web_url":"https://gitlab.example.test/fixture-cleanup/pipelines"}}' WHERE id=81251;
+UPDATE projects SET pipeline_backend_repo='https://gitlab.example.test/fixture-cleanup/pipelines.git' WHERE id=81252;`)
+		require.NoError(t, err)
+	default:
 		fixture = newProjectCleanupGitFixture(t, ctx, pool, org, kind)
 	}
 	_, err = pool.Exec(ctx, "UPDATE pipeline_specs SET source_path='pipelines/pipe.yml', last_applied_commit=$1 WHERE id=81252", fixture.base)
@@ -303,16 +323,18 @@ VALUES (81251,81250,81251,942,'fixture-cleanup/pipelines','fixture-cleanup','pip
 	require.ErrorIs(t, svc.DeleteProject(ctx, org, project, options, actor), projectssvc.ErrDelegatedProjectGitCleanupUnavailable)
 	assertNoDeletion()
 	remote.disabledSource = model.DataSourceTypeUnknown
-	if managedGitHub {
+	switch {
+	case managedGitHub:
 		require.ErrorIs(t, svc.DeleteProject(ctx, org, project, options, actor), projectssvc.ErrDelegatedProjectGitCleanupUnavailable)
 		assertNoDeletion()
 		_, err = pool.Exec(ctx, "UPDATE github_app_repositories SET removed_at=NULL WHERE id=81251")
 		require.NoError(t, err)
-		remote.disabledManagedGitHub = true
+	case managedGitLab:
 		require.ErrorIs(t, svc.DeleteProject(ctx, org, project, options, actor), projectssvc.ErrDelegatedProjectGitCleanupUnavailable)
 		assertNoDeletion()
-		remote.disabledManagedGitHub = false
-	} else if kind != model.DataSourceTypeGit {
+		_, err = pool.Exec(ctx, "UPDATE credential_oauth_grants SET scopes=ARRAY['api','write_repository'] WHERE credential_id=81251")
+		require.NoError(t, err)
+	case kind != model.DataSourceTypeGit:
 		for _, field := range []string{"repository", "RePoSITORY", "repoſitory"} {
 			_, err := pool.Exec(ctx, `UPDATE data_sources SET config=config || jsonb_build_object($1::text, '{"id":"42"}'::jsonb) WHERE id=81251`, field)
 			require.NoError(t, err)
@@ -321,6 +343,12 @@ VALUES (81251,81250,81251,942,'fixture-cleanup/pipelines','fixture-cleanup','pip
 			_, err = pool.Exec(ctx, "UPDATE data_sources SET config=config-$1::text WHERE id=81251", field)
 			require.NoError(t, err)
 		}
+	}
+	if managed {
+		remote.disabledManaged = true
+		require.ErrorIs(t, svc.DeleteProject(ctx, org, project, options, actor), projectssvc.ErrDelegatedProjectGitCleanupUnavailable)
+		assertNoDeletion()
+		remote.disabledManaged = false
 	}
 	auditFailure := fmt.Errorf("synthetic required audit failure")
 	require.ErrorIs(t, newService(failedCleanupAuditProducer{err: auditFailure}, useExecutor).DeleteProject(ctx, org, project, options, actor), auditFailure)
@@ -344,6 +372,9 @@ WHERE kind='project_git_cleanup' AND args->>'project_slug'=$1 RETURNING id, atte
 		require.EqualValues(t, 922, args.Provider.GitHubAccountID)
 		require.Equal(t, "942", args.Provider.ProviderRepositoryID)
 		require.Equal(t, "fixture-cleanup/pipelines", args.Provider.GitHubRepositoryName)
+	} else if managedGitLab {
+		require.Equal(t, "922", args.Provider.GitLabAccountID)
+		require.Equal(t, "942", args.Provider.ProviderRepositoryID)
 	}
 	require.Len(t, args.Provider.ConfigDigest, 64)
 	require.True(t, strings.HasPrefix(args.Provider.CredentialVersion, fixture.credentialSlug.String()+"/"))
@@ -355,7 +386,7 @@ WHERE kind='project_git_cleanup' AND args->>'project_slug'=$1 RETURNING id, atte
 	t.Run("isolated cleanup validates exact lease and live authority", func(t *testing.T) {
 		checkIsolatedProjectGitCleanup(t, ctx, pool, claim, args)
 	})
-	if !managedGitHub {
+	if !managed {
 		t.Run("isolated worker removes only the owned file", func(t *testing.T) {
 			fixture.run(t, ctx, pool, claim, args)
 		})
@@ -391,11 +422,11 @@ TO fixture_cleanup_executor;
 	exec(`INSERT INTO execution_requests (id, organization_id, kind, request_ciphertext, deadline_at, expires_at)
 VALUES ($1, 81250, 'delegated_project_git_cleanup', 'synthetic', now() + interval '1 hour', now() + interval '2 hours'),
        ($2, 81250, 'delegated_project_git_cleanup', 'synthetic', now() + interval '1 hour', now() + interval '2 hours')`, request.UUID, duplicate.UUID)
-	var expiry *time.Time
+	var expiry, gitLabExpiry *time.Time
 	repo := requestrepo.New()
 	bind := func(id uuid.UUID, want bool) {
 		t.Helper()
-		bound, err := repo.BindDelegatedProjectGitCleanup(ctx, tx, id, target, credentialSlug, credentialAt, expiry)
+		bound, err := repo.BindDelegatedProjectGitCleanup(ctx, tx, id, target, credentialSlug, credentialAt, expiry, gitLabExpiry)
 		require.NoError(t, err)
 		require.Equal(t, want, bound)
 	}
@@ -409,14 +440,28 @@ VALUES ($1, 81250, 'delegated_project_git_cleanup', 'synthetic', now() + interva
 		require.Equal(t, want, rows == 1)
 	}
 	managedGitHub := args.Provider.GitHubInstallationID > 0
+	managedGitLab := args.Provider.GitLabAccountID != ""
+	managed := managedGitHub || managedGitLab
 	if managedGitHub {
 		bind(request, false)
 		expiry = new(time.Now().Add(-time.Minute))
 		bind(request, false)
 		expiry = new(time.Now().Add(time.Hour))
 		bind(request, false)
+	} else if managedGitLab {
+		bind(request, false)
+		require.NoError(t, tx.QueryRow(ctx, "SELECT access_token_expires_at FROM credential_oauth_grants WHERE credential_id=$1", args.CredentialID).Scan(&gitLabExpiry))
+		bind(request, false)
+	}
+	if managed {
 		reserveCredential(true)
 		reserveCredential(false)
+	}
+	if managedGitLab {
+		actual := gitLabExpiry
+		gitLabExpiry = new(actual.Add(time.Second))
+		bind(request, false)
+		gitLabExpiry = actual
 	}
 	bind(request, true)
 	bind(duplicate, false)
@@ -429,7 +474,16 @@ WHERE id=$1 RETURNING attempt, attempted_at`, target.JobID).Scan(&target.Attempt
 	advanceAttempt()
 	if managedGitHub {
 		expiry = new(time.Now().Add(30 * time.Minute))
+	}
+	if managed {
 		reserveCredential(true)
+	}
+	if managedGitLab {
+		// A verified refresh on the current reservation may supply the next credential revision.
+		exec("UPDATE credentials SET updated_at=updated_at+interval '1 second' WHERE id=$1", args.CredentialID)
+		require.NoError(t, tx.QueryRow(ctx, "SELECT updated_at FROM credentials WHERE id=$1", args.CredentialID).Scan(&credentialAt))
+		exec("UPDATE credential_oauth_grants SET access_token_expires_at=access_token_expires_at+interval '1 hour' WHERE credential_id=$1", args.CredentialID)
+		require.NoError(t, tx.QueryRow(ctx, "SELECT access_token_expires_at FROM credential_oauth_grants WHERE credential_id=$1", args.CredentialID).Scan(&gitLabExpiry))
 	}
 	bind(duplicate, true)
 	if managedGitHub {
@@ -475,6 +529,20 @@ lease_expires_at=now()+interval '1 hour' WHERE id=$1`, request.UUID, lease.UUID)
 			exec("ROLLBACK TO SAVEPOINT app_scope")
 		}
 	}
+	if managedGitLab {
+		exec("SAVEPOINT gitlab_scope")
+		for _, change := range []string{
+			"UPDATE data_sources SET organization_gitlab_connection_id=NULL WHERE id=81251",
+			"UPDATE credential_oauth_grants SET account=jsonb_build_object('ID','923') WHERE credential_id=81251",
+			"UPDATE credential_oauth_grants SET scopes=ARRAY['api'] WHERE credential_id=81251",
+			"UPDATE credential_oauth_grants SET access_token_expires_at=access_token_expires_at+interval '1 second' WHERE credential_id=81251",
+			"UPDATE execution_project_git_cleanup_targets SET gitlab_token_expires_at=now()-interval '1 second' WHERE gitlab_token_expires_at IS NOT NULL",
+		} {
+			exec(change)
+			require.Empty(t, lookup(lease, target))
+			exec("ROLLBACK TO SAVEPOINT gitlab_scope")
+		}
+	}
 	stale := target
 	stale.AttemptedAt = stale.AttemptedAt.Add(time.Second)
 	require.Empty(t, lookup(lease, stale))
@@ -489,7 +557,7 @@ VALUES (81254, 81250, 'Shared', 'shared', $1, $2, $3, $4)`, args.SourceID, args.
 	require.Empty(t, lookup(lease, target))
 	exec("ROLLBACK TO SAVEPOINT shared_backend")
 
-	if !managedGitHub {
+	if !managed {
 		exec("SAVEPOINT aliased_backend")
 		exec(`INSERT INTO data_sources (id, organization_id, credential_id, slug, name, type, config, is_active)
 VALUES (81254, 81250, $1, 'cleanup-alias', 'Shared Git source', 'git', jsonb_build_object('repo_url', $2::text, 'base_path', 'connector-files'), true)`,
@@ -558,7 +626,7 @@ FROM river_job j WHERE q.job_id=j.id AND j.id=$1`, target.JobID)
 	require.Empty(t, lookup(lease, target))
 	exec("DELETE FROM execution_requests WHERE id=$1", request.UUID)
 	advanceAttempt()
-	if managedGitHub {
+	if managed {
 		reserveCredential(false)
 	}
 	bind(duplicate, false)
@@ -608,10 +676,16 @@ func checkProjectGitCleanupWorker(t *testing.T, ctx context.Context, pool *pgxpo
 		require.Zero(t, dispatched)
 		exec("UPDATE github_app_repositories SET removed_at=NULL WHERE id=81251")
 	}
+	if args.Provider.GitLabAccountID != "" {
+		exec("UPDATE credential_oauth_grants SET scopes=ARRAY['api'] WHERE credential_id=81251")
+		require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
+		require.Zero(t, dispatched)
+		exec("UPDATE credential_oauth_grants SET scopes=ARRAY['api','write_repository'] WHERE credential_id=81251")
+	}
 	require.NoError(t, cleanupWorker.Work(ctx, job))
 	require.Equal(t, 1, dispatched)
 
-	if args.Provider.GitHubInstallationID > 0 {
+	if args.Provider.GitHubInstallationID > 0 || args.Provider.GitLabAccountID != "" {
 		require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
 		exec(`UPDATE execution_project_git_cleanup_targets
 SET credential_preparation_reserved=false, provider_access_started_at=now() WHERE job_id=$1`, job.ID)

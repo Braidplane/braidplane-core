@@ -131,7 +131,7 @@ func (f projectCleanupGitFixture) run(t *testing.T, ctx context.Context, db *pgx
 	isolated, err := executionbroker.New(postgres.NewTransactionManager(proposalExecutorPoolWithContext(t, ctx, db)), cipher, dispatch, 15*time.Second, connector.NewConnector, logger, testutil.FakeOperationAdmission{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, isolated.Close()) })
-	executor := submitter.ProjectGitCleanupExecutor(f.stack.Service(t, nil), false)
+	executor := submitter.ProjectGitCleanupExecutor(f.stack.Service(t, nil), false, false)
 	runner, err := projectssvc.NewProjectGitCleanupRunner(f.stack.Txm, executor)
 	require.NoError(t, err)
 	cleanupWorker := &worker.ProjectGitCleanupWorker{Runner: runner}
