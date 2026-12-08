@@ -290,7 +290,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_proof_receipt", "getProofReceipt", "200", "reads and audits one retained Proof receipt", "exact receipt and recorded repository source identity", nil},
 	{"revoke_member_invitation", "revokeMemberInvitation", "200", "revokes one pending invitation or records that its deadline passed", "exact invitation scope and required audit without token material", nil},
 	{"list_members", "listMembers", "200", "lists active organization membership", "organization scope and member field parity", nil},
-	{"update_user_profile", "patchUsersProfile", "200", "updates the consenting user's profile details", "exact account change consent, profile update and clearing parity, and recent browser sign-in for MFA", []apischema.MCPFieldOmission{
+	{"update_user_profile", "patchUsersProfile", "200", "updates the consenting user's profile details", "exact account change consent with profile update and clearing parity", []apischema.MCPFieldOmission{
 		{Component: "UpdateUserProfile", Property: "mfa_email_enabled", FromInput: true},
 		{Component: "User", Property: "authentication_version"},
 	}},

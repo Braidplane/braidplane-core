@@ -5477,7 +5477,7 @@
       "status": "partial_tool",
       "effects": "updates the consenting user's profile details",
       "sensitiveChannel": "prepare_email_mfa_change opens first-party security review",
-      "acceptance": "exact account change consent, profile update and clearing parity, and recent browser sign-in for MFA",
+      "acceptance": "exact account change consent with profile update and clearing parity",
       "pendingVariant": "Use prepare_email_mfa_change to confirm an email MFA change with recent authentication in the browser.",
       "tool": "update_user_profile",
       "policy": {
@@ -22254,7 +22254,7 @@
       "operation": "patchUsersProfile",
       "successStatus": "200",
       "effect": "updates the consenting user's profile details",
-      "acceptance": "exact account change consent, profile update and clearing parity, and recent browser sign-in for MFA",
+      "acceptance": "exact account change consent with profile update and clearing parity",
       "contract": {
         "method": "PATCH",
         "path": "/users/profile",
