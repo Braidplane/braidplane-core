@@ -41,6 +41,11 @@ func CheckDispatch(ctx context.Context) error {
 	return nil
 }
 
+// SuccessfulResponseBodyError marks a guarded 2xx whose response body could not be read completely.
+type SuccessfulResponseBodyError struct{ error }
+
+func (e SuccessfulResponseBodyError) Unwrap() error { return e.error }
+
 // HTTPTransport checks authority even for redirects and connector-level retries.
 type HTTPTransport struct {
 	Base http.RoundTripper
@@ -66,10 +71,10 @@ func (t HTTPTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	body, err := io.ReadAll(io.LimitReader(response.Body, t.MaxResponseBytes+1))
 	_ = response.Body.Close()
 	if err != nil {
-		return nil, xerror.Unavailable(xerror.DataSource).With(err)
+		return nil, SuccessfulResponseBodyError{xerror.Unavailable(xerror.DataSource).With(err)}
 	}
 	if int64(len(body)) > t.MaxResponseBytes {
-		return nil, xerror.Unavailable(xerror.DataSource).Detail("provider response exceeded the byte limit")
+		return nil, SuccessfulResponseBodyError{xerror.Unavailable(xerror.DataSource).Detail("provider response exceeded the byte limit")}
 	}
 	response.Body = io.NopCloser(bytes.NewReader(body))
 	return response, nil

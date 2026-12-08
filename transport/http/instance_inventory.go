@@ -2,7 +2,6 @@ package http
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"strings"
 
@@ -29,17 +28,25 @@ func (s *server) ListInventoryUsers(c fiber.Ctx, params api.ListInventoryUsersPa
 	if err := s.canReadInventory(c); err != nil {
 		return err
 	}
+	page, err := s.listInventoryUsers(c.Context(), params)
+	if err != nil {
+		return err
+	}
+	return c.JSON(page)
+}
+
+func (s *server) listInventoryUsers(ctx context.Context, params api.ListInventoryUsersParams) (api.InventoryUserPage, error) {
 	after, err := inventorySlug(params.Cursor)
 	if err != nil {
-		return apierror.ValidationFailed("Invalid inventory cursor")
+		return api.InventoryUserPage{}, apierror.ValidationFailed("Invalid inventory cursor")
 	}
 	user, err := inventorySlug(params.Slug)
 	if err != nil {
-		return apierror.ValidationFailed("Invalid user slug")
+		return api.InventoryUserPage{}, apierror.ValidationFailed("Invalid user slug")
 	}
-	page, err := s.inventoryService.Users(c.Context(), inventoryLimit(params.Limit), after, user, params.Email)
+	page, err := s.inventoryService.Users(ctx, inventoryLimit(params.Limit), after, user, params.Email)
 	if err != nil {
-		return mapServiceError(err)
+		return api.InventoryUserPage{}, mapServiceErrorContext(ctx, err)
 	}
 	items := make([]api.InventoryUser, 0, len(page.Items))
 	for _, row := range page.Items {
@@ -48,21 +55,21 @@ func (s *server) ListInventoryUsers(c fiber.Ctx, params api.ListInventoryUsersPa
 			Verified: row.Verified.Bool, CreatedAt: row.CreatedAt.Time.UTC(),
 		})
 	}
-	return c.JSON(api.InventoryUserPage{Items: items, NextCursor: page.NextCursor})
+	return api.InventoryUserPage{Items: items, NextCursor: page.NextCursor}, nil
 }
 
 func (s *server) ListInventoryOrganizations(c fiber.Ctx, params api.ListInventoryOrganizationsParams) error {
 	if err := s.canReadInventory(c); err != nil {
 		return err
 	}
-	page, err := s.listInstanceOrganizations(c.Context(), params)
+	page, err := s.listInventoryOrganizations(c.Context(), params)
 	if err != nil {
 		return err
 	}
 	return c.JSON(page)
 }
 
-func (s *server) listInstanceOrganizations(ctx context.Context, params api.ListInventoryOrganizationsParams) (api.InventoryOrganizationPage, error) {
+func (s *server) listInventoryOrganizations(ctx context.Context, params api.ListInventoryOrganizationsParams) (api.InventoryOrganizationPage, error) {
 	after, err := inventorySlug(params.Cursor)
 	if err != nil {
 		return api.InventoryOrganizationPage{}, apierror.ValidationFailed("Invalid inventory cursor")
@@ -80,61 +87,52 @@ func (s *server) listInstanceOrganizations(ctx context.Context, params api.ListI
 	return api.InventoryOrganizationPage{Items: items, NextCursor: page.NextCursor}, nil
 }
 
-func (s *server) prepareMCPListInstanceOrganizations(raw json.RawMessage) (MCPInvocation, error) {
-	var args struct {
-		Query struct {
-			api.ListInventoryOrganizationsParams
-			Limit *mcpPageLimit `json:"limit"`
-		} `json:"query"`
-	}
-	if err := json.Unmarshal(raw, &args); err != nil {
-		return MCPInvocation{}, err
-	}
-	params := args.Query.ListInventoryOrganizationsParams
-	params.Limit = (*api.LimitParam)(args.Query.Limit)
-	return MCPInvocation{
-		Action: model.Read, Resource: model.ResourceInstanceInventory,
-		Execute: func(ctx context.Context, _ slug.Slug) (any, error) {
-			page, err := s.listInstanceOrganizations(ctx, params)
-			actor := reqctx.AuditActor(ctx)
-			outcome := "success"
-			if err != nil {
-				outcome = "error"
-			}
-			slog.InfoContext(ctx, "Instance inventory access",
-				"braidplane.event", "instance.inventory.read", "action", "listInventoryOrganizations",
-				"transport", "mcp", "target_scope", "instance", "outcome", outcome, "actor_type", actor.Type,
-				"actor_slug", actor.Slug,
-			)
-			return page, err
-		},
-	}, nil
-}
-
 func (s *server) ListInventoryProjects(c fiber.Ctx, organization api.InventoryOrganizationSlugParam, params api.ListInventoryProjectsParams) error {
-	org, after, err := s.inventoryResourceRequest(c, organization, params.Cursor, 1)
+	if err := s.canReadInventory(c); err != nil {
+		return err
+	}
+	page, err := s.listInventoryProjects(c.Context(), organization, params)
 	if err != nil {
 		return err
 	}
-	page, err := s.inventoryService.Projects(c.Context(), org, inventoryLimit(params.Limit), after[0])
+	return c.JSON(page)
+}
+
+func (s *server) listInventoryProjects(ctx context.Context, organization string, params api.ListInventoryProjectsParams) (api.InventoryProjectPage, error) {
+	org, after, err := parseInventoryResourceRequest(organization, params.Cursor, 1)
 	if err != nil {
-		return mapServiceError(err)
+		return api.InventoryProjectPage{}, err
+	}
+	page, err := s.inventoryService.Projects(ctx, org, inventoryLimit(params.Limit), after[0])
+	if err != nil {
+		return api.InventoryProjectPage{}, mapServiceErrorContext(ctx, err)
 	}
 	items := make([]api.InventoryProject, 0, len(page.Items))
 	for _, row := range page.Items {
 		items = append(items, api.InventoryProject{Slug: row.Slug.String(), Name: row.Name, CreatedAt: row.CreatedAt.Time.UTC()})
 	}
-	return c.JSON(api.InventoryProjectPage{Items: items, NextCursor: page.NextCursor})
+	return api.InventoryProjectPage{Items: items, NextCursor: page.NextCursor}, nil
 }
 
 func (s *server) ListInventoryDataSources(c fiber.Ctx, organization api.InventoryOrganizationSlugParam, params api.ListInventoryDataSourcesParams) error {
-	org, after, err := s.inventoryResourceRequest(c, organization, params.Cursor, 1)
+	if err := s.canReadInventory(c); err != nil {
+		return err
+	}
+	page, err := s.listInventoryDataSources(c.Context(), organization, params)
 	if err != nil {
 		return err
 	}
-	page, err := s.inventoryService.DataSources(c.Context(), org, inventoryLimit(params.Limit), after[0])
+	return c.JSON(page)
+}
+
+func (s *server) listInventoryDataSources(ctx context.Context, organization string, params api.ListInventoryDataSourcesParams) (api.InventoryDataSourcePage, error) {
+	org, after, err := parseInventoryResourceRequest(organization, params.Cursor, 1)
 	if err != nil {
-		return mapServiceError(err)
+		return api.InventoryDataSourcePage{}, err
+	}
+	page, err := s.inventoryService.DataSources(ctx, org, inventoryLimit(params.Limit), after[0])
+	if err != nil {
+		return api.InventoryDataSourcePage{}, mapServiceErrorContext(ctx, err)
 	}
 	items := make([]api.InventoryDataSource, 0, len(page.Items))
 	for _, row := range page.Items {
@@ -142,17 +140,28 @@ func (s *server) ListInventoryDataSources(c fiber.Ctx, organization api.Inventor
 			Slug: row.Slug.String(), Name: row.Name, Type: row.Type, Active: row.IsActive, SchemaImportStatus: row.SchemaImportStatus,
 		})
 	}
-	return c.JSON(api.InventoryDataSourcePage{Items: items, NextCursor: page.NextCursor})
+	return api.InventoryDataSourcePage{Items: items, NextCursor: page.NextCursor}, nil
 }
 
 func (s *server) ListInventoryPipelines(c fiber.Ctx, organization api.InventoryOrganizationSlugParam, params api.ListInventoryPipelinesParams) error {
-	org, after, err := s.inventoryResourceRequest(c, organization, params.Cursor, 2)
+	if err := s.canReadInventory(c); err != nil {
+		return err
+	}
+	page, err := s.listInventoryPipelines(c.Context(), organization, params)
 	if err != nil {
 		return err
 	}
-	page, err := s.inventoryService.Pipelines(c.Context(), org, inventoryLimit(params.Limit), after[0], after[1])
+	return c.JSON(page)
+}
+
+func (s *server) listInventoryPipelines(ctx context.Context, organization string, params api.ListInventoryPipelinesParams) (api.InventoryPipelinePage, error) {
+	org, after, err := parseInventoryResourceRequest(organization, params.Cursor, 2)
 	if err != nil {
-		return mapServiceError(err)
+		return api.InventoryPipelinePage{}, err
+	}
+	page, err := s.inventoryService.Pipelines(ctx, org, inventoryLimit(params.Limit), after[0], after[1])
+	if err != nil {
+		return api.InventoryPipelinePage{}, mapServiceErrorContext(ctx, err)
 	}
 	items := make([]api.InventoryPipeline, 0, len(page.Items))
 	for _, row := range page.Items {
@@ -160,17 +169,28 @@ func (s *server) ListInventoryPipelines(c fiber.Ctx, organization api.InventoryO
 			ProjectSlug: row.ProjectSlug.String(), Slug: row.Slug.String(), Name: row.Name, SyncStatus: row.SyncStatus,
 		})
 	}
-	return c.JSON(api.InventoryPipelinePage{Items: items, NextCursor: page.NextCursor})
+	return api.InventoryPipelinePage{Items: items, NextCursor: page.NextCursor}, nil
 }
 
 func (s *server) ListInventoryDeployments(c fiber.Ctx, organization api.InventoryOrganizationSlugParam, params api.ListInventoryDeploymentsParams) error {
-	org, after, err := s.inventoryResourceRequest(c, organization, params.Cursor, 3)
+	if err := s.canReadInventory(c); err != nil {
+		return err
+	}
+	page, err := s.listInventoryDeployments(c.Context(), organization, params)
 	if err != nil {
 		return err
 	}
-	page, err := s.inventoryService.Deployments(c.Context(), org, inventoryLimit(params.Limit), after[0], after[1], after[2])
+	return c.JSON(page)
+}
+
+func (s *server) listInventoryDeployments(ctx context.Context, organization string, params api.ListInventoryDeploymentsParams) (api.InventoryDeploymentPage, error) {
+	org, after, err := parseInventoryResourceRequest(organization, params.Cursor, 3)
 	if err != nil {
-		return mapServiceError(err)
+		return api.InventoryDeploymentPage{}, err
+	}
+	page, err := s.inventoryService.Deployments(ctx, org, inventoryLimit(params.Limit), after[0], after[1], after[2])
+	if err != nil {
+		return api.InventoryDeploymentPage{}, mapServiceErrorContext(ctx, err)
 	}
 	items := make([]api.InventoryDeployment, 0, len(page.Items))
 	for _, row := range page.Items {
@@ -179,14 +199,11 @@ func (s *server) ListInventoryDeployments(c fiber.Ctx, organization api.Inventor
 			Revision: row.Revision, VersionSpecHash: row.VersionSpecHash, Paused: row.Paused, DeployedAt: row.DeployedAt.Time.UTC(),
 		})
 	}
-	return c.JSON(api.InventoryDeploymentPage{Items: items, NextCursor: page.NextCursor})
+	return api.InventoryDeploymentPage{Items: items, NextCursor: page.NextCursor}, nil
 }
 
-func (s *server) inventoryResourceRequest(c fiber.Ctx, organization string, cursor *string, cursorParts int) (slug.Slug, [3]slug.Slug, error) {
+func parseInventoryResourceRequest(organization string, cursor *string, cursorParts int) (slug.Slug, [3]slug.Slug, error) {
 	var after [3]slug.Slug
-	if err := s.canReadInventory(c); err != nil {
-		return "", after, err
-	}
 	org, err := slug.New(organization)
 	if err != nil {
 		return "", after, apierror.ValidationFailed("Invalid organization slug")

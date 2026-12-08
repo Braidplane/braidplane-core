@@ -1,12 +1,14 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -477,7 +479,14 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 		prompt, err := tokens.BeginUserConsent(ctx, authorizationRequest, "", browser)
 		require.NoError(t, err)
 		require.True(t, prompt.InstanceInventory)
-		require.Equal(t, []string{"List organizations across the installation"}, prompt.ReadOperations)
+		require.ElementsMatch(t, []string{
+			"List instance user metadata",
+			"List organizations across the installation",
+			"List projects in one selected organization",
+			"List redacted data source metadata in one selected organization",
+			"List pipelines in one selected organization",
+			"List pipeline deployments in one selected organization",
+		}, prompt.ReadOperations)
 		require.Empty(t, prompt.ChangeOperations)
 		_, err = tokens.CompleteUserConsent(ctx, prompt.ID, browser, mcpauthsvc.ConsentReadWrite)
 		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidGrant)
@@ -498,7 +507,44 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 		_, err = tokens.AuthenticateUserAccessToken(ctx, pair.AccessToken, resource, "")
 		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidAccessToken)
 
+		_, err = db.Exec(ctx, `
+INSERT INTO credentials (id,organization_id,slug,kind,status,encrypted_payload)
+VALUES (7511,10,'inventory-source-secret','static_secret','active','synthetic-inventory-ciphertext'::bytea);
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active)
+VALUES (7511,10,7511,'inventory-source','Inventory source','postgres','{"host":"inventory-secret.example.test"}',true);
+INSERT INTO pipeline_specs (id,project_id,slug,name,spec_jsonb,source_path,source_ref,last_applied_commit)
+VALUES (7511,11,'inventory-first','Inventory first','{}','pipelines/inventory-first.json','refs/heads/main',repeat('a',40)),
+       (7512,11,'inventory-second','Inventory second','{}','pipelines/inventory-second.json','refs/heads/main',repeat('b',40));
+INSERT INTO pipeline_versions (id,project_id,pipeline_slug,spec_jsonb,spec_hash)
+VALUES (7511,11,'inventory-first','{}',repeat('a',64)),(7512,11,'inventory-second','{}',repeat('b',64));
+INSERT INTO pipeline_deployments (id,project_id,project_environment_id,pipeline_slug,current_version_id,deployed_by_actor_type,deployed_by_actor_slug)
+VALUES (7511,11,71,'inventory-first',7511,'user','member'),(7512,11,71,'inventory-second',7512,'user','member');
+`)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), `
+DELETE FROM pipeline_deployments WHERE id IN (7511,7512);
+DELETE FROM pipeline_versions WHERE id IN (7511,7512);
+DELETE FROM pipeline_specs WHERE id IN (7511,7512);
+DELETE FROM data_sources WHERE id=7511;
+DELETE FROM credentials WHERE id=7511;
+`)
+			require.NoError(t, err)
+		})
+		var audit bytes.Buffer
+		beforeAudit := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&audit, nil)))
+		t.Cleanup(func() { slog.SetDefault(beforeAudit) })
 		const tool = "list_instance_organizations"
+		const org = `"path":{"organization_slug":"first"}`
+		cases := []struct{ tool, route, args, expected string }{
+			{tool, "/organizations?limit=1&cursor=first", `{"query":{"limit":1,"cursor":"first"}}`, `"slug":"second"`},
+			{"list_instance_users", "/users?email=member%40example.test", `{"query":{"email":"member@example.test"}}`, `"slug":"member"`},
+			{"list_instance_organization_projects", "/organizations/first/projects?limit=1", `{` + org + `,"query":{"limit":1}}`, `"next_cursor":"hidden"`},
+			{"list_instance_organization_data_sources", "/organizations/first/data-sources?cursor=inventory", `{` + org + `,"query":{"cursor":"inventory"}}`, `"slug":"inventory-source"`},
+			{"list_instance_organization_pipelines", "/organizations/first/pipelines?cursor=visible:inventory-first", `{` + org + `,"query":{"cursor":"visible:inventory-first"}}`, `"slug":"inventory-second"`},
+			{"list_instance_organization_deployments", "/organizations/first/deployments?limit=1&cursor=visible:catalog-qa:inventory-first", `{` + org + `,"query":{"limit":1,"cursor":"visible:catalog-qa:inventory-first"}}`, `"pipeline_slug":"inventory-second"`},
+		}
 		ordinaryAccount := issueUserToken(t, "", mcpauthsvc.ConsentReadOnly).AccessToken
 		for _, version := range []string{"2026-07-28", "2025-11-25"} {
 			app := newMCPDiscoveryApp(t, server, tokens)
@@ -512,10 +558,23 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 				return names
 			}
 			call := newMCPFixtureCallForVersion(t, server, tokens, version)
-			require.Equal(t, []string{tool}, list(pair.AccessToken))
+			names := list(pair.AccessToken)
+			require.Len(t, names, len(cases))
+			for _, inventory := range cases {
+				require.Contains(t, names, inventory.tool)
+				body := mcpStructuredResult(t, call(pair.AccessToken, inventory.tool, inventory.args, http.StatusOK))
+				require.Contains(t, body, inventory.expected)
+				require.JSONEq(t, request(t, http.MethodGet, "/admin/inventory"+inventory.route, nativeProofPreviewToken, "", http.StatusOK), body)
+				for _, secret := range []string{"member@example.test", "inventory-secret.example.test", "synthetic-inventory-ciphertext", "inventory-source-secret"} {
+					require.NotContains(t, body, secret)
+				}
+			}
 			for _, other := range []string{ordinaryAccount, userToken, machineToken} {
-				require.NotContains(t, list(other), tool)
-				requireMCPErrorCode(t, call(other, tool, `{}`, http.StatusOK), "AUTH_FORBIDDEN")
+				otherNames := list(other)
+				for _, inventory := range cases {
+					require.NotContains(t, otherNames, inventory.tool)
+					requireMCPErrorCode(t, call(other, inventory.tool, inventory.args, http.StatusOK), "AUTH_FORBIDDEN")
+				}
 			}
 			const route = "/admin/inventory/organizations"
 			body := mcpStructuredResult(t, call(pair.AccessToken, tool, `{"query":{"limit":1}}`, http.StatusOK))
@@ -525,9 +584,35 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 			require.JSONEq(t, request(t, http.MethodGet, route+"?limit=1&cursor=first", nativeProofPreviewToken, "", http.StatusOK), body)
 			require.Contains(t, body, `"slug":"second"`)
 			requireMCPErrorCode(t, call(pair.AccessToken, tool, `{"query":{"limit":101}}`, http.StatusOK), "VALIDATION_FAILED")
+			requireMCPErrorCode(t, call(pair.AccessToken, "list_instance_organization_deployments", `{`+org+`,"query":{"cursor":"visible:incomplete"}}`, http.StatusOK), "VALIDATION_FAILED")
 			for _, barred := range []string{"list_my_organizations", "list_projects"} {
 				requireMCPErrorCode(t, call(pair.AccessToken, barred, `{}`, http.StatusOK), "AUTH_FORBIDDEN")
 			}
+		}
+		// Simulate a grant issued before these five additional reads were mapped.
+		_, err = db.Exec(ctx, `
+UPDATE mcp_oauth_grants g
+SET operation_scope_keys = ARRAY(SELECT key FROM unnest(g.operation_scope_keys) AS key WHERE key LIKE 'listInventoryOrganizations:%')
+FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash = $1`, oauthflow.HashState(pair.AccessToken))
+		require.NoError(t, err)
+		priorCall := newMCPFixtureCall(t, server, tokens)
+		require.Contains(t, mcpStructuredResult(t, priorCall(pair.AccessToken, tool, `{}`, http.StatusOK)), `"slug":"second"`)
+		requireMCPErrorCode(t, priorCall(pair.AccessToken, "list_instance_users", `{"query":{"email":"frozen-grant@example.test"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		auditLog := audit.String()
+		require.Regexp(t, `"action":"listInventoryDataSources"[^
+]*"outcome":"success"[^
+]*"target_organization_slug":"first"`, auditLog)
+		require.Regexp(t, `"action":"listInventoryDeployments"[^
+]*"outcome":"error"[^
+]*"target_organization_slug":"first"`, auditLog)
+		require.Regexp(t, `"action":"listInventoryUsers"[^
+]*"outcome":"error"[^
+]*"actor_slug":"member"`, auditLog)
+		require.Regexp(t, `"action":"listInventoryProjects"[^
+]*"outcome":"error"[^
+]*"actor_slug":"worker"`, auditLog)
+		for _, secret := range []string{"member@example.test", "frozen-grant@example.test", "visible:incomplete", pair.AccessToken} {
+			require.NotContains(t, auditLog, secret)
 		}
 		t.Cleanup(func() {
 			_, err := db.Exec(context.WithoutCancel(ctx), "UPDATE users SET role='super_admin' WHERE slug='member'")
@@ -1426,7 +1511,7 @@ AND (entity_slug,actor_type,actor_slug) IN (
 		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		checkGitLabRepositoryDiscovery(t, db, sourceStack.Credentials, providerFixtures, admission, reader, writer, machineToken, nativeKey, request,
-			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"), server)
 	})
 	t.Run("GitLab disconnect rechecks authority before provider revocation", func(t *testing.T) {
 		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken

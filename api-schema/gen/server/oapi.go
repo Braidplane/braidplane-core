@@ -47435,6 +47435,15 @@ func (response RefreshDataSourceProviderGrant400JSONResponse) VisitRefreshDataSo
 	return ctx.JSON(&response)
 }
 
+type RefreshDataSourceProviderGrant401JSONResponse ErrorResponse
+
+func (response RefreshDataSourceProviderGrant401JSONResponse) VisitRefreshDataSourceProviderGrantResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type RefreshDataSourceProviderGrant403JSONResponse ErrorResponse
 
 func (response RefreshDataSourceProviderGrant403JSONResponse) VisitRefreshDataSourceProviderGrantResponse(ctx fiber.Ctx) error {
@@ -47453,11 +47462,29 @@ func (response RefreshDataSourceProviderGrant404JSONResponse) VisitRefreshDataSo
 	return ctx.JSON(&response)
 }
 
+type RefreshDataSourceProviderGrant409JSONResponse ErrorResponse
+
+func (response RefreshDataSourceProviderGrant409JSONResponse) VisitRefreshDataSourceProviderGrantResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
 type RefreshDataSourceProviderGrant422JSONResponse ErrorResponse
 
 func (response RefreshDataSourceProviderGrant422JSONResponse) VisitRefreshDataSourceProviderGrantResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
+type RefreshDataSourceProviderGrant429JSONResponse ErrorResponse
+
+func (response RefreshDataSourceProviderGrant429JSONResponse) VisitRefreshDataSourceProviderGrantResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
 
 	return ctx.JSON(&response)
 }

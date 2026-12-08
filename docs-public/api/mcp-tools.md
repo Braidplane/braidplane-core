@@ -2034,6 +2034,25 @@ REST responses
 - `404` Data source not found
 - `503` First-party revocation review unavailable on this installation
 
+## `refresh_data_source_provider_grant`
+
+Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.
+
+OpenAPI operation `refreshDataSourceProviderGrant` uses `POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh`.
+
+**Not covered:** Other OAuth providers require their own delegated refresh checks
+
+REST responses
+
+- `200` Provider grant refreshed
+- `400` Invalid OAuth2 grant or PROVIDER_GRANT_REVOKED. Reconnect a revoked provider grant.
+- `401` Authentication required or the delegated identity changed
+- `403` Not authorized to refresh this provider grant
+- `404` Data source or credential not found
+- `409` The OAuth grant is being refreshed or has been replaced
+- `422` The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.
+- `429` Credential refresh quota exceeded
+
 ## `prepare_stored_data_source_connection_test`
 
 Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
@@ -3478,6 +3497,16 @@ REST responses
 }
 ```
 
+## `list_instance_users`
+
+List instance user metadata. Filter by exact slug or full email address. Requires current super-admin authority and separate browser approval for read-only instance inventory.
+
+OpenAPI operation `listInventoryUsers` uses `GET /admin/inventory/users`.
+
+REST responses
+
+- `200` Instance user page
+
 ## `list_instance_organizations`
 
 List organizations across the installation. Requires current super-admin authority and separate browser approval for read-only instance inventory.
@@ -3487,6 +3516,46 @@ OpenAPI operation `listInventoryOrganizations` uses `GET /admin/inventory/organi
 REST responses
 
 - `200` Instance organization page
+
+## `list_instance_organization_projects`
+
+List projects in one selected organization. Requires current super-admin authority and separate browser approval for read-only instance inventory.
+
+OpenAPI operation `listInventoryProjects` uses `GET /admin/inventory/organizations/{organization_slug}/projects`.
+
+REST responses
+
+- `200` Organization projects page
+
+## `list_instance_organization_data_sources`
+
+List redacted data source metadata in one selected organization. Requires current super-admin authority and separate browser approval for read-only instance inventory.
+
+OpenAPI operation `listInventoryDataSources` uses `GET /admin/inventory/organizations/{organization_slug}/data-sources`.
+
+REST responses
+
+- `200` Organization data sources page
+
+## `list_instance_organization_pipelines`
+
+List pipelines in one selected organization. Requires current super-admin authority and separate browser approval for read-only instance inventory.
+
+OpenAPI operation `listInventoryPipelines` uses `GET /admin/inventory/organizations/{organization_slug}/pipelines`.
+
+REST responses
+
+- `200` Organization pipelines page
+
+## `list_instance_organization_deployments`
+
+List pipeline deployments in one selected organization. Requires current super-admin authority and separate browser approval for read-only instance inventory.
+
+OpenAPI operation `listInventoryDeployments` uses `GET /admin/inventory/organizations/{organization_slug}/deployments`.
+
+REST responses
+
+- `200` Organization pipeline deployments page
 
 ## `list_my_organizations`
 

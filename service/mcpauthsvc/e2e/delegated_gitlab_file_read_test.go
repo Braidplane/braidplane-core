@@ -146,8 +146,8 @@ func checkDelegatedGitLabFileReads(t *testing.T, db *pgxpool.Pool, stack *dataso
 	require.NoError(t, err)
 	_, err = stack.Credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
 	require.NoError(t, err)
-	var credentialID int64
-	require.NoError(t, db.QueryRow(ctx, "SELECT credential_id FROM organization_gitlab_connections WHERE organization_id=10").Scan(&credentialID))
+	var connectionID, credentialID int64
+	require.NoError(t, db.QueryRow(ctx, "SELECT id, credential_id FROM organization_gitlab_connections WHERE organization_id=10").Scan(&connectionID, &credentialID))
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -155,7 +155,10 @@ func checkDelegatedGitLabFileReads(t *testing.T, db *pgxpool.Pool, stack *dataso
 		require.NoError(t, err)
 		_, err = db.Exec(ctx, "DELETE FROM data_sources WHERE organization_id=10 AND slug='gitlab-schema-fixture'")
 		require.NoError(t, err)
-		_, err = db.Exec(ctx, "DELETE FROM organization_gitlab_connections WHERE organization_id=10 AND credential_id=$1", credentialID)
+		var currentCredentialID int64
+		err = db.QueryRow(ctx, "DELETE FROM organization_gitlab_connections WHERE organization_id=10 AND id=$1 RETURNING credential_id", connectionID).Scan(&currentCredentialID)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, "DELETE FROM credentials WHERE organization_id=10 AND id IN ($1,$2)", credentialID, currentCredentialID)
 		require.NoError(t, err)
 	})
 	webURL := server.URL + "/gitlab/nested/fixture"

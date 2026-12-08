@@ -24,9 +24,10 @@ const defaultBaseURL = "https://gitlab.com"
 const maxProjectPages = 10
 
 var (
-	ErrInvalidGrant       = xerror.New(xerror.KindInvalidInput, "GITLAB_INVALID_GRANT", "GitLab OAuth invalid grant")
-	ErrDestinationChanged = xerror.New(xerror.KindUnauthorized, "GITLAB_OAUTH_DESTINATION_CHANGED", "GitLab OAuth destination changed")
-	ErrAccountChanged     = xerror.New(xerror.KindUnauthorized, "GITLAB_OAUTH_ACCOUNT_CHANGED", "GitLab OAuth account changed")
+	ErrInvalidGrant                  = xerror.New(xerror.KindInvalidInput, "GITLAB_INVALID_GRANT", "GitLab OAuth invalid grant")
+	ErrDestinationChanged            = xerror.New(xerror.KindUnauthorized, "GITLAB_OAUTH_DESTINATION_CHANGED", "GitLab OAuth destination changed")
+	ErrRefreshVerificationIncomplete = xerror.New(xerror.KindUnauthorized, "GITLAB_REFRESH_VERIFICATION_INCOMPLETE", "GitLab grant verification did not complete")
+	ErrAccountChanged                = xerror.New(xerror.KindUnauthorized, "GITLAB_OAUTH_ACCOUNT_CHANGED", "GitLab OAuth account changed")
 )
 
 type (
@@ -159,7 +160,7 @@ func (c *Client) Refresh(ctx context.Context, refreshToken string) (TokenSet, er
 		return TokenSet{}, err
 	}
 	if err := CheckRefreshAccount(ctx, token.AccountID); err != nil {
-		return TokenSet{}, err
+		return TokenSet{}, ErrRefreshVerificationIncomplete.With(err)
 	}
 	return token, nil
 }
@@ -297,34 +298,62 @@ func webPort(target *url.URL) uint16 {
 }
 
 func (c *Client) exchange(ctx context.Context, form url.Values, lookupAccount bool) (TokenSet, error) {
+	refresh := form.Get("grant_type") == "refresh_token"
+	guardedRefresh := refresh && providercall.HasCheck(ctx)
 	resp, err := c.postForm(ctx, "/oauth/token", form)
 	if err != nil {
+		var incomplete providercall.SuccessfulResponseBodyError
+		if guardedRefresh && xerror.As(err, &incomplete) {
+			return TokenSet{}, ErrRefreshVerificationIncomplete.With(err)
+		}
 		return TokenSet{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusBadRequest || (providercall.HasCheck(ctx) && resp.StatusCode >= http.StatusMultipleChoices) {
 		return TokenSet{}, providerError(resp.StatusCode, resp.Body)
 	}
-	var token struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int64  `json:"expires_in"`
-		Scope        string `json:"scope"`
+	responseError := xerror.Unavailable(xerror.DataSource)
+	if guardedRefresh {
+		responseError = ErrRefreshVerificationIncomplete
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&token); err != nil {
-		return TokenSet{}, xerror.Unavailable(xerror.DataSource).With(err)
+	var token struct {
+		AccessToken  string          `json:"access_token"`
+		RefreshToken string          `json:"refresh_token"`
+		ExpiresIn    int64           `json:"expires_in"`
+		Scope        json.RawMessage `json:"scope"`
+	}
+	const tokenResponseLimit = 64 * 1024
+	body, err := io.ReadAll(io.LimitReader(resp.Body, tokenResponseLimit+1))
+	if err != nil {
+		return TokenSet{}, responseError.With(err)
+	}
+	if len(body) > tokenResponseLimit {
+		return TokenSet{}, responseError.Detail("GitLab OAuth response exceeded the byte limit")
+	}
+	if err := json.Unmarshal(body, &token); err != nil {
+		return TokenSet{}, responseError.With(err)
 	}
 	if strings.TrimSpace(token.AccessToken) == "" {
-		return TokenSet{}, xerror.Unavailable(xerror.DataSource).Detail("GitLab OAuth response did not include an access token")
+		return TokenSet{}, responseError.Detail("GitLab OAuth response did not include an access token")
 	}
 	expiresAt := time.Time{}
 	if token.ExpiresIn > 0 {
 		expiresAt = time.Now().UTC().Add(time.Duration(token.ExpiresIn) * time.Second)
 	}
-	result := TokenSet{BaseURL: c.baseURL, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: expiresAt, Scopes: strings.Fields(token.Scope)}
+	result := TokenSet{BaseURL: c.baseURL, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: expiresAt}
+	if token.Scope != nil {
+		var scope string
+		if err := json.Unmarshal(token.Scope, &scope); err != nil {
+			return TokenSet{}, responseError.With(err)
+		}
+		result.Scopes = append([]string{}, strings.Fields(scope)...)
+	}
 	if lookupAccount {
 		account, err := c.account(ctx, token.AccessToken)
 		if err != nil {
+			if refresh {
+				return TokenSet{}, ErrRefreshVerificationIncomplete.With(err)
+			}
 			return TokenSet{}, err
 		}
 		result.AccountID, result.AccountName, result.AccountEmail = strconv.FormatInt(account.ID, 10), account.Name, account.Email
