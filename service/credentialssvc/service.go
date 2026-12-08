@@ -1390,6 +1390,7 @@ func (s *service) refreshGrantUnlocked(
 	verifiedGitLab := gitlaboauth.RequiresVerifiedRefresh(ctx)
 	verifiedHubSpot := hubspotoauth.RequiresVerifiedRefresh(ctx)
 	verifiedGoogle := ctx.Value(verifiedGoogleRefreshKey{}) != nil
+	verifiedHTTP := ctx.Value(verifiedHTTPRefreshKey{}) != nil
 	verifiedStripe := ctx.Value(verifiedStripeRefreshKey{}) != nil
 	refreshed, err := provider.Refresh(
 		postgres.WithoutTransaction(ctx),
@@ -1443,7 +1444,10 @@ func (s *service) refreshGrantUnlocked(
 			}
 			return CredentialGrant{}, ErrProviderGrantRevoked
 		}
-		if verifiedGoogle || verifiedStripe || grant.Provider == model.DataSourceTypeHubSpot.String() {
+		if verifiedHTTP && xerror.Is(err, ErrHTTPGrantReconnectRequired) {
+			return CredentialGrant{}, ErrHTTPGrantReconnectRequired
+		}
+		if verifiedGoogle || verifiedHTTP || verifiedStripe || grant.Provider == model.DataSourceTypeHubSpot.String() {
 			return CredentialGrant{}, ErrProviderRefreshUnavailable.With(err)
 		}
 		return CredentialGrant{}, ErrProviderUnavailable.With(err)

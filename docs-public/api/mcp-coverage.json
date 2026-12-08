@@ -6057,11 +6057,10 @@
     },
     {
       "id": "refreshDataSourceProviderGrant",
-      "status": "partial_tool",
-      "effects": "refreshes an authorized saved BigQuery, GitLab, Google Workspace, HubSpot or Stripe OAuth grant",
-      "sensitiveChannel": "Core’s encrypted credential store and verified provider issuer",
-      "acceptance": "exact source update and verified issuer, account and scopes for the renewed grant",
-      "pendingVariant": "HTTP OAuth requires its own delegated refresh checks.",
+      "status": "tool",
+      "effects": "refreshes an authorized saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot or Stripe grant",
+      "sensitiveChannel": "Core’s encrypted credential store and verified provider binding",
+      "acceptance": "exact source update and verified binding for the renewed grant",
       "tool": "refresh_data_source_provider_grant",
       "policy": {
         "method": "POST",
@@ -6080,7 +6079,7 @@
         "selectors": [
           "datasources:update=datasources"
         ],
-        "conditions": "Delegated refresh requires the exact BigQuery or GitLab or Google Workspace or HubSpot grant with verified issuer and account"
+        "conditions": "Delegated refresh requires the exact saved data-source grant and its verified provider binding"
       }
     },
     {
@@ -60316,12 +60315,12 @@
       "name": "refresh_data_source_provider_grant",
       "operation": "refreshDataSourceProviderGrant",
       "successStatus": "200",
-      "effect": "refreshes an authorized saved BigQuery, GitLab, Google Workspace, HubSpot or Stripe OAuth grant",
-      "acceptance": "exact source update and verified issuer, account and scopes for the renewed grant",
+      "effect": "refreshes an authorized saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot or Stripe grant",
+      "acceptance": "exact source update and verified binding for the renewed grant",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh",
-        "description": "Refreshes an existing OAuth grant. Delegated callers can refresh a saved BigQuery, GitLab, Google Workspace, HubSpot, or Stripe grant owned by the authorized data source when its issuer, account and scopes can be verified. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.",
+        "description": "Refreshes an existing OAuth grant. Delegated callers can refresh saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot, and Stripe grants owned by the authorized data source. HTTP OAuth renewal uses the saved app, destination and scopes. Other providers verify the account and applicable provider bindings. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -60597,7 +60596,7 @@
           },
           {
             "status": "422",
-            "description": "The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED, HUBSPOT_GRANT_RECONNECT_REQUIRED or STRIPE_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core. For PROVIDER_REFRESH_UNAVAILABLE, retry later.",
+            "description": "The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED, HTTP_GRANT_RECONNECT_REQUIRED, HUBSPOT_GRANT_RECONNECT_REQUIRED or STRIPE_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core. For PROVIDER_REFRESH_UNAVAILABLE, retry later.",
             "mediaTypes": [
               "application/json"
             ]

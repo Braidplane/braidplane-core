@@ -138,6 +138,19 @@ func TestRevokeChecksAuthorityAtProviderDispatch(t *testing.T) {
 	require.ErrorIs(t, client.Revoke(ctx, "synthetic-token"), ErrProvider)
 }
 
+func TestExactRefreshChecksAuthorityAtProviderDispatch(t *testing.T) {
+	client := fakeClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("provider received a request after authority was lost")
+		w.WriteHeader(http.StatusBadRequest)
+	}, "authorization_code")
+	denied := xerror.Forbidden(xerror.DataSource)
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return denied })
+	_, err := client.RefreshExactScopes(ctx, "saved-refresh", []string{"read"})
+	var dispatchDenied providercall.DispatchDeniedError
+	require.ErrorAs(t, err, &dispatchDenied)
+	require.ErrorIs(t, err, denied)
+}
+
 func TestClientCredentialsRenewal(t *testing.T) {
 	calls := 0
 	client := fakeClient(t, func(w http.ResponseWriter, r *http.Request) {

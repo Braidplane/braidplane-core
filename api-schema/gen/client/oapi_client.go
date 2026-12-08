@@ -31576,7 +31576,7 @@ type ClientInterface interface {
 
 	// RefreshDataSourceProviderGrant Refresh data source provider grant
 	//
-	// Refreshes an existing OAuth grant. Delegated callers can refresh a saved BigQuery, GitLab, Google Workspace, HubSpot, or Stripe grant owned by the authorized data source when its issuer, account and scopes can be verified. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
+	// Refreshes an existing OAuth grant. Delegated callers can refresh saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot, and Stripe grants owned by the authorized data source. HTTP OAuth renewal uses the saved app, destination and scopes. Other providers verify the account and applicable provider bindings. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh (the `RefreshDataSourceProviderGrant` operationId).
 	RefreshDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35460,7 +35460,7 @@ func (c *Client) EnableDataSourceProof(ctx context.Context, slug SlugParam, dsSl
 
 // RefreshDataSourceProviderGrant Refresh data source provider grant
 //
-// Refreshes an existing OAuth grant. Delegated callers can refresh a saved BigQuery, GitLab, Google Workspace, HubSpot, or Stripe grant owned by the authorized data source when its issuer, account and scopes can be verified. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
+// Refreshes an existing OAuth grant. Delegated callers can refresh saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot, and Stripe grants owned by the authorized data source. HTTP OAuth renewal uses the saved app, destination and scopes. Other providers verify the account and applicable provider bindings. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
 //
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh (the `RefreshDataSourceProviderGrant` operationId).
 func (c *Client) RefreshDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -58029,7 +58029,7 @@ type ClientWithResponsesInterface interface {
 
 	// RefreshDataSourceProviderGrantWithResponse Refresh data source provider grant
 	//
-	// Refreshes an existing OAuth grant. Delegated callers can refresh a saved BigQuery, GitLab, Google Workspace, HubSpot, or Stripe grant owned by the authorized data source when its issuer, account and scopes can be verified. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
+	// Refreshes an existing OAuth grant. Delegated callers can refresh saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot, and Stripe grants owned by the authorized data source. HTTP OAuth renewal uses the saved app, destination and scopes. Other providers verify the account and applicable provider bindings. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -78797,7 +78797,7 @@ func (c *ClientWithResponses) EnableDataSourceProofWithResponse(ctx context.Cont
 
 // RefreshDataSourceProviderGrantWithResponse Refresh data source provider grant
 //
-// Refreshes an existing OAuth grant. Delegated callers can refresh a saved BigQuery, GitLab, Google Workspace, HubSpot, or Stripe grant owned by the authorized data source when its issuer, account and scopes can be verified. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
+// Refreshes an existing OAuth grant. Delegated callers can refresh saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot, and Stripe grants owned by the authorized data source. HTTP OAuth renewal uses the saved app, destination and scopes. Other providers verify the account and applicable provider bindings. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
 //
 // Returns a wrapper object for the known response body format(s).
 //

@@ -60,7 +60,8 @@ func (s *server) mcpDataSourceGrantRefreshAvailable() bool {
 		s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeHubSpot) ||
 		s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeGoogleWorkspace) ||
 		s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeBigQuery) ||
-		s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeStripe)
+		s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeStripe) ||
+		s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeHTTP)
 }
 
 func (s *server) delegatedDataSourceGrantRefreshAvailable(kind model.DataSourceType) bool {
@@ -78,6 +79,8 @@ func (s *server) delegatedDataSourceGrantRefreshAvailable(kind model.DataSourceT
 			DelegatedGoogleGrantRefreshAvailable(model.DataSourceType) bool
 		})
 		return ok && capability.DelegatedGoogleGrantRefreshAvailable(kind) && s.connectorRegistry.Availability(kind, connector.MethodOAuth).Code == connector.Available
+	case model.DataSourceTypeHTTP:
+		return s.credentialsService != nil && s.connectorRegistry.Availability(kind, "").Code == connector.Available
 	case model.DataSourceTypeStripe:
 		return s.connectorRegistry.Availability(kind, connector.MethodOAuth).Code == connector.Available &&
 			(s.delegatedStripeGrantRefreshAvailable("stripe_test") || s.delegatedStripeGrantRefreshAvailable("stripe_live"))

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
@@ -203,6 +204,13 @@ func (p *httpOAuthProvider) ExchangeCode(ctx context.Context, params ExchangeCod
 }
 
 func (p *httpOAuthProvider) Refresh(ctx context.Context, params RefreshParams) (OAuthTokenSet, error) {
+	if ctx.Value(verifiedHTTPRefreshKey{}) != nil {
+		tokens, err := p.client.RefreshExactScopes(ctx, params.RefreshToken, params.Scopes)
+		if xerror.Is(err, httpoauth.ErrGrant) && !xerror.Is(err, httpoauth.ErrInvalidGrant) {
+			return OAuthTokenSet{}, ErrHTTPGrantReconnectRequired
+		}
+		return p.tokenSet(tokens), httpOAuthError(err)
+	}
 	tokens, err := p.client.Refresh(ctx, params.RefreshToken, params.Scopes)
 	return p.tokenSet(tokens), httpOAuthError(err)
 }
@@ -223,6 +231,10 @@ func (p *httpOAuthProvider) tokenSet(tokens httpoauth.TokenSet) OAuthTokenSet {
 func httpOAuthError(err error) error {
 	if err == nil {
 		return nil
+	}
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return denied
 	}
 	if xerror.Is(err, httpoauth.ErrGrant) {
 		return ErrProviderInvalidGrant

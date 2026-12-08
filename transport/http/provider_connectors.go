@@ -384,7 +384,7 @@ func (s *server) requireDelegatedDataSourceGrantRefresh(ctx context.Context, sou
 	if authorization.DelegatedSource(ctx) == "" {
 		return nil
 	}
-	unavailable := connector.ErrConnectorUnavailable.WithPublicDetail("Delegated refresh requires a configured BigQuery, GitLab, Google Workspace, HubSpot or Stripe connector and an active grant owned by the data source.")
+	unavailable := connector.ErrConnectorUnavailable.WithPublicDetail("Delegated refresh requires a configured BigQuery, GitLab, Google Workspace, HTTP, HubSpot or Stripe connector and an active grant owned by the data source.")
 	if source == nil || !s.delegatedDataSourceGrantRefreshAvailable(source.Type) || source.OrganizationGitLabConnection ||
 		source.Credential == nil || source.Credential.Status != credentialssvc.CredentialStatusActive {
 		return unavailable
