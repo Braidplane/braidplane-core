@@ -1620,6 +1620,7 @@ AND (entity_slug,actor_type,actor_slug) IN (
 			return []datasourcessvc.DataSourceBranch{{Name: "main", IsDefault: true}}, nil
 		})
 		t.Cleanup(func() { delegatedBranchExecutor = nil })
+		configureGitLabSetupBackend(t, sourceStack.Txm, projectService, dataSources, pipelineStore)
 		checkGitLabRepositoryProvisioning(t, db, setupBootstrap, setupAudit, admission, writer, gitLabWriter, sourceStack.Credentials, reader, userToken, machineToken, nativeKey, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})

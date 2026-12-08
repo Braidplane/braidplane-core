@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -10,15 +11,21 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
+	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinegit"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 )
 
@@ -228,7 +235,7 @@ func (b *delegatedSetupBootstrap) BootstrapGitLabRepository(ctx context.Context,
 	result := &gitprovider.RepositoryBootstrapResult{
 		Repository:   gitprovider.RepositoryRef{Provider: "gitlab", Owner: request.Owner, Name: request.Name},
 		RepositoryID: "42", VerifiedInstance: "https://gitlab.example.test/scm",
-		RemoteURL: "https://gitlab.example.test/scm/sample/pipelines.git",
+		RemoteURL: gitLabSetupRepository + ".git",
 	}
 	if b.afterFirstCall != nil {
 		b.afterFirstCall()
@@ -236,7 +243,7 @@ func (b *delegatedSetupBootstrap) BootstrapGitLabRepository(ctx context.Context,
 	if err := providercall.Check(ctx); err != nil {
 		return result, err
 	}
-	result.HeadSHA = "0123456789abcdef0123456789abcdef01234567"
+	result.HeadSHA = gitLabSetupCommit
 	if b.afterFinalCall != nil {
 		b.afterFinalCall()
 	}
@@ -277,7 +284,7 @@ func (f *gitLabSetupWriterFixture) ResolveRepository(_ context.Context, token, r
 	}
 	return credentialssvc.ProviderRepository{
 		ID: "42", Name: "pipelines", FullName: "sample/pipelines", DefaultBranch: "main",
-		WebURL: "https://gitlab.example.test/scm/sample/pipelines", CloneURL: "https://gitlab.example.test/scm/sample/pipelines.git",
+		WebURL: gitLabSetupRepository, CloneURL: gitLabSetupRepository + ".git",
 	}, nil
 }
 
@@ -301,6 +308,48 @@ func configureGitLabSetupWriter(t *testing.T, db *pgxpool.Pool, credentials cred
 	return callback.Credential.Slug
 }
 
+const (
+	gitLabSetupRepository = "https://gitlab.example.test/scm/sample/pipelines"
+	gitLabSetupCommit     = "0123456789abcdef0123456789abcdef01234567"
+)
+
+type gitLabSetupSnapshot struct {
+	t *testing.T
+}
+
+func (gitLabSetupSnapshot) SupportsDelegatedProjectSource() bool { return true }
+
+func (snapshot gitLabSetupSnapshot) ExecuteGitSourceSnapshot(ctx context.Context, req pipelinegit.RemoteSourceRequest) (*pipelinegit.RemoteSourceSnapshot, error) {
+	if err := providercall.Check(ctx); err != nil {
+		return nil, err
+	}
+	t := snapshot.t
+	if !assert.NotNil(t, req.Delegated) || !assert.NotNil(t, req.Auth.GitLabFileRead) {
+		return nil, xerror.Unexpected().Detail("GitLab setup did not use a delegated snapshot")
+	}
+	assert.Equal(t, "123", req.Auth.GitLabFileRead.AccountID)
+	assert.Equal(t, slug.Slug("repo-provision"), req.Delegated.Project)
+	assert.Equal(t, datasourcessvc.AdoptPipelineBackendOperation, req.Delegated.Git.GitOperation())
+	assert.Equal(t, req.DataSourceSlug, req.Delegated.Source)
+	repository := repostore.NormalizeRemoteURL(gitLabSetupRepository)
+	assert.Equal(t, repository, req.Delegated.Repository)
+	assert.Equal(t, "main", req.Branch)
+	assert.Equal(t, "team/pipelines", req.Delegated.PipelineDir)
+	ref, commit := "refs/heads/main", gitLabSetupCommit
+	const spec = `{"metadata":{"slug":"setup-pipeline","name":"Setup pipeline"},"steps":[{"kind":"query","slug":"read","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
+	return &pipelinegit.RemoteSourceSnapshot{
+		SourceRepo: &repository, SourceRef: &ref, LastAppliedCommit: &commit,
+		Files: map[string][]byte{"team/pipelines/setup.pipeline.json": []byte(spec)},
+	}, nil
+}
+
+func configureGitLabSetupBackend(t *testing.T, txm postgres.TransactionManager, service *projectBackendAdoptionFixture, sources datasourcessvc.Service, pipelineStore pipelinesvc.PipelineStore) {
+	t.Helper()
+	service.adopt = projectssvc.New(txm, projects.NewRepository(), nil, nil, sources,
+		pipelineStore, nil, nil, nil, projectssvc.WithRemotePipelineBackendExecution(gitLabSetupSnapshot{t: t}, 8<<20))
+	t.Cleanup(func() { service.adopt = nil })
+}
+
 func checkGitLabRepositoryProvisioning(t *testing.T, db *pgxpool.Pool, bootstrap *delegatedSetupBootstrap, audit *projectAudit, admission *observedAdmission,
 	writer slug.Slug, gitLabWriter *gitLabSetupWriterFixture, credentials credentialssvc.Service, reader, user, machine, native string,
 	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
@@ -315,10 +364,10 @@ func checkGitLabRepositoryProvisioning(t *testing.T, db *pgxpool.Pool, bootstrap
 	exec(`
 INSERT INTO projects(organization_id,name,slug) VALUES(10,'Repository provisioning','repo-provision');
 INSERT INTO roles(organization_id,name,slug) VALUES(10,'Repository provisioning','repo-provision');
-INSERT INTO permissions(resource,action) VALUES ('organizations','update'),('projects','update'),('projects','read'),('datasources','create'),('datasources','update') ON CONFLICT DO NOTHING;
+INSERT INTO permissions(resource,action) VALUES ('organizations','update'),('projects','update'),('projects','read'),('datasources','create'),('datasources','update'),('datasources','read') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE (r.organization_id,r.slug)=(10,'repo-provision')
-AND (p.resource,p.action) IN (('organizations','update'),('projects','update'),('projects','read'),('datasources','create'),('datasources','update'));
+AND (p.resource,p.action) IN (('organizations','update'),('projects','update'),('projects','read'),('datasources','create'),('datasources','update'),('datasources','read'));
 INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 SELECT 10, actor.member_id,actor.key_id,r.id,'organization','organizations',10 FROM roles r
 CROSS JOIN (VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,key_id)
@@ -332,20 +381,25 @@ DELETE FROM roles WHERE organization_id=10 AND slug='repo-provision';`)
 	})
 	const base = "/organizations/first/projects/repo-provision"
 	const sourceTool = "bind_project_gitlab_repository_setup_source"
-	const setupPayload = `{"provider":"gitlab","owner":"sample","repository_name":"pipelines","create_private_repository":true}`
+	const setupPayload = `{"provider":"gitlab","owner":"sample","repository_name":"pipelines","tracked_branch":"main","pipeline_dir":"team/pipelines","create_private_repository":true}`
 	var setup struct {
 		Slug string `json:"slug"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(request(t, http.MethodPost, base+"/repository-setup", user, setupPayload, http.StatusOK)), &setup))
+	preparation := modern(user, "prepare_project_repository_setup", mcpODCSArguments(t, "repo-provision", "", "", setupPayload, nil), http.StatusOK)
+	require.NoError(t, json.Unmarshal([]byte(mcpStructuredResult(t, preparation)), &setup))
 	require.NotEmpty(t, setup.Slug)
 	const tool = "provision_project_gitlab_repository_setup"
 	args := `{"path":{"project_slug":"repo-provision","setup_slug":"` + setup.Slug + `"}}`
 	path := base + "/repository-setups/" + setup.Slug + "/provision-gitlab"
 	bindPath := base + "/repository-setups/" + setup.Slug + "/bind-gitlab-source"
-	t.Cleanup(func() {
-		_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM data_sources WHERE organization_id=10 AND slug=$1`, setup.Slug)
+	cleanupSource := func() {
+		cleanup := context.WithoutCancel(ctx)
+		_, err := db.Exec(cleanup, `DELETE FROM projects WHERE organization_id=10 AND slug='repo-provision'`)
 		require.NoError(t, err)
-	})
+		_, err = db.Exec(cleanup, `DELETE FROM data_sources WHERE organization_id=10 AND slug=$1`, setup.Slug)
+		require.NoError(t, err)
+	}
+	t.Cleanup(cleanupSource)
 	request(t, http.MethodPost, bindPath, user, "", http.StatusBadRequest)
 	request(t, http.MethodPost, path, reader, "", http.StatusForbidden)
 	request(t, http.MethodPost, path, native, "", http.StatusForbidden)
@@ -434,12 +488,44 @@ AND (p.resource,p.action)=('datasources','create');`
 	require.Zero(t, gitLabWriter.lookups.Load())
 	require.Zero(t, gitLabWriter.refreshes.Load())
 
-	request(t, http.MethodPost, "/organizations/first/data-sources/"+setup.Slug+"/gitlab-connection", user, "", http.StatusNoContent)
+	admission.afterDataSourceCheck = nil
+	activate := fmt.Sprintf(`{"path":{"ds_slug":%q}}`, setup.Slug)
+	const activateTool = "attach_data_source_organization_gitlab_connection"
+	adoptBody := fmt.Sprintf(`{"mode":"adopt_existing","data_source_slug":%q,"tracked_branch":"main","pipeline_dir":"team/pipelines","expected_repository":%q}`,
+		setup.Slug, repostore.NormalizeRemoteURL(webURL))
+	adoptArgs := mcpODCSArguments(t, "repo-provision", "", "", adoptBody, nil)
+	const adoptTool = "adopt_project_pipeline_backend"
+	inactive := modern(user, adoptTool, adoptArgs, http.StatusOK)
+	require.Contains(t, inactive, `"isError":true`)
+	require.Zero(t, gitLabWriter.lookups.Load())
+
+	require.JSONEq(t, "{}", mcpStructuredResult(t, legacy(machine, activateTool, activate, http.StatusOK)))
 	require.Positive(t, gitLabWriter.lookups.Load())
 	require.NoError(t, db.QueryRow(ctx, `SELECT is_active, last_tested_at IS NOT NULL FROM data_sources
 WHERE organization_id=10 AND slug=$1`, setup.Slug).Scan(&active, &tested))
 	require.True(t, active)
 	require.True(t, tested)
+
+	adopted := mcpStructuredResult(t, modern(user, adoptTool, adoptArgs, http.StatusOK))
+	require.Contains(t, adopted, gitLabSetupCommit)
+	require.Contains(t, adopted, setup.Slug)
+	require.NotContains(t, adopted, "synthetic-gitlab-setup-access")
+	readSetup := `{"path":{"project_slug":"repo-provision"}}`
+	attached := mcpStructuredResult(t, legacy(machine, "get_project_repository_setup", readSetup, http.StatusOK))
+	require.Contains(t, attached, `"status":"attached"`)
+	require.Contains(t, attached, gitLabSetupCommit)
+	require.JSONEq(t, attached, request(t, http.MethodGet, base+"/repository-setup", user, "", http.StatusOK))
+	var linked, imported bool
+	require.NoError(t, db.QueryRow(ctx, `
+SELECT ds.slug=$1 AND s.status='attached' AND s.lease_owner IS NULL AND p.pipeline_backend_first_commit_sha=$2,
+       EXISTS (SELECT 1 FROM pipeline_specs ps WHERE ps.project_id=p.id AND ps.slug='setup-pipeline'
+           AND ps.source_path='team/pipelines/setup.pipeline.json' AND ps.last_applied_commit=$2 AND ps.deleted_at IS NULL)
+FROM projects p JOIN data_sources ds ON (ds.organization_id,ds.id)=(p.organization_id,p.pipeline_backend_data_source_id)
+JOIN project_repository_setups s ON (s.organization_id,s.project_id,s.slug)=(p.organization_id,p.id,ds.slug)
+WHERE p.organization_id=10 AND p.slug='repo-provision'`, setup.Slug, gitLabSetupCommit).Scan(&linked, &imported))
+	require.True(t, linked)
+	require.True(t, imported)
+	require.Len(t, bootstrap.requests, 2)
 
 	exec(`UPDATE credential_oauth_grants SET access_token_expires_at = NULL
 WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections WHERE organization_id=10)`)
@@ -459,10 +545,9 @@ WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections W
 	require.NoError(t, err)
 	require.NotEqual(t, writer, replaced.Credential.Slug)
 	t.Cleanup(func() {
+		cleanupSource()
 		cleanup := context.WithoutCancel(ctx)
-		_, err := db.Exec(cleanup, `DELETE FROM data_sources WHERE organization_id=10 AND slug=$1`, setup.Slug)
-		require.NoError(t, err)
-		_, err = db.Exec(cleanup, `DELETE FROM organization_gitlab_connections WHERE organization_id=10`)
+		_, err := db.Exec(cleanup, `DELETE FROM organization_gitlab_connections WHERE organization_id=10`)
 		require.NoError(t, err)
 		_, err = db.Exec(cleanup, `DELETE FROM credentials WHERE organization_id=10 AND slug=$1`, replaced.Credential.Slug)
 		require.NoError(t, err)
