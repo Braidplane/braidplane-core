@@ -138,6 +138,37 @@ func TestFullRunUsesRecoveryRulesForUnsafeSibling(t *testing.T) {
 	}
 }
 
+func TestHubSpotUpsertConnectionHintRequiresAnUnresolvedBatch(t *testing.T) {
+	t.Parallel()
+	connection := xerror.ConnectionFailed(xerror.DataSource)
+	permission := xerror.Forbidden(xerror.DataSource)
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"unresolved batch", &crm.UpsertBatchError{Unresolved: 2, Cause: connection}, "Check the affected records at the destination before retrying."},
+		{"before dispatch", &crm.UpsertBatchError{Undispatched: 2, Cause: connection}, dataSourceActionHint(connection)},
+		{"explicit permission refusal", &crm.UpsertBatchError{Unresolved: 2, Cause: permission}, dataSourceActionHint(permission)},
+		{"unrelated connection failure", connection, dataSourceActionHint(connection)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := progressTestRequest(t)
+			runner := progressTestRunner(t, &fakeRunStore{}, &fakeSinkRuntime{executeFn: func(context.Context, *SinkRuntimeInput) error {
+				return tc.err
+			}})
+			run, err := runner.Run(t.Context(), req)
+			require.Error(t, err)
+			require.NotNil(t, run)
+			require.Equal(t, tc.want, run.Timeline.Failure.ActionHint)
+			var progress *crm.UpsertBatchError
+			if xerror.As(tc.err, &progress) {
+				require.Equal(t, progress.Error(), run.Timeline.Failure.Error)
+			}
+		})
+	}
+}
+
 func TestStandingCheckpointRefusalPreservesPartialSinkProgress(t *testing.T) {
 	req := progressTestRequest(t)
 	actor := model.UserEventActor("worker")
