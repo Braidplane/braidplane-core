@@ -6495,9 +6495,12 @@
     },
     {
       "id": "setProjectPipelineBackend",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "adopts an existing Git repository for an unconfigured project",
+      "sensitiveChannel": "existing Git source with exact repository identity",
+      "acceptance": "exact project and saved source authority",
+      "pendingVariant": "Provider-managed Git sources and replacement or creation of a repository use native setup.",
+      "tool": "adopt_project_pipeline_backend",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/pipeline-backend",
@@ -6505,16 +6508,21 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "projects:update",
-          "datasources:read"
+          "datasources:read",
+          "projects:read"
         ],
         "selectors": [
           "projects:update=projects",
-          "datasources:read=datasources"
-        ]
+          "datasources:read=datasources",
+          "projects:read=contracts"
+        ],
+        "conditions": "Delegated first-time adoption requires the exact saved Git source and read authority on referenced contracts."
       }
     },
     {
@@ -15967,6 +15975,366 @@
           {
             "status": "403",
             "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "adopt_project_pipeline_backend",
+      "operation": "setProjectPipelineBackend",
+      "successStatus": "200",
+      "effect": "adopts an existing Git repository for an unconfigured project",
+      "acceptance": "exact project and saved source authority",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipeline-backend",
+        "description": "Adopt an existing writable plain Git source for a project without a pipeline backend. Give the exact saved repository with expected_repository. Requires project update, data source read, and read permission on any referenced saved ODCS contracts.",
+        "inputSchema": {
+          "$defs": {
+            "SetProjectPipelineBackendCreateWithoutOwner": {
+              "description": "Validation-only shape rejected because repository creation requires provider_owner.",
+              "not": {
+                "required": [
+                  "provider_owner"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "create_from_template"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            },
+            "SetProjectPipelineBackendCreateWithoutRepositoryName": {
+              "description": "Validation-only shape rejected because repository creation requires repository_name.",
+              "not": {
+                "required": [
+                  "repository_name"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "create_from_template"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            },
+            "SetProjectPipelineBackendRequest": {
+              "additionalProperties": false,
+              "description": "Request to attach a project's git pipeline backend.\nA managed GitHub App attachment also binds the verified installation's publishing identity\nas a project-scoped organization service proposal authority.\n",
+              "not": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/SetProjectPipelineBackendCreateWithoutOwner"
+                  },
+                  {
+                    "$ref": "#/$defs/SetProjectPipelineBackendCreateWithoutRepositoryName"
+                  }
+                ]
+              },
+              "properties": {
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "expected_repository": {
+                  "description": "Exact normalized repository from the saved Git data source. Required when a delegated caller adopts an existing repository.",
+                  "maxLength": 2048,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "mode": {
+                  "description": "Required backend attach mode.\n`adopt_existing` makes the target repo/branch authoritative and imports the pipeline files already present there.\n`create_from_template` creates a private repository through an unmanaged GitHub connection and then imports its exact first commit.\nManaged GitHub App sources use `adopt_existing` because each source is bound to one selected repository.\n",
+                  "enum": [
+                    "adopt_existing",
+                    "create_from_template"
+                  ],
+                  "examples": [
+                    "adopt_existing"
+                  ],
+                  "type": "string"
+                },
+                "pipeline_dir": {
+                  "description": "Repository-relative directory containing canonical pipeline specs.",
+                  "examples": [
+                    "pipelines"
+                  ],
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "description": "Writable tracked branch for the project backend.",
+                  "examples": [
+                    "main"
+                  ],
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "data_source_slug",
+                "tracked_branch",
+                "pipeline_dir",
+                "mode"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "properties": {
+                "body": {
+                  "required": [
+                    "expected_repository"
+                  ],
+                  "properties": {
+                    "mode": {
+                      "const": "adopt_existing"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/SetProjectPipelineBackendRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "ProjectPipelineBackend": {
+              "additionalProperties": false,
+              "description": "Project-owned git backend identity for Git-authored pipelines.",
+              "properties": {
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "first_commit_sha": {
+                  "anyOf": [
+                    {
+                      "description": "Exact repository commit first validated when this backend was registered.",
+                      "maxLength": 64,
+                      "minLength": 7,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pipeline_dir": {
+                  "description": "Repository-relative directory containing canonical pipeline specs.",
+                  "examples": [
+                    "pipelines"
+                  ],
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "repo": {
+                  "description": "Normalized remote repository URL resolved from the configured git-compatible data source.",
+                  "examples": [
+                    "https://github.com/Braidplane/acme-pipelines.git"
+                  ],
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "description": "Writable tracked branch used for reconcile, publish, transfer, and delete routing.",
+                  "examples": [
+                    "main"
+                  ],
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "data_source_slug",
+                "repo",
+                "tracked_branch",
+                "pipeline_dir",
+                "first_commit_sha"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "description": "Organization-scoped workspace for future apps and pipelines",
+          "properties": {
+            "created_at": {
+              "$ref": "#/$defs/Timestamp"
+            },
+            "name": {
+              "$ref": "#/$defs/Name"
+            },
+            "pipeline_backend": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/ProjectPipelineBackend"
+                    }
+                  ],
+                  "description": "Project-owned git backend identity, or null when unset."
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "pipeline_backend",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "data_source_slug": "pipelines-git",
+          "mode": "adopt_existing",
+          "pipeline_dir": "pipelines",
+          "tracked_branch": "main"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Project pipeline backend updated",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid repository, branch, pipeline path, or onboarding mode",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Provider connection lacks permission to validate or create the repository",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Organization or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Backend identity conflict or migration conflict. A repository and tracked branch already attached to another project returns safe recovery guidance in error.detailed_error.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "Provider operation or repository cleanup could not be completed",
             "mediaTypes": [
               "application/json"
             ]

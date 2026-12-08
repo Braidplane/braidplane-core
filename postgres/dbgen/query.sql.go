@@ -1402,33 +1402,38 @@ const bindDelegatedProjectGitSource = `-- name: BindDelegatedProjectGitSource :e
 INSERT INTO execution_odcs_source_targets (
     request_id, project_id, source_id, repository, branch, pipeline_directory, config_digest, connection_revision, credential_id,
     credential_updated_at, grant_id, credential_hash, issuer, audience, principal_id, operation_scope_key,
-    github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id
+    github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, operation
 )
-SELECT req.id, p.id, ds.id, p.pipeline_backend_repo, p.pipeline_backend_tracked_branch, $1::text,
+SELECT req.id, p.id, ds.id, $1::text, $2::text, $3::text,
     sha256(convert_to(ds.config::text, 'UTF8')), ds.connection_test_revision, c.id, c.updated_at,
-    $2::bigint, $3::text, $4::text,
-    $5::text, $6::text, $7::text,
-    $8::bigint, $9::bigint,
-    $10::timestamptz, $11::text
+    $4::bigint, $5::text, $6::text,
+    $7::text, $8::text, $9::text,
+    $10::bigint, $11::bigint,
+    $12::timestamptz, $13::text, $14::text
 FROM execution_requests req
-JOIN projects p ON p.organization_id = req.organization_id AND p.slug = $12::text
-JOIN data_sources ds ON ds.organization_id = p.organization_id AND ds.id = p.pipeline_backend_data_source_id
+JOIN projects p ON p.organization_id = req.organization_id AND p.slug = $15::text
+JOIN data_sources ds ON ds.organization_id = p.organization_id AND ds.slug = $16::text
 JOIN credentials c ON c.organization_id = ds.organization_id AND c.id = ds.credential_id
-WHERE req.id = $13::uuid AND req.kind = 'delegated_odcs_source_snapshot'
-    AND req.organization_id::text = $14::text
-    AND 'projects:' || p.id::text = $15::text
-    AND 'datasources:' || ds.id::text = $16::text
-    AND ds.slug = $17::text
-    AND p.pipeline_backend_repo = $18::text
-    AND p.pipeline_backend_tracked_branch = $19::text
-    AND ($1::text = '' OR p.pipeline_backend_pipeline_dir = $1::text)
-    AND ds.is_active AND ds.deleted_at IS NULL AND ds.type = $20::text
-    AND ds.config = $21::jsonb AND ds.connection_test_revision = $22::bigint
-    AND c.slug = $23::text AND c.updated_at = $24::timestamptz
+WHERE req.id = $17::uuid AND req.kind = 'delegated_odcs_source_snapshot'
+    AND req.organization_id::text = $18::text
+    AND 'projects:' || p.id::text = $19::text
+    AND 'datasources:' || ds.id::text = $20::text
+    AND (($14::text = 'setProjectPipelineBackend' AND $3::text <> ''
+            AND p.pipeline_backend_data_source_id IS NULL AND ds.type = 'git' AND NOT ds.read_only)
+        OR ($14::text IN ('importODCSArtifacts', 'reconcilePipelines')
+            AND p.pipeline_backend_data_source_id = ds.id
+            AND p.pipeline_backend_repo = $1::text
+            AND p.pipeline_backend_tracked_branch = $2::text
+            AND ($3::text = '' OR p.pipeline_backend_pipeline_dir = $3::text)))
+    AND ds.is_active AND ds.deleted_at IS NULL AND ds.type = $21::text
+    AND ds.config = $22::jsonb AND ds.connection_test_revision = $23::bigint
+    AND c.slug = $24::text AND c.updated_at = $25::timestamptz
     AND c.status = 'active' AND c.revoked_at IS NULL
 `
 
 type BindDelegatedProjectGitSourceParams struct {
+	Repository           string
+	Branch               string
 	PipelineDirectory    string
 	GrantID              int64
 	CredentialHash       string
@@ -1440,14 +1445,13 @@ type BindDelegatedProjectGitSourceParams struct {
 	GithubAccountID      pgtype.Int8
 	GithubTokenExpiresAt pgtype.Timestamptz
 	GitlabAccountID      pgtype.Text
+	Operation            string
 	ProjectSlug          string
+	SourceSlug           string
 	RequestID            pgtype.UUID
 	OrganizationID       string
 	ProjectTargetID      string
 	SourceTargetID       string
-	SourceSlug           string
-	Repository           string
-	Branch               string
 	SourceType           string
 	Config               []byte
 	ConnectionRevision   int64
@@ -1457,6 +1461,8 @@ type BindDelegatedProjectGitSourceParams struct {
 
 func (q *Queries) BindDelegatedProjectGitSource(ctx context.Context, arg BindDelegatedProjectGitSourceParams) (int64, error) {
 	result, err := q.db.Exec(ctx, bindDelegatedProjectGitSource,
+		arg.Repository,
+		arg.Branch,
 		arg.PipelineDirectory,
 		arg.GrantID,
 		arg.CredentialHash,
@@ -1468,14 +1474,13 @@ func (q *Queries) BindDelegatedProjectGitSource(ctx context.Context, arg BindDel
 		arg.GithubAccountID,
 		arg.GithubTokenExpiresAt,
 		arg.GitlabAccountID,
+		arg.Operation,
 		arg.ProjectSlug,
+		arg.SourceSlug,
 		arg.RequestID,
 		arg.OrganizationID,
 		arg.ProjectTargetID,
 		arg.SourceTargetID,
-		arg.SourceSlug,
-		arg.Repository,
-		arg.Branch,
 		arg.SourceType,
 		arg.Config,
 		arg.ConnectionRevision,

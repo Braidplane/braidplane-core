@@ -421,6 +421,36 @@ REST responses
 - `401` Authentication required or delegated credential outside its organization
 - `403` Forbidden
 
+## `adopt_project_pipeline_backend`
+
+Adopt an existing writable plain Git source for a project without a pipeline backend. Give the exact saved repository with expected_repository. Requires project update, data source read, and read permission on any referenced saved ODCS contracts.
+
+OpenAPI operation `setProjectPipelineBackend` uses `PUT /organizations/{slug}/projects/{project_slug}/pipeline-backend`.
+
+**Not covered:** Provider-managed Git sources and replacement or creation of a repository use native setup.
+
+REST responses
+
+- `200` Project pipeline backend updated
+- `400` Invalid repository, branch, pipeline path, or onboarding mode
+- `403` Provider connection lacks permission to validate or create the repository
+- `404` Organization or project not found
+- `409` Backend identity conflict or migration conflict. A repository and tracked branch already attached to another project returns safe recovery guidance in error.detailed_error.
+- `422` Provider operation or repository cleanup could not be completed
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "data_source_slug": "pipelines-git",
+    "mode": "adopt_existing",
+    "pipeline_dir": "pipelines",
+    "tracked_branch": "main"
+  }
+}
+```
+
 ## `reconcile_pipelines`
 
 Reconciles pipeline specs from the project's git pipeline source into DB-canonical storage.

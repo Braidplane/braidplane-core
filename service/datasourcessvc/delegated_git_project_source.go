@@ -22,8 +22,9 @@ import (
 )
 
 const (
-	ImportODCSArtifactsOperation = "importODCSArtifacts"
-	ReconcilePipelinesOperation  = "reconcilePipelines"
+	ImportODCSArtifactsOperation  = "importODCSArtifacts"
+	ReconcilePipelinesOperation   = "reconcilePipelines"
+	AdoptPipelineBackendOperation = "setProjectPipelineBackend"
 )
 
 // DelegatedGitProjectSource pins the saved project backend and its Git connection.
@@ -45,6 +46,8 @@ func (s *DelegatedGitProjectSource) ProjectPermission() (model.Action, model.Res
 		return model.Create, model.ResourceProjects, s.PipelineDir == ""
 	case ReconcilePipelinesOperation:
 		return model.Update, model.ResourcePipelines, s.PipelineDir != ""
+	case AdoptPipelineBackendOperation:
+		return model.Update, model.ResourceProjects, s.PipelineDir != ""
 	default:
 		return 0, 0, false
 	}
@@ -86,6 +89,11 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 	if err != nil {
 		return ctx, empty, nil, err
 	}
+	operation := request.Git.GitOperation()
+	adopting := operation == AdoptPipelineBackendOperation
+	if adopting && (source.Type != model.DataSourceTypeGit || source.ReadOnly) {
+		return ctx, empty, nil, authorization.ErrQueuedDelegationDenied
+	}
 	if !source.IsActive || source.Credential == nil {
 		return ctx, empty, nil, authorization.ErrQueuedAuthorityLost
 	}
@@ -106,7 +114,6 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		return ctx, empty, nil, err
 	}
 	actor := authorization.DelegatedActor(ctx)
-	operation := request.Git.GitOperation()
 	projectInput := authorization.QueuedActorInput(authorization.Input{
 		Operation: operation, Action: projectAction, Resource: projectResource,
 		OrgSlug: &org, Target: model.AuthorizationTarget{Kind: "projects", Slug: request.Project},
@@ -137,11 +144,14 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		if err != nil {
 			return err
 		}
-		if ptr.Value(project.PipelineBackendDataSourceSlug) != request.Source ||
-			ptr.Value(project.PipelineBackendRepo) != request.Repository ||
-			ptr.Value(project.PipelineBackendTrackedBranch) != request.Branch ||
-			(request.PipelineDir != "" && ptr.Value(project.PipelineBackendPipelineDir) != request.PipelineDir) ||
-			(bound.ProjectGrant.TargetID != "" && bound.ProjectGrant != projectGrant) ||
+		backendMatches := project.PipelineBackendDataSourceSlug == nil
+		if !adopting {
+			backendMatches = ptr.Value(project.PipelineBackendDataSourceSlug) == request.Source &&
+				ptr.Value(project.PipelineBackendRepo) == request.Repository &&
+				ptr.Value(project.PipelineBackendTrackedBranch) == request.Branch &&
+				(request.PipelineDir == "" || ptr.Value(project.PipelineBackendPipelineDir) == request.PipelineDir)
+		}
+		if !backendMatches || (bound.ProjectGrant.TargetID != "" && bound.ProjectGrant != projectGrant) ||
 			(bound.Git.Authorization.TargetID != "" && bound.Git.Authorization != sourceGrant) {
 			return authorization.ErrQueuedAuthorityLost
 		}
@@ -153,7 +163,8 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		if expectedVersion != version {
 			revision++
 		}
-		if !sameGitBranchSource(source, current, expectedVersion, digest) || current.ConnectionTestRevision != revision {
+		if !sameGitBranchSource(source, current, expectedVersion, digest) || current.ConnectionTestRevision != revision ||
+			(adopting && current.ReadOnly) {
 			return authorization.ErrQueuedAuthorityLost
 		}
 		bound.ProjectGrant = projectGrant

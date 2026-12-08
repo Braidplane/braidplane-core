@@ -2643,7 +2643,11 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipeline-backend:
     put:
       summary: Set a project pipeline backend
-      description: Configures the git pipeline backend identity for a project.
+      description: |
+        Configure the Git pipeline backend for a project. Delegated callers can adopt
+        one existing writable plain Git source for an unconfigured project. Provide
+        the exact saved repository with expected_repository. Saved ODCS references
+        require read permission on the referenced contract.
       tags:
         - projects
       operationId: setProjectPipelineBackend
@@ -13865,6 +13869,11 @@ components:
           minLength: 1
           maxLength: 255
           example: main
+        expected_repository:
+          type: string
+          description: Exact normalized repository from the saved Git data source. Required when a delegated caller adopts an existing repository.
+          minLength: 1
+          maxLength: 2048
         pipeline_dir:
           type: string
           description: Repository-relative directory containing canonical pipeline specs.

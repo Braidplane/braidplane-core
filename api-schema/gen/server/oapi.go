@@ -19557,6 +19557,9 @@ type SetProjectPipelineBackendRequest struct {
 	// Example: acme-corp
 	DataSourceSlug Slug `json:"data_source_slug"`
 
+	// ExpectedRepository Exact normalized repository from the saved Git data source. Required when a delegated caller adopts an existing repository.
+	ExpectedRepository *string `json:"expected_repository,omitempty"`
+
 	// Mode Required backend attach mode.
 	// `adopt_existing` makes the target repo/branch authoritative and imports the pipeline files already present there.
 	// `create_from_template` creates a private repository through an unmanaged GitHub connection and then imports its exact first commit.

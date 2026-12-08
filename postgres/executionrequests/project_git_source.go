@@ -33,6 +33,7 @@ func (Repository) BindDelegatedProjectGitSource(ctx context.Context, tx postgres
 	rows, err := dbgen.New(tx).BindDelegatedProjectGitSource(ctx, dbgen.BindDelegatedProjectGitSourceParams{
 		RequestID:           pgtype.UUID{Bytes: target.RequestID.UUID, Valid: true},
 		ProjectSlug:         target.Project.String(),
+		Operation:           target.Operation,
 		ProjectTargetID:     target.ProjectTarget,
 		SourceSlug:          target.Source.String(),
 		SourceTargetID:      binding.TargetID,

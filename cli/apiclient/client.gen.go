@@ -13463,12 +13463,13 @@ type SetProjectPipelineBackendCreateWithoutRepositoryNameMode string
 
 // SetProjectPipelineBackendRequest defines model for SetProjectPipelineBackendRequest.
 type SetProjectPipelineBackendRequest struct {
-	DataSourceSlug Slug                                 `json:"data_source_slug"`
-	Mode           SetProjectPipelineBackendRequestMode `json:"mode"`
-	PipelineDir    string                               `json:"pipeline_dir"`
-	ProviderOwner  *string                              `json:"provider_owner,omitempty"`
-	RepositoryName *string                              `json:"repository_name,omitempty"`
-	TrackedBranch  string                               `json:"tracked_branch"`
+	DataSourceSlug     Slug                                 `json:"data_source_slug"`
+	ExpectedRepository *string                              `json:"expected_repository,omitempty"`
+	Mode               SetProjectPipelineBackendRequestMode `json:"mode"`
+	PipelineDir        string                               `json:"pipeline_dir"`
+	ProviderOwner      *string                              `json:"provider_owner,omitempty"`
+	RepositoryName     *string                              `json:"repository_name,omitempty"`
+	TrackedBranch      string                               `json:"tracked_branch"`
 }
 
 // SetProjectPipelineBackendRequestMode defines model for SetProjectPipelineBackendRequest.Mode.

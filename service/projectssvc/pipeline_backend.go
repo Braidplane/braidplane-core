@@ -11,6 +11,7 @@ import (
 	"time"
 
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
@@ -20,6 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -41,6 +43,7 @@ type resolvedProjectPipelineBackend struct {
 	firstCommitSHA      *string
 	createdRepoURL      string
 	proposalAuthority   *datasourcessvc.GitHubProposalAuthority
+	delegatedSource     *datasourcessvc.DelegatedGitProjectSource
 }
 
 func (s *service) SetProjectPipelineBackend(
@@ -61,11 +64,22 @@ func (s *service) SetProjectPipelineBackend(
 		return nil, err
 	}
 
+	delegated := authorization.DelegatedSource(ctx) != ""
+	if delegated && (params.Mode != model.SetProjectPipelineBackendModeAdoptExisting || params.ExpectedRepository == "") {
+		return nil, authorization.ErrQueuedDelegationDenied
+	}
 	backend, err := s.resolvePipelineBackend(ctx, orgSlug, params.DataSourceSlug, trackedBranch, pipelineDir)
 	if err != nil {
 		return nil, err
 	}
 
+	if delegated {
+		if backend.repo != params.ExpectedRepository {
+			return nil, ErrPipelineBackendDataSourceChanged.Detail("the expected repository does not match the saved Git source")
+		}
+		backend.requireUnconfigured = true
+		return s.adoptDelegatedPipelineBackend(ctx, orgSlug, projectSlug, backend)
+	}
 	if params.ExpectedRepository != "" && !sameSetupRepository(backend.repo, params.ExpectedRepository) {
 		return nil, xerror.AlreadyExists(xerror.Project).Detail("repository source changed during project setup")
 	}
@@ -98,6 +112,68 @@ func (s *service) adoptProjectPipelineBackend(
 		return nil, err
 	}
 	defer cleanup()
+	return s.applyAdoptedProjectPipelineBackend(ctx, orgSlug, projectSlug, backend, repoStore, lastAppliedCommit)
+}
+
+type delegatedBackendSourcePreparer interface {
+	PrepareDelegatedProjectSource(context.Context, slug.Slug, datasourcessvc.DelegatedGitProjectSource) (
+		context.Context, datasourcessvc.GitExecutionAuth, *datasourcessvc.DelegatedGitProjectSource, error,
+	)
+}
+
+func (d ServiceWithLogging) SupportsDelegatedBackendAdoption() bool {
+	service, ok := d._base.(interface{ SupportsDelegatedBackendAdoption() bool })
+	return ok && service.SupportsDelegatedBackendAdoption()
+}
+
+func (s *service) SupportsDelegatedBackendAdoption() bool {
+	_, canPrepare := s.dataSourcesService.(delegatedBackendSourcePreparer)
+	executor, canExecute := s.remoteGitExecutor.(interface{ SupportsDelegatedProjectSource() bool })
+	return canPrepare && canExecute && executor.SupportsDelegatedProjectSource() && s.remoteGitMaxBytes > 0
+}
+
+func (s *service) adoptDelegatedPipelineBackend(ctx context.Context, org, project slug.Slug, backend resolvedProjectPipelineBackend) (*model.Project, error) {
+	if !s.SupportsDelegatedBackendAdoption() {
+		return nil, authorization.ErrQueuedDelegationDenied
+	}
+	preparer := s.dataSourcesService.(delegatedBackendSourcePreparer)
+	ctx, auth, source, err := preparer.PrepareDelegatedProjectSource(ctx, org, datasourcessvc.DelegatedGitProjectSource{
+		Project: project, Source: backend.dataSourceSlug, Repository: backend.repo, Branch: backend.trackedBranch,
+		PipelineDir: backend.pipelineDir, Git: datasourcessvc.DelegatedGitBranchBinding{Operation: datasourcessvc.AdoptPipelineBackendOperation},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer clear(auth.CredentialsJSON)
+	if source == nil || !providercall.HasCheck(ctx) {
+		return nil, authorization.ErrQueuedDelegationDenied
+	}
+	snapshot, err := s.remoteGitExecutor.ExecuteGitSourceSnapshot(ctx, pipelinegit.RemoteSourceRequest{
+		OrganizationSlug: org, DataSourceSlug: backend.dataSourceSlug, Branch: backend.trackedBranch, Delegated: source,
+		Auth: auth, MaxBytes: s.remoteGitMaxBytes, MaxFiles: pipelinegit.MaxRemoteSourceSnapshotFiles,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if snapshot == nil || ptr.Value(snapshot.SourceRepo) != backend.repo ||
+		ptr.Value(snapshot.SourceRef) != ptr.Value(branchRefPtr(backend.trackedBranch)) {
+		return nil, authorization.ErrQueuedAuthorityLost
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return nil, err
+	}
+	backend.delegatedSource = source
+	repoStore := pipelinegit.NewSnapshotRepoStore(snapshot.Files)
+	return s.applyAdoptedProjectPipelineBackend(ctx, org, project, backend, repoStore, snapshot.LastAppliedCommit)
+}
+
+func (s *service) applyAdoptedProjectPipelineBackend(
+	ctx context.Context,
+	orgSlug, projectSlug slug.Slug,
+	backend resolvedProjectPipelineBackend,
+	repoStore repostore.RepoStore,
+	lastAppliedCommit *string,
+) (*model.Project, error) {
 	if lastAppliedCommit == nil || strings.TrimSpace(ptr.Value(lastAppliedCommit)) == "" {
 		return nil, ErrPipelineBackendReconcileFailed.Detail("repository branch has no commit to register")
 	}
@@ -210,7 +286,12 @@ func (s *service) reconcileAdoptedProjectPipelineBackend(
 	lastAppliedCommit *string,
 ) error {
 	// Keep the backend, authority, and imported specs atomic so failed attachment cannot grant publishing access.
-	return s.txm.RunInTx(ctx, func(ctx context.Context, _ postgres.DBTX) error {
+	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if backend.delegatedSource != nil {
+			if err := backend.delegatedSource.VerifyTransaction(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if err := s.persistProjectPipelineBackendIdentity(ctx, orgSlug, projectSlug, backend); err != nil {
 			return err
 		}
@@ -370,6 +451,9 @@ func (s *service) resolvePipelineBackend(
 	}
 	if ds == nil || !ds.IsActive {
 		return resolvedProjectPipelineBackend{}, ErrPipelineBackendDataSourceUnavailable
+	}
+	if authorization.DelegatedSource(ctx) != "" && ds.Type != model.DataSourceTypeGit {
+		return resolvedProjectPipelineBackend{}, authorization.ErrQueuedDelegationDenied
 	}
 	if ds.ReadOnly {
 		return resolvedProjectPipelineBackend{}, ErrPipelineBackendReadOnly.Detail(
