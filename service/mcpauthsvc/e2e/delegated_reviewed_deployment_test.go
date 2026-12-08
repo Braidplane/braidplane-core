@@ -162,7 +162,7 @@ VALUES (10,19,NULL,202,'resource','datasources',2151),(10,NULL,15,202,'resource'
 		withProof := func(raw, receipt string) string {
 			return strings.TrimSuffix(raw, "}") + fmt.Sprintf(`,"proof_receipt_slug":%q}`, receipt)
 		}
-		parsePreview := func(raw string, receipt string) api.PipelineDeploymentPreview {
+		parsePreview := func(raw, receipt string) api.PipelineDeploymentPreview {
 			t.Helper()
 			var selected api.PipelineDeploymentPreview
 			require.NoError(t, json.Unmarshal([]byte(raw), &selected))
