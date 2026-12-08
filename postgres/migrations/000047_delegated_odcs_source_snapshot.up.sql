@@ -249,6 +249,7 @@ BEGIN
     RETURN QUERY
     UPDATE public.execution_requests AS request
     SET state = 'cancelled',
+        started_at = CASE WHEN request.kind = 'delegated_odcs_source_snapshot' THEN NULL ELSE request.started_at END,
         result_ciphertext = NULL,
         completed_at = clock_timestamp(),
         updated_at = clock_timestamp()
@@ -393,6 +394,12 @@ CREATE OR REPLACE FUNCTION public.complete_execution_request(request_id uuid, ex
             WHEN succeeded THEN result
             WHEN request.cancel_requested_at IS NOT NULL OR request.deadline_at <= NOW() THEN NULL
             ELSE result
+        END,
+        started_at = CASE
+            WHEN request.kind = 'delegated_odcs_source_snapshot'
+                AND (request.cancel_requested_at IS NOT NULL OR request.deadline_at <= NOW())
+                THEN NULL
+            ELSE request.started_at
         END,
         completed_at = NOW(), updated_at = NOW()
     FROM completion

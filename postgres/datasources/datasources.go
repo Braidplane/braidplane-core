@@ -271,6 +271,14 @@ func (r *repository) LockDataSourceForUpdate(
 	return nil
 }
 
+func LockProjectGitDataSource(ctx context.Context, tx postgres.DBTX, orgSlug, dsSlug slug.Slug) error {
+	_, err := dbgen.New(tx).LockProjectGitDataSource(ctx, dbgen.LockProjectGitDataSourceParams{OrgSlug: orgSlug, DsSlug: dsSlug})
+	if xerror.Is(err, sql.ErrNoRows) {
+		return ErrDataSourceNotFound.With(err)
+	}
+	return err
+}
+
 // Restore clears the deletion tombstone for a data source by slug.
 func (r *repository) Restore(
 	ctx context.Context,

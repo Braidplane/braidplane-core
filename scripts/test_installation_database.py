@@ -165,6 +165,27 @@ class InstallationDatabaseTest(unittest.TestCase):
         ).stdout.strip()
         self.assertEqual(final, "cancelled|t")
 
+        request = "33333333-3333-4333-8333-333333333333"
+        self.psql(f"""
+            INSERT INTO execution_requests (id, organization_id, kind, state, request_ciphertext,
+                deadline_at, lease_expires_at, expires_at, claim_token, started_at, cancel_requested_at)
+            VALUES ('{request}', 98, 'delegated_odcs_source_snapshot', 'running', decode('aa','hex'),
+                now()+interval '1 minute', now()-interval '1 second', now()+interval '1 hour', '{old_claim}', now(), now());
+        """)
+        recovered = self.psql(
+            f"SET ROLE braidplane_executor; SELECT state FROM public.claim_next_execution_request() WHERE id='{request}';"
+        ).stdout.strip().splitlines()[-1]
+        self.assertEqual(recovered, "cancelled")
+        ready_to_delete = self.psql(
+            f"SELECT started_at IS NULL AND result_ciphertext IS NULL FROM execution_requests WHERE id='{request}';"
+        ).stdout.strip()
+        self.assertEqual(ready_to_delete, "t")
+        late = self.psql(
+            "SET ROLE braidplane_executor; "
+            f"SELECT public.complete_execution_request('{request}','{old_claim}',decode('bb','hex'),true) IS NULL;"
+        ).stdout.strip().splitlines()[-1]
+        self.assertEqual(late, "t")
+
         unclaimed = self.psql("SET ROLE braidplane_executor; SELECT public.begin_retained_file(NULL,NULL,'fixture',1,now() + interval '1 minute');")
         self.assertEqual(unclaimed.stdout.strip().splitlines()[-1], "f")
         for sql in ("SELECT * FROM execution_proposal_targets", "SELECT * FROM authorization_scoped_grants",
