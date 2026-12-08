@@ -75,13 +75,13 @@ func TestStandingProofMappingStopsOnOriginOrPermissionLoss(t *testing.T) {
 		settings := proofconfigsvc.Settings{Enabled: true, ExpectedRepositoryID: "42", Targets: []proofconfigsvc.Target{{
 			Project: "data", Environment: "staging", Ref: "refs/heads/main", Path: "pipelines/acme.pipeline.yaml", CompareDeployed: true,
 		}}}
-		require.ErrorIs(t, configuration.EnableRetained(ctx, org, "github", principal.EventActor(), settings), authorization.ErrQueuedDelegationDenied)
-		require.NoError(t, configuration.EnableRetained(admission, org, "github", principal.EventActor(), settings))
+		require.ErrorIs(t, configuration.EnableRetained(ctx, org, "github", principal.EventActor(), settings, proofconfigsvc.ActivationProviders{GitHub: true}), authorization.ErrQueuedDelegationDenied)
+		require.NoError(t, configuration.EnableRetained(admission, org, "github", principal.EventActor(), settings, proofconfigsvc.ActivationProviders{GitHub: true}))
 		legacyID := mappingID
 		require.NoError(t, tx.QueryRow(ctx, `SELECT mapping.id FROM proof_change_candidate_mappings mapping
 	JOIN organizations org ON org.id=mapping.organization_id WHERE org.slug=$1 AND mapping.disabled_at IS NULL`, org).Scan(&mappingID))
 		require.NotEqual(t, legacyID, mappingID, "delegated activation must retire the native mapping")
-		require.NoError(t, configuration.EnableRetained(admission, org, "github", principal.EventActor(), settings))
+		require.NoError(t, configuration.EnableRetained(admission, org, "github", principal.EventActor(), settings, proofconfigsvc.ActivationProviders{GitHub: true}))
 		var matchingMappings int
 		require.NoError(t, tx.QueryRow(ctx, `SELECT count(*) FROM proof_change_candidate_mappings mapping
 	JOIN organizations org ON org.id=mapping.organization_id WHERE org.slug=$1`, org).Scan(&matchingMappings))

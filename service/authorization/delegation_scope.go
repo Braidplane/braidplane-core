@@ -20,6 +20,9 @@ var instanceInventoryRoutes = map[string]string{
 // OperationPublishPipelineFTPArtifact is the additional consent for producing an FTP handoff.
 const OperationPublishPipelineFTPArtifact = "publishPipelineFTPArtifact"
 
+// OperationSetupGitLabProofWebhook grants the provider mutation required by GitLab activation.
+const OperationSetupGitLabProofWebhook = "setupGitLabProofWebhook"
+
 var delegatedScopeKeys = func() map[Source]map[string]string {
 	scopes := make(map[Source]map[string]string)
 	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine, SourceDelegatedAccount, SourceDelegatedInstance} {
@@ -59,6 +62,9 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 			scopes[source][id] = delegationScopeKey(source, id, op)
 			if artifact := standingArtifactTriggerScopeOperation(id); artifact != "" {
 				scopes[source][artifact] = delegationScopeKey(source, artifact, op)
+			}
+			if id == OperationEnableDataSourceProof {
+				scopes[source][OperationSetupGitLabProofWebhook] = delegationScopeKey(source, OperationSetupGitLabProofWebhook, op)
 			}
 			if id == "executePipeline" {
 				scopes[source][OperationPublishPipelineFTPArtifact] = delegationScopeKey(source, OperationPublishPipelineFTPArtifact, op)
@@ -480,6 +486,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Disable Proof assessments and check publication for a repository source"
 		case OperationEnableDataSourceProof:
 			operation = "Enable recurring Proof assessments for exact repository targets"
+		case OperationSetupGitLabProofWebhook:
+			operation = "Set up a GitLab project webhook for Proof assessments"
 		case "listProofConfigurations":
 			operation = "List repository Proof settings across the organization"
 		case "getProofObservationPolicy":

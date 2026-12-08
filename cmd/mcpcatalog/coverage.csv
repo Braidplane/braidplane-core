@@ -105,7 +105,7 @@ disconnectNotificationConnection,tool,,,,
 disconnectOrganizationGitHubAppConnection,tool,,product state change,,
 disconnectOrganizationGitLabConnection,tool,,,,
 enableProjectEnvironment,tool,,,,
-enableDataSourceProof,partial_tool,,retains the originating authorization for exact GitHub repository assessments,,GitLab webhook setup and provider check publication use signed-in Core settings.
+enableDataSourceProof,partial_tool,,retains the originating authorization for exact GitHub and GitLab repository assessments,GitLab setup requires explicit provider webhook consent,Provider check publication uses signed-in Core settings.
 executePipeline,tool,,queues a manual run or backfill for the selected deployment. Manual FTP artifact publication requires dedicated consent and qualified storage.,,
 executeQuery,tool,,,,
 exportSecurityAuditEvents,tool,,,,
@@ -271,7 +271,7 @@ rotatePersonalAccessToken,credential_boundary,Core authority management,product 
 rotatePipelineWebhookSecret,workflow_stage,Webhook secret rotation,rotates the authorized trigger key and reveals the replacement once,prepare_pipeline_webhook_secret_rotation opens first-party browser review,Verify delegated credentials cannot retrieve the replacement key
 savePipelineDraft,tool,,,,
 selectDataSourceProviderRepository,partial_tool,,selects a verified GitHub App or GitLab OAuth repository and tests that exact binding,,Both MCP revisions and delegated REST require datasources:read and datasources:update on the selected source. Expired GitLab credentials need authorized Core renewal before a retry.
-setDataSourceProofConfiguration,partial_tool,,disables Proof and check publication with required audit,enable_data_source_proof enables retained GitHub assessments,GitLab webhook setup and provider check publication use signed-in Core settings.
+setDataSourceProofConfiguration,partial_tool,,disables Proof and check publication with required audit,enable_data_source_proof enables retained GitHub and GitLab assessments,Provider check publication uses signed-in Core settings.
 setPipelineExecutionControl,tool,,,,
 setProjectPipelineBackend,partial_tool,,adopts an existing writable plain Git source for an unconfigured project,existing Git source with exact repository identity,Provider-managed Git sources and replacement or creation of a repository use native setup.
 setProofObservationPolicy,tool,,,audited replacement of observation limits in one project environment,

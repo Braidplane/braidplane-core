@@ -5,6 +5,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -17,8 +18,9 @@ import (
 )
 
 var (
-	ErrConfiguration  = xerror.New(xerror.KindInvalidInput, "PROOF_CONFIGURATION_INVALID", "Proof configuration is invalid")
-	ErrSourceNotFound = proofconfig.ErrSourceNotFound
+	ErrConfiguration         = xerror.New(xerror.KindInvalidInput, "PROOF_CONFIGURATION_INVALID", "Proof configuration is invalid")
+	ErrSourceNotFound        = proofconfig.ErrSourceNotFound
+	ErrActivationUnavailable = xerror.New(xerror.KindUnavailable, "PROOF_ACTIVATION_UNAVAILABLE", "Proof activation requires a configured repository webhook")
 )
 
 type Configuration struct {
@@ -38,6 +40,10 @@ type Settings struct {
 	Enabled, PublishChecks bool
 	ExpectedRepositoryID   string
 	Targets                []Target
+}
+
+type ActivationProviders struct {
+	GitHub, GitLab bool
 }
 
 type DataSources interface {
@@ -188,7 +194,7 @@ func (s *Service) Disable(ctx context.Context, org, ds slug.Slug, actor model.Ev
 }
 
 // EnableRetained enables recurring assessments with the caller's retained grant.
-func (s *Service) EnableRetained(ctx context.Context, org, ds slug.Slug, actor model.EventActor, settings Settings) error {
+func (s *Service) EnableRetained(ctx context.Context, org, ds slug.Slug, actor model.EventActor, settings Settings, providers ActivationProviders) error {
 	if !settings.Enabled || settings.PublishChecks || !authorization.DelegatedOperationInScope(ctx, authorization.OperationEnableDataSourceProof) {
 		return authorization.ErrQueuedDelegationDenied
 	}
@@ -196,14 +202,55 @@ func (s *Service) EnableRetained(ctx context.Context, org, ds slug.Slug, actor m
 	if err != nil {
 		return err
 	}
-	if current.Source.Provider != "github" {
-		return ErrConfiguration.Detail("Delegated Proof enablement requires a managed GitHub repository")
+	var setup datasourcessvc.DelegatedGitLabProofWebhookSetup
+	switch current.Source.Provider {
+	case "github":
+		if !providers.GitHub {
+			return ErrActivationUnavailable
+		}
+	case "gitlab":
+		var available bool
+		setup, available = s.sources.(datasourcessvc.DelegatedGitLabProofWebhookSetup)
+		if !providers.GitLab || !available {
+			return ErrActivationUnavailable
+		}
+		if !authorization.DelegatedOperationInScope(ctx, authorization.OperationSetupGitLabProofWebhook) {
+			return authorization.ErrQueuedDelegationDenied
+		}
+	default:
+		return ErrConfiguration.Detail("Delegated Proof enablement requires a managed repository")
 	}
 	targets := make([]proofconfig.Target, len(settings.Targets))
 	for i, target := range settings.Targets {
 		targets[i] = proofconfig.Target(target)
 	}
-	return s.save(ctx, org, ds, actor, settings, targets, current.Source.ConnectionID, true)
+	if err := s.save(ctx, org, ds, actor, settings, targets, current.Source.ConnectionID, true); err != nil {
+		return err
+	}
+	if setup == nil {
+		return nil
+	}
+	ctx = providercall.WithCheck(ctx, func(ctx context.Context) error {
+		return s.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, db postgres.DBTX) error {
+			mappings, err := authorization.SameStandingProofMappings(ctx, db, org, ds)
+			if err != nil {
+				return err
+			}
+			if len(mappings) == 0 {
+				return authorization.ErrQueuedAuthorityLost
+			}
+			for _, id := range mappings {
+				if _, err := authorization.CheckStandingProofMapping(ctx, db, org, id); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	})
+	if err := setup.EnsureDelegatedProofWebhook(ctx, org, ds, settings.ExpectedRepositoryID); err != nil {
+		return xerror.Wrapf("Proof settings saved; retry GitLab webhook setup: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) save(ctx context.Context, org, ds slug.Slug, actor model.EventActor, settings Settings, targets []proofconfig.Target, expectedConnection string, retain bool) error {

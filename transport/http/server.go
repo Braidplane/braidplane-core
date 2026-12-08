@@ -172,6 +172,7 @@ type server struct {
 	connectorRegistry              *connector.Registry
 	snowflakeWIFConfigured         bool
 	githubProofConfigured          bool
+	gitlabProofConfigured          bool
 	memberAdmission                memberAdmissionService
 	inventoryService               *inventorysvc.Service
 	runRecencyService              runRecencyService

@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	gitlabprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/gitlab"
 
@@ -206,6 +207,55 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "active", repo.binding.Status)
 			require.Equal(t, int64(9), repo.binding.HookID)
+		})
+	}
+}
+
+func TestEnsureBoundUsesOnlyTheAuthorizedProject(t *testing.T) {
+	for _, scenario := range []string{"no guard", "wrong issuer", "revoked at dispatch", "allowed"} {
+		t.Run(scenario, func(t *testing.T) {
+			var posted int
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				posted++
+				assert.Equal(t, "POST /api/v4/projects/42/hooks", r.Method+" "+r.URL.Path)
+				assert.Equal(t, "Bearer synthetic-access", r.Header.Get("Authorization"))
+				writeGitLabJSON(t, w, map[string]any{"id": 9, "project_id": 42})
+			}))
+			t.Cleanup(server.Close)
+			repo := &fakeBindingRepo{}
+			cipher, err := crypto.NewCredentialKeyring("initial", map[string][]byte{"initial": make([]byte, 32)}, make([]byte, 32))
+			require.NoError(t, err)
+			svc, err := New(testutil.FakeTransactionManager{}, repo, cipher, "https://app.example", gitprovider.Config{BaseURL: server.URL, AllowPrivateHosts: true, AllowPlaintext: true})
+			require.NoError(t, err)
+			apiBaseURL := server.URL + "/api/v4"
+			if scenario == "wrong issuer" {
+				apiBaseURL = "https://wrong.example.test/api/v4"
+			}
+			ctx := t.Context()
+			revoked := xerror.Forbidden(xerror.DataSource).Detail("synthetic authorization was revoked")
+			if scenario != "no guard" {
+				ctx = providercall.WithCheck(ctx, func(context.Context) error {
+					if scenario == "revoked at dispatch" && len(repo.saved) > 0 {
+						return revoked
+					}
+					return nil
+				})
+			}
+			err = svc.EnsureBound(ctx, "acme", "repo", 42, apiBaseURL, "synthetic-access")
+			switch scenario {
+			case "allowed":
+				require.NoError(t, err)
+				require.Equal(t, 1, posted)
+				require.Equal(t, "active", repo.binding.Status)
+			case "revoked at dispatch":
+				require.ErrorIs(t, err, revoked)
+				require.Equal(t, "failed", repo.binding.Status)
+				require.Zero(t, posted)
+			default:
+				require.Error(t, err)
+				require.Empty(t, repo.saved)
+				require.Zero(t, posted)
+			}
 		})
 	}
 }

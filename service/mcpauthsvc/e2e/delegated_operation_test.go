@@ -405,7 +405,8 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	webhookExecutor := &queuedWebhookExecutor{PipelineExecutor: pipelineService}
 	webhookService := newWebhookCatalog(t, txm, webhookJobs, webhookExecutor, webhookCipher)
 	runRecencyService := runrecencysvc.New(txm, runrecency.New(), notificationService)
-	proofConfigurationService, err := proofconfigsvc.New(txm, proofconfig.New(), dataSources, audit)
+	proofSources := &gitLabProofSourceFixture{DataSources: dataSources}
+	proofConfigurationService, err := proofconfigsvc.New(txm, proofconfig.New(), proofSources, audit)
 	require.NoError(t, err)
 	setupAudit := &projectAudit{}
 	repositorySetupService, err := projectssvc.NewRepositorySetupService(txm, repositorysetups.New(), projectService, dataSources,
@@ -494,6 +495,13 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 		require.Equal(t, []model.EventActor{
 			model.UserEventActor("member"), model.UserEventActor("member"), model.UserEventActor("member"), model.APIKeyEventActor("worker"),
 		}, audit.actors[auditStart:])
+	})
+	t.Run("GitLab Proof activation needs separate consent and installation support", func(t *testing.T) {
+		auditStart := len(audit.actors)
+		t.Cleanup(func() { audit.actors = audit.actors[:auditStart] })
+		checkDelegatedGitLabProofActivation(t, db, proofSources, userToken, machineToken, request,
+			func(enabled bool) { server.WithGitLabProofActivation(enabled) },
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("instance organization inventory uses explicit read-only consent and live role", func(t *testing.T) {
 		ctx := t.Context()

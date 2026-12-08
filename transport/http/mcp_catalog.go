@@ -518,6 +518,9 @@ func mcpNumbersWithinBounds(value any) bool {
 }
 
 func safeMCPToolError(err error) *mcp.CallToolResult {
+	if xerror.Is(err, errProofActivationUnavailable) {
+		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", errProofActivationUnavailable.Message())
+	}
 	if xerror.Is(err, connector.ErrConnectorUnavailable) {
 		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "The requested connector method is unavailable on this installation")
 	}

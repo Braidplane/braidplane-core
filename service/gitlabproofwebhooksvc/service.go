@@ -19,6 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	gitlabprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/gitlab"
+	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -91,15 +92,42 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 	if err != nil {
 		return err
 	}
+	return s.ensure(ctx, org, dataSource, client, 0)
+}
+
+// EnsureBound provisions a hook only at the saved numeric project on the configured OAuth server.
+func (s *Service) EnsureBound(ctx context.Context, org, dataSource slug.Slug, projectID int64, apiBaseURL, accessToken string) error {
+	configured := s.providerConfig.BaseURL
+	if configured == "" {
+		configured = "https://gitlab.com/api/v4"
+	}
+	if projectID <= 0 || apiBaseURL != configured || !providercall.HasCheck(ctx) {
+		return xerror.Forbidden(xerror.DataSource).Detail("GitLab webhook setup requires the saved provider project and caller authority")
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return err
+	}
+	client, err := gitlabprovider.NewOAuth(ctx, s.providerConfig, gitprovider.Credentials{Token: accessToken}, gitprovider.RepositoryRef{
+		Provider: repostore.ProviderGitLab, ProjectPath: strconv.FormatInt(projectID, 10),
+	})
+	if err != nil {
+		return err
+	}
+	return s.ensure(ctx, org, dataSource, client, projectID)
+}
+
+func (s *Service) ensure(ctx context.Context, org, dataSource slug.Slug, client *gitlabprovider.Client, projectID int64) error {
 	binding, err := postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (gitlabproofwebhooks.Binding, error) {
 		return s.repo.GetByDataSource(ctx, db, org, dataSource)
 	})
 	if err != nil && !xerror.Is(err, gitlabproofwebhooks.ErrNotFound) {
 		return err
 	}
-	projectID, err := client.ProjectID(ctx)
-	if err != nil {
-		return err
+	if projectID == 0 {
+		projectID, err = client.ProjectID(ctx)
+		if err != nil {
+			return err
+		}
 	}
 	if binding.ProjectID == projectID {
 		switch binding.Status {
@@ -224,6 +252,9 @@ func (s *Service) claim(ctx context.Context, binding *gitlabproofwebhooks.Bindin
 }
 
 func (s *Service) activate(ctx context.Context, binding gitlabproofwebhooks.Binding) error {
+	if err := providercall.Check(ctx); err != nil {
+		return err
+	}
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		return s.repo.Activate(ctx, tx, binding)
 	})
