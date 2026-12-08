@@ -2212,6 +2212,7 @@ func (r *Router) loadManagedRepositorySetup(c fiber.Ctx, org, project string, co
 		return
 	}
 	controls.RepositorySetup = response.JSON200
+	controls.RepositoryReviewSlug = expected
 	request := response.JSON200.Request
 	controls.RepositoryProvider = string(request.Provider)
 	controls.ProviderOwner = request.Owner

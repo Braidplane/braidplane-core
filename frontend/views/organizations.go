@@ -38,6 +38,7 @@ type ProjectPipelineBackendControls struct {
 	OrganizationPermissions  OrganizationPermissions
 	RepositoryProvider       string
 	RepositorySetup          *api.ProjectRepositorySetup
+	RepositoryReviewSlug     string
 	PreviousRepositorySetup  *api.ProjectRepositorySetup
 	PreviousSetupLoadError   string
 	RepositorySetupLoadError string

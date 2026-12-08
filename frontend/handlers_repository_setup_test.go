@@ -128,6 +128,7 @@ func TestRouter_RepositorySetupExplainsInterruptedGitLabConsent(t *testing.T) {
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 			require.Contains(t, string(body), result.message)
 			require.Contains(t, string(body), "Resume setup")
+			require.NotContains(t, string(body), "expected_setup_slug")
 		})
 	}
 }
