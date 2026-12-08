@@ -27,8 +27,8 @@ up the database with its original encryption keys. Recover database migrations
 with a tested restore and the matching application version.
 
 [Connector classifications](docs-public/connectors/support-levels.md) identify
-preview and experimental combinations and their evidence. No connector is
-currently classified production-ready. Provider permissions and operation
+Beta and Preview workflows and their evidence. No connector is currently
+classified as Supported. Provider permissions and operation
 support vary by operation. Request
 additional official support through a GitHub proposal with the exact combination.
 Custom forks and unlisted combinations carry no compatibility or maintenance

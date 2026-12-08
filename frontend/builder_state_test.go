@@ -125,6 +125,7 @@ func TestBuilderConnectorDescriptorsJSONMirrorsPipelineCapabilities(t *testing.T
 		require.Equal(t, capability.SupportsPipelineSource, descriptor.SupportsPipelineSource)
 		require.Equal(t, capability.SupportsPipelineSink, descriptor.SupportsPipelineSink)
 		require.Equal(t, capability.ForcedReadOnly, descriptor.ForcedReadOnly)
+		require.Equal(t, capability.Maturity, descriptor.Maturity)
 
 		wantKinds := make([]string, 0, len(capability.IncrementalSourceCheckpointKinds))
 		for _, kind := range capability.IncrementalSourceCheckpointKinds {

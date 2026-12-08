@@ -71,6 +71,7 @@ func TestAllConnectorCapabilitiesMirrorCatalogDescriptors(t *testing.T) {
 		require.Truef(t, ok, "missing capability for %s", descriptor.Type)
 		require.Equal(t, string(descriptor.SchemaFamily), capability.SchemaFamily)
 		require.Equal(t, descriptor.SupportLevel.String(), capability.SupportLevel)
+		require.Equal(t, descriptor.Maturity(), capability.Maturity)
 		require.Equal(t, descriptor.Capabilities, capability.Capabilities)
 		require.Equal(t, descriptor.QueryOperationType, capability.QueryOperationType)
 		require.Equal(t, descriptor.SinkBackend, capability.SinkBackend)
@@ -101,7 +102,7 @@ func TestSupportSummaryDoesNotOfferUnavailableRoles(t *testing.T) {
 		SupportedSinkReplayStrategies: []SinkIdempotencyClass{SinkIdempotencyClassUnsafe},
 	}
 	require.Contains(t, c.SupportSummary(), "source/read: true; sink/write: false")
-	require.Contains(t, c.SupportSummary(), "modes: full read; replay: unsupported")
+	require.Contains(t, c.SupportSummary(), "modes: read; replay: unsupported")
 	c.SupportsPipelineSource = false
 	require.Contains(t, c.SupportSummary(), "modes: unsupported")
 }

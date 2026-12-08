@@ -2,6 +2,39 @@ package model
 
 import "slices"
 
+const (
+	ConnectorMaturityBeta      = "Beta"
+	ConnectorMaturityPreview   = "Preview"
+	ConnectorMaturitySupported = "Supported"
+)
+
+// ConnectorMaturity describes advertised workflows independently of installation
+// availability, permissions, and provider environments.
+type ConnectorMaturity struct {
+	Level            string                    `json:"level,omitempty"`
+	Qualification    string                    `json:"qualification"`
+	Limitations      []string                  `json:"limitations,omitempty"`
+	SourcePagination string                    `json:"source_pagination,omitempty"`
+	SinkLimitation   string                    `json:"sink_limitation,omitempty"`
+	CredentialModes  []string                  `json:"credential_modes,omitempty"`
+	ProviderModes    []string                  `json:"provider_modes,omitempty"`
+	SourceWorkflows  []ConnectorSourceWorkflow `json:"source_workflows,omitempty"`
+}
+
+type ConnectorSourceWorkflow struct {
+	Name       string `json:"name"`
+	Level      string `json:"level"`
+	ObjectType string `json:"object_type,omitempty"`
+	Limitation string `json:"limitation"`
+}
+
+func (m ConnectorMaturity) Label() string {
+	if m.Level == "" {
+		return "Unverified"
+	}
+	return m.Level
+}
+
 // ConnectorCapabilityDetails describes implemented operations; it grants no
 // permissions and is not evidence that a provider accepted an operation.
 type ConnectorCapabilityDetails struct {

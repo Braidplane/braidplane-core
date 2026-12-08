@@ -253,6 +253,114 @@ describe("normalizePipelineFormat", () => {
 });
 
 describe("connector descriptors", () => {
+    it("shows maturity for the selected source and sink before configuring the operation", async () => {
+        const stripe = {
+            type: "stripe",
+            supports_pipeline_source: true,
+            forced_read_only: true,
+            maturity: {
+                level: "Beta",
+                qualification: "Tagged provider verification is pending.",
+                credential_modes: ["OAuth", "Restricted API key"],
+                provider_modes: ["test", "live"],
+                limitations: ["No automatic incremental checkpoint."],
+                source_pagination: "Each read returns one page.",
+                source_workflows: [
+                    {
+                        name: "Stripe invoice sync to PostgreSQL",
+                        level: "Beta",
+                        object_type: "invoices",
+                        limitation: "Scheduled reads can miss new or changed invoices.",
+                    },
+                ],
+            },
+        };
+        const postgres = {
+            type: "postgres",
+            supports_pipeline_source: true,
+            supports_pipeline_sink: true,
+            maturity: { level: "Preview", sink_limitation: "Authored SQL must reference the input relation." },
+        };
+        document.body.innerHTML = `
+            <select data-org-switcher><option selected>acme</option></select>
+            <form id="builder-creation-form"></form>
+            <div id="root"><div id="grid">
+                <div class="builder-node" data-kind="query" data-node-slug="read"
+                    data-data-source-slug="revenue" data-operation-type="stripe" data-query-slug="customers"></div>
+            </div><svg id="edges"></svg><div id="data"></div></div>
+            <input id="source" aria-describedby="builder-source-maturity" />
+            <p id="builder-source-maturity"></p>
+            <input id="query" />
+            <select id="sink"></select>
+            <p id="builder-sink-maturity"></p>
+        `;
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+            if (url.includes("/data-sources?")) {
+                return Response.json({
+                    data_sources: [
+                        { slug: "revenue", type: "stripe", is_active: true, read_only: true },
+                        { slug: "warehouse", type: "postgres", is_active: true },
+                    ],
+                });
+            }
+            if (url.includes("/queries?")) {
+                return Response.json({
+                    queries: [
+                        { slug: "customers", query_statement: { object_type: "customers" } },
+                        { slug: "invoices", query_statement: { object_type: "invoices" } },
+                    ],
+                });
+            }
+            return Response.json({ data_source_refs: [] });
+        });
+        try {
+            window.braidplaneBuilderCanvas.init({
+                gridId: "grid",
+                rootId: "root",
+                edgesLayerId: "edges",
+                edgesDataId: "data",
+                pipeline: { projectSlug: "ops" },
+                property: { dataSourceId: "source", queryId: "query", sinkDataSourceId: "sink" },
+                connectorDescriptors: [stripe, postgres],
+            });
+            const source = document.querySelector("select#source");
+            const sink = document.querySelector("#sink");
+            await vi.waitFor(() => expect(source.querySelector('option[value="revenue"]')).not.toBeNull());
+            expect(source.getAttribute("aria-describedby")).toBe("builder-source-maturity");
+            source.value = "revenue";
+            source.dispatchEvent(new Event("change"));
+            const sourceNotice = document.querySelector("#builder-source-maturity");
+            expect(sourceNotice.textContent).toContain("Beta. Tagged provider verification is pending.");
+            expect(sourceNotice.textContent).toContain("Credential methods: OAuth, Restricted API key.");
+            expect(sourceNotice.textContent).toContain("Provider modes: test, live.");
+            expect(sourceNotice.textContent).toContain("Each read returns one page.");
+            expect(sourceNotice.textContent).toContain("No automatic incremental checkpoint.");
+            expect(sourceNotice.textContent).toContain("Example: Stripe invoice sync to PostgreSQL (Beta).");
+            expect(sink.querySelector('option[value="revenue"]')).toBeNull();
+            sink.value = "warehouse";
+            sink.dispatchEvent(new Event("change"));
+            expect(document.querySelector("#builder-sink-maturity").textContent).toBe(
+                "Preview. Writing rows: Authored SQL must reference the input relation.",
+            );
+            source.value = "warehouse";
+            source.dispatchEvent(new Event("change"));
+            expect(sourceNotice.textContent).toBe("Preview.");
+            document.querySelector(".builder-node").click();
+            await vi.waitFor(() => {
+                expect(document.querySelector("select#query").value).toBe("customers");
+                expect(sourceNotice.textContent).toContain("Each read returns one page.");
+                expect(sourceNotice.textContent).not.toContain("Stripe invoice sync to PostgreSQL");
+            });
+            const savedQuery = document.querySelector("select#query");
+            savedQuery.value = "invoices";
+            savedQuery.dispatchEvent(new Event("change"));
+            expect(sourceNotice.textContent).toContain("Stripe invoice sync to PostgreSQL (Beta).");
+            expect(sourceNotice.textContent).not.toContain("Example:");
+        } finally {
+            fetchMock.mockRestore();
+        }
+    });
+
     it("SnakeCasePayload_NormalizesCapabilityFields", () => {
         expect(
             t.normalizeConnectorDescriptor({

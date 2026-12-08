@@ -52,12 +52,39 @@ func TestConnectorPickerUsesRegisteredAvailability(t *testing.T) {
 	require.Contains(t, html, "Show unavailable authentication methods")
 	require.Contains(t, html, reason+" "+action)
 	require.NotContains(t, html, form.PrivateAppToken)
+	require.Contains(t, html, "Current tagged workflow qualification is unverified for this scope.")
+	require.Contains(t, html, "Unverified")
 
 	out.Reset()
 	form.Type = "mysql"
 	require.NoError(t, DataSourceCreateForm("acme", "dev", form).Render(t.Context(), &out))
 	require.Contains(t, out.String(), `data-ds-setup aria-labelledby="data-source-connector-setup-heading" hidden disabled`)
 	require.NotContains(t, out.String(), "Set up MySQL")
+}
+
+func TestStripeMaturityAppearsBeforeAuthentication(t *testing.T) {
+	var out bytes.Buffer
+	form := DataSourceCreateFormData{Type: "stripe", StripeMode: "live"}
+	require.NoError(t, DataSourceCreateForm("acme", "dev", form).Render(t.Context(), &out))
+	html := out.String()
+
+	_, picker, found := strings.Cut(html, `id="connector-summary-stripe"`)
+	require.True(t, found)
+	picker, _, _ = strings.Cut(picker, "</p>")
+	require.Contains(t, picker, "Beta")
+	require.Contains(t, picker, "Each read returns one page")
+	require.Contains(t, picker, "No automatic incremental checkpoint")
+	require.Contains(t, picker, "Provider modes: test, live")
+
+	_, setup, found := strings.Cut(html, `id="data-source-connector-setup"`)
+	require.True(t, found)
+	notice, mode, found := strings.Cut(setup, `name="stripe_mode"`)
+	require.True(t, found)
+	require.Contains(t, notice, "Stripe invoice sync to PostgreSQL (Beta)")
+	require.Contains(t, notice, "Provider modes: test, live")
+	require.Contains(t, notice, "Credential methods: OAuth, Restricted API key.")
+	require.Contains(t, notice, "Scheduled reads can miss new or changed invoices and draft deletions.")
+	require.Contains(t, mode, `value="live" selected`)
 }
 
 func TestConnectorPickerRequiresAccessibleManagedRepositories(t *testing.T) {

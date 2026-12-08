@@ -80,6 +80,7 @@ type ProofMetadataCapability struct {
 type Descriptor struct {
 	Capabilities                     model.ConnectorCapabilityDetails
 	SupportLevel                     SupportLevel
+	publicMaturity                   model.ConnectorMaturity
 	ProofMetadata                    ProofMetadataCapability
 	Type                             model.DataSourceType
 	SchemaFamily                     SchemaFamily
@@ -135,6 +136,9 @@ var descriptors = []Descriptor{
 			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"page_token"}, Scope: "Drive file listing/discovery only", Limitation: "One bounded page per list operation; schema inventory contains at most 100 files. No incremental or CDC.", Throttling: "Writes have one provider attempt; quota/transport failures after dispatch can be ambiguous."},
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"oauth2_selected_files"}, Renewal: "Managed backend OAuth refresh; Google Testing-mode grants expire after seven days.", Recovery: "Explicit reconnect/consent and Picker authorization for existing files; folder consent excludes existing children."},
 			Limitations:    []string{"No append/resize, template copying, layout edits or sharing administration. Native creates/text replacements require unsafe replay; inspect remote state before repeating."},
+		},
+		publicMaturity: model.ConnectorMaturity{
+			Qualification: "Historical selected-file OAuth acceptance covers Sheets and Drive reads and writes plus bounded Docs and Slides operations. Current tagged qualification is unverified.",
 		},
 		SupportLevel:                  SupportLevelPreview,
 		ProofMetadata:                 ProofMetadataCapability{Operations: []string{"google_workspace.worksheet_metadata", "google_workspace.file_metadata"}, SourceClaimSuffix: "/source/selected_resource", SinkClaimSuffix: "/destination/selected_resource"},
@@ -255,6 +259,9 @@ var descriptors = []Descriptor{
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"password", "workload_identity"}, Renewal: "Customer WIF tokens renew for each physical session, including sessions opened during long operations; passwords are static.", Recovery: "WIF needs saved-connection binding, operator identity infrastructure and customer-admin grants. Repair/reverify the binding; no password fallback or unsaved-draft WIF test."},
 			Limitations:    []string{"No COPY INTO, staged load, merge/upsert, DDL helper, OAuth or key-pair JWT. Watermarks require authored SQL; no CDC."},
 		},
+		publicMaturity: model.ConnectorMaturity{
+			Qualification: "Historical workload identity acceptance covers source and sink use, credential renewal and revocation. Current tagged qualification for workload identity and password is unverified.",
+		},
 		SupportLevel:           SupportLevelPreview,
 		ProofMetadata:          ProofMetadataCapability{UnsupportedReason: "SDK session, OCSP and telemetry traffic and warehouse-backed metadata queries lack an admitted bounded no-cost observation."},
 		SchemaFamily:           SchemaFamilySQL,
@@ -339,9 +346,20 @@ var descriptors = []Descriptor{
 		Capabilities: model.ConnectorCapabilityDetails{
 			ReadOperations: []string{"list"},
 			SourcePayloads: []model.ContractRepresentation{model.ContractRepresentationRows},
-			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"starting_after"}, Scope: "one list page", Limitation: "Up to 100 objects per request. Continue with the last object ID.", Throttling: "A rate-limited read fails without an automatic retry. Re-run the page after backing off."},
+			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"starting_after"}, Scope: "one list page", Limitation: "Each read returns one page of up to 100 objects. Use the cursor to continue into older pages.", Throttling: "A rate-limited read fails without an automatic retry. Re-run the page after backing off."},
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"oauth2", "restricted_api_key"}, Renewal: "The credential service refreshes the OAuth grant. Restricted keys require manual rotation.", Recovery: "Reconnect the Stripe account or replace its restricted key, then retest in the same mode."},
-			Limitations:    []string{"Customers, subscriptions, invoices and PaymentIntents only. Re-read objects to see late updates. Lists do not report deletions."},
+			Limitations:    []string{"Read customers, subscriptions, invoices and PaymentIntents. No automatic incremental checkpoint or deletion tracking."},
+		},
+		publicMaturity: model.ConnectorMaturity{
+			Level:         model.ConnectorMaturityBeta,
+			Qualification: "Tagged test-mode verification of Stripe Apps OAuth and restricted keys is pending. Live-mode qualification is unverified.",
+			ProviderModes: []string{"test", "live"},
+			SourceWorkflows: []model.ConnectorSourceWorkflow{{
+				Name:       "Stripe invoice sync to PostgreSQL",
+				Level:      model.ConnectorMaturityBeta,
+				ObjectType: "invoices",
+				Limitation: "Scheduled reads can miss new or changed invoices and draft deletions. Reconcile missed invoices separately. PostgreSQL upserts prevent duplicate rows only for invoices fetched.",
+			}},
 		},
 		SupportLevel:           SupportLevelPreview,
 		ProofMetadata:          ProofMetadataCapability{UnsupportedReason: "The schema describes the fixed revenue row projection."},
@@ -397,7 +415,10 @@ var descriptors = []Descriptor{
 			},
 			Pagination:     model.ConnectorPaginationSupport{Methods: []string{}, Scope: "unsupported", Limitation: "Full-file reads only; no incremental checkpoint.", Throttling: "Execution byte/time limits; investigate ambiguous writes before replay."},
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"password"}, Renewal: "Static FTP credentials; no automatic renewal.", Recovery: "Customer rotates credentials and verifies file state after ambiguous writes."},
-			Limitations:    []string{"Plaintext FTP only: no TLS or SFTP. Use approved isolated networks/data. XLSX creates workbook output; no formula evaluation or preservation of existing workbook artifacts."},
+			Limitations:    []string{"Uses explicit FTPS. Plaintext FTP requires an explicit local development policy. Implicit FTPS and SFTP are unavailable.", "XLSX writes create workbook output without formula evaluation or preservation of existing workbook artifacts."},
+		},
+		publicMaturity: model.ConnectorMaturity{
+			Qualification: "Explicit FTPS read and write coverage uses local fixtures. Provider qualification is pending.",
 		},
 		SupportLevel:           SupportLevelExperimental,
 		ProofMetadata:          ProofMetadataCapability{UnsupportedReason: "Current introspection lists and samples files; no admitted selected-file metadata operation exists."},

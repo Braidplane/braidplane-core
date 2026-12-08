@@ -147,6 +147,25 @@ func (r *Router) handleQueryPipelineSetup(c fiber.Ctx) error {
 	if data.Error != "" {
 		c.Status(http.StatusUnprocessableEntity)
 	}
+	connectorID, _ := query.QueryStatement.Discriminator()
+	var descriptor *api.ConnectorDescriptor
+	if connectorID == "git" || connectorID == "registered" {
+		// The statement type is shared by several connectors with different limits.
+		connectorID = ""
+		if connection, _, _, _ := r.getDataSourceViaAPI(c.Context(), cookie, org, source); connection != nil {
+			connectorID = string(connection.Type)
+			if connection.ConnectorId != nil {
+				connectorID = *connection.ConnectorId
+				descriptor = r.queryConnectorDescriptor(c, org, connection)
+			}
+		}
+	}
+	data.Maturity = views.ConnectorMaturity(connectorID, descriptor)
+	if connectorID == "stripe" {
+		if statement, err := query.QueryStatement.AsStripeStatement(); err == nil {
+			data.SourceObjectType = string(statement.ObjectType)
+		}
+	}
 	shell := r.buildShellDataForOrganizationPage(c, "Build pipeline", org, "", "", cookie)
 	return renderTempl(c, views.QueryPipelineSetupPage(shell, data))
 }

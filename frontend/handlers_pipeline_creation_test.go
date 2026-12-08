@@ -132,6 +132,52 @@ func TestQueryPipelineSetup(t *testing.T) {
 	}
 }
 
+func TestQueryPipelineSetupShowsConcreteConnectorAndWorkflow(t *testing.T) {
+	for _, tt := range []struct {
+		name, connection, statement string
+		want, absent                string
+	}{
+		{"GitHub", "github", `{"type":"git","operation":"read"}`, "GitHub App installation", "HTTPS credentials"},
+		{"Stripe customer", "stripe", `{"type":"stripe","object_type":"customers"}`, "Each read returns one page", "Stripe invoice sync to PostgreSQL"},
+		{"Stripe invoice", "stripe", `{"type":"stripe","object_type":"invoices"}`, "Stripe invoice sync to PostgreSQL (Beta).", "Example:"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if handleTestAdminRolePermissions(w, req) {
+					return
+				}
+				switch req.URL.Path {
+				case "/api/organizations":
+					writeJSON(w, `{"organizations":[{"slug":"acme-hq","name":"Acme","member_role":"admin"}]}`)
+				case "/api/organizations/acme-hq/data-sources/warehouse":
+					writeJSON(w, `{"slug":"warehouse","type":"`+tt.connection+`"}`)
+				case "/api/organizations/acme-hq/data-sources/warehouse/queries/orders":
+					writeJSON(w, `{"slug":"orders","name":"Orders","query_statement":`+tt.statement+`}`)
+				case "/api/organizations/acme-hq/projects":
+					writeJSON(w, `{"projects":[],"has_more":false}`)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			router, err := newHandlerTestRouter(server.URL, slog.New(slog.DiscardHandler), session.NewStore())
+			require.NoError(t, err)
+			app := fiber.New()
+			app.Get("/orgs/:slug/data-sources/:dsSlug/queries/:querySlug/pipeline", router.handleQueryPipelineSetup)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/orgs/acme-hq/data-sources/warehouse/queries/orders/pipeline", nil)
+			response, err := app.Test(req)
+			require.NoError(t, err)
+			body, err := io.ReadAll(response.Body)
+			require.NoError(t, err)
+			require.NoError(t, response.Body.Close())
+			require.Equal(t, http.StatusOK, response.StatusCode)
+			require.Contains(t, string(body), tt.want)
+			require.NotContains(t, string(body), tt.absent)
+		})
+	}
+}
+
 func TestPipelineCreationProgressUsesRecordedSpecAndExactVersion(t *testing.T) {
 	for _, scenario := range []string{"missing", "restricted version", "exact", "wrong identity", "retry"} {
 		t.Run(scenario, func(t *testing.T) {

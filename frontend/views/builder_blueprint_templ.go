@@ -1874,7 +1874,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 166, "</div><pre class=\"max-h-48 overflow-auto whitespace-pre-wrap break-words text-[11px]\" id=\"builder-schema-lines\"></pre><label class=\"form-control\"><span class=\"label-text text-xs\">Table, collection or file</span> <select class=\"select select-bordered select-sm w-full\" id=\"builder-schema-dataset\" aria-label=\"Schema dataset\"></select></label><p class=\"text-xs text-base-content/70\" id=\"builder-schema-hint\"></p><button class=\"btn btn-xs btn-outline\" type=\"button\" id=\"builder-schema-apply\" disabled>Add proposed fields</button><div id=\"builder-schema-operation\" class=\"hidden space-y-2\"><h4>Proposed source operation</h4><pre class=\"max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs\" id=\"builder-schema-operation-preview\"></pre><p class=\"text-xs text-base-content/70\">Reads the selected dataset. Review filters, projection and schema qualification before running. Replaces this step’s saved or inline operation; the contract is unchanged.</p><button class=\"btn btn-xs btn-outline\" type=\"button\" id=\"builder-schema-operation-apply\">Replace source operation</button></div><p class=\"text-[11px] text-base-content/60\">Draft fields only. Review the query projection, required fields and nullability, then save and validate. Existing fields and pinned ODCS references are preserved.</p></div></details> <input class=\"hidden\" id=\"builder-field-slug\" type=\"text\" readonly aria-hidden=\"true\" tabindex=\"-1\"> <span class=\"hidden label-text-alt text-error\" id=\"builder-error-slug\"></span><div class=\"hidden\" id=\"builder-group-source\"><h4 class=\"builder-inspector-section-title\">Source configuration</h4><label class=\"form-control\"><span class=\"label-text text-xs\">Logical data source ref <span class=\"text-error\">*</span></span> <input class=\"input input-bordered input-sm\" id=\"builder-field-data-source\" type=\"text\"> <span class=\"label-text-alt text-error\" id=\"builder-error-data-source\"></span></label><p class=\"mt-2 text-[11px] text-base-content/60\" id=\"builder-source-config-hint\"></p>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 166, "</div><pre class=\"max-h-48 overflow-auto whitespace-pre-wrap break-words text-[11px]\" id=\"builder-schema-lines\"></pre><label class=\"form-control\"><span class=\"label-text text-xs\">Table, collection or file</span> <select class=\"select select-bordered select-sm w-full\" id=\"builder-schema-dataset\" aria-label=\"Schema dataset\"></select></label><p class=\"text-xs text-base-content/70\" id=\"builder-schema-hint\"></p><button class=\"btn btn-xs btn-outline\" type=\"button\" id=\"builder-schema-apply\" disabled>Add proposed fields</button><div id=\"builder-schema-operation\" class=\"hidden space-y-2\"><h4>Proposed source operation</h4><pre class=\"max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs\" id=\"builder-schema-operation-preview\"></pre><p class=\"text-xs text-base-content/70\">Reads the selected dataset. Review filters, projection and schema qualification before running. Replaces this step’s saved or inline operation; the contract is unchanged.</p><button class=\"btn btn-xs btn-outline\" type=\"button\" id=\"builder-schema-operation-apply\">Replace source operation</button></div><p class=\"text-[11px] text-base-content/60\">Draft fields only. Review the query projection, required fields and nullability, then save and validate. Existing fields and pinned ODCS references are preserved.</p></div></details> <input class=\"hidden\" id=\"builder-field-slug\" type=\"text\" readonly aria-hidden=\"true\" tabindex=\"-1\"> <span class=\"hidden label-text-alt text-error\" id=\"builder-error-slug\"></span><div class=\"hidden\" id=\"builder-group-source\"><h4 class=\"builder-inspector-section-title\">Source configuration</h4><label class=\"form-control\"><span class=\"label-text text-xs\">Logical data source ref <span class=\"text-error\">*</span></span> <input class=\"input input-bordered input-sm\" id=\"builder-field-data-source\" type=\"text\" aria-describedby=\"builder-source-config-hint builder-source-maturity\"> <span class=\"label-text-alt text-error\" id=\"builder-error-data-source\"></span></label><p class=\"mt-2 text-[11px] text-base-content/60\" id=\"builder-source-config-hint\"></p><p class=\"mt-2 text-xs text-base-content/80 empty:hidden\" id=\"builder-source-maturity\"></p>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1886,7 +1886,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 			var templ_7745c5c3_Var107 templ.SafeURL
 			templ_7745c5c3_Var107, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(DataSourcesListHref(state.DeepLinkOrgSlug, state.TargetEnvironmentSlug, "")))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 933, Col: 177}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 934, Col: 177}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var107))
 			if templ_7745c5c3_Err != nil {
@@ -1904,7 +1904,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var108 string
 		templ_7745c5c3_Var108, templ_7745c5c3_Err = templ.JoinStringErrs("{{runtime.run.datetime | offset:-24h}}")
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1034, Col: 222}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1035, Col: 222}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var108))
 		if templ_7745c5c3_Err != nil {
@@ -1917,13 +1917,13 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var109 string
 		templ_7745c5c3_Var109, templ_7745c5c3_Err = templ.JoinStringErrs("{{runtime.previous_success.finished_at}}")
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1034, Col: 472}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1035, Col: 472}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var109))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 171, "</code> is null on the first run. Run time and previous success are pinned for retries and recovery.</p><div class=\"mt-2 space-y-2\" id=\"builder-parameter-rows\"></div><textarea class=\"hidden\" id=\"builder-field-parameters\" rows=\"1\"></textarea> <span class=\"label-text-alt text-error\" id=\"builder-error-parameters\"></span></div><label class=\"form-control mt-2\" id=\"builder-transform-sql-group\"><span class=\"label-text text-xs\">Transform SQL <span class=\"text-error\">*</span></span> <textarea class=\"textarea textarea-bordered textarea-sm font-mono text-xs\" id=\"builder-field-transform-sql\" rows=\"6\"></textarea> <span class=\"label-text-alt text-error\" id=\"builder-error-transform-sql\"></span></label><section class=\"builder-inspector-section hidden\" id=\"builder-mapping-properties\"><h4 class=\"builder-inspector-section-title\">Field mapping</h4><p class=\"text-xs text-base-content/70\">Click the canvas attachment to inspect field pairs. Choose Edit mapping to make changes.</p><button class=\"btn btn-xs btn-outline mt-2\" type=\"button\" id=\"builder-open-mapping-btn\">Inspect field mapping</button></section><div class=\"builder-inspector-section\" id=\"builder-transform-contracts-section\"><h4 class=\"builder-inspector-section-title\">Contracts and validations</h4><div class=\"mt-2\" id=\"builder-transform-legacy-input-contract-group\"><p class=\"text-xs font-medium text-base-content/80\">Input contract</p><div class=\"mt-2 space-y-2\" id=\"builder-transform-input-contract-editor\"></div><details class=\"mt-2\"><summary class=\"cursor-pointer text-[11px] font-medium text-base-content/70\">Raw contract JSON</summary> <textarea aria-label=\"Transform input contract JSON\" class=\"textarea textarea-bordered textarea-sm mt-2 font-mono text-xs\" id=\"builder-field-transform-input-contract\" rows=\"6\"></textarea></details> <span class=\"label-text-alt text-error\" id=\"builder-error-transform-input-contract\"></span></div><div class=\"mt-3\"><p class=\"text-xs font-medium text-base-content/80\">Output contract</p><div class=\"mt-2 space-y-2\" id=\"builder-transform-output-contract-editor\"></div><details class=\"mt-2\"><summary class=\"cursor-pointer text-[11px] font-medium text-base-content/70\">Raw contract JSON</summary> <textarea aria-label=\"Transform output contract JSON\" class=\"textarea textarea-bordered textarea-sm mt-2 font-mono text-xs\" id=\"builder-field-transform-output-contract\" rows=\"6\"></textarea></details> <span class=\"label-text-alt text-error\" id=\"builder-error-transform-output-contract\"></span></div><p class=\"mt-2 text-[11px] text-base-content/60\">Contract fields may include validations that run at pipeline boundaries.</p></div></div><div class=\"hidden\" id=\"builder-group-sink\"><h4 class=\"builder-inspector-section-title\">Destination configuration</h4><label class=\"form-control\"><span class=\"label-text text-xs\">Sink logical data source ref</span> <select class=\"select select-bordered select-sm\" id=\"builder-field-sink-backend\"><option value=\"\">Select writable data source</option></select> <span class=\"label-text-alt text-error\" id=\"builder-error-sink-data-source\"></span></label><p class=\"mt-2 text-[11px] text-base-content/60\" id=\"builder-sink-config-hint\"></p>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 171, "</code> is null on the first run. Run time and previous success are pinned for retries and recovery.</p><div class=\"mt-2 space-y-2\" id=\"builder-parameter-rows\"></div><textarea class=\"hidden\" id=\"builder-field-parameters\" rows=\"1\"></textarea> <span class=\"label-text-alt text-error\" id=\"builder-error-parameters\"></span></div><label class=\"form-control mt-2\" id=\"builder-transform-sql-group\"><span class=\"label-text text-xs\">Transform SQL <span class=\"text-error\">*</span></span> <textarea class=\"textarea textarea-bordered textarea-sm font-mono text-xs\" id=\"builder-field-transform-sql\" rows=\"6\"></textarea> <span class=\"label-text-alt text-error\" id=\"builder-error-transform-sql\"></span></label><section class=\"builder-inspector-section hidden\" id=\"builder-mapping-properties\"><h4 class=\"builder-inspector-section-title\">Field mapping</h4><p class=\"text-xs text-base-content/70\">Click the canvas attachment to inspect field pairs. Choose Edit mapping to make changes.</p><button class=\"btn btn-xs btn-outline mt-2\" type=\"button\" id=\"builder-open-mapping-btn\">Inspect field mapping</button></section><div class=\"builder-inspector-section\" id=\"builder-transform-contracts-section\"><h4 class=\"builder-inspector-section-title\">Contracts and validations</h4><div class=\"mt-2\" id=\"builder-transform-legacy-input-contract-group\"><p class=\"text-xs font-medium text-base-content/80\">Input contract</p><div class=\"mt-2 space-y-2\" id=\"builder-transform-input-contract-editor\"></div><details class=\"mt-2\"><summary class=\"cursor-pointer text-[11px] font-medium text-base-content/70\">Raw contract JSON</summary> <textarea aria-label=\"Transform input contract JSON\" class=\"textarea textarea-bordered textarea-sm mt-2 font-mono text-xs\" id=\"builder-field-transform-input-contract\" rows=\"6\"></textarea></details> <span class=\"label-text-alt text-error\" id=\"builder-error-transform-input-contract\"></span></div><div class=\"mt-3\"><p class=\"text-xs font-medium text-base-content/80\">Output contract</p><div class=\"mt-2 space-y-2\" id=\"builder-transform-output-contract-editor\"></div><details class=\"mt-2\"><summary class=\"cursor-pointer text-[11px] font-medium text-base-content/70\">Raw contract JSON</summary> <textarea aria-label=\"Transform output contract JSON\" class=\"textarea textarea-bordered textarea-sm mt-2 font-mono text-xs\" id=\"builder-field-transform-output-contract\" rows=\"6\"></textarea></details> <span class=\"label-text-alt text-error\" id=\"builder-error-transform-output-contract\"></span></div><p class=\"mt-2 text-[11px] text-base-content/60\">Contract fields may include validations that run at pipeline boundaries.</p></div></div><div class=\"hidden\" id=\"builder-group-sink\"><h4 class=\"builder-inspector-section-title\">Destination configuration</h4><label class=\"form-control\"><span class=\"label-text text-xs\">Sink logical data source ref</span> <select class=\"select select-bordered select-sm\" id=\"builder-field-sink-backend\" aria-describedby=\"builder-sink-config-hint builder-sink-maturity\"><option value=\"\">Select writable data source</option></select> <span class=\"label-text-alt text-error\" id=\"builder-error-sink-data-source\"></span></label><p class=\"mt-2 text-[11px] text-base-content/60\" id=\"builder-sink-config-hint\"></p><p class=\"mt-2 text-xs text-base-content/80 empty:hidden\" id=\"builder-sink-maturity\"></p>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1935,7 +1935,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 			var templ_7745c5c3_Var110 templ.SafeURL
 			templ_7745c5c3_Var110, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(DataSourcesListHref(state.DeepLinkOrgSlug, state.TargetEnvironmentSlug, "")))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1083, Col: 177}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1085, Col: 177}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var110))
 			if templ_7745c5c3_Err != nil {
@@ -1958,7 +1958,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 			var templ_7745c5c3_Var111 string
 			templ_7745c5c3_Var111, templ_7745c5c3_Err = templ.ResolveAttributeValue(ODCSCatalogHref(state.DeepLinkOrgSlug, state.DeepLinkProjectSlug, "", "", true, ""))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1196, Col: 155}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1198, Col: 155}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var111)
 			if templ_7745c5c3_Err != nil {
@@ -1981,7 +1981,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var112 string
 		templ_7745c5c3_Var112, templ_7745c5c3_Err = templ.JoinStringErrs(state.InitialPipelineSource)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1208, Col: 84}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1210, Col: 84}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var112))
 		if templ_7745c5c3_Err != nil {
@@ -1994,7 +1994,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var113 string
 		templ_7745c5c3_Var113, templ_7745c5c3_Err = templ.JoinStringErrs(state.ConnectorDescriptorsJSON)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1209, Col: 94}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1211, Col: 94}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var113))
 		if templ_7745c5c3_Err != nil {
@@ -2007,7 +2007,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var114 string
 		templ_7745c5c3_Var114, templ_7745c5c3_Err = templ.ResolveAttributeValue(versionedAssetPath("/assets/js/builder_canvas_shared.js"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1210, Col: 73}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1212, Col: 73}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var114)
 		if templ_7745c5c3_Err != nil {
@@ -2020,7 +2020,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var115 string
 		templ_7745c5c3_Var115, templ_7745c5c3_Err = templ.ResolveAttributeValue(versionedAssetPath("/assets/js/builder_canvas_rendering.js"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1211, Col: 76}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1213, Col: 76}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var115)
 		if templ_7745c5c3_Err != nil {
@@ -2033,7 +2033,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var116 string
 		templ_7745c5c3_Var116, templ_7745c5c3_Err = templ.ResolveAttributeValue(versionedAssetPath("/assets/js/builder_canvas_state.js"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1212, Col: 72}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1214, Col: 72}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var116)
 		if templ_7745c5c3_Err != nil {
@@ -2046,7 +2046,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var117 string
 		templ_7745c5c3_Var117, templ_7745c5c3_Err = templ.ResolveAttributeValue(versionedAssetPath("/assets/js/builder_canvas_conflicts.js"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1213, Col: 76}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1215, Col: 76}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var117)
 		if templ_7745c5c3_Err != nil {
@@ -2059,7 +2059,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var118 string
 		templ_7745c5c3_Var118, templ_7745c5c3_Err = templ.ResolveAttributeValue(versionedAssetPath("/assets/js/builder_canvas_serialization.js"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1214, Col: 80}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1216, Col: 80}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var118)
 		if templ_7745c5c3_Err != nil {
@@ -2072,7 +2072,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var119 string
 		templ_7745c5c3_Var119, templ_7745c5c3_Err = templ.ResolveAttributeValue(versionedAssetPath("/assets/js/builder_canvas_api.js"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1215, Col: 70}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1217, Col: 70}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var119)
 		if templ_7745c5c3_Err != nil {
@@ -2085,7 +2085,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var120 string
 		templ_7745c5c3_Var120, templ_7745c5c3_Err = templ.ResolveAttributeValue(versionedAssetPath("/assets/js/builder_field_mapping.js"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1216, Col: 73}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1218, Col: 73}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var120)
 		if templ_7745c5c3_Err != nil {
@@ -2098,7 +2098,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var121 string
 		templ_7745c5c3_Var121, templ_7745c5c3_Err = templ.ResolveAttributeValue(versionedAssetPath("/assets/js/builder_canvas_interactions.js"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1217, Col: 79}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1219, Col: 79}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var121)
 		if templ_7745c5c3_Err != nil {
@@ -2111,7 +2111,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var122 string
 		templ_7745c5c3_Var122, templ_7745c5c3_Err = templ.ResolveAttributeValue(versionedAssetPath("/assets/js/builder_canvas.js"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1218, Col: 66}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1220, Col: 66}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var122)
 		if templ_7745c5c3_Err != nil {
@@ -2124,7 +2124,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var123 string
 		templ_7745c5c3_Var123, templ_7745c5c3_Err = templ.ResolveAttributeValue(versionedAssetPath("/assets/js/builder_actions.js"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1219, Col: 67}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1221, Col: 67}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var123)
 		if templ_7745c5c3_Err != nil {
@@ -2137,7 +2137,7 @@ func BuilderBlueprintContent(state BuilderBlueprintState) templ.Component {
 		var templ_7745c5c3_Var124 string
 		templ_7745c5c3_Var124, templ_7745c5c3_Err = templ.ResolveAttributeValue(versionedAssetPath("/assets/js/builder_canvas_init.js"))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1316, Col: 71}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/builder_blueprint.templ`, Line: 1318, Col: 71}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var124)
 		if templ_7745c5c3_Err != nil {

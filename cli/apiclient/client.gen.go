@@ -301,6 +301,27 @@ func (e ConnectorFieldType) Valid() bool {
 	}
 }
 
+// Defines values for ConnectorMaturityLevel.
+const (
+	ConnectorMaturityLevelBeta      ConnectorMaturityLevel = "Beta"
+	ConnectorMaturityLevelPreview   ConnectorMaturityLevel = "Preview"
+	ConnectorMaturityLevelSupported ConnectorMaturityLevel = "Supported"
+)
+
+// Valid indicates whether the value is a known member of the ConnectorMaturityLevel enum.
+func (e ConnectorMaturityLevel) Valid() bool {
+	switch e {
+	case ConnectorMaturityLevelBeta:
+		return true
+	case ConnectorMaturityLevelPreview:
+		return true
+	case ConnectorMaturityLevelSupported:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateBigQueryDataSourceRequestType.
 const (
 	CreateBigQueryDataSourceRequestTypeBigquery CreateBigQueryDataSourceRequestType = "bigquery"
@@ -8568,6 +8589,7 @@ type ConnectorDescriptor struct {
 	Config                 *[]ConnectorField         `json:"config,omitempty"`
 	ForcedReadOnly         bool                      `json:"forced_read_only"`
 	Id                     string                    `json:"id"`
+	Maturity               *ConnectorMaturity        `json:"maturity,omitempty"`
 	Methods                []ConnectorMethod         `json:"methods"`
 	Name                   string                    `json:"name"`
 	OperationType          string                    `json:"operation_type"`
@@ -8588,6 +8610,21 @@ type ConnectorField struct {
 // ConnectorFieldType defines model for ConnectorField.Type.
 type ConnectorFieldType string
 
+// ConnectorMaturity defines model for ConnectorMaturity.
+type ConnectorMaturity struct {
+	CredentialModes  []string                          `json:"credential_modes,omitempty"`
+	Level            *ConnectorMaturityLevel           `json:"level,omitempty"`
+	Limitations      []string                          `json:"limitations,omitempty"`
+	ProviderModes    []string                          `json:"provider_modes,omitempty"`
+	Qualification    string                            `json:"qualification"`
+	SinkLimitation   string                            `json:"sink_limitation,omitempty"`
+	SourcePagination string                            `json:"source_pagination,omitempty"`
+	SourceWorkflows  []ConnectorSourceWorkflowMaturity `json:"source_workflows,omitempty"`
+}
+
+// ConnectorMaturityLevel defines model for ConnectorMaturityLevel.
+type ConnectorMaturityLevel string
+
 // ConnectorMethod defines model for ConnectorMethod.
 type ConnectorMethod struct {
 	Availability ConnectorAvailability `json:"availability"`
@@ -8602,6 +8639,14 @@ type ConnectorReadOperation struct {
 	Fields  *[]ConnectorField `json:"fields,omitempty"`
 	Key     string            `json:"key"`
 	Label   string            `json:"label"`
+}
+
+// ConnectorSourceWorkflowMaturity defines model for ConnectorSourceWorkflowMaturity.
+type ConnectorSourceWorkflowMaturity struct {
+	Level      ConnectorMaturityLevel `json:"level"`
+	Limitation string                 `json:"limitation"`
+	Name       string                 `json:"name"`
+	ObjectType string                 `json:"object_type,omitempty"`
 }
 
 // CreateBigQueryDataSourceRequest defines model for CreateBigQueryDataSourceRequest.

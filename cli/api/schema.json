@@ -1796,6 +1796,9 @@
           "id": {
             "type": "string"
           },
+          "maturity": {
+            "$ref": "#/components/schemas/ConnectorMaturity"
+          },
           "methods": {
             "items": {
               "$ref": "#/components/schemas/ConnectorMethod"
@@ -1865,6 +1868,67 @@
         ],
         "type": "object"
       },
+      "ConnectorMaturity": {
+        "description": "",
+        "properties": {
+          "credential_modes": {
+            "description": "",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "level": {
+            "$ref": "#/components/schemas/ConnectorMaturityLevel"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "provider_modes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "qualification": {
+            "description": "",
+            "type": "string"
+          },
+          "sink_limitation": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "source_pagination": {
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "source_workflows": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorSourceWorkflowMaturity"
+            },
+            "type": "array",
+            "x-go-type-skip-optional-pointer": true
+          }
+        },
+        "required": [
+          "qualification"
+        ],
+        "type": "object"
+      },
+      "ConnectorMaturityLevel": {
+        "enum": [
+          "Beta",
+          "Preview",
+          "Supported"
+        ],
+        "type": "string"
+      },
       "ConnectorMethod": {
         "properties": {
           "availability": {
@@ -1914,6 +1978,30 @@
         "required": [
           "key",
           "label"
+        ],
+        "type": "object"
+      },
+      "ConnectorSourceWorkflowMaturity": {
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/ConnectorMaturityLevel"
+          },
+          "limitation": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "object_type": {
+            "description": "",
+            "type": "string",
+            "x-go-type-skip-optional-pointer": true
+          }
+        },
+        "required": [
+          "name",
+          "level",
+          "limitation"
         ],
         "type": "object"
       },

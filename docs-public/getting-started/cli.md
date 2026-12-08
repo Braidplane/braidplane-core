@@ -53,7 +53,9 @@ stdout, so inspect both the result and exit status. Errors remain on stderr.
 
 See [support levels](../connectors/support-levels.md) for classification
 criteria, maintenance ownership and provider evidence. Structured output
-includes `connectors[].capabilities`; text output lists payload binding modes,
+includes `connectors[].maturity` and `connectors[].capabilities`. The legacy
+`connectors[].support_level` field retains its values. Text output lists public
+maturity, workflow limits, payload binding modes,
 load semantics, pagination, authentication, renewal and recovery for this CLI
 build. Configure provider access using the connector's setup guide.
 

@@ -6,8 +6,18 @@ test.use({ storageState: { cookies: [], origins: [] } });
 test("creates Stripe revenue sources with a restricted key and read-only OAuth", async ({ page }) => {
     await withSSRFixture(process.env.E2E_HTTP_OAUTH_FIXTURE_BIN, async (fixture) => {
         expect((await page.request.get(`${fixture.url}/_test/session`)).ok()).toBe(true);
-        await page.goto(`${fixture.url}/orgs/acme/data-sources?type=stripe`);
+        await page.goto(`${fixture.url}/orgs/acme/data-sources?create=true`);
         const form = page.locator("#create-data-source");
+        await form.getByRole("searchbox", { name: "Search connectors" }).fill("Stripe");
+        await expect(form.locator("#connector-summary-stripe")).toContainText("Beta");
+        await expect(form.locator("#connector-summary-stripe")).toContainText("Each read returns one page");
+        await expect(form.locator("#connector-summary-stripe")).toContainText("Provider modes: test, live.");
+        await form.getByRole("button", { name: "Stripe", exact: true }).click();
+        const setup = form.locator("#data-source-connector-setup");
+        await expect(setup.getByText("Stripe invoice sync to PostgreSQL (Beta).", { exact: true })).toBeVisible();
+        await expect(setup.getByText("Provider modes: test, live.", { exact: true })).toBeVisible();
+        await expect(setup.getByText("Credential methods: OAuth, Restricted API key.", { exact: true })).toBeVisible();
+        await expect(setup.getByText(/Scheduled reads can miss new or changed invoices/)).toBeVisible();
         await form.getByRole("textbox", { name: "Name", exact: true }).fill("Stripe revenue");
         await form.getByText("Customize identifier", { exact: true }).click();
         await form.locator('[name="slug"]').fill("stripe-revenue");
@@ -17,6 +27,7 @@ test("creates Stripe revenue sources with a restricted key and read-only OAuth",
         await expect(mode).toHaveValue("test");
         await key.fill("rk_test_synthetic");
         await mode.selectOption("live");
+        await expect(setup.getByText("Stripe invoice sync to PostgreSQL (Beta).", { exact: true })).toBeVisible();
         const check = form.getByRole("button", { name: "Test connection", exact: true });
         await check.click();
         await expect(form.getByRole("alert")).toContainText("Check the Stripe restricted key and mode.");

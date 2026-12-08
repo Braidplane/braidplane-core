@@ -86160,6 +86160,9 @@
                 "id": {
                   "type": "string"
                 },
+                "maturity": {
+                  "$ref": "#/$defs/ConnectorMaturity"
+                },
                 "methods": {
                   "items": {
                     "$ref": "#/$defs/ConnectorMethod"
@@ -86229,6 +86232,61 @@
               ],
               "type": "object"
             },
+            "ConnectorMaturity": {
+              "description": "Public workflow maturity and material limits. Provider modes describe the provider environment.",
+              "properties": {
+                "credential_modes": {
+                  "description": "Credential methods offered by the connector. See qualification for tested scope.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "level": {
+                  "$ref": "#/$defs/ConnectorMaturityLevel"
+                },
+                "limitations": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "provider_modes": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "qualification": {
+                  "description": "Evidence or pending qualification for the advertised scope.",
+                  "type": "string"
+                },
+                "sink_limitation": {
+                  "type": "string"
+                },
+                "source_pagination": {
+                  "type": "string"
+                },
+                "source_workflows": {
+                  "items": {
+                    "$ref": "#/$defs/ConnectorSourceWorkflowMaturity"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "qualification"
+              ],
+              "type": "object"
+            },
+            "ConnectorMaturityLevel": {
+              "enum": [
+                "Beta",
+                "Preview",
+                "Supported"
+              ],
+              "type": "string"
+            },
             "ConnectorMethod": {
               "properties": {
                 "availability": {
@@ -86278,6 +86336,29 @@
               "required": [
                 "key",
                 "label"
+              ],
+              "type": "object"
+            },
+            "ConnectorSourceWorkflowMaturity": {
+              "properties": {
+                "level": {
+                  "$ref": "#/$defs/ConnectorMaturityLevel"
+                },
+                "limitation": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "object_type": {
+                  "description": "Provider object type to which this source workflow applies.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "level",
+                "limitation"
               ],
               "type": "object"
             }

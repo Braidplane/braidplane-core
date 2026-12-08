@@ -9,6 +9,9 @@ import (
 	"github.com/a-h/templ"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+	"github.com/Braidplane/braidplane-core/pkg/model"
+	"github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 )
 
 func registeredSecretDraftAttributes(connectorID, key string) templ.Attributes {
@@ -49,6 +52,32 @@ var bundledConnectorChoices = []ConnectorChoice{
 
 func (choice ConnectorChoice) SearchText() string {
 	return strings.Join([]string{choice.Name, choice.ID, choice.Aliases}, " ")
+}
+
+var bundledConnectorMaturity = func() map[string]model.ConnectorMaturity {
+	result := make(map[string]model.ConnectorMaturity)
+	for _, capability := range spec.AllConnectorCapabilities() {
+		result[capability.DataSourceType.String()] = capability.Maturity
+	}
+	return result
+}()
+
+func ConnectorMaturity(id string, descriptor *api.ConnectorDescriptor) model.ConnectorMaturity {
+	if descriptor != nil && descriptor.Maturity != nil {
+		metadata := descriptor.Maturity
+		result := model.ConnectorMaturity{
+			Level: string(ptr.Value(metadata.Level)), Qualification: metadata.Qualification,
+			Limitations: metadata.Limitations, SourcePagination: metadata.SourcePagination, ProviderModes: metadata.ProviderModes,
+			SinkLimitation: metadata.SinkLimitation, CredentialModes: metadata.CredentialModes,
+		}
+		for _, workflow := range metadata.SourceWorkflows {
+			result.SourceWorkflows = append(result.SourceWorkflows, model.ConnectorSourceWorkflow{
+				Name: workflow.Name, Level: string(workflow.Level), ObjectType: workflow.ObjectType, Limitation: workflow.Limitation,
+			})
+		}
+		return result
+	}
+	return bundledConnectorMaturity[id]
 }
 
 func (f DataSourceCreateFormData) Connector(id string) *api.ConnectorDescriptor {
