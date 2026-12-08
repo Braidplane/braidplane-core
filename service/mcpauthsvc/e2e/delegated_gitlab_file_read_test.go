@@ -727,11 +727,12 @@ WHERE run.worker_job_id=j.id AND run.project_environment_id=9722 AND run.run_slu
 		*branchExecutor = broker
 		t.Cleanup(func() { *branchExecutor = nil })
 		user, machine := issueToken(t, false), issueToken(t, true)
-		var contacts, probes atomic.Int32
+		var accounts, contacts, probes atomic.Int32
 		var revokeAfterProject, wrongClone, changeDuringAccount atomic.Bool
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/gitlab/api/v4/user":
+				accounts.Add(1)
 				assert.Equal(t, "Bearer "+initialAccess, r.Header.Get("Authorization"))
 				if changeDuringAccount.CompareAndSwap(true, false) {
 					_, err := db.Exec(r.Context(), "UPDATE data_sources SET connection_test_revision=connection_test_revision+1 WHERE organization_id=10 AND slug='gitlab-schema-fixture'")
@@ -766,6 +767,42 @@ WHERE run.worker_job_id=j.id AND run.project_environment_id=9722 AND run.run_slu
 		t.Cleanup(func() { providerHandler.Store(nil) })
 		const tool = "select_data_source_provider_repository"
 		const args = `{"path":{"ds_slug":"gitlab-schema-fixture"},"body":{"repository_id":"42"}}`
+		for _, action := range []string{"read", "update"} {
+			t.Run("missing "+action+" permission", func(t *testing.T) {
+				var roleIDs []int64
+				var permissionID int64
+				// Earlier catalog fixtures can also grant these callers organization-wide authority.
+				require.NoError(t, db.QueryRow(ctx, `
+WITH caller_roles AS (
+    SELECT role_id FROM organization_members WHERE organization_id=10 AND id=19
+    UNION SELECT role_id FROM api_keys WHERE organization_id=10 AND id=15
+    UNION SELECT g.role_id FROM authorization_scoped_grants g
+    WHERE g.organization_id=10 AND (g.member_id=19 OR g.api_key_id=15) AND (
+        g.scope='organization' OR (g.scope='resource' AND g.target_kind='datasources'
+            AND g.target_id=(SELECT id FROM data_sources WHERE organization_id=10 AND slug='gitlab-schema-fixture')))
+), removed AS (
+    DELETE FROM role_permissions rp USING permissions p, caller_roles r
+    WHERE rp.role_id=r.role_id AND rp.permission_id=p.id AND (p.resource,p.action)=('datasources',$1)
+    RETURNING rp.role_id,rp.permission_id
+)
+SELECT coalesce(array_agg(role_id), '{}'::bigint[]), coalesce(max(permission_id), 0) FROM removed`, action).Scan(&roleIDs, &permissionID))
+				t.Cleanup(func() {
+					_, err := db.Exec(context.WithoutCancel(ctx), `INSERT INTO role_permissions (role_id,permission_id)
+SELECT unnest($1::bigint[]),$2`, roleIDs, permissionID)
+					require.NoError(t, err)
+				})
+				require.NotEmpty(t, roleIDs)
+				for _, token := range []string{user, machine} {
+					request(t, http.MethodPut, path+"/provider-repository", token, `{"repository_id":"42"}`, http.StatusForbidden)
+					require.Contains(t, modern(token, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+					require.Contains(t, compatibility(token, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+				}
+				require.Zero(t, accounts.Load())
+				require.Zero(t, contacts.Load())
+				require.Zero(t, probes.Load())
+				require.Empty(t, dispatch)
+			})
+		}
 		wrongClone.Store(true)
 		denied := modern(user, tool, args, http.StatusOK)
 		require.Contains(t, denied, "AUTH_FORBIDDEN")

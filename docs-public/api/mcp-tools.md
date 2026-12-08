@@ -2387,7 +2387,7 @@ Verifies the stable repository identity through the active provider authorizatio
 
 OpenAPI operation `selectDataSourceProviderRepository` uses `PUT /organizations/{slug}/data-sources/{ds_slug}/provider-repository`.
 
-**Not covered:** Verify delegated datasources:read and datasources:update on the exact source with both MCP versions. Expired GitLab credentials need authorized Core renewal before a retry.
+**Not covered:** Both MCP revisions and delegated REST require datasources:read and datasources:update on the selected source. Expired GitLab credentials need authorized Core renewal before a retry.
 
 REST responses
 

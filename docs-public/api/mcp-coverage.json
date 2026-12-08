@@ -6501,7 +6501,7 @@
       "status": "partial_tool",
       "effects": "binds and verifies one saved provider repository selection",
       "acceptance": "delegated datasources:read and datasources:update on the exact source with a guarded worker connection test",
-      "pendingVariant": "Verify delegated datasources:read and datasources:update on the exact source with both MCP versions. Expired GitLab credentials need authorized Core renewal before a retry.",
+      "pendingVariant": "Both MCP revisions and delegated REST require datasources:read and datasources:update on the selected source. Expired GitLab credentials need authorized Core renewal before a retry.",
       "tool": "select_data_source_provider_repository",
       "policy": {
         "method": "PUT",
