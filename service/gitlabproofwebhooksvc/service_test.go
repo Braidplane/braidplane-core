@@ -31,9 +31,9 @@ import (
 
 func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 	activateErr := xerror.Unavailable(xerror.DataSource).Detail("persist active binding")
-	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings", "legacy failed row", "duplicate hook on Link page", "expired setup without hook", "provider list unavailable", "null hook list", "modern callback substitution", "expired setup with deleted hook"} {
+	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings", "legacy failed row", "duplicate hook on Link page", "expired setup without hook", "provider list unavailable", "null hook list", "modern callback substitution", "expired setup with deleted hook", "failed edit with deleted hook"} {
 		t.Run(scenario, func(t *testing.T) {
-			retryMissingHook := scenario == "expired setup without hook" || scenario == "expired setup with deleted hook"
+			retryMissingHook := scenario == "expired setup without hook" || scenario == "expired setup with deleted hook" || scenario == "failed edit with deleted hook"
 			var callback string
 			var hookCalls, lookupCalls, rotations int
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -161,8 +161,11 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 				return
 			}
 			if retryMissingHook {
-				if scenario == "expired setup with deleted hook" {
+				if scenario != "expired setup without hook" {
 					repo.binding.HookID = 91
+				}
+				if scenario == "failed edit with deleted hook" {
+					repo.binding.Status = "failed"
 				}
 				require.ErrorIs(t, ensure(), gitlabprovider.ErrProofWebhookSetupUnconfirmed)
 				require.Equal(t, 1, lookupCalls)

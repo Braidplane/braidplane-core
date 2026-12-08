@@ -111,7 +111,7 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 				return err
 			}
 			// Older binaries also marked uncertain writes as failed.
-			if binding.Status == "failed" && secrets.CallbackURL != "" {
+			if binding.Status == "failed" && secrets.CallbackURL != "" && binding.HookID == 0 {
 				break
 			}
 			routePath := routePrefix + secrets.RouteKey
