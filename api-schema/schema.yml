@@ -9360,10 +9360,12 @@ paths:
         definition to match the compiled snapshot. Delegated callers can
         review a retained resolution with unchanged bindings and no stored
         runtime or specialization values. For other retained resolutions,
-        artifact handoff, or rollback of a scoped S3 plan, use a native preview.
-        Delegated callers can review a new compiled S3 deployment when its
-        saved source matches the pinned object scope. Obtain the confirmation
-        digest with the principal that will authorize deployment.
+        including rollback of scoped S3 or FTP artifact plans, use a native
+        preview. Delegated callers can review a new compiled S3 deployment
+        when the saved source matches the pinned object scope. A new FTP
+        artifact deployment requires an enabled artifact capability and
+        operator-qualified storage. Obtain the confirmation digest with the
+        principal that will authorize deployment.
       tags: [pipelines]
       operationId: previewPipelineDeployment
       parameters:
@@ -9402,6 +9404,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: The installed FTP artifact capability is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy:
     post:
@@ -9418,7 +9426,8 @@ paths:
         preview. They can confirm a flat deployment with existing bindings or a
         compiled plan whose contract revisions and saved operations are still
         current and readable. For a scoped S3 plan, the saved source must still
-        match the pinned scope. Send the same compiled plan digest and resolution
+        match the pinned scope. For a new FTP artifact deployment, the storage
+        qualification must still match. Send the same compiled plan digest and resolution
         inputs used for preview. To reselect a retained resolution, send the
         resolution digest used for preview. The same delegated eligibility
         checks apply at confirmation. Use preview_deployment_targets in MCP.
@@ -9464,6 +9473,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Deployment precondition failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: The installed FTP artifact capability is unavailable
           content:
             application/json:
               schema:
@@ -9541,8 +9556,9 @@ paths:
         protected-environment confirmation. Delegated users also need change
         consent, and registered machines need an active grant. Each delegated
         worker attempt and result write rechecks the initiating grant and
-        original access credential. Callers with pipelines:read on the run can
-        poll the run detail until it reaches a terminal state.
+        original access credential. Delegated runs cannot produce or consume
+        FTP handoff artifacts. Callers with pipelines:read on the run can poll
+        the run detail until it reaches a terminal state.
       tags:
         - pipelines
       operationId: executePipeline

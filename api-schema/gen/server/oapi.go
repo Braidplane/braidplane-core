@@ -52903,6 +52903,15 @@ func (response PreviewPipelineDeployment404JSONResponse) VisitPreviewPipelineDep
 	return ctx.JSON(&response)
 }
 
+type PreviewPipelineDeployment422JSONResponse ErrorResponse
+
+func (response PreviewPipelineDeployment422JSONResponse) VisitPreviewPipelineDeploymentResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
 type GetPipelineExecutionControlRequestObject struct {
 	Slug            SlugParam            `json:"slug"`
 	ProjectSlug     ProjectSlugParam     `json:"project_slug"`
@@ -53238,6 +53247,15 @@ type DeployPipeline409JSONResponse ErrorResponse
 func (response DeployPipeline409JSONResponse) VisitDeployPipelineResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type DeployPipeline422JSONResponse ErrorResponse
+
+func (response DeployPipeline422JSONResponse) VisitDeployPipelineResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(422)
 
 	return ctx.JSON(&response)
 }

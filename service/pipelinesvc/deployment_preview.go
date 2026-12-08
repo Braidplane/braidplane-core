@@ -36,6 +36,7 @@ import (
 var (
 	ErrDeploymentPreviewStale            = xerror.New(xerror.KindAlreadyExists, "PIPELINE_DEPLOYMENT_PREVIEW_STALE", "Deployment targets changed. Review a new preview before deploying.")
 	ErrDelegatedDeploymentReviewRequired = xerror.New(xerror.KindForbidden, "DELEGATED_DEPLOYMENT_REVIEW_REQUIRED", "Confirm a flat deployment with an exact preview digest and revision.")
+	ErrDeploymentArtifactUnavailable     = xerror.New(xerror.KindUnavailable, "DEPLOYMENT_ARTIFACT_UNAVAILABLE", "Artifact handoff is unavailable on this installation.")
 	ErrDeploymentPreviewDenied           = xerror.New(xerror.KindForbidden, "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN", "Access to a deployment target or operation is denied.")
 	errDeploymentPreviewUnavailable      = xerror.New(xerror.KindInvalidInput, "PIPELINE_DEPLOYMENT_PREVIEW_UNAVAILABLE", "The selected deployment targets could not be resolved.")
 )
@@ -75,6 +76,7 @@ type deploymentPreviewCandidate struct {
 	targets         []deploymentPreviewState
 	refSyncRequired bool
 	proof           *deploymentPreviewProof
+	qualifications  []QualifiedFTPStorage
 }
 
 type deploymentPreviewProof struct {
@@ -177,6 +179,9 @@ func (s *service) deploymentPreviewCandidate(ctx context.Context, db postgres.DB
 	candidate.plan = plan
 	if plan != nil {
 		candidate.targets, err = s.deploymentPreviewTargets(ctx, db, org, project, env, plan.Pipeline, plan.Targets, plan, req)
+		if err == nil && plan.Pipeline.UsesArtifactHandoff() && authorization.DelegatedSource(ctx) != "" {
+			candidate.qualifications, err = s.reviewArtifactQualifications(ctx, db, plan)
+		}
 		return candidate, err
 	}
 	if err := lockDeploymentPreviewVariables(ctx, db, org, authored, req); err != nil {
@@ -528,11 +533,12 @@ func (candidate *deploymentPreviewCandidate) digest(org, project, environment sl
 		Baseline           deploymentPreviewComparison
 		RefSyncRequired    bool
 		Proof              *deploymentPreviewProof `json:"proof,omitempty"`
+		Qualifications     []QualifiedFTPStorage   `json:"qualifications,omitempty"`
 	}{
 		Scope:   [4]slug.Slug{org, project, environment, version.PipelineSlug},
 		Version: version.SpecHash, VersionID: version.ID, DeploymentRevision: *req.ExpectedRevision,
 		Compiled: req.CompiledPlanDigest, Rollback: req.ResolutionDigest, Targets: candidate.targets, Baseline: baseline,
-		RefSyncRequired: candidate.refSyncRequired, Proof: candidate.proof,
+		RefSyncRequired: candidate.refSyncRequired, Proof: candidate.proof, Qualifications: candidate.qualifications,
 	}
 	var inputs []deploymentplan.Input
 	if candidate.plan != nil {
@@ -580,7 +586,7 @@ func deploymentPreviewChanges(before, after []deploymentPreviewState) []Deployme
 }
 
 func previewResolutionError(err error) error {
-	if xerror.Is(err, ErrDeploymentPreviewDenied) || xerror.Is(err, ErrProjectEnvironmentNotFound) ||
+	if xerror.Is(err, ErrDeploymentPreviewDenied) || xerror.Is(err, ErrDeploymentArtifactUnavailable) || xerror.Is(err, ErrProjectEnvironmentNotFound) ||
 		xerror.Is(err, context.Canceled) || xerror.Is(err, context.DeadlineExceeded) {
 		return err
 	}

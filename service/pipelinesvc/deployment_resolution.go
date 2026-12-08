@@ -131,20 +131,23 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		return nil, err
 	}
 
-	allowS3Scope := revalidateOnly || req.CompiledPlanDigest != nil && req.PreviewAccess != nil
-	if err := authorizeDeploymentPreviewContractPins(ctx, db, org, project, compiled, req.PreviewDigest != nil, allowS3Scope); err != nil {
+	reviewingNewPlan := req.CompiledPlanDigest != nil && req.PreviewAccess != nil && !revalidateOnly
+	if err := authorizeDeploymentPreviewContractPins(ctx, db, org, project, compiled, req.PreviewDigest != nil, reviewingNewPlan || revalidateOnly); err != nil {
 		return nil, err
 	}
 	portable, err := compiled.RuntimePipeline()
 	if err != nil {
 		return nil, err
 	}
+	delegated := authorization.DelegatedSource(ctx) != ""
 	if portable.UsesArtifactHandoff() {
-		if authorization.DelegatedSource(ctx) != "" {
+		if delegated && !reviewingNewPlan {
 			return nil, ErrDeploymentPreviewDenied
 		}
-		if err := requireArtifactGate(ctx, db); err != nil {
-			return nil, err
+		if !delegated {
+			if err := requireArtifactGate(ctx, db); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if err := pipelinevalidate.Validate(portable); err != nil {
@@ -161,7 +164,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		return nil, deploymentplan.ErrInvalid
 	}
 	plan := deploymentplan.Plan{TemplateDigest: *compiledID, ResolutionInputs: inputs, Inputs: resolved.Inputs, Organization: org, Project: project, Environment: environment, CompiledDigest: executableID, CompiledPlan: raw, Pipeline: resolved.Pipeline}
-	revalidateScopedSource := revalidateOnly && authorization.DelegatedSource(ctx) != ""
+	revalidateScopedSource := revalidateOnly && delegated
 	for i, step := range resolved.Pipeline.Steps {
 		for _, role := range []string{"query", "sink"} {
 			var target deploymentplan.Target
@@ -211,8 +214,8 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 			plan.Targets = append(plan.Targets, target)
 		}
 	}
-	if portable.UsesArtifactHandoff() {
-		if err := s.validateArtifactTargets(ctx, &plan, compiled); err != nil {
+	if portable.UsesArtifactHandoff() && !delegated {
+		if _, err := s.artifactTargetQualifications(ctx, &plan, compiled); err != nil {
 			return nil, err
 		}
 	}

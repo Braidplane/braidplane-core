@@ -51,10 +51,28 @@ func qualifiedFTPStorage(ctx context.Context, txm postgres.TransactionManager, o
 	})
 }
 
-func (s *service) validateArtifactTargets(ctx context.Context, plan *deploymentplan.Plan, compiled *contractplan.Plan) error {
+func (s *service) reviewArtifactQualifications(ctx context.Context, db postgres.DBTX, plan *deploymentplan.Plan) ([]QualifiedFTPStorage, error) {
 	if s.artifact == nil {
-		return errArtifactHandoffDisabled
+		return nil, ErrDeploymentArtifactUnavailable
 	}
+	if err := requireArtifactGate(ctx, db); err != nil {
+		if xerror.Is(err, errArtifactHandoffDisabled) {
+			return nil, ErrDeploymentArtifactUnavailable
+		}
+		return nil, err
+	}
+	compiled, err := contractplan.Read(plan.CompiledPlan, plan.CompiledDigest)
+	if err != nil {
+		return nil, err
+	}
+	return s.artifactTargetQualifications(ctx, plan, compiled)
+}
+
+func (s *service) artifactTargetQualifications(ctx context.Context, plan *deploymentplan.Plan, compiled *contractplan.Plan) ([]QualifiedFTPStorage, error) {
+	if s.artifact == nil {
+		return nil, errArtifactHandoffDisabled
+	}
+	var qualifications []QualifiedFTPStorage
 	for _, step := range plan.Pipeline.Steps {
 		write := step.Sink != nil && step.Sink.ArtifactDelivery
 		if !write && (step.Query == nil || !step.Query.ArtifactInput) {
@@ -78,36 +96,38 @@ func (s *service) validateArtifactTargets(ctx context.Context, plan *deploymentp
 				break
 			}
 		}
-		if err := s.validateFTPArtifactTarget(ctx, plan, step, operation, target, write); err != nil {
-			return err
+		storage, err := s.artifactTargetQualification(ctx, plan, step, operation, target, write)
+		if err != nil {
+			return nil, err
 		}
+		qualifications = append(qualifications, storage)
 	}
-	return nil
+	return qualifications, nil
 }
 
-func (s *service) validateFTPArtifactTarget(ctx context.Context, plan *deploymentplan.Plan, step pipelinespec.Step, operation contractplan.Operation, target deploymentplan.Target, write bool) error {
+func (s *service) artifactTargetQualification(ctx context.Context, plan *deploymentplan.Plan, step pipelinespec.Step, operation contractplan.Operation, target deploymentplan.Target, write bool) (QualifiedFTPStorage, error) {
 	var pin contractplan.OperationContent
 	if operation.DataSourceType != model.DataSourceTypeFTP || target.BindingRevision == "" || json.Unmarshal(operation.Content, &pin) != nil {
-		return errArtifactBinding
+		return QualifiedFTPStorage{}, errArtifactBinding
 	}
 	stmt, err := queriessvc.DecodeFTPArtifactOperation(&pin, write)
 	if err != nil {
-		return errArtifactBinding.With(err)
+		return QualifiedFTPStorage{}, errArtifactBinding.With(err)
 	}
 	storage, err := qualifiedFTPStorage(ctx, s.txm, plan.Organization, plan.Project, plan.Environment, target.DataSource, target.BindingRevision)
 	if err != nil {
-		return err
+		return QualifiedFTPStorage{}, err
 	}
 	if storage.BindingRevision != target.BindingRevision || storage.ConfigDigest != target.ConfigDigest {
-		return errArtifactBinding
+		return QualifiedFTPStorage{}, errArtifactBinding
 	}
 	if write {
 		sinkPath, _ := step.Sink.Config["path"].(string)
 		if path.Dir(sinkPath) != storage.Directory || path.Base(sinkPath) != stmt.Path {
-			return errArtifactBinding
+			return QualifiedFTPStorage{}, errArtifactBinding
 		}
 	}
-	return nil
+	return storage, nil
 }
 
 type artifactProducerKey struct{}
