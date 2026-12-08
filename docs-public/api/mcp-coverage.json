@@ -6661,10 +6661,9 @@
     },
     {
       "id": "selectDataSourceProviderRepository",
-      "status": "partial_tool",
+      "status": "tool",
       "effects": "binds and verifies one saved provider repository selection",
       "acceptance": "delegated datasources:read and datasources:update on the exact source with a guarded worker connection test",
-      "pendingVariant": "Both MCP revisions and delegated REST require datasources:read and datasources:update on the selected source. Expired GitLab credentials need authorized Core renewal before a retry.",
       "tool": "select_data_source_provider_repository",
       "policy": {
         "method": "PUT",
@@ -65020,7 +65019,7 @@
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-repository",
-        "description": "Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.",
+        "description": "Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require read and update permissions on the exact stored data source, an available isolated worker, and current provider authorization. For an expired GitLab grant, use refresh_organization_gitlab_connection for a shared grant or refresh_data_source_provider_grant for a source-owned grant before retrying. Each renewal requires its own permission. Operator-provided demo connections cannot select a different repository.",
         "inputSchema": {
           "$defs": {
             "SelectProviderRepositoryRequest": {
