@@ -37375,7 +37375,7 @@ WITH requested AS (
     SELECT job.id, job.args, count(*) OVER (PARTITION BY job.args) AS matching_jobs
     FROM river_job job
     WHERE job.id = ANY($12::bigint[])
-        AND job.kind <> 'pipeline_webhook_delivery' AND job.args->>'delegated' = 'true'
+        AND job.kind NOT IN ('pipeline_webhook_delivery', 'project_git_cleanup') AND job.args->>'delegated' = 'true'
 )
 INSERT INTO queued_delegated_authorizations (
     job_id, cleanup_job_id, grant_id, credential_hash, issuer, audience, principal_id,
@@ -37535,9 +37535,11 @@ WHERE j.id = $13::bigint AND j.args->>'delegated' = 'true'
         AND $12 = encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
         AND EXISTS (
             SELECT 1 FROM projects p JOIN organizations org ON org.id = p.organization_id
+            JOIN data_sources source ON source.id = p.pipeline_backend_data_source_id AND source.organization_id = org.id
             WHERE org.slug = j.args->>'organization_slug' AND org.id::text = $6
                 AND p.slug = j.args->>'project_slug' AND p.id::text = $8
                 AND 'projects:' || p.id = $7
+                AND source.slug = j.args->>'data_source_slug' AND source.id::text = j.args->>'source_id'
         )
     ))
 ON CONFLICT (job_id) DO NOTHING

@@ -40,15 +40,18 @@ INSERT INTO organization_members (id, organization_id, user_id, role_id) VALUES 
 INSERT INTO api_keys (id, organization_id, name, slug, token_hash, token_prefix, role_id)
 VALUES (81250, 81250, 'Cleanup', 'cleanup-key', 'fixture-cleanup-key', 'cleanup', 81250);
 INSERT INTO credentials (id, organization_id, slug, kind, credential_type, status, encrypted_payload)
-VALUES (81250, 81250, 'cleanup-credential', 'static_secret', 'http', 'active', 'synthetic'::bytea);
+VALUES (81250, 81250, 'cleanup-credential', 'static_secret', 'git', 'active', 'synthetic'::bytea);
 INSERT INTO data_sources (id, organization_id, credential_id, slug, name, type, config, is_active)
-VALUES (81250, 81250, 81250, 'cleanup-source', 'Cleanup source', 'http', '{}', true);
+VALUES (81250, 81250, 81250, 'cleanup-source', 'Cleanup source', 'git', '{}', true),
+       (81257, 81250, 81250, 'cleanup-other-source', 'Other cleanup source', 'git', '{}', true);
+UPDATE projects SET pipeline_backend_data_source_id=81250 WHERE id=81250;
 INSERT INTO permissions (resource, action) VALUES ('projects','delete'), ('datasources','read') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id, permission_id) SELECT 81251, id FROM permissions WHERE (resource, action) = ('projects','delete');
 INSERT INTO role_permissions (role_id, permission_id) SELECT 81252, id FROM permissions WHERE (resource, action) = ('datasources','read');
 INSERT INTO authorization_scoped_grants (organization_id, member_id, api_key_id, role_id, scope, target_kind, target_id)
 VALUES (81250, 81250, NULL, 81251, 'resource', 'projects', 81250), (81250, NULL, 81250, 81251, 'project', 'projects', 81250),
-    (81250, 81250, NULL, 81252, 'resource', 'datasources', 81250), (81250, NULL, 81250, 81252, 'resource', 'datasources', 81250);
+    (81250, 81250, NULL, 81252, 'resource', 'datasources', 81250), (81250, NULL, 81250, 81252, 'resource', 'datasources', 81250),
+    (81250, 81250, NULL, 81252, 'resource', 'datasources', 81257), (81250, NULL, 81250, 81252, 'resource', 'datasources', 81257);
 `)
 	const (
 		operation = authorization.OperationCleanupDeletedProjectRemoteFiles
@@ -58,14 +61,10 @@ VALUES (81250, 81250, NULL, 81251, 'resource', 'projects', 81250), (81250, NULL,
 	)
 	org := slug.Slug("cleanup-tenant")
 	additional := authorization.Input{Action: model.Read, Resource: model.ResourceDataSources, Target: model.AuthorizationTarget{Kind: "datasources", Slug: source}}
-	type cleanupRequest struct {
-		OrganizationSlug slug.Slug `json:"organization_slug"`
-		ProjectSlug      slug.Slug `json:"project_slug"`
-		DataSourceSlug   slug.Slug `json:"data_source_slug"`
-		SourcePath       string    `json:"source_path"`
-		Delegated        bool      `json:"delegated"`
+	request := model.ProjectGitCleanupArgs{
+		OrganizationSlug: org, ProjectSlug: "project", DataSourceSlug: source, SourceID: 81250, Delegated: true,
+		Files: []model.ProjectGitCleanupFile{{Path: "pipelines/example.yml"}},
 	}
-	request := cleanupRequest{OrganizationSlug: org, ProjectSlug: "project", DataSourceSlug: source, SourcePath: "pipelines/example.yml", Delegated: true}
 	var jobs []struct {
 		claim authorization.DeletedProjectCleanupClaim
 		input authorization.Input
@@ -112,9 +111,16 @@ RETURNING id, attempted_at`, request).Scan(&claim.JobID, &claim.AttemptedAt))
 		require.ErrorIs(t, authorization.SaveQueuedDelegation(delegated, tx, claim.JobID, input, changed, additional), authorization.ErrQueuedDelegationDenied)
 		exec("UPDATE river_job SET args=$1::jsonb WHERE id=$2", changed, claim.JobID)
 		require.ErrorIs(t, authorization.SaveQueuedDelegation(delegated, tx, claim.JobID, input, changed, additional), authorization.ErrQueuedDelegationDenied)
+		changed = request
+		changed.DataSourceSlug, changed.SourceID = "cleanup-other-source", 81257
+		exec("UPDATE river_job SET args=$1::jsonb WHERE id=$2", changed, claim.JobID)
+		require.ErrorIs(t, authorization.SaveQueuedDelegation(delegated, tx, claim.JobID, input, changed, additional), authorization.ErrQueuedDelegationDenied)
+		wrongTarget := additional
+		wrongTarget.Target.Slug = changed.DataSourceSlug
+		require.ErrorIs(t, authorization.SaveQueuedDelegation(delegated, tx, claim.JobID, input, changed, wrongTarget), authorization.ErrQueuedDelegationDenied)
 		exec("UPDATE river_job SET args=$1::jsonb WHERE id=$2", request, claim.JobID)
 		require.NoError(t, authorization.SaveQueuedDelegation(delegated, tx, claim.JobID, input, request, additional))
-		require.ErrorIs(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, claim, input, request, source), authorization.ErrQueuedAuthorityLost)
+		require.ErrorIs(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, claim, input, request), authorization.ErrQueuedAuthorityLost)
 		jobs = append(jobs, struct {
 			claim authorization.DeletedProjectCleanupClaim
 			input authorization.Input
@@ -122,18 +128,18 @@ RETURNING id, attempted_at`, request).Scan(&claim.JobID, &claim.AttemptedAt))
 	}
 	exec("DELETE FROM projects WHERE id=81250")
 	for _, job := range jobs {
-		require.NoError(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, job.claim, job.input, request, source))
+		require.NoError(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, job.claim, job.input, request))
 		changed := request
-		changed.SourcePath = "pipelines/unrelated.yml"
-		require.ErrorIs(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, job.claim, job.input, changed, source), authorization.ErrQueuedDelegationDenied)
+		changed.Files = []model.ProjectGitCleanupFile{{Path: "pipelines/unrelated.yml"}}
+		require.ErrorIs(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, job.claim, job.input, changed), authorization.ErrQueuedDelegationDenied)
 		stale := job.claim
 		stale.AttemptedAt = stale.AttemptedAt.Add(time.Second)
-		require.ErrorIs(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, stale, job.input, request, source), authorization.ErrQueuedAuthorityLost)
+		require.ErrorIs(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, stale, job.input, request), authorization.ErrQueuedAuthorityLost)
 	}
 	checkDenied := func() {
 		t.Helper()
 		for _, job := range jobs {
-			require.ErrorIs(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, job.claim, job.input, request, source), authorization.ErrQueuedAuthorityLost)
+			require.ErrorIs(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, job.claim, job.input, request), authorization.ErrQueuedAuthorityLost)
 		}
 	}
 	exec("SAVEPOINT replacement")
@@ -141,7 +147,7 @@ RETURNING id, attempted_at`, request).Scan(&claim.JobID, &claim.AttemptedAt))
 	checkDenied()
 	exec("ROLLBACK TO SAVEPOINT replacement")
 	exec("SAVEPOINT changed_job")
-	exec("UPDATE river_job SET args = jsonb_set(args, '{source_path}', '\"pipelines/changed.yml\"') WHERE kind='project_git_cleanup'")
+	exec("UPDATE river_job SET args = jsonb_set(args, '{files,0,path}', '\"pipelines/changed.yml\"') WHERE kind='project_git_cleanup'")
 	checkDenied()
 	exec("ROLLBACK TO SAVEPOINT changed_job")
 	exec("SAVEPOINT removed_role")

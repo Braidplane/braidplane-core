@@ -255,6 +255,13 @@ func SaveQueuedDelegation(ctx context.Context, tx postgres.DBTX, jobID int64, in
 	if jobID <= 0 {
 		return ErrQueuedDelegationDenied
 	}
+	if input.Operation == OperationCleanupDeletedProjectRemoteFiles {
+		cleanup, ok := request.(model.ProjectGitCleanupArgs)
+		if !ok || !cleanup.Delegated || cleanup.SourceID <= 0 || cleanup.DataSourceSlug == "" ||
+			len(additional) != 1 || additional[0] != projectGitCleanupSourceRead(cleanup.DataSourceSlug) {
+			return ErrQueuedDelegationDenied
+		}
+	}
 	binding, err := resolveQueuedDelegation(ctx, tx, input)
 	if err != nil {
 		return err
@@ -392,9 +399,10 @@ type DeletedProjectCleanupClaim struct {
 }
 
 // CheckQueuedDeletedProjectCleanup rechecks the exact deleted project and its live Git data source.
-func CheckQueuedDeletedProjectCleanup(ctx context.Context, db postgres.DBTX, claim DeletedProjectCleanupClaim, input Input, request any, source slug.Slug) error {
+func CheckQueuedDeletedProjectCleanup(ctx context.Context, db postgres.DBTX, claim DeletedProjectCleanupClaim, input Input, request model.ProjectGitCleanupArgs) error {
 	project := input.Target.Slug
-	if claim.JobID <= 0 || claim.Attempt <= 0 || claim.AttemptedAt.IsZero() || source == "" || project == "" ||
+	if claim.JobID <= 0 || claim.Attempt <= 0 || claim.AttemptedAt.IsZero() ||
+		!request.Delegated || request.SourceID <= 0 || request.DataSourceSlug == "" || project == "" ||
 		input.Operation != OperationCleanupDeletedProjectRemoteFiles || input.Action != model.Delete || input.Resource != model.ResourceProjects ||
 		input.Target != (model.AuthorizationTarget{Kind: "projects", Slug: project, ProjectSlug: project}) {
 		return ErrQueuedDelegationDenied
@@ -406,11 +414,15 @@ func CheckQueuedDeletedProjectCleanup(ctx context.Context, db postgres.DBTX, cla
 	if err != nil {
 		return err
 	}
-	additional := []Input{{Action: model.Read, Resource: model.ResourceDataSources, Target: model.AuthorizationTarget{Kind: "datasources", Slug: source}}}
+	additional := []Input{projectGitCleanupSourceRead(request.DataSourceSlug)}
 	return reauthorizeQueuedOperationWithFacts(ctx, db, binding, input, request, additional, func() (model.AuthorizationFacts, error) {
 		return authstore.ResolveQueuedDeletedProjectCleanup(ctx, db, claim.JobID, claim.Attempt, claim.AttemptedAt,
 			*input.OrgSlug, project, input.UserSlug, input.APIKeySlug, binding.OperationScopeKey)
 	})
+}
+
+func projectGitCleanupSourceRead(source slug.Slug) Input {
+	return Input{Action: model.Read, Resource: model.ResourceDataSources, Target: model.AuthorizationTarget{Kind: "datasources", Slug: source}}
 }
 
 func reauthorizeQueuedOperationWithFacts(ctx context.Context, db postgres.DBTX, binding mcpauth.QueuedAuthorization, input Input, request any, additional []Input, resolve func() (model.AuthorizationFacts, error)) error {

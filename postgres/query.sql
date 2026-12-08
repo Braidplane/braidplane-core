@@ -15674,9 +15674,11 @@ WHERE j.id = sqlc.arg('job_id')::bigint AND j.args->>'delegated' = 'true'
         AND sqlc.arg('request_digest') = encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
         AND EXISTS (
             SELECT 1 FROM projects p JOIN organizations org ON org.id = p.organization_id
+            JOIN data_sources source ON source.id = p.pipeline_backend_data_source_id AND source.organization_id = org.id
             WHERE org.slug = j.args->>'organization_slug' AND org.id::text = sqlc.arg('organization_id')
                 AND p.slug = j.args->>'project_slug' AND p.id::text = sqlc.arg('project_id')
                 AND 'projects:' || p.id = sqlc.arg('target_id')
+                AND source.slug = j.args->>'data_source_slug' AND source.id::text = j.args->>'source_id'
         )
     ))
 ON CONFLICT (job_id) DO NOTHING;
@@ -15690,7 +15692,7 @@ WITH requested AS (
     SELECT job.id, job.args, count(*) OVER (PARTITION BY job.args) AS matching_jobs
     FROM river_job job
     WHERE job.id = ANY(sqlc.arg('job_ids')::bigint[])
-        AND job.kind <> 'pipeline_webhook_delivery' AND job.args->>'delegated' = 'true'
+        AND job.kind NOT IN ('pipeline_webhook_delivery', 'project_git_cleanup') AND job.args->>'delegated' = 'true'
 )
 INSERT INTO queued_delegated_authorizations (
     job_id, cleanup_job_id, grant_id, credential_hash, issuer, audience, principal_id,
