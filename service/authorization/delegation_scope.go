@@ -225,6 +225,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "List repositories visible to the shared GitLab connection"
 		case "attachDataSourceOrganizationGitLabConnection":
 			operation = "Attach the organization's shared GitLab connection to a saved data source"
+		case "refreshOrganizationGitLabConnection":
+			operation = "Refresh the verified shared GitLab connection"
 		case "disconnectOrganizationGitLabConnection":
 			operation = "Revoke the organization's shared GitLab connection and disable its attached data sources"
 		case "revokeMemberInvitation":

@@ -39,7 +39,7 @@ abandonProjectRepositorySetup,tool,,,,
 acceptMemberInvitation,credential_boundary,Invitation acceptance,accepts an offered organization membership,verified recipient and emailed invitation token,Verify a delegated credential cannot accept an invitation or gain membership
 acceptMyMemberInvitation,credential_boundary,Invitation acceptance,accepts an offered organization membership,verified recipient and their pending invitations,Verify a delegated credential cannot accept an invitation or gain membership
 acknowledgeNotification,tool,,,,
-attachDataSourceOrganizationGitLabConnection,partial_tool,,attaches the existing shared GitLab grant to the exact saved source and tests that binding,,Expired organization credentials need authorized Core renewal before a retry.
+attachDataSourceOrganizationGitLabConnection,partial_tool,,attaches the existing shared GitLab grant to the exact saved source and tests that binding,,Renew expired shared GitLab credentials with refresh_organization_gitlab_connection before retrying.
 authorizeOrganizationGitHubAppConnection,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 authorizeProofObservation,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 bootstrapPipelineCheckpoints,tool,,,,
@@ -177,7 +177,7 @@ listAlertPolicySourceMetadata,tool,,,,
 listConnectorDescriptors,tool,,,,
 listDataSourceBindings,tool,,,,
 listDataSourceBranches,partial_tool,,reads branches for exact saved Git sources with supported Git HTTPS or SSH and scoped GitHub or GitLab credentials,,Legacy OAuth sources need a verified provider repository binding.
-listDataSourceProviderRepositories,partial_tool,,reads saved GitHub bindings or discovers GitLab repositories through the attached grant,,Expired GitLab credentials need authorized Core renewal before delegated discovery can retry
+listDataSourceProviderRepositories,partial_tool,,reads saved GitHub bindings or discovers GitLab repositories through the attached grant,,Renew expired GitLab credentials using the refresh operation for the credential owner. Use authorized REST for inventories beyond the MCP result limit.
 listDataSourceRefs,tool,,,,
 listDataSources,tool,,read,,Verify exact target and REST parity before enabling the MCP adapter
 listDriftImpactReports,tool,,read,,
@@ -200,7 +200,7 @@ listNotificationDeliveryAttempts,tool,,,,
 listNotifications,tool,,,,
 listODCSContracts,tool,,,,
 listODCSRevisions,tool,,,,
-listOrganizationGitLabRepositories,partial_tool,,lists repositories with a current verified shared GitLab credential,provider credential stays inside Core,Delegated renewal needs durable verification of a rotated credential before it can become usable
+listOrganizationGitLabRepositories,partial_tool,,lists repositories with a current verified shared GitLab credential,provider credential stays inside Core,Use refresh_organization_gitlab_connection to renew an expired verified grant. Use this authorized REST endpoint for inventories beyond the MCP result limit.
 listOrganizationRetentionRuns,tool,,read,,
 listOrganizations,tool,,,,
 listPersonalAccessTokens,tool,,,,
@@ -240,6 +240,7 @@ purgeQuery,tool,,,,
 receivePipelineWebhook,workflow_stage,Pipeline trigger delivery,product state change,signed provider ingress,Verify receiver proof and queued authority
 reconcilePipelines,partial_tool,,previews or applies the saved project Git source,,Delegated reconciliation uses the saved directory and a pinned preview source for apply. The authorized Core REST response can return larger reports.
 recoverPipelineRun,workflow_stage,Pipeline run recovery,confirms and starts recovery for the independently authorized run,first-party browser,Verify protected environment confirmation and native authorization before recovery
+refreshOrganizationGitLabConnection,tool,,refreshes the shared GitLab connection after checking current organization update and the exact credential,Core’s encrypted credential store and verified GitLab instance,Verify both MCP revisions recheck delegation and reject unverified renewal
 refreshDataSourceProviderGrant,partial_tool,,refreshes a GitLab grant owned by the selected data source,Core’s encrypted credential store and verified GitLab issuer,Other OAuth providers require their own delegated refresh checks
 refreshDataSourceSchema,tool,,,,
 refreshPipelineDraftProposal,tool,,,,

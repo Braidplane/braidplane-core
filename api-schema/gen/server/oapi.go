@@ -30977,6 +30977,9 @@ type ServerInterface interface {
 	// StartOrganizationGitLabAuthorization Authorize or replace the shared organization GitLab OAuth connection
 	// (POST /organizations/{slug}/gitlab-connection/authorization)
 	StartOrganizationGitLabAuthorization(c fiber.Ctx, slug SlugParam) error
+	// RefreshOrganizationGitLabConnection Refresh the shared organization GitLab OAuth connection
+	// (POST /organizations/{slug}/gitlab-connection/refresh)
+	RefreshOrganizationGitLabConnection(c fiber.Ctx, slug SlugParam) error
 	// ListOrganizationGitLabRepositories List repositories accessible to the shared organization GitLab connection
 	// (GET /organizations/{slug}/gitlab-connection/repositories)
 	ListOrganizationGitLabRepositories(c fiber.Ctx, slug SlugParam) error
@@ -36408,6 +36411,35 @@ func (siw *ServerInterfaceWrapper) StartOrganizationGitLabAuthorization(c fiber.
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.StartOrganizationGitLabAuthorization(c, slug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// RefreshOrganizationGitLabConnection operation middleware
+func (siw *ServerInterfaceWrapper) RefreshOrganizationGitLabConnection(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.RefreshOrganizationGitLabConnection(c, slug)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -44379,6 +44411,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/organizations/:slug/gitlab-connection/authorization", wrapper.StartOrganizationGitLabAuthorization)
 
+	router.Post(options.BaseURL+"/organizations/:slug/gitlab-connection/refresh", wrapper.RefreshOrganizationGitLabConnection)
+
 	router.Get(options.BaseURL+"/organizations/:slug/gitlab-connection/repositories", wrapper.ListOrganizationGitLabRepositories)
 
 	router.Get(options.BaseURL+"/organizations/:slug/member-invitations", wrapper.ListMemberInvitations)
@@ -49830,6 +49864,53 @@ type StartOrganizationGitLabAuthorizationdefaultJSONResponse struct {
 }
 
 func (response StartOrganizationGitLabAuthorizationdefaultJSONResponse) VisitStartOrganizationGitLabAuthorizationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type RefreshOrganizationGitLabConnectionRequestObject struct {
+	Slug SlugParam `json:"slug"`
+}
+
+type RefreshOrganizationGitLabConnectionResponseObject interface {
+	VisitRefreshOrganizationGitLabConnectionResponse(ctx fiber.Ctx) error
+}
+
+type RefreshOrganizationGitLabConnection200JSONResponse CredentialMetadata
+
+func (response RefreshOrganizationGitLabConnection200JSONResponse) VisitRefreshOrganizationGitLabConnectionResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type RefreshOrganizationGitLabConnection401JSONResponse ErrorResponse
+
+func (response RefreshOrganizationGitLabConnection401JSONResponse) VisitRefreshOrganizationGitLabConnectionResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type RefreshOrganizationGitLabConnection403JSONResponse ErrorResponse
+
+func (response RefreshOrganizationGitLabConnection403JSONResponse) VisitRefreshOrganizationGitLabConnectionResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type RefreshOrganizationGitLabConnectiondefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response RefreshOrganizationGitLabConnectiondefaultJSONResponse) VisitRefreshOrganizationGitLabConnectionResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -58026,6 +58107,9 @@ type StrictServerInterface interface {
 	// StartOrganizationGitLabAuthorization Authorize or replace the shared organization GitLab OAuth connection
 	// (POST /organizations/{slug}/gitlab-connection/authorization)
 	StartOrganizationGitLabAuthorization(ctx context.Context, request StartOrganizationGitLabAuthorizationRequestObject) (StartOrganizationGitLabAuthorizationResponseObject, error)
+	// RefreshOrganizationGitLabConnection Refresh the shared organization GitLab OAuth connection
+	// (POST /organizations/{slug}/gitlab-connection/refresh)
+	RefreshOrganizationGitLabConnection(ctx context.Context, request RefreshOrganizationGitLabConnectionRequestObject) (RefreshOrganizationGitLabConnectionResponseObject, error)
 	// ListOrganizationGitLabRepositories List repositories accessible to the shared organization GitLab connection
 	// (GET /organizations/{slug}/gitlab-connection/repositories)
 	ListOrganizationGitLabRepositories(ctx context.Context, request ListOrganizationGitLabRepositoriesRequestObject) (ListOrganizationGitLabRepositoriesResponseObject, error)
@@ -62126,6 +62210,33 @@ func (sh *strictHandler) StartOrganizationGitLabAuthorization(ctx fiber.Ctx, slu
 		return err
 	} else if validResponse, ok := response.(StartOrganizationGitLabAuthorizationResponseObject); ok {
 		if err := validResponse.VisitStartOrganizationGitLabAuthorizationResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// RefreshOrganizationGitLabConnection operation middleware
+func (sh *strictHandler) RefreshOrganizationGitLabConnection(ctx fiber.Ctx, slug SlugParam) error {
+	var request RefreshOrganizationGitLabConnectionRequestObject
+
+	request.Slug = slug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.RefreshOrganizationGitLabConnection(ctx.Context(), request.(RefreshOrganizationGitLabConnectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RefreshOrganizationGitLabConnection")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(RefreshOrganizationGitLabConnectionResponseObject); ok {
+		if err := validResponse.VisitRefreshOrganizationGitLabConnectionResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

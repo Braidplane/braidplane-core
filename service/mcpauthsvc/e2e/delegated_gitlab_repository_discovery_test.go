@@ -46,7 +46,7 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	var revokeBetweenPages, removeSourcePermission, revokeDuringRefresh, wrongRenewal, oversizedInventory atomic.Bool
 	var omitInitialScopes, omitRenewedScopes, emptyRenewedScopes, nullRenewedScopes atomic.Bool
 	var widenRenewedScopes, changeRefreshSource atomic.Bool
-	var malformedRenewal, missingRenewalToken, expireDuringAccountCheck atomic.Bool
+	var malformedRenewal, missingRenewalToken, expireDuringAccountCheck, redirectRenewal atomic.Bool
 	var truncatedRenewal, oversizedRenewal, junkAfterRenewal atomic.Bool
 	accountID.Store(42)
 	origin := ""
@@ -105,6 +105,12 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 				}
 				if junkAfterRenewal.Swap(false) {
 					_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":"synthetic-renewal","expires_in":3600} junk`, token)
+					return
+				}
+				if redirectRenewal.Swap(false) {
+					w.Header().Set("Location", "/unexpected-renewal-target")
+					w.WriteHeader(http.StatusFound)
+					_, _ = fmt.Fprint(w, `{"error":"invalid_grant"}`)
 					return
 				}
 				if malformedRenewal.Swap(false) {
@@ -295,6 +301,42 @@ func checkGitLabRepositoryDiscovery(t *testing.T, db *pgxpool.Pool, credentials 
 	require.JSONEq(t, expected, request(t, http.MethodGet, path, nativeKey, "", http.StatusOK))
 	require.JSONEq(t, expected, mcpStructuredResult(t, modern(reader, tool, "{}", http.StatusOK)))
 	require.EqualValues(t, 3, refreshes.Load())
+
+	t.Run("shared renewal requires explicit organization change authority", func(t *testing.T) {
+		const refreshTool = "refresh_organization_gitlab_connection"
+		const refreshPath = "/organizations/first/gitlab-connection/refresh"
+		baseline := refreshes.Load()
+		requireMCPErrorCode(t, modern(writer, refreshTool, "{}", http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, legacy(machine, refreshTool, "{}", http.StatusOK), "AUTH_FORBIDDEN")
+		request(t, http.MethodPost, refreshPath, writer, "", http.StatusForbidden)
+		require.Equal(t, baseline, refreshes.Load())
+		_, err := db.Exec(ctx, `
+INSERT INTO permissions (resource,action) VALUES ('organizations','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 3822,id FROM permissions WHERE (resource,action)=('organizations','update');`)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, `UPDATE credential_oauth_grants SET access_token_expires_at=clock_timestamp()-interval '1 minute'
+WHERE credential_id=(SELECT id FROM credentials WHERE organization_id=10 AND slug=$1)`, credential)
+		require.NoError(t, err)
+		requireMCPErrorCode(t, modern(reader, refreshTool, "{}", http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, modern(reader, tool, "{}", http.StatusOK), "GITLAB_REPOSITORY_GRANT_EXPIRED")
+		delete(providers, "gitlab")
+		requireMCPErrorCode(t, modern(writer, refreshTool, "{}", http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+		providers["gitlab"] = provider
+		require.Equal(t, baseline, refreshes.Load())
+		for _, result := range []string{
+			mcpStructuredResult(t, modern(writer, refreshTool, "{}", http.StatusOK)),
+			mcpStructuredResult(t, legacy(machine, refreshTool, "{}", http.StatusOK)),
+			request(t, http.MethodPost, refreshPath, writer, "", http.StatusOK),
+		} {
+			require.Contains(t, result, `"provider":"gitlab"`)
+			require.Contains(t, result, `"status":"active"`)
+			require.Contains(t, result, `"id":"42"`)
+			require.NotContains(t, result, access)
+			require.NotContains(t, result, "synthetic-renewal")
+		}
+		require.Equal(t, baseline+3, refreshes.Load())
+		require.JSONEq(t, expected, mcpStructuredResult(t, modern(reader, tool, "{}", http.StatusOK)))
+	})
 
 	accountID.Store(43)
 	baseline := pageCalls.Load()
@@ -509,6 +551,60 @@ WHERE c.organization_id=10 AND c.slug=$1`, credential).Scan(&status, &code, &pay
 	requireMCPErrorCode(t, rejected, "AUTH_FORBIDDEN")
 	require.NotContains(t, rejected, "Fixture repository")
 	require.Equal(t, baseline+1, pageCalls.Load(), "revocation must stop the next provider page")
+
+	t.Run("unverified shared renewal requires reconnect", func(t *testing.T) {
+		const refreshTool = "refresh_organization_gitlab_connection"
+		baseline := refreshes.Load()
+		wrongRenewal.Store(true)
+		defer wrongRenewal.Store(false)
+		requireMCPErrorCode(t, legacy(machine, refreshTool, "{}", http.StatusOK), "GITLAB_GRANT_RECONNECT_REQUIRED")
+		require.Equal(t, baseline+1, refreshes.Load())
+		var status, code string
+		var encrypted []byte
+		require.NoError(t, db.QueryRow(ctx, `SELECT c.status,c.failure_code,g.encrypted_token_set
+FROM credentials c JOIN credential_oauth_grants g ON g.credential_id=c.id
+JOIN organization_gitlab_connections con ON con.credential_id=c.id AND con.organization_id=c.organization_id
+WHERE c.organization_id=10 AND c.slug=$1`, credential).Scan(&status, &code, &encrypted))
+		require.Equal(t, "revoked", status)
+		require.Equal(t, "GITLAB_GRANT_RECONNECT_REQUIRED", code)
+		require.Empty(t, encrypted)
+		pages := pageCalls.Load()
+		requireMCPErrorCode(t, legacy(machine, tool, "{}", http.StatusOK), "PROVIDER_GRANT_REVOKED")
+		require.Equal(t, pages, pageCalls.Load())
+	})
+
+	t.Run("native shared renewal quarantines an unreadable successful response", func(t *testing.T) {
+		ctx := t.Context()
+		owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: "second"}
+		created, err := credentials.CreateOrganizationGitLabConnection(ctx, credentialssvc.CreateOrganizationGitLabConnectionParams{OrganizationSlug: owner.OrgSlug, Provider: "gitlab"})
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			cleanup := context.WithoutCancel(ctx)
+			_, err := db.Exec(cleanup, `DELETE FROM organization_gitlab_connections WHERE organization_id=20`)
+			require.NoError(t, err)
+			_, err = db.Exec(cleanup, `DELETE FROM credentials WHERE organization_id=20 AND slug=$1`, created.Credential.Slug)
+			require.NoError(t, err)
+		})
+		install, err := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentCreate})
+		require.NoError(t, err)
+		_, err = credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
+		require.NoError(t, err)
+		baseline, accounts := refreshes.Load(), accountCalls.Load()
+		redirectRenewal.Store(true)
+		_, err = credentials.Refresh(ctx, credentialssvc.RefreshGrantParams{Owner: owner})
+		require.Error(t, err)
+		require.NotErrorIs(t, err, credentialssvc.ErrGitLabGrantReconnectRequired)
+		require.Equal(t, baseline+1, refreshes.Load())
+		require.Equal(t, accounts, accountCalls.Load())
+		_, err = credentials.ListOrganizationGitLabRepositories(ctx, owner.OrgSlug)
+		require.NoError(t, err)
+		malformedRenewal.Store(true)
+		_, err = credentials.Refresh(ctx, credentialssvc.RefreshGrantParams{Owner: owner})
+		require.ErrorIs(t, err, credentialssvc.ErrGitLabGrantReconnectRequired)
+		require.Equal(t, baseline+2, refreshes.Load())
+		_, err = credentials.ListOrganizationGitLabRepositories(ctx, owner.OrgSlug)
+		require.ErrorIs(t, err, credentialssvc.ErrProviderGrantRevoked)
+	})
 
 	t.Run("legacy unbound credential requires reconnect", func(t *testing.T) {
 		ctx := t.Context()

@@ -31874,9 +31874,16 @@ type ClientInterface interface {
 	// Corresponds with POST /organizations/{slug}/gitlab-connection/authorization (the `StartOrganizationGitLabAuthorization` operationId).
 	StartOrganizationGitLabAuthorization(ctx context.Context, slug SlugParam, body StartOrganizationGitLabAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// RefreshOrganizationGitLabConnection Refresh the shared organization GitLab OAuth connection
+	//
+	// Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+	//
+	// Corresponds with POST /organizations/{slug}/gitlab-connection/refresh (the `RefreshOrganizationGitLabConnection` operationId).
+	RefreshOrganizationGitLabConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListOrganizationGitLabRepositories List repositories accessible to the shared organization GitLab connection
 	//
-	// Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
+	// Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. An organization administrator can refresh an expired connection with refresh_organization_gitlab_connection before retrying. Reconnect in the browser if the shared connection has an unverified instance or a failed refresh. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
 	//
 	// Corresponds with GET /organizations/{slug}/gitlab-connection/repositories (the `ListOrganizationGitLabRepositories` operationId).
 	ListOrganizationGitLabRepositories(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -36245,9 +36252,26 @@ func (c *Client) StartOrganizationGitLabAuthorization(ctx context.Context, slug 
 	return c.Client.Do(req)
 }
 
+// RefreshOrganizationGitLabConnection Refresh the shared organization GitLab OAuth connection
+//
+// Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+//
+// Corresponds with POST /organizations/{slug}/gitlab-connection/refresh (the `RefreshOrganizationGitLabConnection` operationId).
+func (c *Client) RefreshOrganizationGitLabConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRefreshOrganizationGitLabConnectionRequest(c.Server, slug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListOrganizationGitLabRepositories List repositories accessible to the shared organization GitLab connection
 //
-// Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
+// Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. An organization administrator can refresh an expired connection with refresh_organization_gitlab_connection before retrying. Reconnect in the browser if the shared connection has an unverified instance or a failed refresh. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
 //
 // Corresponds with GET /organizations/{slug}/gitlab-connection/repositories (the `ListOrganizationGitLabRepositories` operationId).
 func (c *Client) ListOrganizationGitLabRepositories(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -46801,6 +46825,40 @@ func NewStartOrganizationGitLabAuthorizationRequestWithBody(server string, slug 
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRefreshOrganizationGitLabConnectionRequest constructs an http.Request for the RefreshOrganizationGitLabConnection method
+func NewRefreshOrganizationGitLabConnectionRequest(server string, slug SlugParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/gitlab-connection/refresh", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -58063,9 +58121,18 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /organizations/{slug}/gitlab-connection/authorization (the `StartOrganizationGitLabAuthorization` operationId).
 	StartOrganizationGitLabAuthorizationWithResponse(ctx context.Context, slug SlugParam, body StartOrganizationGitLabAuthorizationJSONRequestBody, reqEditors ...RequestEditorFn) (*StartOrganizationGitLabAuthorizationResponse, error)
 
+	// RefreshOrganizationGitLabConnectionWithResponse Refresh the shared organization GitLab OAuth connection
+	//
+	// Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/gitlab-connection/refresh (the `RefreshOrganizationGitLabConnection` operationId).
+	RefreshOrganizationGitLabConnectionWithResponse(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*RefreshOrganizationGitLabConnectionResponse, error)
+
 	// ListOrganizationGitLabRepositoriesWithResponse List repositories accessible to the shared organization GitLab connection
 	//
-	// Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
+	// Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. An organization administrator can refresh an expired connection with refresh_organization_gitlab_connection before retrying. Reconnect in the browser if the shared connection has an unverified instance or a failed refresh. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -66738,6 +66805,68 @@ func (r StartOrganizationGitLabAuthorizationResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r StartOrganizationGitLabAuthorizationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RefreshOrganizationGitLabConnectionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *CredentialMetadata
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RefreshOrganizationGitLabConnectionResponse) GetJSON200() *CredentialMetadata {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r RefreshOrganizationGitLabConnectionResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RefreshOrganizationGitLabConnectionResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RefreshOrganizationGitLabConnectionResponse) GetJSONDefault() *ErrorResponse {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RefreshOrganizationGitLabConnectionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RefreshOrganizationGitLabConnectionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RefreshOrganizationGitLabConnectionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RefreshOrganizationGitLabConnectionResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -78859,9 +78988,24 @@ func (c *ClientWithResponses) StartOrganizationGitLabAuthorizationWithResponse(c
 	return ParseStartOrganizationGitLabAuthorizationResponse(rsp)
 }
 
+// RefreshOrganizationGitLabConnectionWithResponse Refresh the shared organization GitLab OAuth connection
+//
+// Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/gitlab-connection/refresh (the `RefreshOrganizationGitLabConnection` operationId).
+func (c *ClientWithResponses) RefreshOrganizationGitLabConnectionWithResponse(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*RefreshOrganizationGitLabConnectionResponse, error) {
+	rsp, err := c.RefreshOrganizationGitLabConnection(ctx, slug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRefreshOrganizationGitLabConnectionResponse(rsp)
+}
+
 // ListOrganizationGitLabRepositoriesWithResponse List repositories accessible to the shared organization GitLab connection
 //
-// Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
+// Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. An organization administrator can refresh an expired connection with refresh_organization_gitlab_connection before retrying. Reconnect in the browser if the shared connection has an unverified instance or a failed refresh. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -87193,6 +87337,53 @@ func ParseStartOrganizationGitLabAuthorizationResponse(rsp *http.Response) (*Sta
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRefreshOrganizationGitLabConnectionResponse parses an HTTP response from a RefreshOrganizationGitLabConnectionWithResponse call
+func ParseRefreshOrganizationGitLabConnectionResponse(rsp *http.Response) (*RefreshOrganizationGitLabConnectionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RefreshOrganizationGitLabConnectionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CredentialMetadata
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest ErrorResponse
