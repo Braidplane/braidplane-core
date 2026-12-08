@@ -10,8 +10,12 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	gitlabprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/gitlab"
@@ -41,6 +45,7 @@ type Service struct {
 type secretPayload struct {
 	RouteKey     string `json:"route_key"`
 	SigningToken string `json:"signing_token"`
+	CallbackURL  string `json:"callback_url,omitempty"`
 }
 
 func New(txm postgres.TransactionManager, repo gitlabproofwebhooks.Repository, cipher crypto.CredentialCipher, publicURL string, providerConfig gitprovider.Config) (*Service, error) {
@@ -96,8 +101,55 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 	if err != nil {
 		return err
 	}
-	if binding.Status == "active" && binding.ProjectID == projectID {
-		return nil
+	if binding.ProjectID == projectID {
+		switch binding.Status {
+		case "active":
+			return nil
+		case "pending", "failed":
+			secrets, err := s.decrypt(binding)
+			if err != nil {
+				return err
+			}
+			// Older binaries also marked uncertain writes as failed.
+			if binding.Status == "failed" && secrets.CallbackURL != "" && binding.HookID == 0 {
+				break
+			}
+			routePath := routePrefix + secrets.RouteKey
+			hook, err := client.RecoverProofWebhook(ctx, projectID, binding.HookID, secrets.CallbackURL, routePath)
+			if xerror.Is(err, gitlabprovider.ErrProofWebhookMissing) && binding.RetryAvailable {
+				// Confirm absence again after the setup lease before allowing another create.
+				hook, err = client.RecoverProofWebhook(ctx, projectID, binding.HookID, secrets.CallbackURL, routePath)
+				if xerror.Is(err, gitlabprovider.ErrProofWebhookMissing) {
+					binding.HookID = 0
+					break
+				}
+			}
+			if xerror.Is(err, gitlabprovider.ErrProofWebhookMissing) {
+				return gitlabprovider.ErrProofWebhookSetupUnconfirmed
+			}
+			if err != nil {
+				return err
+			}
+			binding.HookID = hook.HookID
+			currentCallback := s.callbackURL(secrets.RouteKey)
+			if hook.CallbackURL != currentCallback {
+				secrets.CallbackURL = currentCallback
+				binding.EncryptedSigningToken, err = s.encrypt(org, dataSource, secrets)
+				if err != nil {
+					return err
+				}
+				if err := s.claim(ctx, &binding); err != nil {
+					return err
+				}
+				return s.applySetup(ctx, client, binding, secrets)
+			}
+			if binding.Status == "failed" {
+				if err := s.claim(ctx, &binding); err != nil {
+					return err
+				}
+			}
+			return s.activate(ctx, binding)
+		}
 	}
 	// Hook IDs belong to a project; replacing the repository must create a new hook.
 	if binding.ProjectID != projectID {
@@ -107,8 +159,7 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 	if err != nil {
 		return err
 	}
-	callback := *s.baseURL
-	callback.Path = strings.TrimRight(callback.Path, "/") + routePrefix + secrets.RouteKey
+	secrets.CallbackURL = s.callbackURL(secrets.RouteKey)
 	encrypted, err := s.encrypt(org, dataSource, secrets)
 	if err != nil {
 		return err
@@ -116,32 +167,60 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 	hash := sha256.Sum256([]byte(secrets.RouteKey))
 	pending := gitlabproofwebhooks.Binding{
 		Organization: org, DataSource: dataSource, ProjectID: projectID, HookID: binding.HookID,
-		RouteKeyHash: hex.EncodeToString(hash[:]), EncryptedSigningToken: encrypted,
+		RouteKeyHash: hex.EncodeToString(hash[:]), EncryptedSigningToken: encrypted, UpdatedAt: binding.UpdatedAt,
 	}
-	if err := s.claim(ctx, pending); err != nil {
+	if err := s.claim(ctx, &pending); err != nil {
 		return err
 	}
-	hook, err := client.EnsureProofWebhook(ctx, projectID, callback.String(), secrets.SigningToken, binding.HookID)
+	return s.applySetup(ctx, client, pending, secrets)
+}
+
+func (s *Service) applySetup(ctx context.Context, client *gitlabprovider.Client, pending gitlabproofwebhooks.Binding, secrets secretPayload) error {
+	setupCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	setupCtx = providercall.WithCheck(setupCtx, func(checkCtx context.Context) error {
+		if err := providercall.Check(ctx); err != nil {
+			return err
+		}
+		current, err := postgres.InRead(postgres.WithoutTransaction(checkCtx), s.txm, func(ctx context.Context, db postgres.DBTX) (gitlabproofwebhooks.Binding, error) {
+			return s.repo.GetByDataSource(ctx, db, pending.Organization, pending.DataSource)
+		})
+		if err != nil {
+			return err
+		}
+		if current.Status != "pending" || !current.DispatchAvailable || !current.UpdatedAt.Time.Equal(pending.UpdatedAt.Time) || current.RouteKeyHash != pending.RouteKeyHash {
+			return gitlabproofwebhooks.ErrSetupInProgress
+		}
+		return nil
+	})
+	hook, err := client.EnsureProofWebhook(setupCtx, pending.ProjectID, secrets.CallbackURL, secrets.SigningToken, pending.HookID)
+	cancel()
 	if err != nil {
+		if xerror.Is(err, gitlabprovider.ErrProofWebhookSetupUnconfirmed) || xerror.Is(err, gitlabproofwebhooks.ErrSetupInProgress) {
+			return err
+		}
 		if failErr := s.fail(ctx, pending); failErr != nil {
 			return xerror.Join(err, xerror.Wrapf("retain failed GitLab Proof webhook setup: %w", failErr))
 		}
 		return err
 	}
 	pending.HookID = hook.HookID
-	if err := s.activate(ctx, pending); err != nil {
-		if failErr := s.fail(ctx, pending); failErr != nil {
-			return xerror.Join(err, xerror.Wrapf("retain failed GitLab Proof webhook activation: %w", failErr))
-		}
-		return err
-	}
-	return nil
+	return s.activate(ctx, pending)
 }
 
-func (s *Service) claim(ctx context.Context, binding gitlabproofwebhooks.Binding) error {
-	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		return s.repo.ClaimSetup(ctx, tx, binding)
+func (s *Service) callbackURL(routeKey string) string {
+	callback := *s.baseURL
+	callback.Path = strings.TrimRight(callback.Path, "/") + routePrefix + routeKey
+	return callback.String()
+}
+
+func (s *Service) claim(ctx context.Context, binding *gitlabproofwebhooks.Binding) error {
+	updatedAt, err := postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (pgtype.Timestamptz, error) {
+		return s.repo.ClaimSetup(ctx, tx, *binding)
 	})
+	if err == nil {
+		binding.UpdatedAt = updatedAt
+	}
+	return err
 }
 
 func (s *Service) activate(ctx context.Context, binding gitlabproofwebhooks.Binding) error {
@@ -168,18 +247,33 @@ func (s *Service) Resolve(ctx context.Context, routeKey string) (ResolvedWebhook
 		}
 		return ResolvedWebhook{}, err
 	}
-	plaintext, err := s.cipher.Open(bindingScope(binding.Organization, binding.DataSource), binding.EncryptedSigningToken)
+	secrets, err := s.decrypt(binding)
 	if err != nil {
-		return ResolvedWebhook{}, xerror.Wrapf("decrypt GitLab Proof webhook binding: %w", err)
+		return ResolvedWebhook{}, err
 	}
-	var secrets secretPayload
-	if err := json.Unmarshal(plaintext, &secrets); err != nil || secrets.RouteKey != routeKey || secrets.SigningToken == "" {
+	if secrets.RouteKey != routeKey {
 		return ResolvedWebhook{}, gitprovider.ErrChangeAuthentication.Detail("GitLab Proof webhook binding is invalid")
 	}
 	return ResolvedWebhook{SigningToken: secrets.SigningToken, Organization: binding.Organization, Authority: gitlabprovider.WebhookAuthority{
 		ProviderConnectionID: binding.DataSource.String(),
 		RepositoryID:         strconv.FormatInt(binding.ProjectID, 10),
 	}}, nil
+}
+
+func (s *Service) decrypt(binding gitlabproofwebhooks.Binding) (secretPayload, error) {
+	plaintext, err := s.cipher.Open(bindingScope(binding.Organization, binding.DataSource), binding.EncryptedSigningToken)
+	if err != nil {
+		return secretPayload{}, xerror.Wrapf("decrypt GitLab Proof webhook binding: %w", err)
+	}
+	var secrets secretPayload
+	if err := json.Unmarshal(plaintext, &secrets); err != nil || secrets.RouteKey == "" || secrets.SigningToken == "" {
+		return secretPayload{}, gitprovider.ErrChangeAuthentication.Detail("GitLab Proof webhook binding is invalid")
+	}
+	hash := sha256.Sum256([]byte(secrets.RouteKey))
+	if hex.EncodeToString(hash[:]) != binding.RouteKeyHash {
+		return secretPayload{}, gitprovider.ErrChangeAuthentication.Detail("GitLab Proof webhook binding is invalid")
+	}
+	return secrets, nil
 }
 
 func (s *Service) newSecrets() (secretPayload, error) {

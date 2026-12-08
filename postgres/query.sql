@@ -12204,7 +12204,10 @@ SELECT
     webhook.hook_id,
     webhook.status,
     webhook.route_key_hash,
-    webhook.encrypted_signing_token
+    webhook.encrypted_signing_token,
+    webhook.updated_at,
+    (webhook.updated_at > clock_timestamp() - INTERVAL '1 minute')::boolean AS dispatch_available,
+    (webhook.updated_at < clock_timestamp() - INTERVAL '15 minutes')::boolean AS retry_available
 FROM gitlab_proof_webhooks webhook
 JOIN organizations organization ON organization.id = webhook.organization_id
 JOIN data_sources data_source
@@ -12247,7 +12250,8 @@ INSERT INTO gitlab_proof_webhooks (
     hook_id,
     status,
     route_key_hash,
-    encrypted_signing_token
+    encrypted_signing_token,
+    updated_at
 )
 SELECT
     organization.id,
@@ -12256,7 +12260,8 @@ SELECT
     sqlc.arg('hook_id'),
     'pending',
     sqlc.arg('route_key_hash'),
-    sqlc.arg('encrypted_signing_token')
+    sqlc.arg('encrypted_signing_token'),
+    clock_timestamp()
 FROM organizations organization
 JOIN data_sources data_source
     ON data_source.organization_id = organization.id
@@ -12269,14 +12274,17 @@ ON CONFLICT (organization_id, data_source_id) DO UPDATE SET
     status = 'pending',
     route_key_hash = EXCLUDED.route_key_hash,
     encrypted_signing_token = EXCLUDED.encrypted_signing_token,
-    updated_at = NOW()
-WHERE gitlab_proof_webhooks.status = 'failed'
-    OR (gitlab_proof_webhooks.status = 'active' AND gitlab_proof_webhooks.project_id <> EXCLUDED.project_id)
-    OR (
-        gitlab_proof_webhooks.status = 'pending'
-        AND gitlab_proof_webhooks.updated_at < NOW() - INTERVAL '15 minutes'
+    updated_at = GREATEST(clock_timestamp(), gitlab_proof_webhooks.updated_at + INTERVAL '1 microsecond')
+WHERE gitlab_proof_webhooks.updated_at = sqlc.narg('previous_updated_at')::timestamptz
+    AND (
+        gitlab_proof_webhooks.status = 'failed'
+        OR (gitlab_proof_webhooks.status = 'active' AND gitlab_proof_webhooks.project_id <> EXCLUDED.project_id)
+        OR (
+            gitlab_proof_webhooks.status = 'pending'
+            AND gitlab_proof_webhooks.updated_at < clock_timestamp() - INTERVAL '15 minutes'
+        )
     )
-RETURNING *;
+RETURNING updated_at;
 
 -- name: ActivateGitLabProofWebhook :one
 UPDATE gitlab_proof_webhooks webhook
@@ -12289,6 +12297,7 @@ WHERE webhook.organization_id = organization.id
     AND data_source.slug = sqlc.arg('data_source_slug')
     AND webhook.route_key_hash = sqlc.arg('route_key_hash')
     AND webhook.status = 'pending'
+    AND webhook.updated_at = sqlc.arg('claimed_at')::timestamptz
 RETURNING webhook.*;
 
 -- name: FailGitLabProofWebhookSetup :exec
@@ -12301,7 +12310,8 @@ WHERE webhook.organization_id = organization.id
     AND organization.slug = sqlc.arg('organization_slug')
     AND data_source.slug = sqlc.arg('data_source_slug')
     AND webhook.route_key_hash = sqlc.arg('route_key_hash')
-    AND webhook.status = 'pending';
+    AND webhook.status = 'pending'
+    AND webhook.updated_at = sqlc.arg('claimed_at')::timestamptz;
 
 -- name: ClaimProofWebhookDelivery :one
 INSERT INTO proof_webhook_deliveries (provider, delivery_id, payload_sha256)
