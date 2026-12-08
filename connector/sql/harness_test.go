@@ -18,6 +18,8 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -36,6 +38,8 @@ type harnessDriverState struct {
 	queryNextRows   [][]driver.Value
 	queryColumns    []string
 	queryErr        error
+	queryCloseErr   error
+	queryRowsClosed chan struct{}
 	queryCount      int
 	execResult      driver.Result
 	execErr         error
@@ -60,6 +64,24 @@ type harnessRows struct {
 	values   [][]driver.Value
 	index    int
 	nextRows [][]driver.Value
+	closeErr error
+	closed   chan struct{}
+}
+
+type cancelAfterQueryRunner struct {
+	*stdsql.DB
+	cancel     context.CancelFunc
+	rowsClosed <-chan struct{}
+}
+
+func (r cancelAfterQueryRunner) QueryContext(ctx context.Context, query string, args ...any) (*stdsql.Rows, error) {
+	rows, err := r.DB.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	r.cancel()
+	<-r.rowsClosed
+	return rows, nil
 }
 
 type harnessExecResult struct {
@@ -328,6 +350,54 @@ func TestStatementExecutorReturnsRowLimitViolation(t *testing.T) {
 
 	require.ErrorIs(t, err, xerror.ExecutionRowLimitExceeded())
 	require.Equal(t, Result{}, result)
+}
+
+func TestStatementExecutorKeepsUnconfirmedWriteAfterRowLimit(t *testing.T) {
+	t.Parallel()
+
+	db := openHarnessDB(t, &harnessDriverState{
+		queryRows:     [][]driver.Value{{int64(1), "first"}, {int64(2), "second"}},
+		queryCloseErr: writegate.ErrAcknowledgementUncertain,
+	})
+	defer func() { require.NoError(t, db.Close()) }()
+	executor := StatementExecutor{
+		DB:               db,
+		IsQueryStatement: func(string) bool { return true },
+	}
+	ctx := sinkbinding.WithSinkExecution(t.Context())
+	_, err := executor.Execute(
+		ctx,
+		"UPDATE records SET value = 'updated' RETURNING id, value",
+		nil,
+		types.ExecutionLimits{MaxResultRows: 1},
+	)
+	require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+}
+
+func TestStatementExecutorKeepsUnconfirmedWriteAfterRowCancellation(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name           string
+		ctx            context.Context
+		writeUncertain bool
+	}{
+		{name: "returning write", ctx: sinkbinding.WithSinkExecution(t.Context()), writeUncertain: true},
+		{name: "ordinary read", ctx: t.Context()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			state := &harnessDriverState{queryRowsClosed: make(chan struct{})}
+			db := openHarnessDB(t, state)
+			t.Cleanup(func() { require.NoError(t, db.Close()) })
+			ctx, cancel := context.WithCancel(tc.ctx)
+			defer cancel()
+			runner := cancelAfterQueryRunner{DB: db, cancel: cancel, rowsClosed: state.queryRowsClosed}
+			_, err := (StatementExecutor{}).queryStatement(ctx, runner, "synthetic statement", nil, types.ExecutionLimits{})
+			require.ErrorIs(t, err, ErrQueryExecutionFailed)
+			require.Equal(t, tc.writeUncertain, xerror.Is(err, writegate.ErrAcknowledgementUncertain))
+		})
+	}
 }
 
 func TestStatementExecutorNormalizesExecMetadata(t *testing.T) {
@@ -638,6 +708,8 @@ func (c *harnessConn) QueryContext(
 		columns:  columns,
 		values:   c.state.queryRows,
 		nextRows: c.state.queryNextRows,
+		closeErr: c.state.queryCloseErr,
+		closed:   c.state.queryRowsClosed,
 	}, nil
 }
 
@@ -661,7 +733,10 @@ func (r *harnessRows) Columns() []string {
 }
 
 func (r *harnessRows) Close() error {
-	return nil
+	if r.closed != nil {
+		close(r.closed)
+	}
+	return r.closeErr
 }
 
 func (r *harnessRows) HasNextResultSet() bool { return r.nextRows != nil }
