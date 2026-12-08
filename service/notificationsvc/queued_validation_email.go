@@ -80,7 +80,6 @@ func (s *service) ProcessQueuedValidationEmail(ctx context.Context, jobID int64,
 		OrgSlug: args.OrganizationSlug, RecordSlug: source.RecordSlug, DestinationSlug: source.DestinationSlug, AlertPolicySlug: source.AlertPolicySlug,
 	}
 	input, reads := validationExternalAuthority(params, source.ValidationAlertDelivery, authorization.OperationDeliverValidationEmailNotification)
-	now := s.clk.Now().UTC()
 	var recipient model.NotificationEmailRecipient
 	var notification model.NotificationEmail
 	var claim reponotifications.ConnectionDeliveryClaim
@@ -103,6 +102,7 @@ func (s *service) ProcessQueuedValidationEmail(ctx context.Context, jobID int64,
 	err := load(ctx, func(ctx context.Context, tx postgres.DBTX, pinned model.NotificationEmailRecipient, content model.NotificationEmail) error {
 		recipient, notification = pinned, content
 		var err error
+		now := s.clk.Now().UTC()
 		claim, err = reponotifications.ClaimValidationEmailDelivery(ctx, tx, reponotifications.ClaimConnectionDeliveryParams{
 			OrgSlug: params.OrgSlug, RecordSlug: params.RecordSlug, AlertPolicySlug: params.AlertPolicySlug,
 			DestinationSlug: params.DestinationSlug, AttemptSlug: args.AlertDeliveryAttemptSlug, Now: now, LeaseUntil: now.Add(time.Minute),
@@ -112,6 +112,7 @@ func (s *service) ProcessQueuedValidationEmail(ctx context.Context, jobID int64,
 		}
 		return err
 	})
+	now := s.clk.Now().UTC()
 	if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
 		activeLease, recordErr := postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*time.Time, error) {
 			return reponotifications.ReconcileRefusedValidationEmail(ctx, tx, jobID, now)
