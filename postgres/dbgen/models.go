@@ -1834,6 +1834,17 @@ type ProofObservationPolicy struct {
 	UpdatedAt            pgtype.Timestamptz
 }
 
+type ProofObservationReview struct {
+	OrganizationID       int32
+	ProjectID            int64
+	ProjectEnvironmentID int64
+	UserID               int32
+	Slug                 slug.Slug
+	PolicyVersion        string
+	EncryptedReview      []byte
+	ExpiresAt            pgtype.Timestamptz
+}
+
 type ProofReceipt struct {
 	ID                        int
 	OrganizationID            int32

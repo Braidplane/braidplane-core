@@ -32,6 +32,9 @@ func NewMaintenance(txm postgres.TransactionManager, repo *proofobservations.Rep
 func (s *Maintenance) Run(ctx context.Context) error {
 	var after proofobservations.MaintenanceScope
 	var failures []error
+	if err := s.cleanupReviews(ctx); err != nil {
+		failures = append(failures, err)
+	}
 	if err := s.cleanupReceipts(ctx); err != nil {
 		failures = append(failures, err)
 	}
@@ -53,6 +56,17 @@ func (s *Maintenance) Run(ctx context.Context) error {
 				failures = append(failures, err)
 			}
 			after = scope
+		}
+	}
+}
+
+func (s *Maintenance) cleanupReviews(ctx context.Context) error {
+	for {
+		count, err := postgres.InTx(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (int64, error) {
+			return s.repo.DeleteExpiredReviews(ctx, db)
+		})
+		if err != nil || count == 0 {
+			return err
 		}
 	}
 }
