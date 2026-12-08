@@ -2605,6 +2605,21 @@ func TestDestinationConstraintSurvivesWorkerBoundary(t *testing.T) {
 	require.NotContains(t, restored.Error(), "private-row-value")
 }
 
+func TestSinkAcknowledgementUncertaintySurvivesWorkerBoundary(t *testing.T) {
+	t.Parallel()
+	const guidance = "FTP server did not acknowledge the rename. Compare the destination with the source before retrying."
+	const privateDetail = "private-staging-name"
+	original := writegate.ErrAcknowledgementUncertain.Detail(privateDetail).WithPublicDetail(guidance)
+	response := encryptedResponse{ErrorCode: safeQueryErrorCode(original), PublicDetail: xerror.PublicDetail(original)}
+	restored := responseError(response)
+	require.ErrorIs(t, restored, writegate.ErrAcknowledgementUncertain)
+	require.Equal(t, guidance, xerror.PublicDetail(restored))
+	require.NotContains(t, restored.Error(), privateDetail)
+
+	response.PublicDetail = ""
+	require.Equal(t, xerror.PublicDetail(writegate.ErrAcknowledgementUncertain), xerror.PublicDetail(responseError(response)))
+}
+
 func (r *fakeRequestRepo) BindProposal(context.Context, postgres.DBTX, uuid.UUID, slug.Slug, slug.Slug, slug.Slug, string, model.PipelineProposalAuthorityPayload, string) (bool, error) {
 	return !r.rejectProposal, nil
 }

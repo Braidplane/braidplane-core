@@ -1555,6 +1555,9 @@ func responseErrorCause(response encryptedResponse) error {
 	case "sink_effect_unknown":
 		return writegate.ErrOutcomeUnknown
 	case errorCodeSinkAcknowledgementUncertain:
+		if response.PublicDetail != "" {
+			return writegate.ErrAcknowledgementUncertain.WithPublicDetail(response.PublicDetail)
+		}
 		return writegate.ErrAcknowledgementUncertain
 	case "sink_preparation_failed":
 		return writegate.ErrPreparationFailed.WithPublicDetail(response.PublicDetail)
