@@ -1123,9 +1123,32 @@ WHERE (ds.organization_id,ds.slug)=(10,$1)`, sourceSlug, legacy.Slug).Scan(&curr
 		const commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 		const fixturePipeline = `{"metadata":{"slug":"adopted","name":"Adopted pipeline"},"steps":[{"kind":"query","slug":"read","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
 		ctx := t.Context()
-		projectSlugs := []string{"gitlab-adopt-rest", "gitlab-adopt-modern", "gitlab-adopt-legacy"}
+		projectSlugs := []string{"gitlab-adopt-rest", "gitlab-adopt-modern", "gitlab-adopt-legacy", "gitlab-adopt-wrong-origin", "gitlab-adopt-legacy-receipt"}
 		_, err := db.Exec(ctx, "INSERT INTO projects(organization_id,name,slug) SELECT 10,slug,slug FROM unnest($1::text[]) slug", projectSlugs)
 		require.NoError(t, err)
+		_, err = db.Exec(ctx, `
+INSERT INTO project_repository_setups (organization_id,project_id,slug,request,result,status)
+SELECT p.organization_id,p.id,setup.slug,
+    jsonb_build_object('provider','gitlab','owner','nested','repository_name','fixture',
+                       'tracked_branch',p.slug,'pipeline_dir','pipelines','create_private_repository',true),
+    jsonb_build_object('repository_id','42','repository_url',$3::text,'repository_instance',$4::text,
+                       'first_commit_sha','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','future_field','retained'),
+    'source_created'
+FROM (VALUES ($1::text,'gitlab-schema-fixture'),($2::text,'unrelated-gitlab-setup')) setup(project,slug)
+JOIN projects p ON p.organization_id=10 AND p.slug=setup.project`, projectSlugs[1], projectSlugs[2], webURL, server.URL+"/gitlab")
+		require.NoError(t, err)
+		assertSetupStatus := func(project, expected string) {
+			t.Helper()
+			var status, future, firstCommit string
+			var hasLease bool
+			require.NoError(t, db.QueryRow(ctx, `SELECT s.status,s.result->>'future_field',s.result->>'first_commit_sha',s.lease_owner IS NOT NULL
+FROM project_repository_setups s JOIN projects p ON p.id=s.project_id AND p.organization_id=s.organization_id
+WHERE p.organization_id=10 AND p.slug=$1`, project).Scan(&status, &future, &firstCommit, &hasLease))
+			require.Equal(t, expected, status)
+			require.Equal(t, "retained", future)
+			require.Equal(t, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", firstCommit)
+			require.False(t, hasLease)
+		}
 		t.Cleanup(func() {
 			_, err := db.Exec(context.WithoutCancel(ctx), "DELETE FROM projects WHERE organization_id=10 AND slug=ANY($1)", projectSlugs)
 			require.NoError(t, err)
@@ -1168,6 +1191,7 @@ WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections W
 		var rejectedRequest pipelinegit.RemoteSourceRequest
 		var snapshots int
 		loseWriteScope := false
+		invalidPipeline := false
 		executor := projectBackendSnapshotFunc(func(checkCtx context.Context, req pipelinegit.RemoteSourceRequest) (*pipelinegit.RemoteSourceSnapshot, error) {
 			if err := providercall.Check(checkCtx); err != nil {
 				return nil, err
@@ -1185,9 +1209,13 @@ WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections W
 			}
 			ref := "refs/heads/" + req.Branch
 			lastCommit := commit
+			body := fixturePipeline
+			if invalidPipeline {
+				body = `{"metadata":`
+			}
 			return &pipelinegit.RemoteSourceSnapshot{
 				SourceRepo: &repository, SourceRef: &ref, LastAppliedCommit: &lastCommit,
-				Files: map[string][]byte{"pipelines/adopted.pipeline.json": []byte(fixturePipeline)},
+				Files: map[string][]byte{"pipelines/adopted.pipeline.json": []byte(body)},
 			}, nil
 		})
 		projectService.adopt = projectssvc.New(stack.Txm, projects.NewRepository(), nil, nil, sourceService,
@@ -1229,6 +1257,7 @@ WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections W
 		var untouched bool
 		require.NoError(t, db.QueryRow(ctx, "SELECT pipeline_backend_data_source_id IS NULL FROM projects WHERE organization_id=10 AND slug=$1", projectSlugs[1]).Scan(&untouched))
 		require.True(t, untouched)
+		assertSetupStatus(projectSlugs[1], "source_created")
 		binding := rejectedRequest.Delegated
 		require.NotNil(t, binding)
 		credentialSlug, revision, valid := strings.Cut(rejectedRequest.Auth.CredentialReference, "/")
@@ -1279,6 +1308,26 @@ WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections W
 		require.NoError(t, setWriteScope(false))
 		require.Empty(t, checkClaim().Project.TargetID)
 		require.NoError(t, setWriteScope(true))
+
+		invalidPipeline = true
+		denied := mcp(modern, user, projectSlugs[1])
+		require.Contains(t, denied, `"isError":true`)
+		require.NoError(t, db.QueryRow(ctx, "SELECT pipeline_backend_data_source_id IS NULL FROM projects WHERE organization_id=10 AND slug=$1", projectSlugs[1]).Scan(&untouched))
+		require.True(t, untouched)
+		assertSetupStatus(projectSlugs[1], "source_created")
+		invalidPipeline = false
+
+		_, err = db.Exec(ctx, `UPDATE project_repository_setups SET lease_owner='fixture',lease_until=clock_timestamp()+interval '3 minutes'
+WHERE organization_id=10 AND slug=$1`, source)
+		require.NoError(t, err)
+		denied = mcp(modern, user, projectSlugs[1])
+		require.Contains(t, denied, `"isError":true`)
+		require.NoError(t, db.QueryRow(ctx, "SELECT pipeline_backend_data_source_id IS NULL FROM projects WHERE organization_id=10 AND slug=$1", projectSlugs[1]).Scan(&untouched))
+		require.True(t, untouched)
+		_, err = db.Exec(ctx, "UPDATE project_repository_setups SET lease_owner=NULL,lease_until=NULL WHERE organization_id=10 AND slug=$1", source)
+		require.NoError(t, err)
+		assertSetupStatus(projectSlugs[1], "source_created")
+
 		for _, raw := range []string{
 			request(t, http.MethodPut, "/organizations/first/projects/"+projectSlugs[0]+"/pipeline-backend", user, payload(projectSlugs[0]), http.StatusOK),
 			mcpStructuredResult(t, mcp(modern, user, projectSlugs[1])),
@@ -1287,8 +1336,30 @@ WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections W
 			require.Contains(t, raw, commit)
 			require.NotContains(t, raw, initialAccess)
 		}
-		require.Equal(t, 4, snapshots)
-		require.EqualValues(t, 4, contacts.Load())
+		assertSetupStatus(projectSlugs[1], "attached")
+		assertSetupStatus(projectSlugs[2], "source_created")
+
+		// Reuse the synthetic setup slug on a new project with the same repository ID and URL but a different instance port.
+		wrongInstance := server.URL[:strings.LastIndex(server.URL, ":")] + ":1/gitlab"
+		_, err = db.Exec(ctx, `UPDATE project_repository_setups
+SET project_id=(SELECT id FROM projects WHERE organization_id=10 AND slug=$2),
+    request=jsonb_set(request,'{tracked_branch}',to_jsonb($2::text)),
+    result=jsonb_set(result,'{repository_instance}',to_jsonb($3::text)),status='source_created'
+WHERE organization_id=10 AND slug=$1`, source, projectSlugs[3], wrongInstance)
+		require.NoError(t, err)
+		require.Contains(t, mcpStructuredResult(t, mcp(modern, user, projectSlugs[3])), commit)
+		assertSetupStatus(projectSlugs[3], "source_created")
+
+		_, err = db.Exec(ctx, `UPDATE project_repository_setups
+SET project_id=(SELECT id FROM projects WHERE organization_id=10 AND slug=$2),
+    request=jsonb_set(request,'{tracked_branch}',to_jsonb($2::text)),
+    result=jsonb_set(result-'repository_instance','{repository_url}',to_jsonb($3::text))
+WHERE organization_id=10 AND slug=$1`, source, projectSlugs[4], webURL+".git")
+		require.NoError(t, err)
+		require.Contains(t, mcpStructuredResult(t, mcp(compatibility, machine, projectSlugs[4])), commit)
+		assertSetupStatus(projectSlugs[4], "attached")
+		require.Equal(t, 8, snapshots)
+		require.EqualValues(t, 8, contacts.Load())
 	})
 }
 

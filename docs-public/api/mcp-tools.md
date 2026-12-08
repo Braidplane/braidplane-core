@@ -443,6 +443,12 @@ one existing writable plain Git, managed GitLab OAuth, or GitHub App source for 
 unconfigured project. A managed source needs a verified repository and current write
 authority. A GitHub App also needs pull request write permission. Provide the exact
 saved repository with expected_repository.
+When the repository, source, branch and directory match a saved GitLab setup,
+adoption marks that setup attached in the same transaction as the backend and imported pipelines.
+For GitHub App adoption, Core saves the installation's proposal identity and gives
+the snapshot worker a read token scoped to the saved repository. Existing delegated
+users must authorize this capability again, and machine clients must renew their
+registration. Refreshing a token does not extend an existing grant to this revision.
 Requires project update, data source read, and read permission on any referenced saved
 ODCS contracts.
 
@@ -457,7 +463,8 @@ REST responses
 - `400` Invalid repository, branch, pipeline path, or onboarding mode
 - `403` Provider connection lacks permission to validate or create the repository
 - `404` Organization or project not found
-- `409` Backend identity conflict or migration conflict. A repository and tracked branch already attached to another project returns safe recovery guidance in error.detailed_error.
+- `409` Backend identity conflict, migration conflict, or a matching GitLab setup being updated by another request. A repository and tracked branch already attached to another project returns safe recovery guidance in error.detailed_error.
+
 - `422` Provider operation or repository cleanup could not be completed
 
 **Request body in tool arguments**

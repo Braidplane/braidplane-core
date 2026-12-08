@@ -826,5 +826,4 @@ AND a.authority_source='github_app_installation' AND a.revoked_at IS NULL`,
 		require.Equal(t, 4, snapshots)
 		require.Equal(t, 5, mints)
 	})
-
 }

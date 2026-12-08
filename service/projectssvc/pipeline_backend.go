@@ -1,6 +1,7 @@
 package projectssvc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/postgres/repositorysetups"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
@@ -298,6 +300,11 @@ func (s *service) reconcileAdoptedProjectPipelineBackend(
 			if err := backend.delegatedSource.VerifyTransaction(ctx, tx); err != nil {
 				return err
 			}
+			if backend.provider == model.DataSourceTypeGitlab {
+				if err := markAdoptedGitLabSetupAttached(ctx, tx, orgSlug, projectSlug, backend); err != nil {
+					return err
+				}
+			}
 		}
 		if err := s.persistProjectPipelineBackendIdentity(ctx, orgSlug, projectSlug, backend); err != nil {
 			return err
@@ -310,6 +317,59 @@ func (s *service) reconcileAdoptedProjectPipelineBackend(
 		}
 		return projectPipelineBackendReconcileFailure(result)
 	})
+}
+
+func markAdoptedGitLabSetupAttached(ctx context.Context, tx postgres.DBTX, org, project slug.Slug, backend resolvedProjectPipelineBackend) error {
+	repo := repositorysetups.New()
+	row, err := repo.GetAttempt(ctx, tx, org, project, backend.dataSourceSlug)
+	if xerror.Is(err, repositorysetups.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if row.Status != model.ProjectRepositorySetupStatusSourceCreated.String() || row.AbandonedAt != nil {
+		return nil
+	}
+	setup, err := setupFromRow(project, row)
+	if err != nil {
+		return err
+	}
+	if setup.Request.Provider != model.DataSourceTypeGitlab || setup.Request.TrackedBranch != backend.trackedBranch ||
+		setup.Request.PipelineDir != backend.pipelineDir {
+		return nil
+	}
+	var saved gitconnector.ProviderConfig
+	if err := json.Unmarshal(backend.delegatedSource.Git.Config, &saved); err != nil {
+		return ErrPipelineBackendDataSourceChanged.Detail("the admitted GitLab source has invalid repository metadata")
+	}
+	if setup.RepositoryID == "" || setup.RepositoryID != saved.Repository.ID || setup.FirstCommitSHA == "" ||
+		!strings.EqualFold(saved.Repository.FullName, setup.Request.Owner+"/"+setup.Request.RepositoryName) ||
+		(setup.RepositoryURL != saved.Repository.WebURL && setup.RepositoryURL != saved.Repository.WebURL+".git") {
+		return nil
+	}
+	if setup.RepositoryInstance != "" && setupRepositoryURL(&gitprovider.RepositoryBootstrapResult{
+		RemoteURL: setup.RepositoryURL, VerifiedInstance: setup.RepositoryInstance,
+	}, setup.Request) == "" {
+		return nil
+	}
+
+	lease, err := slug.WithRandomSuffix("lease", 18)
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	claimed, err := repo.Claim(ctx, tx, org, project, setup.Slug, lease.String())
+	if err != nil {
+		return err
+	}
+	if claimed.Status != row.Status || !bytes.Equal(claimed.Request, row.Request) || !bytes.Equal(claimed.Result, row.Result) {
+		return repositorysetups.ErrLeaseLost
+	}
+	claimed.Status, claimed.FailureCode = model.ProjectRepositorySetupStatusAttached.String(), ""
+	if err := repo.Update(ctx, tx, org, project, lease.String(), claimed); err != nil {
+		return err
+	}
+	return repo.Release(ctx, tx, org, project, lease.String())
 }
 
 func projectPipelineBackendReconcileFailure(result *pipelinesvc.ReconcileFromGitResult) error {
