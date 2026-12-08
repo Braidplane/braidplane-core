@@ -261,7 +261,7 @@ rotateDataSourceProviderGrant,workflow_stage,Provider grant rotation,starts repl
 rotatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 rotatePipelineWebhookSecret,workflow_stage,Webhook secret rotation,rotates the authorized trigger key and reveals the replacement once,prepare_pipeline_webhook_secret_rotation opens first-party browser review,Verify delegated credentials cannot retrieve the replacement key
 savePipelineDraft,tool,,,,
-selectDataSourceProviderRepository,partial_tool,,selects a verified GitHub App or GitLab OAuth repository and tests that exact binding,,Verify delegated datasources:read and datasources:update on the exact source with both MCP versions. Expired GitLab credentials need authorized Core renewal before a retry.
+selectDataSourceProviderRepository,partial_tool,,selects a verified GitHub App or GitLab OAuth repository and tests that exact binding,,Both MCP revisions and delegated REST require datasources:read and datasources:update on the selected source. Expired GitLab credentials need authorized Core renewal before a retry.
 setDataSourceProofConfiguration,partial_tool,,disables Proof and check publication with required audit,,Enablement and changes to enabled settings require delegated provider repository and webhook authorization
 setPipelineExecutionControl,tool,,,,
 setProjectPipelineBackend,partial_tool,,adopts an existing writable plain Git source for an unconfigured project,existing Git source with exact repository identity,Provider-managed Git sources and replacement or creation of a repository use native setup.
