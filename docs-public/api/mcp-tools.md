@@ -2033,11 +2033,11 @@ REST responses
 
 ## `update_data_source`
 
-Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema.
+Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema.
 
 OpenAPI operation `updateDataSource` uses `PATCH /organizations/{slug}/data-sources/{ds_slug}`.
 
-**Not covered:** Git write-mode changes need serialization with project backend attachment. Configuration and activation changes and restoration of write access require live provider authorization.
+**Not covered:** Configuration and activation changes and restoration of write access require live provider authorization.
 
 REST responses
 

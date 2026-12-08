@@ -6797,10 +6797,10 @@
     {
       "id": "updateDataSource",
       "status": "partial_tool",
-      "effects": "renames a data source or makes a non-Git source read-only without a connection test",
-      "sensitiveChannel": "updates the display name or makes a non-Git data source read-only with a durable audit and no provider call",
+      "effects": "renames a data source or makes an eligible source read-only without a connection test",
+      "sensitiveChannel": "updates the display name or makes an eligible source read-only with a durable audit and no provider call",
       "acceptance": "exact source read and update permissions with durable audit",
-      "pendingVariant": "Git write-mode changes need serialization with project backend attachment. Configuration and activation changes and restoration of write access require live provider authorization.",
+      "pendingVariant": "Configuration and activation changes and restoration of write access require live provider authorization.",
       "tool": "update_data_source",
       "policy": {
         "method": "PATCH",
@@ -58628,12 +58628,12 @@
       "name": "update_data_source",
       "operation": "updateDataSource",
       "successStatus": "200",
-      "effect": "renames a data source or makes a non-Git source read-only without a connection test",
+      "effect": "renames a data source or makes an eligible source read-only without a connection test",
       "acceptance": "exact source read and update permissions with durable audit",
       "contract": {
         "method": "PATCH",
         "path": "/organizations/{slug}/data-sources/{ds_slug}",
-        "description": "Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema.",
+        "description": "Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema.",
         "inputSchema": {
           "$defs": {
             "Name": {

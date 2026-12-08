@@ -36859,6 +36859,7 @@ JOIN LATERAL (
         AND ds.slug = $7
         AND ds.deleted_at IS NULL
         AND ds.is_active = true
+        AND NOT ds.read_only
     FOR SHARE
 ) backend_ds ON TRUE
 WHERE

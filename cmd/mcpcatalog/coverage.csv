@@ -276,7 +276,7 @@ testStoredDataSourceConnection,workflow_stage,Stored data source connection test
 updateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateAlertDestination,tool,,,,
 updateAlertPolicy,tool,,,,
-updateDataSource,partial_tool,,,updates the display name or makes a non-Git data source read-only with a durable audit and no provider call,Git write-mode changes need serialization with project backend attachment. Configuration and activation changes and restoration of write access require live provider authorization.
+updateDataSource,partial_tool,,,updates the display name or makes an eligible source read-only with a durable audit and no provider call,Configuration and activation changes and restoration of write access require live provider authorization.
 updateDataSourceCredentials,workflow_stage,Data source credential replacement,stores replacement credentials for the selected source,Core credential form,Verify exact source update permission and deny direct delegated credential submission
 updateDataSourceRef,tool,,,,
 updateEnvironment,tool,,,,

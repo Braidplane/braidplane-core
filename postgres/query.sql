@@ -863,6 +863,7 @@ JOIN LATERAL (
         AND ds.slug = sqlc.arg ('pipeline_backend_data_source_slug')
         AND ds.deleted_at IS NULL
         AND ds.is_active = true
+        AND NOT ds.read_only
     FOR SHARE
 ) backend_ds ON TRUE
 WHERE
