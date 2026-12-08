@@ -16,6 +16,7 @@ import (
 
 // NotificationDeliveryService executes one notification dispatch.
 type NotificationDeliveryService interface {
+	ValidationEmailProcessor
 	CreateCandidate(context.Context, notificationsvc.CreateCandidateParams) (*notificationsvc.CreateCandidateResult, error)
 	ProcessQueuedDelivery(context.Context, int64, jobs.NotificationDeliveryArgs) error
 }

@@ -221,18 +221,19 @@ func (s *Service) Register(workers *river.Workers) error {
 	); err != nil {
 		return xerror.Wrapf("register pipeline git proposal refresh worker: %w", err)
 	}
-	emailWorkerOptions := s.emailWorkerOptions
+	emailWorkerOptions := append([]consumer.EmailSendWorkerOption{consumer.WithValidationEmailProcessor(s.notificationDelivery)}, s.emailWorkerOptions...)
 	if s.alertDeliveryAttemptRecorder != nil {
 		emailWorkerOptions = append(
 			[]consumer.EmailSendWorkerOption{consumer.WithAlertDeliveryAttemptRecorder(s.alertDeliveryAttemptRecorder)},
 			emailWorkerOptions...,
 		)
 	}
-	if err := river.AddWorkerSafely(
-		workers,
-		consumer.NewEmailSendWorker(s.emailSvc, s.tokenCipher, s.logger, emailWorkerOptions...),
-	); err != nil {
+	emailWorker, delegatedEmailWorker := consumer.NewEmailSendWorkers(s.emailSvc, s.tokenCipher, s.logger, emailWorkerOptions...)
+	if err := river.AddWorkerSafely(workers, emailWorker); err != nil {
 		return xerror.Wrapf("register email send worker: %w", err)
+	}
+	if err := river.AddWorkerSafely(workers, delegatedEmailWorker); err != nil {
+		return xerror.Wrapf("register delegated validation email worker: %w", err)
 	}
 	if err := river.AddWorkerSafely(
 		workers,
@@ -310,6 +311,7 @@ func (s *Service) Queues() map[string]river.QueueConfig {
 		jobs.GitLabProposalQueue:                  {MaxWorkers: s.queueConcurrency.PipelineGit},
 		jobs.DelegatedProofPublicationQueue:       {MaxWorkers: s.queueConcurrency.PipelineGit},
 		jobs.EmailQueue:                           {MaxWorkers: s.queueConcurrency.Email},
+		jobs.DelegatedValidationEmailQueue:        {MaxWorkers: s.queueConcurrency.Email},
 		jobs.NotificationDeliveryQueue:            {MaxWorkers: s.queueConcurrency.NotificationDelivery},
 		jobs.EventsQueue:                          {MaxWorkers: s.queueConcurrency.Events},
 		jobs.EventMaintenanceQueue:                {MaxWorkers: s.queueConcurrency.EventMaintenance},

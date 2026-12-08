@@ -104,3 +104,16 @@ func (a EmailSendArgs) InsertOpts() river.InsertOpts {
 	}
 	return opts
 }
+
+// DelegatedValidationEmailQueue is isolated from workers that only understand native email jobs.
+const DelegatedValidationEmailQueue = "validation_email_delegated"
+
+type DelegatedValidationEmailArgs EmailSendArgs
+
+func (DelegatedValidationEmailArgs) Kind() string { return "validation_email_delegated" }
+
+func (a DelegatedValidationEmailArgs) InsertOpts() river.InsertOpts {
+	opts := EmailSendArgs(a).InsertOpts()
+	opts.Queue = DelegatedValidationEmailQueue
+	return opts
+}

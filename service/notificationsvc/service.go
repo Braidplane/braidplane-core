@@ -95,6 +95,7 @@ type Service interface {
 	) ([]*model.AlertDeliveryAttempt, error)
 	DeliverNotification(ctx context.Context, params DeliverNotificationParams) error
 	ProcessQueuedDelivery(context.Context, int64, jobs.NotificationDeliveryArgs) error
+	ProcessQueuedValidationEmail(context.Context, int64, jobs.EmailSendArgs, func(context.Context, model.NotificationEmailRecipient, model.NotificationEmail) error) error
 	MarkAlertDeliveryAttemptSent(ctx context.Context, params MarkAlertDeliveryAttemptSentParams) error
 	MarkAlertDeliveryAttemptFailed(ctx context.Context, params MarkAlertDeliveryAttemptFailedParams) error
 }

@@ -3278,7 +3278,7 @@ WITH eligible AS MATERIALIZED (
     WHERE o.slug=$1 AND attempt.slug=$2
         AND record.slug=$3 AND policy.slug=$4 AND destination.slug=$5
         AND attempt.destination_type='email' AND destination.type='email' AND destination.enabled AND policy.enabled
-        AND attempt.job_kind='email_send'
+        AND attempt.job_kind='validation_email_delegated' AND attempt.job_queue='validation_email_delegated'
     FOR UPDATE OF attempt
 ), claimed AS (
     UPDATE alert_delivery_attempts attempt SET

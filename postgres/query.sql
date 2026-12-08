@@ -13794,7 +13794,7 @@ WITH eligible AS MATERIALIZED (
     WHERE o.slug=sqlc.arg('org_slug') AND attempt.slug=sqlc.arg('attempt_slug')
         AND record.slug=sqlc.arg('record_slug') AND policy.slug=sqlc.arg('policy_slug') AND destination.slug=sqlc.arg('destination_slug')
         AND attempt.destination_type='email' AND destination.type='email' AND destination.enabled AND policy.enabled
-        AND attempt.job_kind='email_send'
+        AND attempt.job_kind='validation_email_delegated' AND attempt.job_queue='validation_email_delegated'
     FOR UPDATE OF attempt
 ), claimed AS (
     UPDATE alert_delivery_attempts attempt SET
