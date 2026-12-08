@@ -585,6 +585,7 @@ type ExecutionProjectGitCleanupTarget struct {
 	CredentialUpdatedAt pgtype.Timestamptz
 	// Once the isolated executor reaches provider authorization, the job cannot bind another request even if the receipt is removed
 	ProviderAccessStartedAt pgtype.Timestamptz
+	GithubTokenExpiresAt    pgtype.Timestamptz
 }
 
 type ExecutionProposalRefreshTarget struct {

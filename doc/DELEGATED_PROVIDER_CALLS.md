@@ -1446,11 +1446,14 @@ serializes the bounded inline response inside Core.
 [Snowflake client](../connector/sql/snowflake/client/client.go).
 
 Project deletion can queue cleanup of tracked files from a saved writable Git
-remote with static credentials, including saved GitHub and GitLab remotes. The isolated worker checks the original grant or machine
-registration, project delete and source read permissions, the current source
-and credential revision, and the retained commit for every requested file
-before a guarded branch update. Stored connection tests, interactive provider
-setup and callback flows, managed GitHub and GitLab cleanup, and credential
+remote with static credentials or from a saved GitHub App repository. The
+isolated worker checks the original grant or machine registration, project
+delete and source read permissions, the current source and credential revision,
+and the retained commit for every requested file before a guarded branch
+update. A GitHub App token grants contents write for one repository. The
+executor rechecks the installed repository and token expiry before provider
+calls. Stored connection tests, interactive provider setup and callback flows,
+managed GitLab cleanup, and credential
 administration retain their native or protocol authority. Signed ingress,
 schedules and committed-event fan-out use receiver or system authority.
 
