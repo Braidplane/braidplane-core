@@ -172,16 +172,25 @@ func checkReviewedTriggerPin(t *testing.T, txm postgres.TransactionManager, svc 
 	}
 	_, err = postgres.InRead(ctx, txm, completion)
 	require.ErrorIs(t, err, pgx.ErrNoRows, "completion cannot select a trigger-only resolution")
-	err = txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
-		_, err := resolutions.Create(ctx, db, org, project, scope.Environment, scope.Pipeline, compiled, pin.ResolutionDigest, materialization)
+	request.PreviewDigest = &preview.Digest
+	err = txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, db postgres.DBTX) error {
+		deployed, err := svc.Deploy(ctx, org, project, scope.Environment, scope.Pipeline,
+			model.EventActor{Type: model.EventActorTypeSystem}, request)
 		if err != nil {
 			return err
 		}
+		require.Equal(t, revision+1, deployed.Revision)
+		require.Equal(t, &pin.ResolutionDigest, deployed.CurrentResolutionDigest)
 		resolved, err := completion(ctx, db)
 		if err != nil {
 			return err
 		}
 		require.Equal(t, pin.ResolutionDigest, resolved.Digest, "deployment can adopt the exact resolution")
+		var pinnedRevision int64
+		require.NoError(t, db.QueryRow(ctx, `SELECT p.deployment_revision FROM pipeline_deployment_version_pins p
+JOIN pipeline_deployment_resolutions r ON r.id = p.resolution_id
+WHERE p.deployment_id=$1 AND r.digest=$2`, pin.ID, pin.ResolutionDigest).Scan(&pinnedRevision))
+		require.Equal(t, deployed.Revision, pinnedRevision)
 		return rollback
 	})
 	require.ErrorIs(t, err, rollback)

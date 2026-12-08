@@ -134,12 +134,14 @@ func (b *Broker) checkStandingSchema(ctx context.Context, id, claim uuid.UUID) e
 	}
 	const refresh, create, update = "refreshDataSourceSchema", "createPipelineTrigger", "updatePipelineTrigger"
 	scopes := requestrepo.StandingSchemaScopes{
-		UserRefresh:    authorization.DelegationScopeKey(authorization.SourceDelegatedUser, refresh),
-		MachineRefresh: authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, refresh),
-		UserCreate:     authorization.DelegationScopeKey(authorization.SourceDelegatedUser, create),
-		UserUpdate:     authorization.DelegationScopeKey(authorization.SourceDelegatedUser, update),
-		MachineCreate:  authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, create),
-		MachineUpdate:  authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, update),
+		UserRefresh:        authorization.DelegationScopeKey(authorization.SourceDelegatedUser, refresh),
+		MachineRefresh:     authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, refresh),
+		UserCreate:         authorization.DelegationScopeKey(authorization.SourceDelegatedUser, create),
+		UserUpdate:         authorization.DelegationScopeKey(authorization.SourceDelegatedUser, update),
+		MachineCreate:      authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, create),
+		MachineUpdate:      authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, update),
+		UserReviewedPin:    authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationConfirmPipelineTriggerPin),
+		MachineReviewedPin: authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, authorization.OperationConfirmPipelineTriggerPin),
 	}
 	facts, err := postgres.InRead(postgres.WithoutTransaction(ctx), b.txm, func(ctx context.Context, db postgres.DBTX) (requestrepo.StandingSchemaAuthorization, error) {
 		return repo.ClaimedStandingSchemaAuthorization(ctx, db, id, claim, scopes)

@@ -937,6 +937,8 @@ VALUES ($1,$2,81200,81200,81200,'delegated_schema_introspection','synthetic',now
 		execArgs("UPDATE execution_requests SET state='running', lease_expires_at=now()+interval '1 minute' WHERE id=$1", providerRequest.String())
 		scopes := executionrequests.StandingSchemaScopes{
 			UserRefresh: userRefresh, MachineRefresh: machineRefresh, UserUpdate: userScope, MachineUpdate: machineScope,
+			UserReviewedPin:    authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationConfirmPipelineTriggerPin),
+			MachineReviewedPin: authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, authorization.OperationConfirmPipelineTriggerPin),
 		}
 		providerFacts := func(claim uuid.UUID) executionrequests.StandingSchemaAuthorization {
 			t.Helper()
@@ -961,6 +963,27 @@ VALUES ($1,$2,81200,81200,81200,'delegated_schema_introspection','synthetic',now
 			require.NoError(t, err)
 			require.True(t, allowed)
 		}
+		exec("SAVEPOINT reviewed_pin_schema_origin")
+		execArgs("UPDATE pipeline_trigger_delegations SET operation_scope_key=$1 WHERE pipeline_trigger_id=81201 AND trigger_revision=2", scopes.MachineReviewedPin)
+		execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{scopes.MachineReviewedPin, machineRefresh})
+		facts = providerFacts(providerClaim)
+		require.Equal(t, operation, facts.Operation)
+		require.Equal(t, machinePrincipal.PrincipalID, facts.TriggerUpdate.PrincipalID)
+		execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope, machineRefresh})
+		require.Empty(t, providerFacts(providerClaim).Operation, "ordinary update consent cannot replace the reviewed pin consent")
+
+		execArgs(`UPDATE pipeline_trigger_delegations
+SET operation_scope_key=$1, user_grant_id=$2, machine_client_id=NULL, principal_id=$3
+WHERE pipeline_trigger_id=81201 AND trigger_revision=2`, scopes.UserReviewedPin, userGrantID, userPrincipal.PrincipalID)
+		execArgs("UPDATE standing_preflight_schema_jobs SET refresh_scope_key=$1 WHERE job_id=$2", userRefresh, childID)
+		execArgs("UPDATE mcp_oauth_grants SET operation_scope_keys=$1 WHERE grant_id=$2", []string{scopes.UserReviewedPin, userRefresh}, userGrantID)
+		facts = providerFacts(providerClaim)
+		require.Equal(t, operation, facts.Operation)
+		require.Equal(t, userPrincipal.PrincipalID, facts.TriggerUpdate.PrincipalID)
+		execArgs("UPDATE mcp_oauth_grants SET operation_scope_keys=$1 WHERE grant_id=$2", []string{scopes.UserReviewedPin}, userGrantID)
+		require.Empty(t, providerFacts(providerClaim).Operation, "reviewed pin consent does not replace refresh consent")
+		exec("ROLLBACK TO SAVEPOINT reviewed_pin_schema_origin")
+
 		execArgs("UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE client_id='standing-machine'", []string{machineScope})
 		require.Empty(t, providerFacts(providerClaim).Operation, "removing refresh scope stops an already claimed provider")
 		exec("CREATE ROLE fixture_standing_schema_executor")

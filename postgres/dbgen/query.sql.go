@@ -3544,23 +3544,32 @@ func (q *Queries) ClaimedSchemaAuthorization(ctx context.Context, arg ClaimedSch
 }
 
 const claimedStandingSchemaAuthorization = `-- name: ClaimedStandingSchemaAuthorization :one
-SELECT public.claimed_standing_schema_authorization($1::uuid, $2::uuid,
-    $3::text, $4::text,
-    $5::text, $6::text,
-    $7::text, $8::text)::jsonb AS facts
+SELECT COALESCE(
+    public.claimed_standing_schema_authorization($1::uuid, $2::uuid,
+        $3::text, $4::text,
+        $5::text, $6::text,
+        $7::text, $8::text),
+    public.claimed_standing_schema_authorization($1::uuid, $2::uuid,
+        $3::text, $4::text,
+        $5::text, $9::text,
+        $7::text, $10::text)
+)::jsonb AS facts
 `
 
 type ClaimedStandingSchemaAuthorizationParams struct {
-	RequestID           pgtype.UUID
-	ClaimToken          pgtype.UUID
-	UserRefreshScope    string
-	MachineRefreshScope string
-	UserCreateScope     string
-	UserUpdateScope     string
-	MachineCreateScope  string
-	MachineUpdateScope  string
+	RequestID               pgtype.UUID
+	ClaimToken              pgtype.UUID
+	UserRefreshScope        string
+	MachineRefreshScope     string
+	UserCreateScope         string
+	UserUpdateScope         string
+	MachineCreateScope      string
+	MachineUpdateScope      string
+	UserReviewedPinScope    string
+	MachineReviewedPinScope string
 }
 
+// A reviewed pin is a trigger update with its own consent scope.
 func (q *Queries) ClaimedStandingSchemaAuthorization(ctx context.Context, arg ClaimedStandingSchemaAuthorizationParams) ([]byte, error) {
 	row := q.db.QueryRow(ctx, claimedStandingSchemaAuthorization,
 		arg.RequestID,
@@ -3571,6 +3580,8 @@ func (q *Queries) ClaimedStandingSchemaAuthorization(ctx context.Context, arg Cl
 		arg.UserUpdateScope,
 		arg.MachineCreateScope,
 		arg.MachineUpdateScope,
+		arg.UserReviewedPinScope,
+		arg.MachineReviewedPinScope,
 	)
 	var facts []byte
 	err := row.Scan(&facts)

@@ -15392,10 +15392,17 @@ SELECT claimed_schema_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('clai
     sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text)::jsonb AS facts;
 
 -- name: ClaimedStandingSchemaAuthorization :one
-SELECT public.claimed_standing_schema_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
-    sqlc.arg('user_refresh_scope')::text, sqlc.arg('machine_refresh_scope')::text,
-    sqlc.arg('user_create_scope')::text, sqlc.arg('user_update_scope')::text,
-    sqlc.arg('machine_create_scope')::text, sqlc.arg('machine_update_scope')::text)::jsonb AS facts;
+-- A reviewed pin is a trigger update with its own consent scope.
+SELECT COALESCE(
+    public.claimed_standing_schema_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
+        sqlc.arg('user_refresh_scope')::text, sqlc.arg('machine_refresh_scope')::text,
+        sqlc.arg('user_create_scope')::text, sqlc.arg('user_update_scope')::text,
+        sqlc.arg('machine_create_scope')::text, sqlc.arg('machine_update_scope')::text),
+    public.claimed_standing_schema_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
+        sqlc.arg('user_refresh_scope')::text, sqlc.arg('machine_refresh_scope')::text,
+        sqlc.arg('user_create_scope')::text, sqlc.arg('user_reviewed_pin_scope')::text,
+        sqlc.arg('machine_create_scope')::text, sqlc.arg('machine_reviewed_pin_scope')::text)
+)::jsonb AS facts;
 
 -- name: BindDelegatedSavedQuery :execrows
 INSERT INTO execution_saved_query_targets (request_id, query_id, query_updated_at, query_digest, config_digest, connection_revision,

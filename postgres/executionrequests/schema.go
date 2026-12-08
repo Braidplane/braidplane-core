@@ -57,9 +57,10 @@ func (Repository) ClaimedSchemaAuthorization(ctx context.Context, db postgres.DB
 }
 
 type StandingSchemaScopes struct {
-	UserRefresh, MachineRefresh  string
-	UserCreate, UserUpdate       string
-	MachineCreate, MachineUpdate string
+	UserRefresh, MachineRefresh         string
+	UserCreate, UserUpdate              string
+	MachineCreate, MachineUpdate        string
+	UserReviewedPin, MachineReviewedPin string
 }
 
 type StandingSchemaAuthorization struct {
@@ -76,6 +77,7 @@ func (Repository) ClaimedStandingSchemaAuthorization(ctx context.Context, db pos
 		UserRefreshScope: scopes.UserRefresh, MachineRefreshScope: scopes.MachineRefresh,
 		UserCreateScope: scopes.UserCreate, UserUpdateScope: scopes.UserUpdate,
 		MachineCreateScope: scopes.MachineCreate, MachineUpdateScope: scopes.MachineUpdate,
+		UserReviewedPinScope: scopes.UserReviewedPin, MachineReviewedPinScope: scopes.MachineReviewedPin,
 	})
 	var facts StandingSchemaAuthorization
 	if err != nil {
