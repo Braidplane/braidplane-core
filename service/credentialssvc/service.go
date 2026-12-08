@@ -1562,6 +1562,9 @@ func (s *service) refreshGrantUnlocked(
 			// GitLab may already have invalidated the earlier token. A failed
 			// cleanup ledger write cannot undo the grant's rotation.
 			provenanceErr = postgres.InSavepoint(ctx, tx, func(savepoint postgres.DBTX) error {
+				if _, err := savepoint.Exec(ctx, "SELECT set_config('lock_timeout', '500ms', true), set_config('statement_timeout', '1s', true)"); err != nil {
+					return err
+				}
 				return record(ctx, savepoint, grant.UpdatedAt, repoUpdated.UpdatedAt)
 			})
 		}

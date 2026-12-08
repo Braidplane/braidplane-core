@@ -110,27 +110,39 @@ WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections W
 	require.NoError(t, err)
 	assertAccessToken(t, runtime.PlaintextJSON, "refreshed", []string{"read_repository"})
 
-	_, err = pool.Exec(t.Context(), `UPDATE credential_oauth_grants SET access_token_expires_at = now() - interval '1 minute'
+	lock, err := pool.Begin(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lock.Rollback(context.WithoutCancel(t.Context())) })
+	_, err = lock.Exec(t.Context(), "SELECT pg_advisory_xact_lock(58001224)")
+	require.NoError(t, err)
+	for _, test := range []struct{ statement, diagnostic, token string }{
+		{"SELECT synthetic_gitlab_renewal_ledger_missing()", "synthetic_gitlab_renewal_ledger_missing", "renewed-despite-recorder-error"},
+		{"SELECT pg_advisory_xact_lock(58001224)", "lock timeout", "renewed-despite-recorder-lock"},
+	} {
+		_, err = pool.Exec(t.Context(), `UPDATE credential_oauth_grants SET access_token_expires_at = now() - interval '1 minute'
 WHERE credential_id = (SELECT credential_id FROM organization_gitlab_connections WHERE organization_id = (SELECT id FROM organizations WHERE slug=$1))`, org)
-	require.NoError(t, err)
-	provider.refresh.AccessToken = "renewed-despite-recorder-failure"
-	guarded := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
-	guarded = gitlaboauth.WithVerifiedRefresh(guarded)
-	guarded = gitlaboauth.WithExpectedRefreshAccount(guarded, "42")
-	guarded = credentialssvc.WithGitLabRenewalRecorder(guarded, func(ctx context.Context, tx postgres.DBTX, previousAt, renewedAt time.Time) error {
-		require.True(t, renewedAt.After(previousAt))
-		_, err := tx.Exec(ctx, "SELECT synthetic_gitlab_renewal_ledger_missing()")
-		return err
-	})
-	denied, err := svc.ResolveRuntimeCredential(guarded, credentialssvc.ResolveRuntimeCredentialParams{
-		Owner: owner, ExpectedVersion: runtime.Version, ExpectedGitLabInstance: "https://gitlab.example",
-	})
-	require.ErrorContains(t, err, "synthetic_gitlab_renewal_ledger_missing")
-	require.Empty(t, denied.PlaintextJSON)
-	afterFailure, err := svc.ResolveRuntimeCredential(t.Context(), credentialssvc.ResolveRuntimeCredentialParams{Owner: credentialOwner(org, source)})
-	require.NoError(t, err)
-	require.NotEqual(t, runtime.Version, afterFailure.Version)
-	assertAccessToken(t, afterFailure.PlaintextJSON, "renewed-despite-recorder-failure", []string{"read_repository"})
+		require.NoError(t, err)
+		provider.refresh.AccessToken = test.token
+		guarded := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+		guarded = gitlaboauth.WithVerifiedRefresh(guarded)
+		guarded = gitlaboauth.WithExpectedRefreshAccount(guarded, "42")
+		guarded = credentialssvc.WithGitLabRenewalRecorder(guarded, func(ctx context.Context, tx postgres.DBTX, previousAt, renewedAt time.Time) error {
+			require.True(t, renewedAt.After(previousAt))
+			_, err := tx.Exec(ctx, test.statement)
+			return err
+		})
+		denied, err := svc.ResolveRuntimeCredential(guarded, credentialssvc.ResolveRuntimeCredentialParams{
+			Owner: owner, ExpectedVersion: runtime.Version, ExpectedGitLabInstance: "https://gitlab.example",
+		})
+		require.ErrorContains(t, err, test.diagnostic)
+		require.Empty(t, denied.PlaintextJSON)
+		afterFailure, err := svc.ResolveRuntimeCredential(t.Context(), credentialssvc.ResolveRuntimeCredentialParams{Owner: credentialOwner(org, source)})
+		require.NoError(t, err)
+		require.NotEqual(t, runtime.Version, afterFailure.Version)
+		assertAccessToken(t, afterFailure.PlaintextJSON, test.token, []string{"read_repository"})
+		runtime = afterFailure
+	}
+	require.NoError(t, lock.Rollback(t.Context()))
 
 	rotation, err := svc.Rotate(t.Context(), credentialssvc.RotateParams{Owner: owner})
 	require.NoError(t, err)
