@@ -15669,6 +15669,16 @@ LEFT JOIN pipeline_webhook_deliveries delivery
     AND delivery.delivery_id = j.args->>'delivery_id' AND delivery.delegated_replay_job_id = j.id
 WHERE j.id = sqlc.arg('job_id')::bigint AND j.args->>'delegated' = 'true'
     AND (j.kind <> 'pipeline_webhook_delivery' OR delivery.id IS NOT NULL)
+    AND (j.kind <> 'project_git_cleanup' OR (
+        j.queue = 'project_git_cleanup_delegated'
+        AND sqlc.arg('request_digest') = encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
+        AND EXISTS (
+            SELECT 1 FROM projects p JOIN organizations org ON org.id = p.organization_id
+            WHERE org.slug = j.args->>'organization_slug' AND org.id::text = sqlc.arg('organization_id')
+                AND p.slug = j.args->>'project_slug' AND p.id::text = sqlc.arg('project_id')
+                AND 'projects:' || p.id = sqlc.arg('target_id')
+        )
+    ))
 ON CONFLICT (job_id) DO NOTHING;
 
 -- name: SaveFreshQueuedDelegatedAuthorizations :execrows

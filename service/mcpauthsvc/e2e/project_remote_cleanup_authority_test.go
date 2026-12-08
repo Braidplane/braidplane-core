@@ -107,6 +107,12 @@ VALUES ('project_git_cleanup', 'project_git_cleanup_delegated', $1::jsonb, 'runn
 RETURNING id, attempted_at`, request).Scan(&claim.JobID, &claim.AttemptedAt))
 		delegated := authorization.WithDelegatedPrincipal(ctx, principal, []string{scope}, func(context.Context, postgres.DBTX) error { return nil })
 		delegated = authorization.WithDelegatedCredential(delegated, grantID, issuer, audience, hash)
+		changed := request
+		changed.ProjectSlug = "unrelated"
+		require.ErrorIs(t, authorization.SaveQueuedDelegation(delegated, tx, claim.JobID, input, changed, additional), authorization.ErrQueuedDelegationDenied)
+		exec("UPDATE river_job SET args=$1::jsonb WHERE id=$2", changed, claim.JobID)
+		require.ErrorIs(t, authorization.SaveQueuedDelegation(delegated, tx, claim.JobID, input, changed, additional), authorization.ErrQueuedDelegationDenied)
+		exec("UPDATE river_job SET args=$1::jsonb WHERE id=$2", request, claim.JobID)
 		require.NoError(t, authorization.SaveQueuedDelegation(delegated, tx, claim.JobID, input, request, additional))
 		require.ErrorIs(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, claim, input, request, source), authorization.ErrQueuedAuthorityLost)
 		jobs = append(jobs, struct {
