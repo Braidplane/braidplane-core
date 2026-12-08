@@ -10,6 +10,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	gitlabprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/gitlab"
@@ -28,8 +31,9 @@ import (
 
 func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 	activateErr := xerror.Unavailable(xerror.DataSource).Detail("persist active binding")
-	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings", "legacy failed row", "duplicate hook on Link page", "expired setup without hook", "provider list unavailable", "null hook list", "modern callback substitution"} {
+	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings", "legacy failed row", "duplicate hook on Link page", "expired setup without hook", "provider list unavailable", "null hook list", "modern callback substitution", "expired setup with deleted hook"} {
 		t.Run(scenario, func(t *testing.T) {
+			retryMissingHook := scenario == "expired setup without hook" || scenario == "expired setup with deleted hook"
 			var callback string
 			var hookCalls, lookupCalls, rotations int
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +56,7 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 						return
 					}
 					if scenario != "lost activation commit" && scenario != "provider rejected settings" &&
-						(scenario != "expired setup without hook" || hookCalls == 1) {
+						(!retryMissingHook || hookCalls == 1) {
 						w.WriteHeader(http.StatusBadGateway)
 						return
 					}
@@ -82,7 +86,7 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 					if scenario == "different project" {
 						projectID = 43
 					}
-					if scenario == "missing hook" || scenario == "expired setup without hook" {
+					if scenario == "missing hook" || retryMissingHook {
 						writeGitLabJSON(t, w, []string{})
 						return
 					}
@@ -156,15 +160,19 @@ func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 				require.Zero(t, rotations)
 				return
 			}
-			if scenario == "expired setup without hook" {
+			if retryMissingHook {
+				if scenario == "expired setup with deleted hook" {
+					repo.binding.HookID = 91
+				}
 				require.ErrorIs(t, ensure(), gitlabprovider.ErrProofWebhookSetupUnconfirmed)
 				require.Equal(t, 1, lookupCalls)
 				require.Equal(t, 1, hookCalls)
 				repo.binding.RetryAvailable = true
+				priorClaim := repo.binding.UpdatedAt
 				require.NoError(t, ensure())
 				require.Equal(t, 3, lookupCalls)
 				require.Equal(t, 2, hookCalls)
-				require.Equal(t, firstHash, repo.saved[1].PreviousRouteKeyHash)
+				require.Equal(t, priorClaim, repo.saved[1].UpdatedAt)
 				require.Equal(t, "active", repo.binding.Status)
 				return
 			}
@@ -295,7 +303,25 @@ func TestEnsureReplacesWebhookAfterRepositoryChange(t *testing.T) {
 	}
 }
 
+func TestEnsureDoesNotDispatchAnExpiredSetupClaim(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "GET /api/v4/projects/acme%2Frepo", r.Method+" "+r.URL.EscapedPath())
+		writeGitLabJSON(t, w, map[string]any{"id": 42})
+	}))
+	t.Cleanup(server.Close)
+	repo := &fakeBindingRepo{expireClaim: true}
+	cipher, err := crypto.NewCredentialKeyring("initial", map[string][]byte{"initial": make([]byte, 32)}, make([]byte, 32))
+	require.NoError(t, err)
+	svc, err := New(testutil.FakeTransactionManager{}, repo, cipher, "https://app.example", gitprovider.Config{BaseURL: server.URL, AllowPrivateHosts: true, AllowPlaintext: true})
+	require.NoError(t, err)
+	require.ErrorIs(t, svc.Ensure(t.Context(), "acme", "repo", []byte(`{"repo_url":"https://gitlab.com/acme/repo.git"}`), []byte(`{"access_token":"synthetic-access"}`)), gitlabproofwebhooks.ErrSetupInProgress)
+	require.Empty(t, repo.activated)
+	require.Empty(t, repo.failed)
+	require.Equal(t, "pending", repo.binding.Status)
+}
+
 type fakeBindingRepo struct {
+	expireClaim bool
 	saved       []gitlabproofwebhooks.Binding
 	activated   []gitlabproofwebhooks.Binding
 	failed      []gitlabproofwebhooks.Binding
@@ -318,22 +344,27 @@ func (r *fakeBindingRepo) GetByRoute(_ context.Context, _ postgres.DBTX, routeKe
 	return r.binding, nil
 }
 
-func (r *fakeBindingRepo) ClaimSetup(_ context.Context, _ postgres.DBTX, binding gitlabproofwebhooks.Binding) error {
+func (r *fakeBindingRepo) ClaimSetup(_ context.Context, _ postgres.DBTX, binding gitlabproofwebhooks.Binding) (pgtype.Timestamptz, error) {
 	if r.claimErr != nil {
-		return r.claimErr
+		return pgtype.Timestamptz{}, r.claimErr
 	}
-	if r.binding.RouteKeyHash != binding.PreviousRouteKeyHash {
-		return gitlabproofwebhooks.ErrSetupInProgress
+	if r.binding.UpdatedAt != binding.UpdatedAt {
+		return pgtype.Timestamptz{}, gitlabproofwebhooks.ErrSetupInProgress
 	}
 	r.saved = append(r.saved, binding)
 	binding.Status = "pending"
+	binding.UpdatedAt = pgtype.Timestamptz{Time: time.Unix(int64(len(r.saved)), 0), Valid: true}
+	binding.DispatchAvailable = !r.expireClaim
 	r.binding = binding
-	return nil
+	return binding.UpdatedAt, nil
 }
 
 func (r *fakeBindingRepo) Activate(_ context.Context, _ postgres.DBTX, binding gitlabproofwebhooks.Binding) error {
 	if r.activateErr != nil {
 		return r.activateErr
+	}
+	if r.binding.UpdatedAt != binding.UpdatedAt {
+		return gitlabproofwebhooks.ErrNotFound
 	}
 	r.activated = append(r.activated, binding)
 	binding.Status = "active"

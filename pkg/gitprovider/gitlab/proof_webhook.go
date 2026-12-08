@@ -101,6 +101,9 @@ func (c *Client) RecoverProofWebhook(ctx context.Context, projectID, hookID int6
 			}
 			if hook.URL != callbackURL {
 				if !matchesProofWebhookRoute(hook.URL, routePath) {
+					if hook.ID == hookID {
+						return ProofWebhook{}, ErrProofWebhookSetupUnconfirmed
+					}
 					continue
 				}
 				if callbackURL != "" && hookID == 0 {

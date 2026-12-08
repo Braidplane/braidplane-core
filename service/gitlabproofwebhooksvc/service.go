@@ -12,7 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	gitlabprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/gitlab"
@@ -113,10 +116,11 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 			}
 			routePath := routePrefix + secrets.RouteKey
 			hook, err := client.RecoverProofWebhook(ctx, projectID, binding.HookID, secrets.CallbackURL, routePath)
-			if xerror.Is(err, gitlabprovider.ErrProofWebhookMissing) && binding.RetryAvailable && binding.HookID == 0 {
+			if xerror.Is(err, gitlabprovider.ErrProofWebhookMissing) && binding.RetryAvailable {
 				// Confirm absence again after the setup lease before allowing another create.
-				hook, err = client.RecoverProofWebhook(ctx, projectID, 0, secrets.CallbackURL, routePath)
+				hook, err = client.RecoverProofWebhook(ctx, projectID, binding.HookID, secrets.CallbackURL, routePath)
 				if xerror.Is(err, gitlabprovider.ErrProofWebhookMissing) {
+					binding.HookID = 0
 					break
 				}
 			}
@@ -134,15 +138,13 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 				if err != nil {
 					return err
 				}
-				binding.PreviousRouteKeyHash = binding.RouteKeyHash
-				if err := s.claim(ctx, binding); err != nil {
+				if err := s.claim(ctx, &binding); err != nil {
 					return err
 				}
 				return s.applySetup(ctx, client, binding, secrets)
 			}
 			if binding.Status == "failed" {
-				binding.PreviousRouteKeyHash = binding.RouteKeyHash
-				if err := s.claim(ctx, binding); err != nil {
+				if err := s.claim(ctx, &binding); err != nil {
 					return err
 				}
 			}
@@ -165,9 +167,9 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 	hash := sha256.Sum256([]byte(secrets.RouteKey))
 	pending := gitlabproofwebhooks.Binding{
 		Organization: org, DataSource: dataSource, ProjectID: projectID, HookID: binding.HookID,
-		RouteKeyHash: hex.EncodeToString(hash[:]), EncryptedSigningToken: encrypted, PreviousRouteKeyHash: binding.RouteKeyHash,
+		RouteKeyHash: hex.EncodeToString(hash[:]), EncryptedSigningToken: encrypted, UpdatedAt: binding.UpdatedAt,
 	}
-	if err := s.claim(ctx, pending); err != nil {
+	if err := s.claim(ctx, &pending); err != nil {
 		return err
 	}
 	return s.applySetup(ctx, client, pending, secrets)
@@ -175,10 +177,25 @@ func (s *Service) Ensure(ctx context.Context, org, dataSource slug.Slug, configJ
 
 func (s *Service) applySetup(ctx context.Context, client *gitlabprovider.Client, pending gitlabproofwebhooks.Binding, secrets secretPayload) error {
 	setupCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	setupCtx = providercall.WithCheck(setupCtx, func(checkCtx context.Context) error {
+		if err := providercall.Check(ctx); err != nil {
+			return err
+		}
+		current, err := postgres.InRead(postgres.WithoutTransaction(checkCtx), s.txm, func(ctx context.Context, db postgres.DBTX) (gitlabproofwebhooks.Binding, error) {
+			return s.repo.GetByDataSource(ctx, db, pending.Organization, pending.DataSource)
+		})
+		if err != nil {
+			return err
+		}
+		if current.Status != "pending" || !current.DispatchAvailable || !current.UpdatedAt.Time.Equal(pending.UpdatedAt.Time) || current.RouteKeyHash != pending.RouteKeyHash {
+			return gitlabproofwebhooks.ErrSetupInProgress
+		}
+		return nil
+	})
 	hook, err := client.EnsureProofWebhook(setupCtx, pending.ProjectID, secrets.CallbackURL, secrets.SigningToken, pending.HookID)
 	cancel()
 	if err != nil {
-		if xerror.Is(err, gitlabprovider.ErrProofWebhookSetupUnconfirmed) {
+		if xerror.Is(err, gitlabprovider.ErrProofWebhookSetupUnconfirmed) || xerror.Is(err, gitlabproofwebhooks.ErrSetupInProgress) {
 			return err
 		}
 		if failErr := s.fail(ctx, pending); failErr != nil {
@@ -196,10 +213,14 @@ func (s *Service) callbackURL(routeKey string) string {
 	return callback.String()
 }
 
-func (s *Service) claim(ctx context.Context, binding gitlabproofwebhooks.Binding) error {
-	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		return s.repo.ClaimSetup(ctx, tx, binding)
+func (s *Service) claim(ctx context.Context, binding *gitlabproofwebhooks.Binding) error {
+	updatedAt, err := postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (pgtype.Timestamptz, error) {
+		return s.repo.ClaimSetup(ctx, tx, *binding)
 	})
+	if err == nil {
+		binding.UpdatedAt = updatedAt
+	}
+	return err
 }
 
 func (s *Service) activate(ctx context.Context, binding gitlabproofwebhooks.Binding) error {
