@@ -1529,11 +1529,11 @@
     },
     {
       "id": "createPipelineTrigger",
-      "status": "partial_tool",
+      "status": "tool",
+      "workflow": "Webhook secret rotation",
       "effects": "creates a schedule, completion trigger or disabled webhook. An artifact handoff requires dedicated consent, a pinned consumer and qualified storage. Use prepare_pipeline_webhook_secret_rotation to open first-party signing-key review before enabling a webhook",
       "sensitiveChannel": "prepare_pipeline_webhook_secret_rotation opens first-party signing-key review for a disabled webhook",
       "acceptance": "exact environment and pipeline authority and a rechecked originating grant for enabled triggers",
-      "pendingVariant": "Webhook signing key creation uses first-party confirmation.",
       "tool": "create_pipeline_trigger",
       "policy": {
         "method": "POST",
@@ -5750,7 +5750,9 @@
     {
       "id": "preparePipelineWebhookSecretRotation",
       "status": "tool",
-      "effects": "returns a first-party review link for the selected webhook trigger",
+      "workflow": "Webhook secret rotation",
+      "effects": "returns a first-party review link to issue or replace the signing key for the selected webhook trigger",
+      "sensitiveChannel": "independent browser confirmation",
       "acceptance": "exact trigger update and deployed pipeline execute scope with independent browser confirmation",
       "tool": "prepare_pipeline_webhook_secret_rotation",
       "policy": {
@@ -35536,7 +35538,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
-        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning an authored version with a captured deployment resolution in the selected environment. A pinned schedule retains the selected deployment revision and resolution across later redeployments. A latest_deployed schedule uses the current deployment each time it fires. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline and an unprotected environment. Ordinary completion activation uses latest_deployed or pins an authored version with a retained resolution in the selected environment. Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query. Delegated callers create webhooks disabled without a signing key. An independently authorized operator can issue the key through the webhook secret rotation flow. A delegated update can enable the webhook in an unprotected environment with a captured deployment resolution. Native webhook creation delivers the one-time secret in the response.",
+        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning an authored version with a captured deployment resolution in the selected environment. A pinned schedule retains the selected deployment revision and resolution across later redeployments. A latest_deployed schedule uses the current deployment each time it fires. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline and an unprotected environment. Ordinary completion activation uses latest_deployed or pins an authored version with a retained resolution in the selected environment. Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query. Delegated callers create webhooks disabled without a signing key. Use prepare_pipeline_webhook_secret_rotation to open the review. An independently authorized operator confirms the first key in the signed-in Core browser. Use update_pipeline_trigger to enable the keyed webhook in an unprotected environment with a captured deployment resolution. Native webhook creation delivers the one-time secret in the response.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -39744,12 +39746,12 @@
       "name": "prepare_pipeline_webhook_secret_rotation",
       "operation": "preparePipelineWebhookSecretRotation",
       "successStatus": "200",
-      "effect": "returns a first-party review link for the selected webhook trigger",
+      "effect": "returns a first-party review link to issue or replace the signing key for the selected webhook trigger",
       "acceptance": "exact trigger update and deployed pipeline execute scope with independent browser confirmation",
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate",
-        "description": "Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.",
+        "description": "Returns a link to review and confirm first issuance or rotation of a webhook signing key in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions. After the operator issues the key for a new disabled webhook, use update_pipeline_trigger to enable it.",
         "inputSchema": {
           "$defs": {
             "Slug": {
