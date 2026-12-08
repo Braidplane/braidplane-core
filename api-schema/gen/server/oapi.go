@@ -22280,6 +22280,9 @@ type CompilePipelineVersionParams struct {
 type CreateProjectRepositoryParams struct {
 	// MoreTime Allow 100 minutes for the Core callback instead of 10 if provider authorization is required. May change when retrying the same saved setup.
 	MoreTime *bool `form:"more_time,omitempty" json:"more_time,omitempty"`
+
+	// ExpectedSetupSlug For a first-party session resuming a saved setup, require this exact active attempt before starting or renewing provider authorization.
+	ExpectedSetupSlug *Slug `form:"expected_setup_slug,omitempty" json:"expected_setup_slug,omitempty"`
 }
 
 // ListRolesParams defines parameters for ListRoles.
@@ -43052,6 +43055,13 @@ func (siw *ServerInterfaceWrapper) CreateProjectRepository(c fiber.Ctx) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "more_time", query, &params.MoreTime, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter more_time: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "expected_setup_slug" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "expected_setup_slug", query, &params.ExpectedSetupSlug, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter expected_setup_slug: %w", err).Error())
 	}
 
 	handler := func(c fiber.Ctx) error {

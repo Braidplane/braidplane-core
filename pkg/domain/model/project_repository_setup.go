@@ -26,6 +26,7 @@ type CreateProjectRepository struct {
 	PipelineDir             string         `json:"pipeline_dir"`
 	CreatePrivateRepository bool           `json:"create_private_repository"`
 	MoreTime                bool           `json:"-"` // Applies only to this authorization attempt.
+	ExpectedSetupSlug       slug.Slug      `json:"-"`
 }
 
 // GitHubRepositoryAuthorization is request-only and must never be persisted.

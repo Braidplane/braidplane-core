@@ -493,6 +493,11 @@ func TestAbandonedGitHubConsentCannotExchangeCodeForAnotherAttempt(t *testing.T)
 	require.NoError(t, err)
 	next, err := fx.service.Create(t.Context(), "acme", "project", githubSetupRequest(), model.UserEventActor("alice"))
 	require.NoError(t, err)
+	review := githubSetupRequest()
+	review.ExpectedSetupSlug = old.Slug
+	_, err = fx.service.Create(t.Context(), "acme", "project", review, model.UserEventActor("alice"))
+	require.ErrorIs(t, err, xerror.AlreadyExists(xerror.Project))
+	require.Equal(t, 2, fx.github.startCalls)
 	fx.github.intentOrg, fx.github.intentSetup = "acme", old.Slug
 	_, err = fx.service.CompleteGitHub(t.Context(), "acme", old.Slug, model.UserEventActor("alice"), model.GitHubRepositoryAuthorization{State: "old-state", Code: "old-code", InstallationID: 9})
 	require.Error(t, err)
@@ -546,8 +551,9 @@ func TestRepositorySetupServiceFailsClosedForNilBootstrapResult(t *testing.T) {
 func TestPrepareRepositorySetupLeavesProviderContactToTheResumingBrowser(t *testing.T) {
 	f := newRepositorySetupFixture(t)
 	intent := githubSetupRequest()
+	machine := model.APIKeyEventActor("agent")
 	actor := model.UserEventActor("alice")
-	prepared, err := f.service.Prepare(t.Context(), "acme", "project", intent, actor)
+	prepared, err := f.service.Prepare(t.Context(), "acme", "project", intent, machine)
 	require.NoError(t, err)
 	require.Equal(t, model.ProjectRepositorySetupStatusPending, prepared.Status)
 	require.Empty(t, prepared.AuthorizationURL)
@@ -555,15 +561,18 @@ func TestPrepareRepositorySetupLeavesProviderContactToTheResumingBrowser(t *test
 	require.Empty(t, f.credentials.starts)
 	require.Empty(t, f.bootstrap.requests)
 
-	repeat, err := f.service.Prepare(t.Context(), "acme", "project", intent, actor)
+	repeat, err := f.service.Prepare(t.Context(), "acme", "project", intent, machine)
 	require.NoError(t, err)
 	require.Equal(t, prepared.Slug, repeat.Slug)
 	different := intent
 	different.RepositoryName = "another-repository"
-	_, err = f.service.Prepare(t.Context(), "acme", "project", different, actor)
+	_, err = f.service.Prepare(t.Context(), "acme", "project", different, machine)
 	require.ErrorContains(t, err, "different target")
 	require.Zero(t, f.github.startCalls)
 
+	intent.ExpectedSetupSlug = prepared.Slug
+	_, err = f.service.Create(t.Context(), "acme", "project", intent, machine)
+	require.ErrorContains(t, err, "user session")
 	resumed, err := f.service.Create(t.Context(), "acme", "project", intent, actor)
 	require.NoError(t, err)
 	require.Equal(t, prepared.Slug, resumed.Slug)
@@ -613,8 +622,14 @@ func TestRepositorySetupServiceGitHubCompletesWithExactProviderBinding(t *testin
 	fx := newRepositorySetupFixture(t)
 	fx.github.results = []*gitprovider.RepositoryBootstrapResult{githubBootstrapResult("42", "head")}
 	actor := model.UserEventActor("member")
-	pending, err := fx.service.Create(t.Context(), "acme", "project", githubSetupRequest(), actor)
+	request := githubSetupRequest()
+	pending, err := fx.service.Prepare(t.Context(), "acme", "project", request, model.APIKeyEventActor("agent"))
 	require.NoError(t, err)
+	require.Zero(t, fx.github.startCalls)
+	request.ExpectedSetupSlug = pending.Slug
+	resumed, err := fx.service.Create(t.Context(), "acme", "project", request, actor)
+	require.NoError(t, err)
+	require.Equal(t, pending.Slug, resumed.Slug)
 	fx.github.intentSetup = pending.Slug
 
 	completed, err := fx.service.CompleteGitHub(t.Context(), "acme", pending.Slug, actor, model.GitHubRepositoryAuthorization{State: "state", Code: "code", InstallationID: 9})

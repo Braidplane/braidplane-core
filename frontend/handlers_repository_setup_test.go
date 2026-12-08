@@ -29,6 +29,7 @@ func TestRouter_ManagedRepositoryCreateForwardsRequestAndStartsGitHubAuthorizati
 		switch r.Method + " " + r.URL.Path {
 		case "POST /api/organizations/acme-hq/projects/default/repository-setup":
 			assert.Equal(t, "true", r.URL.Query().Get("more_time"))
+			assert.Equal(t, "repo-setup", r.URL.Query().Get("expected_setup_slug"))
 			assert.NoError(t, json.NewDecoder(r.Body).Decode(&created))
 			writeJSON(w, `{"slug":"repo-setup","project_slug":"default","data_source_slug":"repo-setup","status":"pending","request":{"provider":"github","owner":"acme","repository_name":"pipelines","tracked_branch":"main","pipeline_dir":"pipelines","create_private_repository":true},"authorization_url":"https://github.com/apps/braidplane/installations/new?state=safe"}`)
 		default:
@@ -44,7 +45,7 @@ func TestRouter_ManagedRepositoryCreateForwardsRequestAndStartsGitHubAuthorizati
 	registerTestSessionRoute(app, store)
 	router.RegisterRoutes(app, CommunityPresentation{})
 
-	form := strings.NewReader("mode=managed_create&repository_provider=github&provider_owner=acme&repository_name=pipelines&tracked_branch=main&pipeline_dir=pipelines&create_private_repository=on&more_time=true")
+	form := strings.NewReader("mode=managed_create&repository_provider=github&provider_owner=acme&repository_name=pipelines&tracked_branch=main&pipeline_dir=pipelines&create_private_repository=on&more_time=true&expected_setup_slug=repo-setup")
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/organizations/acme-hq/projects/default/settings/pipeline-backend?return_to=full&section=repository&repository_path=create", form)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Cookie", getAuthenticatedSessionCookie(t, app))
@@ -331,6 +332,32 @@ func TestRouter_RepositorySetupExplainsInterruptedGitHubAuthorization(t *testing
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	require.Contains(t, string(body), "GitHub authorization could not be completed.")
 	require.Contains(t, string(body), "Resume setup")
+}
+
+func TestRouter_RepositoryReviewShowsOnlyTheRequestedActiveAttempt(t *testing.T) {
+	t.Parallel()
+	const active = `{"slug":"repo-active","project_slug":"default","data_source_slug":"repo-active","status":"pending","request":{"provider":"github","owner":"acme","repository_name":"current-pipelines","create_private_repository":true}}`
+	for _, review := range []string{"repo-active", "repo-abandoned"} {
+		t.Run(review, func(t *testing.T) {
+			app, cookie := repositorySetupPageApp(t, http.StatusOK, active, false)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+				"/organizations/acme-hq/projects/default?section=repository&repository_path=create&repository_review="+review, nil)
+			req.Header.Set("Cookie", cookie)
+			response, err := app.Test(req)
+			require.NoError(t, err)
+			defer func() { _ = response.Body.Close() }()
+			body, err := io.ReadAll(response.Body)
+			require.NoError(t, err)
+			if review == "repo-active" {
+				require.Contains(t, string(body), `name="expected_setup_slug" value="repo-active"`)
+				require.Contains(t, string(body), `value="current-pipelines"`)
+				return
+			}
+			require.Contains(t, string(body), "This saved repository setup is no longer active.")
+			require.NotContains(t, string(body), "current-pipelines")
+			require.NotContains(t, string(body), "expected_setup_slug")
+		})
+	}
 }
 
 func repositorySetupPageApp(t *testing.T, setupCode int, setupBody string, viewer bool) (*fiber.App, string) {

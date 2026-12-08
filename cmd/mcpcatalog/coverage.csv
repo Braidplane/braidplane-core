@@ -73,7 +73,7 @@ createPersonalAccessToken,credential_boundary,Core authority management,product 
 createPipelineProposal,tool,,,,
 createPipelineTrigger,tool,Webhook secret rotation,creates schedules and completion triggers or disabled webhooks; active artifact handoffs need dedicated consent and qualified endpoints,prepare_pipeline_webhook_secret_rotation opens first-party signing-key review for a disabled webhook,Verify browser key issuance and retained authorization on activation without returning the key to MCP.
 createProject,tool,,,project admission and actor attribution,
-createProjectRepository,partial_tool,,saves the private repository target for first-party review,first-party Core browser,GitHub repository creation and attachment use the independently authorized Core browser flow.
+createProjectRepository,tool,,saves the private repository target for authorized completion,first-party Core browser,GitHub uses exact browser review and a retained setup receipt. GitLab has delegated provisioning and attachment stages.
 createQuery,tool,,,,
 createRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createRoleGrant,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate

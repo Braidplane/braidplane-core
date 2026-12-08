@@ -15047,7 +15047,8 @@ type CompilePipelineVersionParams struct {
 
 // CreateProjectRepositoryParams defines parameters for CreateProjectRepository.
 type CreateProjectRepositoryParams struct {
-	MoreTime *bool `form:"more_time,omitempty" json:"more_time,omitempty"`
+	MoreTime          *bool `form:"more_time,omitempty" json:"more_time,omitempty"`
+	ExpectedSetupSlug *Slug `form:"expected_setup_slug,omitempty" json:"expected_setup_slug,omitempty"`
 }
 
 // ListRolesParams defines parameters for ListRoles.
@@ -39487,6 +39488,18 @@ func NewCreateProjectRepositoryRequestWithBody(server string, slug SlugParam, pr
 		if params.MoreTime != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "more_time", *params.MoreTime, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ExpectedSetupSlug != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "expected_setup_slug", *params.ExpectedSetupSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {

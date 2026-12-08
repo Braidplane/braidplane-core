@@ -103,6 +103,9 @@ func delegationScopeKey(source Source, id string, op operation) string {
 		if id == "executePipeline" && (permission == "datasources:read" || permission == "queries:execute") {
 			continue
 		}
+		if id == "createProjectRepository" && permission == "projects:update@setup" {
+			continue // Exact setup review uses a browser session.
+		}
 		value.WriteByte('\n')
 		value.WriteString(permission)
 		value.WriteByte('=')

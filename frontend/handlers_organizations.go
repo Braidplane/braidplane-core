@@ -1448,8 +1448,19 @@ func (r *Router) handleUpdateProjectPipelineBackendSubmit(c fiber.Ctx) error {
 		request := api.CreateProjectRepositoryRequest{Provider: provider, Owner: strings.TrimSpace(c.FormValue("provider_owner")), RepositoryName: strings.TrimSpace(c.FormValue("repository_name")), TrackedBranch: &trackedBranch, PipelineDir: &pipelineDir, CreatePrivateRepository: api.CreateProjectRepositoryRequestCreatePrivateRepository(c.FormValue("create_private_repository") == "on")}
 		moreTime := c.FormValue("more_time") == "true"
 		var params *api.CreateProjectRepositoryParams
+		expectedSetup := c.FormValue("expected_setup_slug")
+		if expectedSetup != "" {
+			setup, err := slug.New(expectedSetup)
+			if err != nil {
+				return renderResponse(http.StatusBadRequest, "", "", "Choose the saved repository setup before resuming.", "", "")
+			}
+			params = &api.CreateProjectRepositoryParams{ExpectedSetupSlug: new(setup.String())}
+		}
 		if moreTime {
-			params = &api.CreateProjectRepositoryParams{MoreTime: &moreTime}
+			if params == nil {
+				params = &api.CreateProjectRepositoryParams{}
+			}
+			params.MoreTime = &moreTime
 		}
 		response, err := r.apiClient.CreateProjectRepositoryWithResponse(c.Context(), orgSlug.String(), projectSlug.String(), params, request, frontendRequestEditor(c.Context(), c.Get(fiber.HeaderCookie)))
 		if err != nil {
@@ -2186,6 +2197,11 @@ func (r *Router) loadManagedRepositorySetup(c fiber.Ctx, org, project string, co
 	response, err := r.apiClient.GetProjectRepositorySetupWithResponse(c.Context(), org, project, frontendRequestEditor(c.Context(), c.Get(fiber.HeaderCookie)))
 	if err != nil || (response.StatusCode() != http.StatusOK && response.StatusCode() != http.StatusNoContent) {
 		controls.RepositorySetupLoadError = "Setup progress could not be loaded. Reload this page before creating a repository."
+		return
+	}
+	expected := c.Query("repository_review", c.FormValue("expected_setup_slug"))
+	if expected != "" && (response.JSON200 == nil || response.JSON200.Slug != expected) {
+		controls.RepositorySetupLoadError = "This saved repository setup is no longer active. Open the project’s repository settings to review the current target."
 		return
 	}
 	if response.StatusCode() == http.StatusNoContent {
