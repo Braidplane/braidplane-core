@@ -9,6 +9,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
 	"github.com/Braidplane/braidplane-core/pkg/googleoauth"
+	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
 	hubspotoauth "github.com/Braidplane/braidplane-core/pkg/hubspot/oauth"
 	"github.com/Braidplane/braidplane-core/pkg/stripeoauth"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -41,6 +42,7 @@ func (s *service) providerSupportsGuardedRefresh(provider string) bool {
 
 type (
 	verifiedGoogleRefreshKey struct{}
+	verifiedHTTPRefreshKey   struct{}
 	verifiedStripeRefreshKey struct{}
 )
 
@@ -104,6 +106,17 @@ func (s *service) refreshDelegatedGrant(ctx context.Context, grant CredentialGra
 			return CredentialMetadata{}, ErrGoogleGrantReconnectRequired
 		}
 		ctx = context.WithValue(ctx, verifiedGoogleRefreshKey{}, struct{}{})
+	case model.DataSourceTypeHTTP.String():
+		if owner.Kind != CredentialOwnerKindDataSource {
+			return CredentialMetadata{}, authorization.ErrQueuedDelegationDenied
+		}
+		if tokens.HTTPApp == nil || !httpoauth.SameScopes(grant.Scopes, tokens.Scopes) {
+			return CredentialMetadata{}, ErrHTTPGrantReconnectRequired
+		}
+		if _, err := s.newHTTPOAuthProvider(*tokens.HTTPApp); err != nil {
+			return CredentialMetadata{}, ErrHTTPGrantReconnectRequired
+		}
+		ctx = context.WithValue(ctx, verifiedHTTPRefreshKey{}, struct{}{})
 	case "stripe_test", "stripe_live":
 		if owner.Kind != CredentialOwnerKindDataSource || !s.DelegatedStripeGrantRefreshAvailable(grant.Provider) {
 			return CredentialMetadata{}, authorization.ErrQueuedDelegationDenied
@@ -143,6 +156,15 @@ func (s *service) refreshDelegatedGrant(ctx context.Context, grant CredentialGra
 					}
 				} else if source.Type.String() != grant.Provider {
 					return authorization.ErrQueuedAuthorityLost
+				}
+				if grant.Provider == model.DataSourceTypeHTTP.String() {
+					var config struct {
+						BaseURL           string `json:"base_url"`
+						AllowPrivateHosts bool   `json:"allow_private_hosts"`
+					}
+					if json.Unmarshal(source.Config, &config) != nil || config.BaseURL != tokens.HTTPApp.Destination || config.AllowPrivateHosts != tokens.HTTPApp.AllowPrivateHosts {
+						return ErrHTTPGrantReconnectRequired
+					}
 				}
 			}
 			record, err := s.repo.FindOAuthGrant(ctx, db, toRepoResolveParams(ResolveRuntimeCredentialParams{Owner: owner}))

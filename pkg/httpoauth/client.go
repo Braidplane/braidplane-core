@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,9 +18,10 @@ import (
 )
 
 var (
-	ErrConfig   = xerror.New(xerror.KindInvalidInput, "HTTP_OAUTH_CONFIG_INVALID", "HTTP OAuth configuration is invalid")
-	ErrGrant    = xerror.New(xerror.KindInvalidInput, "HTTP_OAUTH_INVALID_GRANT", "HTTP OAuth grant was rejected")
-	ErrProvider = xerror.New(xerror.KindUnavailable, "HTTP_OAUTH_PROVIDER_UNAVAILABLE", "HTTP OAuth provider request failed")
+	ErrConfig       = xerror.New(xerror.KindInvalidInput, "HTTP_OAUTH_CONFIG_INVALID", "HTTP OAuth configuration is invalid")
+	ErrGrant        = xerror.New(xerror.KindInvalidInput, "HTTP_OAUTH_INVALID_GRANT", "HTTP OAuth grant was rejected")
+	ErrInvalidGrant = xerror.New(xerror.KindInvalidInput, "HTTP_OAUTH_PROVIDER_INVALID_GRANT", "HTTP OAuth provider revoked the grant")
+	ErrProvider     = xerror.New(xerror.KindUnavailable, "HTTP_OAUTH_PROVIDER_UNAVAILABLE", "HTTP OAuth provider request failed")
 )
 
 // Config contains public app settings; client secrets are supplied separately from encrypted storage.
@@ -89,7 +91,7 @@ func New(config Config, secret, redirectURI, destination string, allowPrivateHos
 		return nil, err
 	}
 	for _, scope := range config.Scopes {
-		if scope == "" || strings.IndexFunc(scope, func(r rune) bool { return r < 0x21 || r > 0x7e || r == '"' || r == '\\' }) >= 0 {
+		if !validScope(scope) {
 			return nil, ErrConfig.Detail("invalid scope")
 		}
 	}
@@ -105,6 +107,15 @@ func New(config Config, secret, redirectURI, destination string, allowPrivateHos
 		Transport: providercall.HTTPTransport{Base: transport}, Timeout: 30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
+}
+
+func validScope(scope string) bool {
+	return scope != "" && strings.IndexFunc(scope, func(r rune) bool { return r < 0x21 || r > 0x7e || r == '"' || r == '\\' }) < 0
+}
+
+// SameScopes compares the case-sensitive OAuth scope sets without depending on order.
+func SameScopes(left, right []string) bool {
+	return slices.Equal(slices.Compact(slices.Sorted(slices.Values(left))), slices.Compact(slices.Sorted(slices.Values(right))))
 }
 
 func endpointURL(raw string, allowPrivateHosts bool) (*url.URL, error) {
@@ -161,7 +172,7 @@ func (c *Client) AuthorizationURL(state, verifier string) (string, error) {
 	q.Set("state", state)
 	q.Set("code_challenge", oauthflow.S256Challenge(verifier))
 	q.Set("code_challenge_method", oauthflow.PKCES256)
-	c.addScopeAudience(q)
+	c.addScopeAudience(q, c.config.Scopes)
 	u.RawQuery = q.Encode()
 	return u.String(), nil
 }
@@ -178,9 +189,22 @@ func (c *Client) ClientCredentials(ctx context.Context) (TokenSet, error) {
 	if c.config.GrantType != "client_credentials" {
 		return TokenSet{}, ErrConfig.Detail("client_credentials is not configured")
 	}
+	return c.clientCredentials(ctx, c.config.Scopes)
+}
+
+func (c *Client) clientCredentials(ctx context.Context, scopes []string) (TokenSet, error) {
 	values := url.Values{"grant_type": {"client_credentials"}}
-	c.addScopeAudience(values)
-	return c.token(ctx, values, c.config.Scopes)
+	c.addScopeAudience(values, scopes)
+	return c.token(ctx, values, scopes)
+}
+
+func (c *Client) addScopeAudience(values url.Values, scopes []string) {
+	if len(scopes) > 0 {
+		values.Set("scope", strings.Join(scopes, " "))
+	}
+	if c.config.Audience != "" {
+		values.Set("audience", c.config.Audience)
+	}
 }
 
 func (c *Client) Refresh(ctx context.Context, refreshToken string, grantedScopes []string) (TokenSet, error) {
@@ -197,13 +221,30 @@ func (c *Client) Refresh(ctx context.Context, refreshToken string, grantedScopes
 	return c.token(ctx, values, grantedScopes)
 }
 
-func (c *Client) addScopeAudience(values url.Values) {
-	if len(c.config.Scopes) > 0 {
-		values.Set("scope", strings.Join(c.config.Scopes, " "))
+type verifiedRefreshKey struct{}
+
+// RefreshExactScopes renews a saved grant without changing the delegated scope set.
+func (c *Client) RefreshExactScopes(ctx context.Context, refreshToken string, grantedScopes []string) (TokenSet, error) {
+	ctx = context.WithValue(ctx, verifiedRefreshKey{}, struct{}{})
+	for _, scope := range grantedScopes {
+		if !validScope(scope) {
+			return TokenSet{}, ErrGrant
+		}
 	}
-	if c.config.Audience != "" {
-		values.Set("audience", c.config.Audience)
+	var renewed TokenSet
+	var err error
+	if c.config.GrantType == "client_credentials" {
+		renewed, err = c.clientCredentials(ctx, grantedScopes)
+	} else {
+		renewed, err = c.Refresh(ctx, refreshToken, grantedScopes)
 	}
+	if err != nil {
+		return TokenSet{}, err
+	}
+	if !SameScopes(grantedScopes, renewed.Scopes) {
+		return TokenSet{}, ErrGrant
+	}
+	return renewed, nil
 }
 
 func (c *Client) token(ctx context.Context, values url.Values, defaultScopes []string) (TokenSet, error) {
@@ -264,6 +305,10 @@ func (c *Client) post(ctx context.Context, endpoint string, values url.Values) (
 	response, err := c.client.Do(req)
 	// Transport errors can contain URLs and provider-controlled text; never retain them.
 	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if ctx.Value(verifiedRefreshKey{}) != nil && xerror.As(err, &denied) {
+			return nil, denied
+		}
 		return nil, ErrProvider
 	}
 	defer func() { _ = response.Body.Close() }()
@@ -275,8 +320,13 @@ func (c *Client) post(ctx context.Context, endpoint string, values url.Values) (
 		var failure struct {
 			Error string `json:"error"`
 		}
-		if json.Unmarshal(body, &failure) == nil && (failure.Error == "invalid_grant" || failure.Error == "access_denied") {
-			return nil, ErrGrant
+		if response.StatusCode >= 400 && response.StatusCode < 500 && json.Unmarshal(body, &failure) == nil {
+			if failure.Error == "invalid_grant" && response.StatusCode == http.StatusBadRequest {
+				return nil, ErrGrant.With(ErrInvalidGrant)
+			}
+			if failure.Error == "access_denied" {
+				return nil, ErrGrant
+			}
 		}
 		return nil, ErrProvider
 	}
