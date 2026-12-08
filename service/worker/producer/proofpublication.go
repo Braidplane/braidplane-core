@@ -36,3 +36,8 @@ func (p *ProofPublicationProducer) EnqueueDelegatedProofReceipt(ctx context.Cont
 		Args: args, Queue: jobs.DelegatedProofPublicationQueue, InitiatingAccount: args.Actor,
 	})
 }
+
+func (p *ProofPublicationProducer) EnqueueStandingProofReceipt(ctx context.Context, tx postgres.DBTX, args jobs.ProofPublicationArgs) error {
+	_, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Args: args, Queue: jobs.StandingProofPublicationQueue})
+	return err
+}

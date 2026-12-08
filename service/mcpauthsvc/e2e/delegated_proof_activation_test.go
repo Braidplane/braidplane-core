@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -27,7 +28,7 @@ import (
 )
 
 func checkDelegatedProofActivation(t *testing.T, db *pgxpool.Pool, policy authorization.Service, github *githubappsvc.Service, enqueuer queue.Enqueuer, user, machine, native string,
-	request func(*testing.T, string, string, string, string, int) string, setAvailable func(bool), calls ...mcpFixtureCall,
+	request func(*testing.T, string, string, string, string, int) string, setAvailable, setChecksAvailable func(bool), calls ...mcpFixtureCall,
 ) {
 	t.Helper()
 	ctx := t.Context()
@@ -101,6 +102,32 @@ CROSS JOIN mcp_oauth_credentials credential WHERE mapping.data_source_id=9571 AN
 	require.Equal(t, 1, count)
 	require.True(t, ownedUser)
 	requireProofOriginMutationBlocked(t, db, userMappingID, `UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1`, grantID)
+
+	publishBody := strings.Replace(body, `"targets":`, `"publish_checks":true,"targets":`, 1)
+	publishArgs := `{"path":{"ds_slug":"proof-activation"},"body":` + publishBody + `}`
+	publishResponse := `{"data_source_slug":"proof-activation","enabled":true,"publish_checks":true}`
+	require.Contains(t, request(t, http.MethodPost, path, user, publishBody, http.StatusServiceUnavailable), "PROOF_ACTIVATION_UNAVAILABLE")
+	setChecksAvailable(true)
+	t.Cleanup(func() { setChecksAvailable(false) })
+	publishScope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationPublishStandingProofChecks)
+	var originalScopes []string
+	require.NoError(t, db.QueryRow(ctx, `SELECT operation_scope_keys FROM mcp_oauth_grants WHERE grant_id=$1`, grantID).Scan(&originalScopes))
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(ctx), `UPDATE mcp_oauth_grants SET operation_scope_keys=$1 WHERE grant_id=$2`, originalScopes, grantID)
+		require.NoError(t, err)
+	})
+	_, err := db.Exec(ctx, `UPDATE mcp_oauth_grants SET operation_scope_keys=array_remove(operation_scope_keys,$1) WHERE grant_id=$2`, publishScope, grantID)
+	require.NoError(t, err)
+	request(t, http.MethodPost, path, user, publishBody, http.StatusForbidden)
+	for _, call := range calls {
+		requireMCPErrorCode(t, call(user, tool, publishArgs, http.StatusOK), "AUTH_FORBIDDEN")
+	}
+	_, err = db.Exec(ctx, `UPDATE mcp_oauth_grants SET operation_scope_keys=array_append(operation_scope_keys,$1) WHERE grant_id=$2`, publishScope, grantID)
+	require.NoError(t, err)
+	require.JSONEq(t, publishResponse, request(t, http.MethodPost, path, user, publishBody, http.StatusOK))
+	for _, call := range calls {
+		require.JSONEq(t, publishResponse, mcpStructuredResult(t, call(user, tool, publishArgs, http.StatusOK)))
+	}
 
 	require.JSONEq(t, response, mcpStructuredResult(t, calls[1](machine, tool, args, http.StatusOK)))
 	var owner, client string

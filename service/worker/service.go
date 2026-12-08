@@ -322,6 +322,7 @@ func (s *Service) Queues() map[string]river.QueueConfig {
 		jobs.DelegatedGitBranchProposalQueue:      {MaxWorkers: s.queueConcurrency.PipelineGit},
 		jobs.GitLabProposalQueue:                  {MaxWorkers: s.queueConcurrency.PipelineGit},
 		jobs.DelegatedProofPublicationQueue:       {MaxWorkers: s.queueConcurrency.PipelineGit},
+		jobs.StandingProofPublicationQueue:        {MaxWorkers: s.queueConcurrency.PipelineGit},
 		jobs.EmailQueue:                           {MaxWorkers: s.queueConcurrency.Email},
 		jobs.DelegatedValidationEmailQueue:        {MaxWorkers: s.queueConcurrency.Email},
 		jobs.NotificationDeliveryQueue:            {MaxWorkers: s.queueConcurrency.NotificationDelivery},

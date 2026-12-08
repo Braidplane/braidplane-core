@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
@@ -30,6 +31,7 @@ type GitAuthResolver interface {
 
 type Service interface {
 	Publish(context.Context, model.ProofReceipt) error
+	PublishStanding(context.Context, model.ProofReceipt, int64) error
 	Refresh(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (bool, error)
 	RefreshQueuedProofPublication(context.Context, int64, jobs.ProofPublicationArgs) (bool, error)
 }
@@ -52,16 +54,17 @@ type service struct {
 	receipts          ReceiptReader
 	publication       proofreceiptsvc.ReceiptPublicationProducer
 	enabled           bool
+	standingEnabled   bool
 	newPublisher      func(context.Context, repostore.Provider, string, []string) (gitprovider.ProofCheckClient, error)
 	newBoundPublisher func(context.Context, gitprovider.Config, gitprovider.Credentials, gitprovider.RepositoryRef) (gitprovider.ProofCheckClient, error)
 }
 
-func New(txm postgres.TransactionManager, locker PublicationLocker, sessionLocks postgres.SessionLocker, auth GitAuthResolver, receipts ReceiptReader, publication proofreceiptsvc.ReceiptPublicationProducer, enabled bool, baseURL string, newPublisher func(context.Context, repostore.Provider, string, []string) (gitprovider.ProofCheckClient, error), newBoundPublisher func(context.Context, gitprovider.Config, gitprovider.Credentials, gitprovider.RepositoryRef) (gitprovider.ProofCheckClient, error)) (Service, error) {
+func New(txm postgres.TransactionManager, locker PublicationLocker, sessionLocks postgres.SessionLocker, auth GitAuthResolver, receipts ReceiptReader, publication proofreceiptsvc.ReceiptPublicationProducer, enabled, standingEnabled bool, baseURL string, newPublisher func(context.Context, repostore.Provider, string, []string) (gitprovider.ProofCheckClient, error), newBoundPublisher func(context.Context, gitprovider.Config, gitprovider.Credentials, gitprovider.RepositoryRef) (gitprovider.ProofCheckClient, error)) (Service, error) {
 	parsed, err := url.Parse(strings.TrimRight(strings.TrimSpace(baseURL), "/"))
 	if txm == nil || locker == nil || sessionLocks == nil || auth == nil || receipts == nil || publication == nil || newPublisher == nil || newBoundPublisher == nil || err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return nil, xerror.Unexpected().Detail("Proof status dependencies are required")
 	}
-	return &service{txm: txm, locker: locker, sessionLocks: sessionLocks, auth: auth, receipts: receipts, publication: publication, enabled: enabled, baseURL: parsed.String(), newPublisher: newPublisher, newBoundPublisher: newBoundPublisher}, nil
+	return &service{txm: txm, locker: locker, sessionLocks: sessionLocks, auth: auth, receipts: receipts, publication: publication, enabled: enabled, standingEnabled: standingEnabled, baseURL: parsed.String(), newPublisher: newPublisher, newBoundPublisher: newBoundPublisher}, nil
 }
 
 // Refresh reads persisted evidence only; publication retries never compile or dispatch observations.
@@ -114,6 +117,13 @@ func (s *service) publish(ctx context.Context, receipt model.ProofReceipt, queue
 		return true, nil
 	}
 	allowedForReceipt := func(ctx context.Context, db postgres.DBTX) (bool, error) {
+		if queued != nil && queued.args.StandingMappingID > 0 {
+			_, err := proofreceipts.FindStandingPublicationProvider(ctx, db, receipt.Candidate.OrganizationSlug, receipt.ID, queued.args.StandingMappingID)
+			if xerror.Is(err, proofreceipts.ErrReceiptNotFound) {
+				return false, nil
+			}
+			return err == nil, err
+		}
 		if queued != nil {
 			return queued.repo.DelegatedPublicationEnabled(ctx, db, receipt.Candidate.OrganizationSlug, receipt.ID, queued.id)
 		}
@@ -130,7 +140,11 @@ func (s *service) publish(ctx context.Context, receipt model.ProofReceipt, queue
 	}
 	checkID := proofCheckID(receipt)
 	if queued != nil {
-		checkID += "-delegated"
+		if queued.args.StandingMappingID > 0 {
+			checkID += "-standing"
+		} else {
+			checkID += "-delegated"
+		}
 	}
 	readProposal := func(ctx context.Context, publisher gitprovider.ProofCheckClient) (*gitprovider.ProposalRef, error) {
 		proposal, err := publisher.GetProposal(ctx, gitprovider.ProposalGetRequest{ProposalID: receipt.Candidate.ChangeRequestID})
@@ -322,6 +336,15 @@ func (s *service) RefreshQueuedProofPublication(ctx context.Context, jobID int64
 	if jobID <= 0 {
 		return false, authorization.ErrQueuedDelegationDenied
 	}
+	if args.StandingMappingID != 0 {
+		if !s.enabled || !s.standingEnabled {
+			return false, nil
+		}
+		if args.StandingMappingID < 0 || !args.Delegated || args.Actor != "" || args.Candidate != "" || len(args.Observations) != 0 {
+			return false, authorization.ErrQueuedDelegationDenied
+		}
+		ctx = proofcandidates.WithAdmittedMapping(ctx, args.Organization, args.StandingMappingID, nil)
+	}
 	if !args.Delegated {
 		if err := authorization.RunQueuedOperation(ctx, s.txm, jobID, false, authorization.Input{}, nil, func(context.Context) error {
 			return nil
@@ -352,6 +375,17 @@ func (s *service) authorizedPublicationReceipt(ctx context.Context, queued *queu
 		}
 		if err != nil {
 			return model.ProofReceipt{}, err
+		}
+		if args.StandingMappingID > 0 {
+			if _, err := authorization.CheckStandingProofPublication(ctx, tx, args.Organization, args.StandingMappingID); err != nil {
+				return model.ProofReceipt{}, err
+			}
+			if verify != nil {
+				if err := verify(ctx, tx); err != nil {
+					return model.ProofReceipt{}, err
+				}
+			}
+			return stored.Value, nil
 		}
 		request := proofreceiptsvc.ProofPublicationRequest{Args: args, Receipt: stored.Value}
 		err = authorization.RunQueuedOperation(ctx, s.txm, queued.id, true, input, request, func(ctx context.Context) error {

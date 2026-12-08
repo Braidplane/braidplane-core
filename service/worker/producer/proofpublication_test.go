@@ -21,3 +21,15 @@ func TestProofPublicationQueuesOnlyProtectedReceiptSelectors(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"organization":"acme","project":"data","environment":"staging","receipt":"proof-1"}`, string(raw))
 }
+
+func TestStandingProofPublicationUsesItsOwnQueue(t *testing.T) {
+	t.Parallel()
+	enqueuer := &recordingEnqueuer{}
+	producer, err := NewProofPublicationProducer(enqueuer)
+	require.NoError(t, err)
+	args := jobs.ProofPublicationArgs{Organization: "acme", Project: "data", Environment: "staging", Receipt: "proof-1", Delegated: true, StandingMappingID: 42}
+	require.NoError(t, producer.EnqueueStandingProofReceipt(t.Context(), nil, args))
+	require.Equal(t, jobs.StandingProofPublicationQueue, enqueuer.req.Queue)
+	require.Equal(t, jobs.StandingProofPublicationQueue, args.InsertOpts().Queue)
+	require.Equal(t, args, enqueuer.req.Args)
+}

@@ -60,3 +60,24 @@ func TestProofPublicationRetriesWithoutExposingProviderErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestProofPublicationDoesNotUseLegacyQueuesForStandingAuthority(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	var handled int
+	worker, err := NewProofPublicationWorker(publicationProcessor(func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) (bool, error) {
+		handled++
+		return false, nil
+	}), slog.New(slog.NewTextHandler(&logs, nil)))
+	require.NoError(t, err)
+	job := &river.Job[jobs.ProofPublicationArgs]{
+		JobRow: &rivertype.JobRow{ID: 1, Queue: jobs.DelegatedProofPublicationQueue},
+		Args:   jobs.ProofPublicationArgs{Delegated: true, StandingMappingID: 42},
+	}
+	var canceled *river.JobCancelError
+	require.ErrorAs(t, worker.Work(t.Context(), job), &canceled)
+	require.Zero(t, handled)
+	job.Queue = jobs.StandingProofPublicationQueue
+	require.NoError(t, worker.Work(t.Context(), job))
+	require.Equal(t, 1, handled)
+}

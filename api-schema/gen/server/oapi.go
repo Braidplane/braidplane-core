@@ -5109,21 +5109,6 @@ func (e ProofActivationReceiptEnabled) Valid() bool {
 	}
 }
 
-// Defines values for ProofActivationReceiptPublishChecks.
-const (
-	False ProofActivationReceiptPublishChecks = false
-)
-
-// Valid indicates whether the value is a known member of the ProofActivationReceiptPublishChecks enum.
-func (e ProofActivationReceiptPublishChecks) Valid() bool {
-	switch e {
-	case False:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ProofBigQueryTargetConnectorType.
 const (
 	ProofBigQueryTargetConnectorTypeBigquery ProofBigQueryTargetConnectorType = "bigquery"
@@ -10127,8 +10112,11 @@ type DataSourceListResponse struct {
 // DataSourceProofActivation defines model for DataSourceProofActivation.
 type DataSourceProofActivation struct {
 	// ExpectedRepositoryId The ID of the data source's currently verified GitHub repository.
-	ExpectedRepositoryId string                  `json:"expected_repository_id"`
-	Targets              []ProofAssessmentTarget `json:"targets"`
+	ExpectedRepositoryId string `json:"expected_repository_id"`
+
+	// PublishChecks Publish provider checks for future assessments under the originating authorization.
+	PublishChecks *bool                   `json:"publish_checks,omitempty"`
+	Targets       []ProofAssessmentTarget `json:"targets"`
 }
 
 // DataSourceProofConfiguration defines model for DataSourceProofConfiguration.
@@ -17958,16 +17946,13 @@ type ProofActivationReceipt struct {
 	// DataSourceSlug URL-friendly identifier
 	//
 	// Example: acme-corp
-	DataSourceSlug Slug                                `json:"data_source_slug"`
-	Enabled        ProofActivationReceiptEnabled       `json:"enabled"`
-	PublishChecks  ProofActivationReceiptPublishChecks `json:"publish_checks"`
+	DataSourceSlug Slug                          `json:"data_source_slug"`
+	Enabled        ProofActivationReceiptEnabled `json:"enabled"`
+	PublishChecks  bool                          `json:"publish_checks"`
 }
 
 // ProofActivationReceiptEnabled defines model for ProofActivationReceipt.Enabled.
 type ProofActivationReceiptEnabled bool
-
-// ProofActivationReceiptPublishChecks defines model for ProofActivationReceipt.PublishChecks.
-type ProofActivationReceiptPublishChecks bool
 
 // ProofAssessmentTarget defines model for ProofAssessmentTarget.
 type ProofAssessmentTarget struct {

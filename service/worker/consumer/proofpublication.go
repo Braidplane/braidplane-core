@@ -32,11 +32,7 @@ func (w *proofPublicationWorker) Work(ctx context.Context, job *river.Job[jobs.P
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	a := job.Args
-	expectedQueue := jobs.PipelineGitQueue
-	if a.Delegated {
-		expectedQueue = jobs.DelegatedProofPublicationQueue
-	}
-	if job.JobRow == nil || job.Queue != expectedQueue {
+	if job.JobRow == nil || job.Queue != a.Queue() {
 		return cancelQueuedOperation(authorization.ErrQueuedDelegationDenied)
 	}
 	again, err := w.processor.RefreshQueuedProofPublication(ctx, job.ID, a)

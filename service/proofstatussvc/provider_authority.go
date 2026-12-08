@@ -76,14 +76,20 @@ func (s *service) boundPublisher(ctx context.Context, queued *queuedPublication,
 
 func checkPublicationProvider(ctx context.Context, db postgres.DBTX, queued *queuedPublication, receipt model.ProofReceipt, expected string) (string, error) {
 	args := queued.args
-	enabled, err := queued.repo.DelegatedPublicationEnabled(ctx, db, args.Organization, args.Receipt, queued.id)
-	if err != nil {
-		return "", err
+	var current proofreceipts.PublicationProvider
+	var err error
+	if args.StandingMappingID > 0 {
+		current, err = proofreceipts.FindStandingPublicationProvider(ctx, db, args.Organization, args.Receipt, args.StandingMappingID)
+	} else {
+		enabled, eligibilityErr := queued.repo.DelegatedPublicationEnabled(ctx, db, args.Organization, args.Receipt, queued.id)
+		if eligibilityErr != nil {
+			return "", eligibilityErr
+		}
+		if !enabled {
+			return "", authorization.ErrQueuedAuthorityLost
+		}
+		current, err = proofreceipts.FindPublicationProvider(ctx, db, args.Organization, args.Receipt)
 	}
-	if !enabled {
-		return "", authorization.ErrQueuedAuthorityLost
-	}
-	current, err := proofreceipts.FindPublicationProvider(ctx, db, args.Organization, args.Receipt)
 	if xerror.Is(err, proofreceipts.ErrReceiptNotFound) {
 		return "", authorization.ErrQueuedAuthorityLost
 	}

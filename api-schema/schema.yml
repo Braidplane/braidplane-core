@@ -1568,7 +1568,7 @@ paths:
         Enabling requires explicit project, environment, ref and pipeline paths.
         Disabling preserves targets and immutable history without disabling Git operations.
         Check publication is separate from assessment and environment observation policy.
-        Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub or GitLab repository. Use signed-in Core settings to enable provider check publication.
+        Delegated clients can use enable_data_source_proof to enable assessments and optional provider checks for a saved GitHub or GitLab repository.
       operationId: setDataSourceProofConfiguration
       tags: [proof]
       requestBody:
@@ -1626,7 +1626,8 @@ paths:
       summary: Enable recurring Proof assessments for a managed Git repository
       description: |
         Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
-        GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling. Use signed-in Core settings to enable provider check publication.
+        GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.
+        Provider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.
       operationId: enableDataSourceProof
       tags: [proof]
       security: [{DelegatedBearerAuth: []}]
@@ -20582,6 +20583,10 @@ components:
           minLength: 1
           maxLength: 255
           description: The ID of the data source's currently verified GitHub repository.
+        publish_checks:
+          type: boolean
+          default: false
+          description: Publish provider checks for future assessments under the originating authorization.
         targets:
           type: array
           minItems: 1
@@ -20600,7 +20605,6 @@ components:
           enum: [true]
         publish_checks:
           type: boolean
-          enum: [false]
     ProofDisableMCPReceipt:
       type: object
       description: Identifies the source whose Proof controls were disabled.

@@ -43,7 +43,7 @@ type Settings struct {
 }
 
 type ActivationProviders struct {
-	GitHub, GitLab bool
+	GitHub, GitLab, PublishChecks bool
 }
 
 type DataSources interface {
@@ -195,8 +195,11 @@ func (s *Service) Disable(ctx context.Context, org, ds slug.Slug, actor model.Ev
 
 // EnableRetained enables recurring assessments with the caller's retained grant.
 func (s *Service) EnableRetained(ctx context.Context, org, ds slug.Slug, actor model.EventActor, settings Settings, providers ActivationProviders) error {
-	if !settings.Enabled || settings.PublishChecks || !authorization.DelegatedOperationInScope(ctx, authorization.OperationEnableDataSourceProof) {
+	if !settings.Enabled || !authorization.DelegatedOperationInScope(ctx, authorization.OperationEnableDataSourceProof) {
 		return authorization.ErrQueuedDelegationDenied
+	}
+	if settings.PublishChecks && !providers.PublishChecks {
+		return ErrActivationUnavailable
 	}
 	current, err := s.Get(ctx, org, ds)
 	if err != nil {
@@ -267,6 +270,11 @@ func (s *Service) save(ctx context.Context, org, ds slug.Slug, actor model.Event
 		}
 		source := sources[0]
 		var retainedMappings []int64
+		if retain && settings.PublishChecks {
+			if err := authorization.CheckStandingProofPublicationConsent(ctx, db, org, ds); err != nil {
+				return err
+			}
+		}
 		if settings.Enabled {
 			if source.RepositoryID != settings.ExpectedRepositoryID || source.ConnectionID != expectedConnection {
 				const message = "Repository connection changed. Reload and confirm the configuration."
