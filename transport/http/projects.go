@@ -233,12 +233,11 @@ func (s *server) SetProjectPipelineBackend(
 		return err
 	}
 
-	ctx := c.Context()
-	if authorization.DelegatedSource(ctx) != "" {
+	delegated := authorization.DelegatedSource(c.Context()) != ""
+	if delegated {
 		if err := s.canTarget(c, orgSlug, model.Update, model.ResourceProjects, model.AuthorizationTarget{Kind: "projects", Slug: projectSlug}); err != nil {
 			return err
 		}
-		ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "setProjectPipelineBackend")
 	} else if err := s.canOrg(c, orgSlug, model.Update, model.ResourceProjects); err != nil {
 		return err
 	}
@@ -279,6 +278,10 @@ func (s *server) SetProjectPipelineBackend(
 		return err
 	}
 
+	ctx := c.Context()
+	if delegated {
+		ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "setProjectPipelineBackend")
+	}
 	project, err := s.projectsService.SetProjectPipelineBackend(
 		ctx,
 		orgSlug,

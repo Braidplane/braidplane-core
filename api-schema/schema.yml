@@ -2665,6 +2665,7 @@ paths:
               tracked_branch: main
               pipeline_dir: pipelines
               mode: adopt_existing
+              expected_repository: https://git.example.test/team/pipelines
       responses:
         '200':
           description: Project pipeline backend updated

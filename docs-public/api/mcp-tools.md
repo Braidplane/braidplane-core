@@ -444,6 +444,7 @@ REST responses
 {
   "body": {
     "data_source_slug": "pipelines-git",
+    "expected_repository": "https://git.example.test/team/pipelines",
     "mode": "adopt_existing",
     "pipeline_dir": "pipelines",
     "tracked_branch": "main"
