@@ -1446,24 +1446,33 @@ serializes the bounded inline response inside Core.
 [Snowflake client](../connector/sql/snowflake/client/client.go).
 
 Project deletion can queue cleanup of tracked files from a saved writable Git
-remote with static credentials or from a saved GitHub App repository. The
-isolated worker checks the original grant or machine registration, project
-delete and source read permissions, the current source and credential revision,
-and the retained commit for every requested file before a guarded branch
-update. Project pipeline directories and their saved files are relative to the
-repository root. The Git connector's base path applies to connector file access.
+remote with static credentials, a saved GitHub App repository, or a saved
+GitLab repository attached to the organization connection. The isolated
+worker checks the original grant or machine registration, project delete and
+source read permissions, the current source and credential revision, and the
+retained commit for every requested file before a guarded branch update.
+Project pipeline directories and saved files are relative to the repository
+root. The Git connector's base path applies to connector file access.
 
-A GitHub App token grants contents write for one repository. The worker
-reserves the exact attempt before requesting the token. The executor rechecks
-the installed repository and token expiry before provider calls. An attempt
-that has reached isolated provider authorization prevents another automatic
-attempt. A failed or unacknowledged push can leave files in the remote
-repository. Inspect the branch before removing any remaining files through Git.
+A GitHub App token grants contents write for one active installation
+repository. GitLab requires a verified connection to the saved instance,
+the same account, and the `api` and `write_repository` scopes. An expired
+GitLab grant can be renewed through the same verified connection while the
+originating grant and both permissions remain valid. The isolated executor
+requires the bound token revision and expiry to match that connection before
+provider calls. A verified renewal records the replacement credential and
+source revisions before the repository lookup, so a later attempt can resume
+after a transient lookup failure.
 
-Stored connection tests, interactive provider setup and callback flows, managed
-GitLab cleanup, and credential administration retain their native or protocol
-authority. Signed ingress, schedules and committed-event fan-out use receiver
-or system authority.
+The worker reserves the exact attempt before either managed credential is
+prepared. A later attempt can prepare credentials only if the previous
+attempt never reached isolated provider authorization. Stored connection tests,
+interactive provider setup and callback flows, and credential administration
+retain their native or protocol authority. Signed ingress, schedules and
+committed-event fan-out use receiver or system authority.
+
+A failed or unacknowledged push can leave files in the remote repository.
+Inspect the branch before removing any remaining files through Git.
 
 ## Upgrade
 
@@ -1472,6 +1481,9 @@ Use the old release to drain queued delegated schema refreshes, Proof
 publications and connector requests, including running BigQuery jobs. Wait for
 running attempts to finish before applying migrations. After restarting both
 roles, request fresh attempts for any work you canceled during the drain.
+Managed GitLab cleanup uses worker queues and a claim API that older workers
+cannot consume. Apply migrations and refresh executor grants before restarting
+workers and admitting new GitLab cleanup jobs.
 
 Apply migrations 22 through 24 and reapply the installed executor grants before
 starting the matching control and executor processes. The delegated schema

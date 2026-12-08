@@ -1364,6 +1364,17 @@ func matchesGitLabRuntimeInstance(expected string, grant CredentialGrant, tokens
 		grant.Account.ID != "" && tokens.Account.ID == grant.Account.ID)
 }
 
+type (
+	gitLabRenewalRecorderKey struct{}
+	gitLabRenewalRecorder    func(context.Context, postgres.DBTX, time.Time, time.Time) error
+)
+
+// WithGitLabRenewalRecorder records verified worker provenance in the transaction
+// that saves the rotated token, without releasing any credential material.
+func WithGitLabRenewalRecorder(ctx context.Context, record func(context.Context, postgres.DBTX, time.Time, time.Time) error) context.Context {
+	return context.WithValue(ctx, gitLabRenewalRecorderKey{}, gitLabRenewalRecorder(record))
+}
+
 func (s *service) refreshGrantUnlocked(
 	ctx context.Context,
 	grant CredentialGrant,
@@ -1537,18 +1548,32 @@ func (s *service) refreshGrantUnlocked(
 	finalizeCtx, cancel := credentialRefreshFinalizeContext(ctx)
 	defer cancel()
 	var repoUpdated repocredentials.CredentialGrant
+	var provenanceErr error
 	err = s.txm.RunInTx(finalizeCtx, func(ctx context.Context, tx postgres.DBTX) error {
 		var updateErr error
 		repoUpdated, updateErr = s.repo.UpsertOAuthGrant(ctx, tx, toRepoCredentialGrant(updated))
 		if updateErr != nil {
 			return updateErr
 		}
-		return s.recordCredentialLifecycle(ctx, grant.Owner, actor, model.EventActionRefresh, metadataFromGrant(fromRepoCredentialGrant(repoUpdated)), "active")
+		if err := s.recordCredentialLifecycle(ctx, grant.Owner, actor, model.EventActionRefresh, metadataFromGrant(fromRepoCredentialGrant(repoUpdated)), "active"); err != nil {
+			return err
+		}
+		if record, ok := ctx.Value(gitLabRenewalRecorderKey{}).(gitLabRenewalRecorder); ok && verifiedGitLab && grant.Provider == "gitlab" {
+			// GitLab may already have invalidated the earlier token. A failed
+			// cleanup ledger write cannot undo the grant's rotation.
+			provenanceErr = postgres.InSavepoint(ctx, tx, func(savepoint postgres.DBTX) error {
+				if _, err := savepoint.Exec(ctx, "SELECT set_config('lock_timeout', '500ms', true), set_config('statement_timeout', '1s', true)"); err != nil {
+					return err
+				}
+				return record(ctx, savepoint, grant.UpdatedAt, repoUpdated.UpdatedAt)
+			})
+		}
+		return nil
 	})
 	if err != nil {
 		return CredentialGrant{}, err
 	}
-	return fromRepoCredentialGrant(repoUpdated), nil
+	return fromRepoCredentialGrant(repoUpdated), provenanceErr
 }
 
 func (s *service) blockUnverifiedGrant(ctx context.Context, grant CredentialGrant, now time.Time, actor model.EventActor, reconnect *xerror.Error) error {

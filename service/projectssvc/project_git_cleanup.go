@@ -75,14 +75,15 @@ func (s *service) enqueueDelegatedProjectGitCleanup(ctx context.Context, tx post
 		return xerror.Unexpected().With(err)
 	}
 	kind, err := model.DataSourceTypeString(source.SourceType)
-	if err != nil || !executor.SupportsDelegatedProjectGitCleanupSource(kind, source.GithubInstallationID > 0) {
+	if err != nil || !executor.SupportsDelegatedProjectGitCleanupSource(kind, source.GithubInstallationID > 0 || source.GitlabAccountID != "") {
 		return ErrDelegatedProjectGitCleanupUnavailable
 	}
 	binding := model.GitProviderBinding{
 		Provider: source.SourceType, ConfigDigest: model.GitConfigurationHash(source.Config),
 		CredentialVersion:    credentialssvc.RuntimeCredentialVersion(source.CredentialSlug, source.CredentialUpdatedAt.Time),
 		GitHubInstallationID: source.GithubInstallationID, GitHubAccountID: source.GithubAccountID,
-		ProviderRepositoryID: source.GithubRepositoryID, GitHubRepositoryName: source.GithubRepositoryName,
+		ProviderRepositoryID: source.ProviderRepositoryID, GitHubRepositoryName: source.GithubRepositoryName,
+		GitLabAccountID: source.GitlabAccountID,
 	}
 	if binding.GitHubInstallationID > 0 {
 		repositoryID, err := strconv.ParseInt(binding.ProviderRepositoryID, 10, 64)
@@ -101,7 +102,10 @@ func (s *service) enqueueDelegatedProjectGitCleanup(ctx context.Context, tx post
 		}
 	}
 	repository, err := projectGitCleanupRepository(source.Config, binding)
-	if err != nil || repository == "" || repostore.NormalizeRemoteURL(ptr.Value(saved.PipelineBackendRepo)) != repository ||
+	savedRepository := repostore.NormalizeRemoteURL(ptr.Value(saved.PipelineBackendRepo))
+	matchesRepository := savedRepository == repository ||
+		binding.GitLabAccountID != "" && savedRepository == strings.TrimSuffix(repository, ".git")
+	if err != nil || repository == "" || !matchesRepository ||
 		ptr.Value(saved.PipelineBackendDataSourceSlug) != source.SourceSlug {
 		return ErrPipelineBackendDataSourceChanged
 	}
@@ -124,6 +128,12 @@ func (s *service) enqueueDelegatedProjectGitCleanup(ctx context.Context, tx post
 func projectGitCleanupRepository(configJSON []byte, binding model.GitProviderBinding) (string, error) {
 	if binding.GitHubInstallationID > 0 {
 		raw, err := datasourcessvc.GitHubProjectCleanupConfig(configJSON, binding)
+		if err != nil {
+			return "", err
+		}
+		configJSON = raw
+	} else if binding.GitLabAccountID != "" {
+		raw, _, err := datasourcessvc.GitLabProjectCleanupConfig(configJSON, binding)
 		if err != nil {
 			return "", err
 		}

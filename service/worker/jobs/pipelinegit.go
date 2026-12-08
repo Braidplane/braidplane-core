@@ -10,13 +10,14 @@ import (
 )
 
 const (
-	PipelineGitQueue                 = "pipeline_git"
-	DelegatedPipelineGitQueue        = "pipeline_git_delegated"
-	DelegatedPipelineGitRefreshQueue = "pipeline_git_refresh_delegated_v2"
-	DelegatedGitHubCreationQueue     = "pipeline_git_creation_delegated_v2"
-	DelegatedGitBranchProposalQueue  = "pipeline_git_branch_delegated_v2"
-	GitLabProposalQueue              = "pipeline_gitlab_proposal_v1"
-	DelegatedProjectGitCleanupQueue  = "project_git_cleanup_delegated"
+	PipelineGitQueue                   = "pipeline_git"
+	DelegatedPipelineGitQueue          = "pipeline_git_delegated"
+	DelegatedPipelineGitRefreshQueue   = "pipeline_git_refresh_delegated_v2"
+	DelegatedGitHubCreationQueue       = "pipeline_git_creation_delegated_v2"
+	DelegatedGitBranchProposalQueue    = "pipeline_git_branch_delegated_v2"
+	GitLabProposalQueue                = "pipeline_gitlab_proposal_v1"
+	DelegatedProjectGitCleanupQueue    = "project_git_cleanup_delegated"
+	DelegatedProjectGitLabCleanupQueue = "project_git_cleanup_gitlab_delegated"
 )
 
 var ErrPipelineProposalAuthorityDenied = xerror.New(
@@ -70,7 +71,10 @@ type ProjectGitCleanupArgs model.ProjectGitCleanupArgs
 
 func (ProjectGitCleanupArgs) Kind() string { return "project_git_cleanup" }
 
-func (ProjectGitCleanupArgs) InsertOpts() river.InsertOpts {
+func (a ProjectGitCleanupArgs) InsertOpts() river.InsertOpts {
+	if a.Provider.GitLabAccountID != "" {
+		return river.InsertOpts{Queue: DelegatedProjectGitLabCleanupQueue}
+	}
 	return river.InsertOpts{Queue: DelegatedProjectGitCleanupQueue}
 }
 

@@ -39,6 +39,7 @@ func (r *ExecutionRegistrar) Register(workers *river.Workers) error {
 
 func (r *ExecutionRegistrar) Queues() map[string]river.QueueConfig {
 	return map[string]river.QueueConfig{
-		jobs.ExecutionQueue: {MaxWorkers: r.maxWorkers},
+		jobs.ExecutionQueue:              {MaxWorkers: r.maxWorkers},
+		jobs.GitLabCleanupExecutionQueue: {MaxWorkers: 1},
 	}
 }

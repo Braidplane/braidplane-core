@@ -24,9 +24,17 @@ func (d *executionDispatcher) Dispatch(
 	tx postgres.DBTX,
 	requestID uuid.UUID,
 ) error {
+	return d.dispatch(ctx, tx, requestID, jobs.ExecutionQueue)
+}
+
+func (d *executionDispatcher) DispatchGitLabProjectCleanup(ctx context.Context, tx postgres.DBTX, requestID uuid.UUID) error {
+	return d.dispatch(ctx, tx, requestID, jobs.GitLabCleanupExecutionQueue)
+}
+
+func (d *executionDispatcher) dispatch(ctx context.Context, tx postgres.DBTX, requestID uuid.UUID, queueName string) error {
 	_, err := d.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
 		Args:  jobs.ExecutionRequestArgs{RequestID: requestID},
-		Queue: jobs.ExecutionQueue,
+		Queue: queueName,
 	})
 	return err
 }

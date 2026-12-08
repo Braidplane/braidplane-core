@@ -2102,11 +2102,14 @@ func (s *service) ResolveGitExecutionAuth(
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
 		if _, managed := managedProviderGitConfig(repoDS); managed {
+			if repoDS.Type == model.DataSourceTypeGitlab {
+				return s.resolveGitLabProjectCleanupCredential(ctx, orgSlug, repoDS, binding)
+			}
 			return s.resolveGitHubProjectCleanupCredential(ctx, orgSlug, repoDS, binding)
 		}
 		if repoDS.Credential.Kind != credentialssvc.CredentialKindStaticSecret.String() ||
 			binding.GitHubInstallationID != 0 || binding.GitHubAccountID != 0 ||
-			binding.GitHubRepositoryName != "" || binding.ProviderRepositoryID != "" {
+			binding.GitHubRepositoryName != "" || binding.GitLabAccountID != "" || binding.ProviderRepositoryID != "" {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
 	}

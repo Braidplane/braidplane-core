@@ -2544,7 +2544,8 @@ paths:
         Set cleanup_remote to queue removal of the project's tracked Git pipeline files.
         Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git
         source, and an installation with isolated Git cleanup. It supports saved writable Git
-        remotes with static credentials and saved GitHub App repositories with an active installation.
+        remotes with static credentials, saved GitHub App repositories with an active installation,
+        and saved GitLab repositories attached to a verified organization connection with API and Git write access.
       tags:
         - projects
       operationId: deleteProject

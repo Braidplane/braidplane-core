@@ -657,6 +657,42 @@ func (q *Queries) AddPermissionToRole(ctx context.Context, arg AddPermissionToRo
 	return err
 }
 
+const advanceProjectGitCleanupGitLabCredential = `-- name: AdvanceProjectGitCleanupGitLabCredential :execrows
+UPDATE execution_project_git_cleanup_targets
+SET credential_updated_at = $1::timestamptz,
+    gitlab_connection_revision = gitlab_connection_revision + 1
+WHERE (job_id, attempt, attempted_at) =
+    ($2::bigint, $3::integer, $4::timestamptz)
+    AND credential_preparation_reserved AND request_id IS NULL AND provider_access_started_at IS NULL
+    AND credential_updated_at = $5::timestamptz
+    AND gitlab_connection_revision = $6::bigint
+    AND $1::timestamptz > credential_updated_at
+`
+
+type AdvanceProjectGitCleanupGitLabCredentialParams struct {
+	RenewedAt                  pgtype.Timestamptz
+	JobID                      int64
+	Attempt                    int32
+	AttemptedAt                pgtype.Timestamptz
+	PreviousAt                 pgtype.Timestamptz
+	PreviousConnectionRevision int64
+}
+
+func (q *Queries) AdvanceProjectGitCleanupGitLabCredential(ctx context.Context, arg AdvanceProjectGitCleanupGitLabCredentialParams) (int64, error) {
+	result, err := q.db.Exec(ctx, advanceProjectGitCleanupGitLabCredential,
+		arg.RenewedAt,
+		arg.JobID,
+		arg.Attempt,
+		arg.AttemptedAt,
+		arg.PreviousAt,
+		arg.PreviousConnectionRevision,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const advanceProofPublicationCredentialVersion = `-- name: AdvanceProofPublicationCredentialVersion :execrows
 UPDATE river_job job SET metadata = jsonb_set(job.metadata, '{proof_credential_version}', to_jsonb($1::text))
 WHERE job.id = $2::bigint AND job.kind = 'proof_publication' AND job.queue IN ('proof_publication_delegated_v2','proof_publication_standing')
@@ -1413,36 +1449,50 @@ func (q *Queries) BindDelegatedPipelineConnector(ctx context.Context, arg BindDe
 }
 
 const bindDelegatedProjectGitCleanup = `-- name: BindDelegatedProjectGitCleanup :execrows
-INSERT INTO execution_project_git_cleanup_targets (job_id, request_id, attempt, attempted_at, credential_updated_at, github_token_expires_at)
-SELECT job.id, req.id, job.attempt, job.attempted_at, credential.updated_at, $1::timestamptz
+INSERT INTO execution_project_git_cleanup_targets (job_id, request_id, attempt, attempted_at, credential_updated_at, github_token_expires_at, gitlab_token_expires_at, gitlab_connection_revision)
+SELECT job.id, req.id, job.attempt, job.attempted_at, credential.updated_at, $1::timestamptz, $2::timestamptz,
+    CASE WHEN $2::timestamptz IS NOT NULL THEN source.connection_test_revision END
 FROM execution_requests req
-JOIN river_job job ON job.id = $2::bigint
+JOIN river_job job ON job.id = $3::bigint
 JOIN queued_delegated_authorizations binding ON binding.job_id = job.id AND binding.cleanup_job_id = job.id
 JOIN organizations org ON org.id = req.organization_id AND org.id::text = binding.organization_id
 JOIN data_sources source ON source.organization_id = org.id AND source.id::text = job.args->>'source_id'
 JOIN credentials credential ON (credential.organization_id, credential.id) = (source.organization_id, source.credential_id)
-WHERE req.id = $3::uuid AND req.kind = 'delegated_project_git_cleanup' AND req.state = 'pending'
-    AND job.args->>'organization_slug' = org.slug AND job.args = $4::jsonb
-    AND job.kind = 'project_git_cleanup' AND job.queue = 'project_git_cleanup_delegated' AND job.args->>'delegated' = 'true'
+WHERE req.id = $4::uuid AND req.kind = public.project_git_cleanup_request_kind(job.args) AND req.state = 'pending'
+    AND job.args->>'organization_slug' = org.slug AND job.args = $5::jsonb
+    AND job.kind = 'project_git_cleanup' AND job.queue = public.project_git_cleanup_job_queue(job.args) AND job.args->>'delegated' = 'true'
     AND job.state = 'running' AND NOT (job.metadata ? 'cancel_attempted_at')
-    AND (job.attempt, job.attempted_at) = ($5::integer, $6::timestamptz)
+    AND (job.attempt, job.attempted_at) = ($6::integer, $7::timestamptz)
     AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
     AND binding.additional_targets_digest <> '' AND source.slug = job.args->>'data_source_slug'
     AND source.type = job.args #>> '{provider,provider}'
-    AND public.project_git_cleanup_provider_matches(source.type::text, source.config, org.id, job.args->'provider')
-    AND CASE WHEN job.args #>> '{provider,github_installation_id}' IS NULL THEN $1::timestamptz IS NULL
-        ELSE $1::timestamptz > clock_timestamp()
-            AND EXISTS (SELECT 1 FROM execution_project_git_cleanup_targets reservation
-                WHERE (reservation.job_id, reservation.attempt, reservation.attempted_at) = (job.id, job.attempt, job.attempted_at)
-                    AND reservation.credential_preparation_reserved AND reservation.request_id IS NULL
-                    AND reservation.provider_access_started_at IS NULL) END
+    AND CASE WHEN job.args #>> '{provider,gitlab_account_id}' IS NOT NULL THEN
+            source.type = 'gitlab' AND credential.kind = 'oauth2_grant'
+            AND $1::timestamptz IS NULL
+            AND public.project_git_cleanup_gitlab_lease_matches(
+                source.config, org.id, source.organization_gitlab_connection_id, credential.id, job.args->'provider', $2::timestamptz)
+        ELSE credential.kind = 'static_secret' AND credential.credential_type = 'git'
+            AND $2::timestamptz IS NULL
+            AND public.project_git_cleanup_provider_matches(source.type::text, source.config, org.id, job.args->'provider')
+            AND CASE WHEN job.args #>> '{provider,github_installation_id}' IS NULL
+                THEN $1::timestamptz IS NULL ELSE $1::timestamptz > clock_timestamp() END
+        END
+    AND (num_nonnulls($1::timestamptz, $2::timestamptz) = 0
+        OR EXISTS (SELECT 1 FROM execution_project_git_cleanup_targets reservation
+            WHERE (reservation.job_id, reservation.attempt, reservation.attempted_at) = (job.id, job.attempt, job.attempted_at)
+                AND reservation.credential_preparation_reserved AND reservation.request_id IS NULL
+                AND reservation.provider_access_started_at IS NULL
+                AND ($2::timestamptz IS NULL
+                    OR (reservation.gitlab_connection_revision, reservation.credential_updated_at) =
+                       (source.connection_test_revision, credential.updated_at))))
     AND source.deleted_at IS NULL AND source.is_active AND NOT source.read_only
-    AND source.connection_test_revision::text = job.args->>'connection_revision'
+    AND ($2::timestamptz IS NOT NULL
+        OR source.connection_test_revision::text = job.args->>'connection_revision')
     AND encode(sha256(convert_to(source.config::text, 'UTF8')), 'hex') = job.args #>> '{provider,config_digest}'
-    AND credential.id::text = job.args->>'credential_id' AND credential.updated_at = $7::timestamptz
-    AND credential.slug = $8::text
+    AND credential.id::text = job.args->>'credential_id' AND credential.updated_at = $8::timestamptz
+    AND credential.slug = $9::text
     AND credential.slug = split_part(job.args #>> '{provider,credential_version}', '/', 1)
-    AND credential.kind = 'static_secret' AND credential.credential_type = 'git' AND credential.status = 'active' AND credential.revoked_at IS NULL
+    AND credential.status = 'active' AND credential.revoked_at IS NULL
     AND binding.project_id <> '' AND binding.target_id = 'projects:' || binding.project_id AND binding.environment_id = ''
     AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = org.id
         AND (p.id::text = binding.project_id OR p.slug = job.args->>'project_slug'))
@@ -1452,18 +1502,21 @@ ON CONFLICT (job_id) DO UPDATE SET
     attempted_at = EXCLUDED.attempted_at,
     credential_updated_at = EXCLUDED.credential_updated_at,
     github_token_expires_at = EXCLUDED.github_token_expires_at,
+    gitlab_token_expires_at = EXCLUDED.gitlab_token_expires_at,
+    gitlab_connection_revision = EXCLUDED.gitlab_connection_revision,
     credential_preparation_reserved = false
 WHERE execution_project_git_cleanup_targets.provider_access_started_at IS NULL AND (
     execution_project_git_cleanup_targets.attempt < EXCLUDED.attempt OR
     ((execution_project_git_cleanup_targets.attempt, execution_project_git_cleanup_targets.attempted_at) = (EXCLUDED.attempt, EXCLUDED.attempted_at)
         AND execution_project_git_cleanup_targets.credential_preparation_reserved
         AND execution_project_git_cleanup_targets.request_id IS NULL
-        AND EXCLUDED.github_token_expires_at IS NOT NULL)
+        AND num_nonnulls(EXCLUDED.github_token_expires_at, EXCLUDED.gitlab_token_expires_at) = 1)
 )
 `
 
 type BindDelegatedProjectGitCleanupParams struct {
 	GithubTokenExpiresAt pgtype.Timestamptz
+	GitlabTokenExpiresAt pgtype.Timestamptz
 	JobID                int64
 	RequestID            pgtype.UUID
 	CleanupArgs          []byte
@@ -1476,6 +1529,7 @@ type BindDelegatedProjectGitCleanupParams struct {
 func (q *Queries) BindDelegatedProjectGitCleanup(ctx context.Context, arg BindDelegatedProjectGitCleanupParams) (int64, error) {
 	result, err := q.db.Exec(ctx, bindDelegatedProjectGitCleanup,
 		arg.GithubTokenExpiresAt,
+		arg.GitlabTokenExpiresAt,
 		arg.JobID,
 		arg.RequestID,
 		arg.CleanupArgs,
@@ -16969,6 +17023,30 @@ func (q *Queries) FindPreviousSuccessfulPipelineRun(ctx context.Context, arg Fin
 	return i, err
 }
 
+const findPriorProjectGitCleanupGitLabCredential = `-- name: FindPriorProjectGitCleanupGitLabCredential :one
+SELECT credential_updated_at, gitlab_connection_revision
+FROM execution_project_git_cleanup_targets
+WHERE job_id = $1::bigint AND attempt < $2::integer
+    AND gitlab_connection_revision IS NOT NULL AND provider_access_started_at IS NULL
+`
+
+type FindPriorProjectGitCleanupGitLabCredentialParams struct {
+	JobID   int64
+	Attempt int32
+}
+
+type FindPriorProjectGitCleanupGitLabCredentialRow struct {
+	CredentialUpdatedAt      pgtype.Timestamptz
+	GitlabConnectionRevision pgtype.Int8
+}
+
+func (q *Queries) FindPriorProjectGitCleanupGitLabCredential(ctx context.Context, arg FindPriorProjectGitCleanupGitLabCredentialParams) (FindPriorProjectGitCleanupGitLabCredentialRow, error) {
+	row := q.db.QueryRow(ctx, findPriorProjectGitCleanupGitLabCredential, arg.JobID, arg.Attempt)
+	var i FindPriorProjectGitCleanupGitLabCredentialRow
+	err := row.Scan(&i.CredentialUpdatedAt, &i.GitlabConnectionRevision)
+	return i, err
+}
+
 const findProjectBySlug = `-- name: FindProjectBySlug :one
 SELECT
     p.id, p.organization_id, p.slug, p.name, p.pipeline_backend_data_source_id, p.pipeline_backend_repo, p.pipeline_backend_tracked_branch, p.created_at, p.updated_at, p.pipeline_backend_pipeline_dir, p.pipeline_backend_first_commit_sha,
@@ -17175,6 +17253,32 @@ func (q *Queries) FindProjectForRepositorySetup(ctx context.Context, arg FindPro
 	var slug slug.Slug
 	err := row.Scan(&slug)
 	return slug, err
+}
+
+const findProjectGitCleanupCredentialReservation = `-- name: FindProjectGitCleanupCredentialReservation :one
+SELECT credential_updated_at, gitlab_connection_revision
+FROM execution_project_git_cleanup_targets
+WHERE (job_id, attempt, attempted_at) =
+    ($1::bigint, $2::integer, $3::timestamptz)
+    AND credential_preparation_reserved AND request_id IS NULL AND provider_access_started_at IS NULL
+`
+
+type FindProjectGitCleanupCredentialReservationParams struct {
+	JobID       int64
+	Attempt     int32
+	AttemptedAt pgtype.Timestamptz
+}
+
+type FindProjectGitCleanupCredentialReservationRow struct {
+	CredentialUpdatedAt      pgtype.Timestamptz
+	GitlabConnectionRevision pgtype.Int8
+}
+
+func (q *Queries) FindProjectGitCleanupCredentialReservation(ctx context.Context, arg FindProjectGitCleanupCredentialReservationParams) (FindProjectGitCleanupCredentialReservationRow, error) {
+	row := q.db.QueryRow(ctx, findProjectGitCleanupCredentialReservation, arg.JobID, arg.Attempt, arg.AttemptedAt)
+	var i FindProjectGitCleanupCredentialReservationRow
+	err := row.Scan(&i.CredentialUpdatedAt, &i.GitlabConnectionRevision)
+	return i, err
 }
 
 const findProofCandidateReceiptTarget = `-- name: FindProofCandidateReceiptTarget :one
@@ -18004,38 +18108,47 @@ func (q *Queries) FindQueuedDelegatedAuthorization(ctx context.Context, jobID in
 }
 
 const findQueuedProjectGitCleanupSource = `-- name: FindQueuedProjectGitCleanupSource :one
-SELECT ds.type AS source_type, ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at,
+SELECT ds.type AS source_type, ds.config, ds.connection_test_revision, c.slug AS credential_slug, c.updated_at AS credential_updated_at,
     COALESCE(github.installation_id, 0)::bigint AS github_installation_id,
     COALESCE(github.account_id, 0)::bigint AS github_account_id,
-    COALESCE(github.repository_id, '')::text AS github_repository_id,
-    COALESCE(github.repository_name, '')::text AS github_repository_name
+    COALESCE(github.repository_id, gitlab.repository_id, '')::text AS provider_repository_id,
+    COALESCE(gitlab.account_id, '')::text AS gitlab_account_id,
+    COALESCE(github.repository_name, '')::text AS github_repository_name,
+    EXISTS (SELECT 1 FROM credential_oauth_grants g WHERE g.credential_id = c.id AND g.provider = 'gitlab'
+        AND g.refresh_claim_id IS NOT NULL AND g.refresh_claim_expires_at > now()) AS gitlab_refresh_in_progress
 FROM data_sources ds
 JOIN organizations org ON org.id = ds.organization_id
 JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
 LEFT JOIN LATERAL public.project_git_cleanup_github_binding(org.id, ds.config) AS github ON ds.type = 'github'
+LEFT JOIN LATERAL public.project_git_cleanup_gitlab_binding(org.id, ds.organization_gitlab_connection_id, c.id, ds.config) AS gitlab
+    ON ds.type = 'gitlab' AND c.kind = 'oauth2_grant'
 WHERE org.slug = $1 AND ds.slug = $2 AND ds.id = $3
-    AND c.id = $4 AND ds.connection_test_revision = $5
-    AND (public.project_git_cleanup_static_remote(ds.type::text, ds.config) OR github.installation_id IS NOT NULL) AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
-    AND c.kind = 'static_secret' AND c.credential_type = 'git' AND c.status = 'active' AND c.revoked_at IS NULL
+    AND c.id = $4
+    AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+    AND c.status = 'active' AND c.revoked_at IS NULL
+    AND (gitlab.account_id IS NOT NULL OR (c.kind = 'static_secret' AND c.credential_type = 'git'
+        AND (public.project_git_cleanup_static_remote(ds.type::text, ds.config) OR github.installation_id IS NOT NULL)))
 `
 
 type FindQueuedProjectGitCleanupSourceParams struct {
-	OrgSlug            slug.Slug
-	SourceSlug         slug.Slug
-	SourceID           int
-	CredentialID       int
-	ConnectionRevision int64
+	OrgSlug      slug.Slug
+	SourceSlug   slug.Slug
+	SourceID     int
+	CredentialID int
 }
 
 type FindQueuedProjectGitCleanupSourceRow struct {
-	SourceType           string
-	Config               []byte
-	CredentialSlug       slug.Slug
-	CredentialUpdatedAt  pgtype.Timestamptz
-	GithubInstallationID int64
-	GithubAccountID      int64
-	GithubRepositoryID   string
-	GithubRepositoryName string
+	SourceType              string
+	Config                  []byte
+	ConnectionTestRevision  int64
+	CredentialSlug          slug.Slug
+	CredentialUpdatedAt     pgtype.Timestamptz
+	GithubInstallationID    int64
+	GithubAccountID         int64
+	ProviderRepositoryID    string
+	GitlabAccountID         string
+	GithubRepositoryName    string
+	GitlabRefreshInProgress bool
 }
 
 func (q *Queries) FindQueuedProjectGitCleanupSource(ctx context.Context, arg FindQueuedProjectGitCleanupSourceParams) (FindQueuedProjectGitCleanupSourceRow, error) {
@@ -18044,18 +18157,20 @@ func (q *Queries) FindQueuedProjectGitCleanupSource(ctx context.Context, arg Fin
 		arg.SourceSlug,
 		arg.SourceID,
 		arg.CredentialID,
-		arg.ConnectionRevision,
 	)
 	var i FindQueuedProjectGitCleanupSourceRow
 	err := row.Scan(
 		&i.SourceType,
 		&i.Config,
+		&i.ConnectionTestRevision,
 		&i.CredentialSlug,
 		&i.CredentialUpdatedAt,
 		&i.GithubInstallationID,
 		&i.GithubAccountID,
-		&i.GithubRepositoryID,
+		&i.ProviderRepositoryID,
+		&i.GitlabAccountID,
 		&i.GithubRepositoryName,
+		&i.GitlabRefreshInProgress,
 	)
 	return i, err
 }
@@ -20269,28 +20384,6 @@ func (q *Queries) HasPendingInvitationForSignup(ctx context.Context, arg HasPend
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
-}
-
-const hasProjectGitCleanupCredentialReservation = `-- name: HasProjectGitCleanupCredentialReservation :one
-SELECT EXISTS (
-    SELECT 1 FROM execution_project_git_cleanup_targets target
-    WHERE (target.job_id, target.attempt, target.attempted_at) =
-        ($1::bigint, $2::integer, $3::timestamptz)
-        AND target.credential_preparation_reserved AND target.request_id IS NULL AND target.provider_access_started_at IS NULL
-)::boolean
-`
-
-type HasProjectGitCleanupCredentialReservationParams struct {
-	JobID       int64
-	Attempt     int32
-	AttemptedAt pgtype.Timestamptz
-}
-
-func (q *Queries) HasProjectGitCleanupCredentialReservation(ctx context.Context, arg HasProjectGitCleanupCredentialReservationParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasProjectGitCleanupCredentialReservation, arg.JobID, arg.Attempt, arg.AttemptedAt)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
 }
 
 const hasStandingPreflightSchemaJob = `-- name: HasStandingPreflightSchemaJob :one
@@ -31546,16 +31639,21 @@ SELECT ds.id AS source_id, c.id AS credential_id, ds.slug AS source_slug,
     ds.type AS source_type, ds.config, ds.connection_test_revision, c.slug AS credential_slug, c.updated_at AS credential_updated_at,
     COALESCE(github.installation_id, 0)::bigint AS github_installation_id,
     COALESCE(github.account_id, 0)::bigint AS github_account_id,
-    COALESCE(github.repository_id, '')::text AS github_repository_id,
+    COALESCE(github.repository_id, gitlab.repository_id, '')::text AS provider_repository_id,
+    COALESCE(gitlab.account_id, '')::text AS gitlab_account_id,
     COALESCE(github.repository_name, '')::text AS github_repository_name
 FROM projects p
 JOIN organizations org ON org.id = p.organization_id
 JOIN data_sources ds ON (ds.organization_id, ds.id) = (p.organization_id, p.pipeline_backend_data_source_id)
 JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
 LEFT JOIN LATERAL public.project_git_cleanup_github_binding(org.id, ds.config) AS github ON ds.type = 'github'
+LEFT JOIN LATERAL public.project_git_cleanup_gitlab_binding(org.id, ds.organization_gitlab_connection_id, c.id, ds.config) AS gitlab
+    ON ds.type = 'gitlab' AND c.kind = 'oauth2_grant'
 WHERE org.slug = $1 AND p.slug = $2
-    AND (public.project_git_cleanup_static_remote(ds.type::text, ds.config) OR github.installation_id IS NOT NULL) AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
-    AND c.kind = 'static_secret' AND c.credential_type = 'git' AND c.status = 'active' AND c.revoked_at IS NULL
+    AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+    AND c.status = 'active' AND c.revoked_at IS NULL
+    AND (gitlab.account_id IS NOT NULL OR (c.kind = 'static_secret' AND c.credential_type = 'git'
+        AND (public.project_git_cleanup_static_remote(ds.type::text, ds.config) OR github.installation_id IS NOT NULL)))
 FOR SHARE OF ds, c
 `
 
@@ -31575,7 +31673,8 @@ type LockProjectGitCleanupSourceRow struct {
 	CredentialUpdatedAt    pgtype.Timestamptz
 	GithubInstallationID   int64
 	GithubAccountID        int64
-	GithubRepositoryID     string
+	ProviderRepositoryID   string
+	GitlabAccountID        string
 	GithubRepositoryName   string
 }
 
@@ -31593,7 +31692,8 @@ func (q *Queries) LockProjectGitCleanupSource(ctx context.Context, arg LockProje
 		&i.CredentialUpdatedAt,
 		&i.GithubInstallationID,
 		&i.GithubAccountID,
-		&i.GithubRepositoryID,
+		&i.ProviderRepositoryID,
+		&i.GitlabAccountID,
 		&i.GithubRepositoryName,
 	)
 	return i, err
@@ -36055,15 +36155,15 @@ func (q *Queries) RequeuePipelineCreationProposal(ctx context.Context, arg Reque
 }
 
 const reserveProjectGitCleanupCredential = `-- name: ReserveProjectGitCleanupCredential :execrows
-INSERT INTO execution_project_git_cleanup_targets (job_id, attempt, attempted_at, credential_updated_at, credential_preparation_reserved)
-SELECT job.id, job.attempt, job.attempted_at, $1::timestamptz, true
+INSERT INTO execution_project_git_cleanup_targets (job_id, attempt, attempted_at, credential_updated_at, credential_preparation_reserved, gitlab_connection_revision)
+SELECT job.id, job.attempt, job.attempted_at, $1::timestamptz, true, $2::bigint
 FROM river_job job
 JOIN queued_delegated_authorizations binding ON binding.job_id = job.id AND binding.cleanup_job_id = job.id
-WHERE job.id = $2::bigint
-    AND (job.attempt, job.attempted_at) = ($3::integer, $4::timestamptz)
-    AND job.kind = 'project_git_cleanup' AND job.queue = 'project_git_cleanup_delegated' AND job.state = 'running'
+WHERE job.id = $3::bigint
+    AND (job.attempt, job.attempted_at) = ($4::integer, $5::timestamptz)
+    AND job.kind = 'project_git_cleanup' AND job.queue = public.project_git_cleanup_job_queue(job.args) AND job.state = 'running'
     AND NOT (job.metadata ? 'cancel_attempted_at') AND job.args->>'delegated' = 'true'
-    AND job.args #>> '{provider,github_installation_id}' IS NOT NULL
+    AND num_nonnulls(job.args #>> '{provider,github_installation_id}', job.args #>> '{provider,gitlab_account_id}') = 1
     AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
 ON CONFLICT (job_id) DO UPDATE SET
     request_id = NULL,
@@ -36071,21 +36171,25 @@ ON CONFLICT (job_id) DO UPDATE SET
     attempted_at = EXCLUDED.attempted_at,
     credential_updated_at = EXCLUDED.credential_updated_at,
     github_token_expires_at = NULL,
+    gitlab_token_expires_at = NULL,
+    gitlab_connection_revision = EXCLUDED.gitlab_connection_revision,
     credential_preparation_reserved = true
 WHERE execution_project_git_cleanup_targets.attempt < EXCLUDED.attempt
     AND execution_project_git_cleanup_targets.provider_access_started_at IS NULL
 `
 
 type ReserveProjectGitCleanupCredentialParams struct {
-	CredentialUpdatedAt pgtype.Timestamptz
-	JobID               int64
-	Attempt             int32
-	AttemptedAt         pgtype.Timestamptz
+	CredentialUpdatedAt      pgtype.Timestamptz
+	GitlabConnectionRevision pgtype.Int8
+	JobID                    int64
+	Attempt                  int32
+	AttemptedAt              pgtype.Timestamptz
 }
 
 func (q *Queries) ReserveProjectGitCleanupCredential(ctx context.Context, arg ReserveProjectGitCleanupCredentialParams) (int64, error) {
 	result, err := q.db.Exec(ctx, reserveProjectGitCleanupCredential,
 		arg.CredentialUpdatedAt,
+		arg.GitlabConnectionRevision,
 		arg.JobID,
 		arg.Attempt,
 		arg.AttemptedAt,
@@ -37837,7 +37941,7 @@ LEFT JOIN pipeline_webhook_deliveries delivery
 WHERE j.id = $13::bigint AND j.args->>'delegated' = 'true'
     AND (j.kind <> 'pipeline_webhook_delivery' OR delivery.id IS NOT NULL)
     AND (j.kind <> 'project_git_cleanup' OR (
-        j.queue = 'project_git_cleanup_delegated'
+        j.queue = public.project_git_cleanup_job_queue(j.args)
         AND $12 = encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
         AND EXISTS (
             SELECT 1 FROM projects p JOIN organizations org ON org.id = p.organization_id

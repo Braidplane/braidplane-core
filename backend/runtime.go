@@ -984,7 +984,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 	queriesService = queriessvc.NewServiceWithLogging(queriesService, backendLogger)
 
 	projectOptions := make([]projectssvc.Option, 0, 1)
-	projectGitCleanup := executionRequestBroker.ProjectGitCleanupExecutor(datasourcesService, cfg.GitHubProof.AppID > 0)
+	projectGitCleanup := executionRequestBroker.ProjectGitCleanupExecutor(datasourcesService, cfg.GitHubProof.AppID > 0, providerRegistry["gitlab"] != nil)
 
 	projectOptions = append(projectOptions, projectssvc.WithRemotePipelineBackendExecution(
 		projectGitCleanup,
@@ -1334,6 +1334,9 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				}
 				workerRegistrars = append(workerRegistrars, &backgroundworker.ProjectGitCleanupWorker{Runner: runner})
 				workerQueues[workerjobs.DelegatedProjectGitCleanupQueue] = river.QueueConfig{MaxWorkers: cfg.Worker.PipelineGitMaxWorkers}
+				if projectGitCleanup.SupportsDelegatedProjectGitCleanupSource(model.DataSourceTypeGitlab, true) {
+					workerQueues[workerjobs.DelegatedProjectGitLabCleanupQueue] = river.QueueConfig{MaxWorkers: cfg.Worker.PipelineGitMaxWorkers}
+				}
 			}
 
 			proofMaintenanceRegistrar, err := backgroundworker.NewProofObservationMaintenanceRegistrar(proofMaintenance, backendLogger)

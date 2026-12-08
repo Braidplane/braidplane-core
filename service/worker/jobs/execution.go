@@ -7,7 +7,10 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 )
 
-const ExecutionQueue = "execution"
+const (
+	ExecutionQueue              = "execution"
+	GitLabCleanupExecutionQueue = "execution_gitlab_cleanup"
+)
 
 type ExecutionRequestArgs struct {
 	RequestID uuid.UUID `json:"request_id" river:"unique"`
