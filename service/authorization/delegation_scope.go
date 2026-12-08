@@ -314,6 +314,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create projects and enable their default environment"
 		case "deleteProject":
 			operation = "Permanently delete projects and their Core resources"
+		case OperationCleanupDeletedProjectRemoteFiles:
+			operation = "Remove the saved Git pipeline files when deleting a project"
 		case "listAPIKeys":
 			operation = "List organization API key metadata"
 		case "getAPIKey":

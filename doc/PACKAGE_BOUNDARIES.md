@@ -175,7 +175,7 @@ Dedicated queues prevent older workers from claiming delegated jobs.
 | Replay a pipeline webhook delivery | The retained delivery keeps the original authorization through automatic retries and crash finalization, even after River removes the first job. A rejected replay cannot trigger a downstream failure workflow. |
 | Send an alert destination test | The worker checks the saved destination and Slack credential revision. SMTP checks authority during dispatch for each email recipient. Unconfirmed sends are not retried. |
 | Create or resend a member invitation | Native principals only. Invitation and credential authority belongs to the sensitive-action review. |
-| Delete a project with remote cleanup | Native principals only. The request deletes the local authorization target when it queues Git cleanup. |
+| Delete a project with remote cleanup | The public operation currently queues cleanup for native principals. The delegated authorization prerequisite binds the exact retired project, saved Git source, running attempt and originating OAuth grant or machine registration. Delegated admission requires an isolated worker that rechecks both live policies before provider I/O. |
 | Close an account | Session only. Deferred cleanup follows the committed revocation of the account and its credentials. |
 | Compile a live Proof receipt with optional deferred publication | A delegated user binds the selected observations and retained receipt to the original grant. The worker rechecks authority on each attempt and before publishing the check. Native and delegated receipts publish to separate check identities. |
 
