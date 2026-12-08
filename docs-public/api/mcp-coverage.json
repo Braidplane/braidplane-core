@@ -7369,10 +7369,9 @@
     },
     {
       "id": "updatePipelineTrigger",
-      "status": "partial_tool",
-      "effects": "replaces a trigger definition and can enable a schedule, keyed webhook or completion trigger under the originating authorization. An artifact handoff requires dedicated consent, a pinned consumer and qualified storage",
+      "status": "tool",
+      "effects": "replaces a trigger definition and can enable a schedule, keyed webhook or completion trigger under the originating authorization. A reviewed pin for a schedule or keyed webhook uses preview_deployment_targets and needs renewed consent. An artifact handoff requires dedicated consent, a pinned consumer and qualified storage",
       "acceptance": "exact trigger and pipeline authority and a rechecked originating grant",
-      "pendingVariant": "Delegated schedule and webhook pins require a captured deployment revision for the selected authored version.",
       "tool": "update_pipeline_trigger",
       "policy": {
         "method": "PUT",
@@ -37554,14 +37553,34 @@
       "name": "update_pipeline_trigger",
       "operation": "updatePipelineTrigger",
       "successStatus": "200",
-      "effect": "replaces a trigger definition and can enable a schedule, keyed webhook or completion trigger under the originating authorization. An artifact handoff requires dedicated consent, a pinned consumer and qualified storage",
+      "effect": "replaces a trigger definition and can enable a schedule, keyed webhook or completion trigger under the originating authorization. A reviewed pin for a schedule or keyed webhook uses preview_deployment_targets and needs renewed consent. An artifact handoff requires dedicated consent, a pinned consumer and qualified storage",
       "acceptance": "exact trigger and pipeline authority and a rechecked originating grant",
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}",
-        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning an authored version with a captured deployment resolution in the selected environment. Pinned schedules retain the selected deployment revision and resolution across later redeployments. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook can select an authored version with a captured deployment resolution in that environment. The selected webhook deployment revision and resolution are retained across later redeployments. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Ordinary completion activation uses latest_deployed or pins an authored version with a retained resolution in the selected environment. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query.",
+        "description": "Fully replaces mutable pipeline trigger definition fields and increments the trigger revision. Schedule and webhook definitions require both pipeline_triggers:update and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning an authored version with a captured deployment resolution in the selected environment. Pinned schedules retain the selected deployment revision and resolution across later redeployments. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated callers can enable an existing webhook with an enabled signing key in an unprotected environment. The webhook retains its existing signing key, and a pinned webhook can select an authored version with a captured deployment resolution in that environment. The selected webhook deployment revision and resolution are retained across later redeployments. With renewed consent, a delegated caller can supply reviewed_pin to retain a compiled target from preview for a pinned schedule or keyed webhook. The existing deployment revision anchors the selection. The trigger retains the reviewed version without deploying it or changing completion-trigger selection. Delegated completion updates require pipeline_triggers:update on the trigger and pipelines:read on both upstream and downstream pipelines. To enable an existing completion trigger, the caller also needs pipelines:execute on the downstream deployment in an unprotected environment. Ordinary completion activation uses latest_deployed or pins an authored version with a retained resolution in the selected environment. At upstream completion, a pinned trigger uses the newest captured resolution for that authored version. Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query.",
         "inputSchema": {
           "$defs": {
+            "DeploymentResolutionInput": {
+              "additionalProperties": false,
+              "description": "Explicit non-secret string input for a declared ODCS template parameter. Values never come from process environment or credential storage.",
+              "properties": {
+                "revision": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "value": {
+                  "maxLength": 4000,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "revision"
+              ],
+              "type": "object"
+            },
             "Name": {
               "description": "Human-readable display name",
               "examples": [
@@ -37854,6 +37873,40 @@
               ],
               "type": "object"
             },
+            "PipelineTriggerReviewedPin": {
+              "additionalProperties": false,
+              "description": "Exact compiled plan and deployment preview for an enabled, pinned schedule or keyed webhook updated by a delegated caller.",
+              "properties": {
+                "compiled_plan_digest": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "deployment_revision": {
+                  "description": "The existing environment deployment revision returned by preview.",
+                  "format": "int64",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "preview_digest": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "resolution_inputs": {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/DeploymentResolutionInput"
+                  },
+                  "description": "The same declared non-secret input values and source revisions supplied to preview.",
+                  "maxProperties": 128,
+                  "type": "object"
+                }
+              },
+              "required": [
+                "compiled_plan_digest",
+                "preview_digest",
+                "deployment_revision"
+              ],
+              "type": "object"
+            },
             "PipelineTriggerScheduleConfig": {
               "additionalProperties": false,
               "description": "Schedule trigger configuration.",
@@ -38126,6 +38179,85 @@
                   },
                   {
                     "$ref": "#/$defs/PipelineTriggerWebhookWithScheduleConfig"
+                  },
+                  {
+                    "not": {
+                      "properties": {
+                        "enabled": {
+                          "enum": [
+                            true
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "type": {
+                          "enum": [
+                            "schedule",
+                            "webhook"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "version_policy": {
+                          "properties": {
+                            "mode": {
+                              "enum": [
+                                "pinned"
+                              ],
+                              "type": [
+                                "object",
+                                "array",
+                                "string",
+                                "number",
+                                "boolean"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "mode"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "enabled",
+                        "version_policy"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "required": [
+                      "reviewed_pin"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
                   }
                 ]
               },
@@ -38148,6 +38280,9 @@
                 },
                 "retry_policy": {
                   "$ref": "#/$defs/PipelineTriggerRetryPolicy"
+                },
+                "reviewed_pin": {
+                  "$ref": "#/$defs/PipelineTriggerReviewedPin"
                 },
                 "runtime_input_keys": {
                   "description": "Safe per-run input keys this trigger may provide. Runtime input values are never persisted on the trigger.",

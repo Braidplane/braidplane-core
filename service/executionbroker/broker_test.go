@@ -41,6 +41,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	requestrepo "github.com/Braidplane/braidplane-core/postgres/executionrequests"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
@@ -76,34 +77,35 @@ func (d *recordingDispatcher) Dispatch(
 }
 
 type fakeRequestRepo struct {
-	rejectProposal        bool
-	dispatchDenied        bool
-	dispatchErr           error
-	lastDispatch          requestrepo.DispatchAuthority
-	dispatchCalls         int
-	request               requestrepo.Request
-	findErr               error
-	findHook              func(context.Context) error
-	created               requestrepo.Request
-	createErr             error
-	heartbeatCancelled    bool
-	heartbeatCalls        atomic.Int32
-	heartbeatCancelAfter  int32
-	heartbeatErr          error
-	completeCalls         atomic.Int32
-	claimCalls            atomic.Int32
-	preflightErr          error
-	preflightDeliveryErr  error
-	claimFound            *bool
-	deliverySnapshot      requestrepo.DeliverySnapshot
-	deleteExpiredCalls    atomic.Int32
-	metrics               requestrepo.Metrics
-	cancelBeforeExecution bool
-	cancelErr             error
-	cancelCalls           atomic.Int32
-	boundUser             slug.Slug
-	boundSource           slug.Slug
-	bindErr               error
+	rejectProposal         bool
+	dispatchDenied         bool
+	dispatchErr            error
+	lastDispatch           requestrepo.DispatchAuthority
+	dispatchCalls          int
+	request                requestrepo.Request
+	findErr                error
+	findHook               func(context.Context) error
+	created                requestrepo.Request
+	createErr              error
+	heartbeatCancelled     bool
+	heartbeatCalls         atomic.Int32
+	heartbeatCancelAfter   int32
+	heartbeatErr           error
+	completeCalls          atomic.Int32
+	claimCalls             atomic.Int32
+	preflightErr           error
+	preflightDeliveryErr   error
+	claimFound             *bool
+	deliverySnapshot       requestrepo.DeliverySnapshot
+	pipelineConnectorFacts requestrepo.PipelineConnectorAuthorization
+	deleteExpiredCalls     atomic.Int32
+	metrics                requestrepo.Metrics
+	cancelBeforeExecution  bool
+	cancelErr              error
+	cancelCalls            atomic.Int32
+	boundUser              slug.Slug
+	boundSource            slug.Slug
+	bindErr                error
 }
 
 func (r *fakeRequestRepo) BindUser(_ context.Context, _ postgres.DBTX, _ uuid.UUID, _ string, user slug.Slug) error {
@@ -2637,6 +2639,32 @@ func (*fakeRequestRepo) BindDelegatedPipelineConnector(context.Context, postgres
 	return true, nil
 }
 
-func (*fakeRequestRepo) ClaimedPipelineConnectorAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID, requestrepo.PipelineConnectorTarget, string, string) (requestrepo.PipelineConnectorAuthorization, error) {
-	return requestrepo.PipelineConnectorAuthorization{}, nil
+func (r *fakeRequestRepo) ClaimedPipelineConnectorAuthorization(context.Context, postgres.DBTX, uuid.UUID, uuid.UUID, requestrepo.PipelineConnectorTarget, string, string) (requestrepo.PipelineConnectorAuthorization, error) {
+	return r.pipelineConnectorFacts, nil
+}
+
+func TestReviewedPinProviderAuthorizationRequiresCurrentTriggerPermission(t *testing.T) {
+	ctx := t.Context()
+	execute := model.AuthorizationFacts{
+		Valid: true, OrganizationID: "1", PrincipalID: "api_key:3",
+		Bindings: []model.AuthorizationBinding{{Scope: "organization", ScopeID: "1", Permissions: []string{"pipelines:execute"}}},
+	}
+	update := model.AuthorizationFacts{
+		Valid: true, OrganizationID: "1", PrincipalID: "api_key:3",
+		Bindings: []model.AuthorizationBinding{{Scope: "organization", ScopeID: "1", Permissions: []string{"pipeline_triggers:update"}}},
+	}
+	repo := &fakeRequestRepo{pipelineConnectorFacts: requestrepo.PipelineConnectorAuthorization{
+		Pipeline: execute, StandingUpdate: update,
+		StandingScope: authorization.StandingReviewedTriggerPinScopeKey(authorization.SourceDelegatedMachine, "updatePipelineTrigger"),
+	}}
+	broker := &Broker{repo: repo, txm: fakeTXM{}}
+	request, claim := uuid.New(), uuid.New()
+	target := requestrepo.PipelineConnectorTarget{StandingSchedule: true}
+	require.NoError(t, broker.checkPipelineConnector(ctx, request, claim, target, false))
+
+	repo.pipelineConnectorFacts.StandingCompletion = update
+	require.ErrorIs(t, broker.checkPipelineConnector(ctx, request, claim, target, false), authorization.ErrQueuedAuthorityLost)
+	repo.pipelineConnectorFacts.StandingCompletion = model.AuthorizationFacts{}
+	repo.pipelineConnectorFacts.StandingUpdate.Bindings = nil
+	require.ErrorIs(t, broker.checkPipelineConnector(ctx, request, claim, target, false), authorization.ErrQueuedAuthorityLost)
 }

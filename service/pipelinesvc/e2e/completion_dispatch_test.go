@@ -270,7 +270,7 @@ func testCompletionDispatcherAdmission(t *testing.T, pool *pgxpool.Pool, org, pr
 	require.Equal(t, "completed", retiredState)
 }
 
-func testSuccessfulCompletionRuntime(ctx context.Context, t *testing.T, pool *pgxpool.Pool, executor pipelinesvc.Service, runProducer producer.PipelineRunProducer, org, project, environment slug.Slug, resolution string, calls func() int, failNext func(error)) {
+func testSuccessfulCompletionRuntime(ctx context.Context, t *testing.T, pool *pgxpool.Pool, executor pipelinesvc.Service, runProducer producer.PipelineRunProducer, org, project, environment slug.Slug, resolution, triggerOnlyHash string, calls func() int, failNext func(error)) {
 	t.Helper()
 	txm := postgres.NewTransactionManager(pool)
 	repo := pipelinetriggers.NewRepository()
@@ -298,14 +298,49 @@ func testSuccessfulCompletionRuntime(ctx context.Context, t *testing.T, pool *pg
 	}
 	trigger, err := checker.CreatePipelineTrigger(ctx, org, project, environment, input, model.UserEventActor(actorSlug))
 	require.NoError(t, err)
-	closeUpstream := func(ctx context.Context, test *testing.T, root string) {
-		test.Helper()
-		_, err := pool.Exec(ctx, `INSERT INTO pipeline_runs(project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_slug,timeline,source_type,source_root_run_slug,ended_at)
+	insertUpstream := func(ctx context.Context, db postgres.DBTX, root string) error {
+		_, err := db.Exec(ctx, `INSERT INTO pipeline_runs(project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_slug,timeline,source_type,source_root_run_slug,ended_at)
         SELECT p.id,pe.id,v.id,v.spec_hash,'v1','upstream',$4::text,$3::text,'succeeded',0,'fetch','{}','manual',$4::text,NOW()
         FROM organizations o JOIN projects p ON p.organization_id=o.id JOIN project_environments pe ON pe.project_id=p.id
         JOIN environments e ON e.id=pe.environment_id JOIN pipeline_specs ps ON ps.project_id=p.id AND ps.slug='upstream'
         JOIN pipeline_versions v ON v.id=ps.current_version_id WHERE o.slug=$1 AND p.slug=$2 AND e.slug=$3::text`, org, project, environment, root)
-		require.NoError(test, err)
+		return err
+	}
+	t.Run("completion does not select a trigger-only resolution", func(t *testing.T) {
+		pinned := input
+		pinned.Slug = "runtime-trigger-only"
+		pinned.VersionPolicy = model.PipelineTriggerVersionPolicy{
+			Mode: model.PipelineTriggerVersionPolicyModePinned, PinnedVersionHash: &triggerOnlyHash,
+		}
+		rollback := fmt.Errorf("discard synthetic trigger and upstream run")
+		err := txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
+			_, err := checker.CreatePipelineTrigger(ctx, org, project, environment, pinned, model.UserEventActor(actorSlug))
+			if err != nil {
+				return err
+			}
+			if err := insertUpstream(ctx, db, "trigger-only-upstream"); err != nil {
+				return err
+			}
+			var state, reason, versionHash string
+			var selectedResolution *string
+			err = db.QueryRow(ctx, `SELECT snapshot.state, snapshot.decision_reason, snapshot.selected_version_hash, snapshot.selected_resolution_digest
+				FROM pipeline_completion_snapshots snapshot JOIN organizations o ON o.id=snapshot.organization_id
+				WHERE o.slug=$1 AND snapshot.root_run_slug='trigger-only-upstream' AND snapshot.trigger_slug=$2`, org, pinned.Slug).
+				Scan(&state, &reason, &versionHash, &selectedResolution)
+			if err != nil {
+				return err
+			}
+			require.Equal(t, "refused", state)
+			require.Equal(t, "execution_context_missing", reason)
+			require.Equal(t, triggerOnlyHash, versionHash)
+			require.Nil(t, selectedResolution)
+			return rollback
+		})
+		require.ErrorIs(t, err, rollback)
+	})
+	closeUpstream := func(ctx context.Context, test *testing.T, root string) {
+		test.Helper()
+		require.NoError(test, insertUpstream(ctx, pool, root))
 	}
 	closeUpstream(ctx, t, "completion-upstream")
 	closeUpstream(ctx, t, "claimed-upstream")

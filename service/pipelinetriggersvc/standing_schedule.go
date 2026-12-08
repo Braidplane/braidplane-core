@@ -17,7 +17,11 @@ import (
 	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
-func bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, environment slug.Slug, trigger *model.PipelineTrigger, operation string) error {
+type reviewedTriggerPinRetainer interface {
+	RetainReviewedTriggerPin(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, string, model.PipelineTriggerReviewedPin) (authorization.StandingScheduleDeployment, error)
+}
+
+func (s *service) bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, environment slug.Slug, trigger *model.PipelineTrigger, operation string, review *model.PipelineTriggerReviewedPin) error {
 	if authorization.DelegatedSource(ctx) == "" || !trigger.Enabled {
 		return nil
 	}
@@ -57,6 +61,17 @@ func bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, e
 		return authorization.SaveStandingTriggerDelegation(ctx, tx, target, operation)
 	}
 	if trigger.Type != model.PipelineTriggerTypeCompletion && trigger.VersionPolicy.Mode == model.PipelineTriggerVersionPolicyModePinned {
+		if review != nil {
+			retainer, ok := s.completionValidator.(reviewedTriggerPinRetainer)
+			if !ok {
+				return ErrDelegatedTriggerActivation
+			}
+			capture, err := retainer.RetainReviewedTriggerPin(ctx, org, project, environment, trigger.PipelineSlug, ptr.Value(trigger.VersionPolicy.PinnedVersionHash), *review)
+			if err != nil {
+				return err
+			}
+			return authorization.SaveReviewedStandingTriggerDelegation(ctx, tx, target, capture)
+		}
 		return authorization.SaveStandingTriggerDelegation(ctx, tx, target, operation)
 	}
 	deployment, err := repo.FindDeployment(ctx, tx, org, project, environment, trigger.PipelineSlug)

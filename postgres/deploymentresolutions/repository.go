@@ -16,9 +16,18 @@ type Repository struct{}
 
 func NewRepository() *Repository { return &Repository{} }
 
-func (*Repository) Create(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, compiled, digest string, materialization []byte) ([]byte, error) {
+func (r *Repository) Create(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, compiled, digest string, materialization []byte) ([]byte, error) {
+	return r.create(ctx, db, org, project, environment, pipeline, compiled, digest, materialization, false)
+}
+
+func (r *Repository) CreateTriggerResolution(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, compiled, digest string, materialization []byte) ([]byte, error) {
+	return r.create(ctx, db, org, project, environment, pipeline, compiled, digest, materialization, true)
+}
+
+func (*Repository) create(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, compiled, digest string, materialization []byte, triggerOnly bool) ([]byte, error) {
 	row, err := dbgen.New(db).CreatePipelineDeploymentResolution(ctx, dbgen.CreatePipelineDeploymentResolutionParams{
 		OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment, PipelineSlug: pipeline.String(), CompiledDigest: compiled, Digest: digest, Materialization: materialization,
+		TriggerOnly: triggerOnly,
 	})
 	if err != nil {
 		return nil, mapError(err)

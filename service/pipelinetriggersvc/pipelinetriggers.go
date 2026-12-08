@@ -145,7 +145,7 @@ func (s *service) CreatePipelineTrigger(
 			return err
 		}
 		created = toModelTrigger(repoTrigger)
-		if err := bindDelegatedTrigger(ctx, tx, orgSlug, projectSlug, environmentSlug, created, "createPipelineTrigger"); err != nil {
+		if err := s.bindDelegatedTrigger(ctx, tx, orgSlug, projectSlug, environmentSlug, created, "createPipelineTrigger", nil); err != nil {
 			return err
 		}
 		if created.Type == model.PipelineTriggerTypeWebhook && !delegated {
@@ -334,6 +334,16 @@ func (s *service) UpdatePipelineTrigger(
 	update model.UpdatePipelineTrigger,
 	actor model.EventActor,
 ) (*model.PipelineTrigger, error) {
+	if update.ReviewedPin != nil {
+		if !update.Enabled || update.VersionPolicy.Mode != model.PipelineTriggerVersionPolicyModePinned ||
+			(update.Type != model.PipelineTriggerTypeSchedule && update.Type != model.PipelineTriggerTypeWebhook) {
+			return nil, ErrInvalidPipelineTriggerInput.Detail("a reviewed pin requires an enabled pinned schedule or keyed webhook")
+		}
+		if !authorization.DelegatedForOrganization(ctx, orgSlug) ||
+			!authorization.DelegatedOperationInScope(ctx, authorization.OperationConfirmPipelineTriggerPin) {
+			return nil, ErrDelegatedTriggerActivation
+		}
+	}
 	ctx, err := delegatedTriggerDefinition(ctx, update.Type, update.Enabled, update.CompletionConfig)
 	if err != nil {
 		return nil, err
@@ -422,7 +432,7 @@ func (s *service) UpdatePipelineTrigger(
 			return err
 		}
 		updated = toModelTrigger(repoTrigger)
-		if err := bindDelegatedTrigger(ctx, tx, orgSlug, projectSlug, environmentSlug, updated, "updatePipelineTrigger"); err != nil {
+		if err := s.bindDelegatedTrigger(ctx, tx, orgSlug, projectSlug, environmentSlug, updated, "updatePipelineTrigger", update.ReviewedPin); err != nil {
 			return err
 		}
 		return s.recordPipelineTriggerEvent(

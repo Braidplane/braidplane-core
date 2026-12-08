@@ -13750,9 +13750,9 @@ WHERE o.slug = sqlc.arg('org_slug')
 
 -- name: CreatePipelineDeploymentResolution :one
 INSERT INTO pipeline_deployment_resolutions (
-    project_id, project_environment_id, pipeline_slug, compiled_digest, digest, materialization
+    project_id, project_environment_id, pipeline_slug, compiled_digest, digest, materialization, trigger_only
 )
-SELECT p.id, pe.id, cp.pipeline_slug, cp.digest, sqlc.arg('digest'), sqlc.arg('materialization')
+SELECT p.id, pe.id, cp.pipeline_slug, cp.digest, sqlc.arg('digest'), sqlc.arg('materialization'), sqlc.arg('trigger_only')::boolean
 FROM projects p
 JOIN organizations o ON o.id = p.organization_id
 JOIN project_environments pe ON pe.project_id = p.id AND pe.deleted_at IS NULL
@@ -13760,7 +13760,11 @@ JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id AND
 JOIN pipeline_compiled_plans cp ON cp.project_id = p.id AND cp.pipeline_slug = sqlc.arg('pipeline_slug')
     AND cp.digest = sqlc.arg('compiled_digest')
 WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
-ON CONFLICT (project_environment_id, pipeline_slug, digest) DO NOTHING
+ON CONFLICT (project_environment_id, pipeline_slug, digest) DO UPDATE
+SET trigger_only = false, created_at = statement_timestamp()
+WHERE pipeline_deployment_resolutions.trigger_only AND NOT excluded.trigger_only
+    AND pipeline_deployment_resolutions.compiled_digest = excluded.compiled_digest
+    AND pipeline_deployment_resolutions.materialization = excluded.materialization
 RETURNING digest, materialization;
 
 -- name: FindPipelineDeploymentResolution :one
@@ -15388,10 +15392,17 @@ SELECT claimed_schema_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('clai
     sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text)::jsonb AS facts;
 
 -- name: ClaimedStandingSchemaAuthorization :one
-SELECT public.claimed_standing_schema_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
-    sqlc.arg('user_refresh_scope')::text, sqlc.arg('machine_refresh_scope')::text,
-    sqlc.arg('user_create_scope')::text, sqlc.arg('user_update_scope')::text,
-    sqlc.arg('machine_create_scope')::text, sqlc.arg('machine_update_scope')::text)::jsonb AS facts;
+-- A reviewed pin is a trigger update with its own consent scope.
+SELECT COALESCE(
+    public.claimed_standing_schema_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
+        sqlc.arg('user_refresh_scope')::text, sqlc.arg('machine_refresh_scope')::text,
+        sqlc.arg('user_create_scope')::text, sqlc.arg('user_update_scope')::text,
+        sqlc.arg('machine_create_scope')::text, sqlc.arg('machine_update_scope')::text),
+    public.claimed_standing_schema_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
+        sqlc.arg('user_refresh_scope')::text, sqlc.arg('machine_refresh_scope')::text,
+        sqlc.arg('user_create_scope')::text, sqlc.arg('user_reviewed_pin_scope')::text,
+        sqlc.arg('machine_create_scope')::text, sqlc.arg('machine_reviewed_pin_scope')::text)
+)::jsonb AS facts;
 
 -- name: BindDelegatedSavedQuery :execrows
 INSERT INTO execution_saved_query_targets (request_id, query_id, query_updated_at, query_digest, config_digest, connection_revision,
@@ -16113,7 +16124,7 @@ SELECT COALESCE((
         FROM pipeline_deployment_resolutions dr
         JOIN pipeline_compiled_plans cp ON cp.project_id = dr.project_id AND cp.pipeline_slug = dr.pipeline_slug
             AND cp.digest = dr.compiled_digest AND cp.authored_spec_hash = consumer_version.spec_hash
-        WHERE dr.project_environment_id = pe.id AND dr.pipeline_slug = consumer.pipeline_slug
+        WHERE dr.project_environment_id = pe.id AND dr.pipeline_slug = consumer.pipeline_slug AND NOT dr.trigger_only
         ORDER BY dr.created_at DESC, dr.id DESC LIMIT 1
     ) consumer_plan ON true
     JOIN LATERAL jsonb_array_elements(convert_from(producer_plan.materialization, 'UTF8')::jsonb->'targets') AS producer_target
@@ -16180,7 +16191,7 @@ JOIN organizations o ON o.id = pe.organization_id
 JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
 WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
     AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND NOT e.protected
-    AND r.pipeline_slug = sqlc.arg('pipeline_slug') AND cp.authored_spec_hash = sqlc.arg('version_hash')
+    AND r.pipeline_slug = sqlc.arg('pipeline_slug') AND cp.authored_spec_hash = sqlc.arg('version_hash') AND NOT r.trigger_only
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT 1;
 
@@ -16203,7 +16214,7 @@ JOIN LATERAL (
     FROM pipeline_deployment_resolutions dr
     JOIN pipeline_compiled_plans cp ON cp.project_id = dr.project_id AND cp.pipeline_slug = dr.pipeline_slug
         AND cp.digest = dr.compiled_digest AND cp.authored_spec_hash = consumer_version.spec_hash
-    WHERE dr.project_environment_id = pe.id AND dr.pipeline_slug = consumer.pipeline_slug
+    WHERE dr.project_environment_id = pe.id AND dr.pipeline_slug = consumer.pipeline_slug AND NOT dr.trigger_only
     ORDER BY dr.created_at DESC, dr.id DESC
     LIMIT 1
 ) consumer_resolution ON true
@@ -16345,6 +16356,24 @@ LEFT JOIN LATERAL (
     WHERE (deployment.project_id, deployment.project_environment_id, deployment.pipeline_slug) =
         (trigger.project_id, trigger.project_environment_id, trigger.pipeline_slug)
         AND trigger.trigger_type IN ('schedule', 'webhook') AND trigger.version_policy = 'pinned'
+        AND sqlc.narg('reviewed_deployment_id')::bigint IS NULL
+    UNION ALL
+    SELECT deployment.id, deployment.revision, resolution.digest
+    FROM pipeline_deployments deployment
+    JOIN pipeline_deployment_resolutions resolution
+        ON (resolution.project_id, resolution.project_environment_id, resolution.pipeline_slug) =
+            (deployment.project_id, deployment.project_environment_id, deployment.pipeline_slug)
+        AND resolution.digest = sqlc.narg('reviewed_resolution_digest')::text
+    JOIN pipeline_compiled_plans compiled
+        ON (compiled.project_id, compiled.pipeline_slug, compiled.digest) =
+            (resolution.project_id, resolution.pipeline_slug, resolution.compiled_digest)
+    JOIN pipeline_versions version ON (version.id, version.project_id, version.pipeline_slug, version.spec_hash) =
+        (trigger.pinned_pipeline_version_id, deployment.project_id, deployment.pipeline_slug, compiled.authored_spec_hash)
+    WHERE (deployment.project_id, deployment.project_environment_id, deployment.pipeline_slug) =
+        (trigger.project_id, trigger.project_environment_id, trigger.pipeline_slug)
+        AND trigger.trigger_type IN ('schedule', 'webhook') AND trigger.version_policy = 'pinned'
+        AND (deployment.id, deployment.revision) =
+            (sqlc.narg('reviewed_deployment_id')::bigint, sqlc.narg('reviewed_deployment_revision')::bigint)
 ) pin ON true
 JOIN project_environments pe ON (pe.id, pe.project_id) = (trigger.project_environment_id, trigger.project_id)
 JOIN projects p ON (p.id, p.organization_id) = (pe.project_id, pe.organization_id)
@@ -16355,6 +16384,7 @@ WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.
     AND trigger.enabled AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
     AND COALESCE(trigger.trigger_type = 'completion'
         AND jsonb_typeof(trigger.completion_config->'artifact_handoff') = 'object', false) = sqlc.arg('artifact_handoff')::boolean
+    AND (sqlc.narg('reviewed_deployment_id')::bigint IS NULL OR (pin.deployment_id IS NOT NULL AND NOT e.protected))
     AND (trigger.trigger_type NOT IN ('schedule', 'webhook') OR trigger.version_policy <> 'pinned' OR pin.deployment_id IS NOT NULL);
 
 -- name: LockStandingCompletionRevision :one

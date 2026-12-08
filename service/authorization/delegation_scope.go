@@ -148,6 +148,14 @@ func StandingArtifactTriggerScopeKey(source Source, operation string) string {
 	return DelegationScopeKey(source, standingArtifactTriggerScopeOperation(operation))
 }
 
+// StandingReviewedTriggerPinScopeKey returns renewed consent for a reviewed schedule or webhook update.
+func StandingReviewedTriggerPinScopeKey(source Source, operation string) string {
+	if operation != "updatePipelineTrigger" {
+		return ""
+	}
+	return DelegationScopeKey(source, OperationConfirmPipelineTriggerPin)
+}
+
 // ReadOnlyAccountDelegationScopeKeys returns the reviewed account reads.
 func ReadOnlyAccountDelegationScopeKeys() []string {
 	return slices.DeleteFunc(DelegationScopeKeys(SourceDelegatedAccount), func(key string) bool {
@@ -663,7 +671,9 @@ func DelegationScopeDescriptions(keys []string) []string {
 		case "createPipelineTrigger":
 			operation = "Create a disabled schedule or completion trigger"
 		case "updatePipelineTrigger":
-			operation = "Disable a pipeline trigger or edit a disabled definition"
+			operation = "Update a pipeline trigger under the originating authorization"
+		case OperationConfirmPipelineTriggerPin:
+			operation = "Enable a schedule or keyed webhook using a reviewed compiled pipeline version"
 		case "createPipelineArtifactCompletionTrigger":
 			operation = "Create and enable a completion trigger that reads an authorized FTP artifact"
 		case "updatePipelineArtifactCompletionTrigger":

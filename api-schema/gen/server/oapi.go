@@ -17477,6 +17477,18 @@ type PipelineTriggerRetryPolicy struct {
 	RetryableFailureKinds []PipelineTriggerRetryFailureKind `json:"retryable_failure_kinds"`
 }
 
+// PipelineTriggerReviewedPin Exact compiled plan and deployment preview for an enabled, pinned schedule or keyed webhook updated by a delegated caller.
+type PipelineTriggerReviewedPin struct {
+	CompiledPlanDigest string `json:"compiled_plan_digest"`
+
+	// DeploymentRevision The existing environment deployment revision returned by preview.
+	DeploymentRevision int64  `json:"deployment_revision"`
+	PreviewDigest      string `json:"preview_digest"`
+
+	// ResolutionInputs The same declared non-secret input values and source revisions supplied to preview.
+	ResolutionInputs *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
+}
+
 // PipelineTriggerScheduleConfig Schedule trigger configuration.
 type PipelineTriggerScheduleConfig struct {
 	// Cron Five-field cron expression evaluated in timezone.
@@ -20545,6 +20557,9 @@ type UpdatePipelineTrigger struct {
 
 	// RetryPolicy Persisted retry policy used by durable trigger retry orchestration.
 	RetryPolicy PipelineTriggerRetryPolicy `json:"retry_policy"`
+
+	// ReviewedPin Exact compiled plan and deployment preview for an enabled, pinned schedule or keyed webhook updated by a delegated caller.
+	ReviewedPin *PipelineTriggerReviewedPin `json:"reviewed_pin,omitempty"`
 
 	// RuntimeInputKeys Safe per-run input keys this trigger may provide. Runtime input values are never persisted on the trigger.
 	//

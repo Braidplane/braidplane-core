@@ -12653,6 +12653,14 @@ type PipelineTriggerRetryPolicy struct {
 	RetryableFailureKinds []PipelineTriggerRetryFailureKind `json:"retryable_failure_kinds"`
 }
 
+// PipelineTriggerReviewedPin defines model for PipelineTriggerReviewedPin.
+type PipelineTriggerReviewedPin struct {
+	CompiledPlanDigest string                                `json:"compiled_plan_digest"`
+	DeploymentRevision int64                                 `json:"deployment_revision"`
+	PreviewDigest      string                                `json:"preview_digest"`
+	ResolutionInputs   *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
+}
+
 // PipelineTriggerScheduleConfig defines model for PipelineTriggerScheduleConfig.
 type PipelineTriggerScheduleConfig struct {
 	Cron              string                               `json:"cron"`
@@ -14096,6 +14104,7 @@ type UpdatePipelineTrigger struct {
 	Name             Name                             `json:"name"`
 	PipelineSlug     Slug                             `json:"pipeline_slug"`
 	RetryPolicy      PipelineTriggerRetryPolicy       `json:"retry_policy"`
+	ReviewedPin      *PipelineTriggerReviewedPin      `json:"reviewed_pin,omitempty"`
 	RuntimeInputKeys []string                         `json:"runtime_input_keys"`
 	Schedule         *PipelineTriggerScheduleConfig   `json:"schedule,omitempty"`
 	Type             PipelineTriggerType              `json:"type"`

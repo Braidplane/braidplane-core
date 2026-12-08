@@ -183,6 +183,19 @@ type NewPipelineTrigger struct {
 	WebhookConfig    *PipelineTriggerWebhookConfig
 }
 
+// PipelineTriggerReviewedPin identifies the reviewed compiled plan for a pinned update.
+type PipelineTriggerReviewedPin struct {
+	CompiledPlanDigest string
+	PreviewDigest      string
+	DeploymentRevision int64
+	ResolutionInputs   map[string]PipelineTriggerResolutionInput
+}
+
+// PipelineTriggerResolutionInput supplies a non-secret value and its authoring revision.
+type PipelineTriggerResolutionInput struct {
+	Value, Revision string
+}
+
 // UpdatePipelineTrigger is the full service input for replacing a trigger resource.
 type UpdatePipelineTrigger struct {
 	Name             string              `validate:"required,min=1,max=255"`
@@ -195,6 +208,7 @@ type UpdatePipelineTrigger struct {
 	ScheduleConfig   *PipelineTriggerScheduleConfig
 	CompletionConfig *PipelineTriggerCompletionConfig
 	WebhookConfig    *PipelineTriggerWebhookConfig
+	ReviewedPin      *PipelineTriggerReviewedPin
 }
 
 // PipelineTrigger is the safe resource representation returned from service and API calls.

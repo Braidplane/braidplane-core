@@ -29,6 +29,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
 	"github.com/Braidplane/braidplane-core/postgres/datasources"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
 	"github.com/Braidplane/braidplane-core/postgres/driftimpact"
 	"github.com/Braidplane/braidplane-core/postgres/environments"
@@ -39,6 +40,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/contractplansvc"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
@@ -51,6 +53,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 )
 
@@ -86,6 +89,118 @@ func TestDeploymentResolutionPinsAttemptAndRevalidatesRollback(t *testing.T) {
 	t.Run("rich", func(t *testing.T) { testDeploymentResolutionPinsAttempt(t, false, true, false, false) })
 	t.Run("completion-required-input", func(t *testing.T) { testDeploymentResolutionPinsAttempt(t, false, false, false, true) })
 	t.Run("rich-event", func(t *testing.T) { testDeploymentResolutionPinsAttempt(t, false, true, true, false) })
+}
+
+func checkReviewedTriggerPin(t *testing.T, txm postgres.TransactionManager, svc pipelinesvc.Service, org, project slug.Slug, hash, compiled string, revision int64, activeDigest string) {
+	t.Helper()
+	ctx := authorization.WithDelegatedPrincipal(t.Context(), authorization.DelegatedPrincipal{
+		Organization: org, User: "fixture", PrincipalID: "member:1",
+	}, authorization.DelegationScopeKeys(authorization.SourceDelegatedUser), func(context.Context, postgres.DBTX) error { return nil })
+	ctx = authorization.WithPipelineInputAuthorization(ctx, allowAuthorizationService{}, authorization.OperationConfirmPipelineTriggerPin)
+	scope := pipelinesvc.ExecutionScope{Org: org, Project: project, Environment: "dev", Pipeline: "sync"}
+	request := pipelinesvc.DeployPipelineRequest{
+		SpecHash: hash, CompiledPlanDigest: &compiled, ExpectedRevision: &revision,
+		PreviewAccess: func(context.Context, slug.Slug, slug.Slug, bool) error { return nil },
+	}
+	preview, err := svc.PreviewDeployment(ctx, org, project, scope.Environment, scope.Pipeline, request)
+	require.NoError(t, err)
+	require.Equal(t, revision, preview.DeploymentRevision)
+	review := model.PipelineTriggerReviewedPin{CompiledPlanDigest: compiled, PreviewDigest: preview.Digest, DeploymentRevision: revision}
+	retainer, ok := svc.(pipelinesvc.ReviewedTriggerPinRetainer)
+	require.True(t, ok)
+	capture := func(ctx context.Context, review model.PipelineTriggerReviewedPin) (authorization.StandingScheduleDeployment, error) {
+		return retainer.RetainReviewedTriggerPin(ctx, org, project, scope.Environment, scope.Pipeline, hash, review)
+	}
+	_, err = capture(ctx, review)
+	require.ErrorIs(t, err, pipelinesvc.ErrTriggerPinReviewRequired)
+
+	retain := func(ctx context.Context, review model.PipelineTriggerReviewedPin) (authorization.StandingScheduleDeployment, error) {
+		return postgres.InTx(postgres.WithConsistentSnapshot(ctx), txm, func(ctx context.Context, _ postgres.DBTX) (authorization.StandingScheduleDeployment, error) {
+			return capture(ctx, review)
+		})
+	}
+	stale := review
+	stale.DeploymentRevision++
+	_, err = retain(ctx, stale)
+	require.ErrorIs(t, err, pipelinesvc.ErrDeploymentPreviewStale)
+	stale = review
+	stale.PreviewDigest = "sha256:" + strings.Repeat("0", 64)
+	_, err = retain(ctx, stale)
+	require.ErrorIs(t, err, pipelinesvc.ErrDeploymentPreviewStale)
+	denied := authorization.WithPipelineInputAuthorization(ctx, nil, authorization.OperationConfirmPipelineTriggerPin)
+	_, err = retain(denied, review)
+	require.ErrorContains(t, err, "Permission to read a pipeline input is required")
+
+	resolutions := deploymentresolutions.NewRepository()
+	read := func(digest string) ([]byte, error) {
+		return postgres.InRead(ctx, txm, func(ctx context.Context, db postgres.DBTX) ([]byte, error) {
+			return resolutions.Find(ctx, db, org, project, scope.Environment, scope.Pipeline, digest)
+		})
+	}
+	rollback := fmt.Errorf("synthetic trigger update rejected")
+	var rolledBack authorization.StandingScheduleDeployment
+	err = txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, _ postgres.DBTX) error {
+		var err error
+		rolledBack, err = capture(ctx, review)
+		if err != nil {
+			return err
+		}
+		return rollback
+	})
+	require.ErrorIs(t, err, rollback)
+	_, err = read(rolledBack.ResolutionDigest)
+	require.ErrorIs(t, err, deploymentresolutions.ErrNotFound)
+
+	pin, err := retain(ctx, review)
+	require.NoError(t, err)
+	require.Positive(t, pin.ID)
+	require.Equal(t, revision, pin.Revision)
+	require.Equal(t, hash, pin.VersionHash)
+	require.NotEqual(t, activeDigest, pin.ResolutionDigest)
+	duplicate, err := retain(ctx, review)
+	require.NoError(t, err)
+	require.Equal(t, pin, duplicate)
+	materialization, err := read(pin.ResolutionDigest)
+	require.NoError(t, err)
+	plan, err := deploymentplan.Read(materialization, pin.ResolutionDigest)
+	require.NoError(t, err)
+	require.Equal(t, compiled, plan.TemplateDigest)
+	completion := func(ctx context.Context, db postgres.DBTX) (dbgen.FindRetainedCompletionResolutionRow, error) {
+		return dbgen.New(db).FindRetainedCompletionResolution(ctx, dbgen.FindRetainedCompletionResolutionParams{
+			OrgSlug: org, ProjectSlug: project, EnvironmentSlug: scope.Environment, PipelineSlug: scope.Pipeline.String(), VersionHash: hash,
+		})
+	}
+	_, err = postgres.InRead(ctx, txm, completion)
+	require.ErrorIs(t, err, pgx.ErrNoRows, "completion cannot select a trigger-only resolution")
+	request.PreviewDigest = &preview.Digest
+	err = txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, db postgres.DBTX) error {
+		deployed, err := svc.Deploy(ctx, org, project, scope.Environment, scope.Pipeline,
+			model.EventActor{Type: model.EventActorTypeSystem}, request)
+		if err != nil {
+			return err
+		}
+		require.Equal(t, revision+1, deployed.Revision)
+		require.Equal(t, &pin.ResolutionDigest, deployed.CurrentResolutionDigest)
+		resolved, err := completion(ctx, db)
+		if err != nil {
+			return err
+		}
+		require.Equal(t, pin.ResolutionDigest, resolved.Digest, "deployment can adopt the exact resolution")
+		var pinnedRevision int64
+		require.NoError(t, db.QueryRow(ctx, `SELECT p.deployment_revision FROM pipeline_deployment_version_pins p
+JOIN pipeline_deployment_resolutions r ON r.id = p.resolution_id
+WHERE p.deployment_id=$1 AND r.digest=$2`, pin.ID, pin.ResolutionDigest).Scan(&pinnedRevision))
+		require.Equal(t, deployed.Revision, pinnedRevision)
+		return rollback
+	})
+	require.ErrorIs(t, err, rollback)
+	_, err = postgres.InRead(ctx, txm, completion)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	current, err := svc.GetDeployment(ctx, org, project, scope.Environment, scope.Pipeline)
+	require.NoError(t, err)
+	require.NotEqual(t, hash, current.CurrentVersionSpecHash)
+	require.Equal(t, &activeDigest, current.CurrentResolutionDigest)
+	require.Equal(t, revision, current.Revision)
 }
 
 func testDeploymentResolutionPinsAttempt(t *testing.T, scoped, rich, event, requiresInput bool) {
@@ -339,6 +454,15 @@ func testDeploymentResolutionPinsAttempt(t *testing.T, scoped, rich, event, requ
 	require.Equal(t, deployed.CurrentResolutionDigest, deployedAPI.CurrentResolutionDigest)
 	require.NotNil(t, deployed.CurrentResolutionDigest)
 	original := *deployed.CurrentResolutionDigest
+	if !scoped && !rich && !event && !requiresInput {
+		t.Run("reviewed trigger pin stays outside deployment history", func(t *testing.T) {
+			authoredHash := *current.CurrentVersionSpecHash
+			require.NotEqual(t, version.SpecHash, authoredHash)
+			pinPlan, err := compiler.CompileVersion(t.Context(), org, project, "sync", authoredHash, "dev", nil, nil)
+			require.NoError(t, err)
+			checkReviewedTriggerPin(t, txm, svc, org, project, authoredHash, pinPlan.Digest, deployed.Revision, original)
+		})
+	}
 	completionBytes, err := deploymentresolutions.NewRepository().Find(ctx, pool, org, project, "dev", "sync", original)
 	require.NoError(t, err)
 	completionSnapshot := &model.PipelineCompletionSnapshot{PipelineSlug: "sync", VersionHash: version.SpecHash, ResolutionDigest: original, Materialization: completionBytes}
@@ -374,7 +498,7 @@ func testDeploymentResolutionPinsAttempt(t *testing.T, scoped, rich, event, requ
 			require.NoError(t, err)
 			live, err := pipelinesvc.New(plans, deploymentresolutions.NewRepository(), store, pool, txm, pipelineruns.New(), incrementalcheckpoints.New(), pipelineruntime.NewRunStore(txm, pool, clock.New(), testutil.FakeRunSucceededNotifier{}, pipelineruns.New()), driftimpact.New(), executor, allowAuthorizationService{}, &fakes.AdmissionService{}, sources, &fakes.ProjectsService{}, gitSource, clock.New(), runProducer, noopPipelineGitProducer{}, events, resolutionRuntimeResolver{refs}, testSinkEffectLedger(t, txm), newTestProofLinks(), testutil.FakeRunSucceededNotifier{})
 			require.NoError(t, err)
-			testSuccessfulCompletionRuntime(ctx, t, pool, live, runProducer, org, project, "dev", original, func() int { return calls }, func(err error) { failNextCompletion = err })
+			testSuccessfulCompletionRuntime(ctx, t, pool, live, runProducer, org, project, "dev", original, *current.CurrentVersionSpecHash, func() int { return calls }, func(err error) { failNextCompletion = err })
 		})
 		calls = 0
 	}
