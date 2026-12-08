@@ -2409,16 +2409,14 @@ REST responses
 
 ## `list_data_source_branches`
 
-Lists remote branches for a git-compatible data source. Only git, GitHub, and GitLab data sources support this endpoint.
+Lists remote branches for a Git, GitHub, or GitLab data source. For delegated access to a legacy GitLab source with an OAuth connection and a raw repository URL, first select a verified provider repository (select_data_source_provider_repository in MCP). Selection requires read and update access to the data source.
 
 OpenAPI operation `listDataSourceBranches` uses `GET /organizations/{slug}/data-sources/{ds_slug}/branches`.
-
-**Not covered:** Legacy OAuth sources need a verified provider repository binding.
 
 REST responses
 
 - `200` Git branches listed successfully
-- `400` Invalid input or unsupported data source type
+- `400` Invalid input, unsupported data source type, or a required verified repository binding
 - `401` Authentication required or the delegated identity changed
 - `403` Branch discovery requires current read permission on the selected data source
 - `404` Data source not found

@@ -539,7 +539,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		environmentssvc.ErrEnvironmentNotFound, environmentssvc.ErrProjectEnvironmentNotFound, environmentssvc.ErrSlugTaken,
 		environmentssvc.ErrRuntimeVariableNotFound, environmentssvc.ErrEnvironmentSecretNotFound,
 		environmentssvc.ErrProtectionChangeForbidden, protectedenv.ErrConfirmationRequired, xerror.AlreadyExists(xerror.RuntimeVariable),
-		datasourcessvc.ErrDelegatedSchemaUnavailable,
+		datasourcessvc.ErrDelegatedSchemaUnavailable, datasourcessvc.ErrGitLabBranchRepositoryBinding,
 		credentialssvc.ErrGitLabGrantReconnectRequired, credentialssvc.ErrHubSpotGrantReconnectRequired, credentialssvc.ErrGoogleGrantReconnectRequired,
 		credentialssvc.ErrHTTPGrantReconnectRequired, credentialssvc.ErrStripeGrantReconnectRequired, credentialssvc.ErrProviderGrantRevoked, credentialssvc.ErrProviderRefreshUnavailable,
 		credentialssvc.ErrGitLabRepositoryGrantUnverified, credentialssvc.ErrGitLabRepositoryGrantExpired,

@@ -31436,7 +31436,7 @@ type ClientInterface interface {
 
 	// ListDataSourceBranches List data source branches
 	//
-	// Lists remote branches for a git-compatible data source. Only git, GitHub, and GitLab data sources support this endpoint.
+	// Lists remote branches for a Git, GitHub, or GitLab data source. For delegated access to a legacy GitLab source with an OAuth connection and a raw repository URL, first select a verified provider repository (select_data_source_provider_repository in MCP). Selection requires read and update access to the data source.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/branches (the `ListDataSourceBranches` operationId).
 	ListDataSourceBranches(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35160,7 +35160,7 @@ func (c *Client) UpdateDataSource(ctx context.Context, slug SlugParam, dsSlug Da
 
 // ListDataSourceBranches List data source branches
 //
-// Lists remote branches for a git-compatible data source. Only git, GitHub, and GitLab data sources support this endpoint.
+// Lists remote branches for a Git, GitHub, or GitLab data source. For delegated access to a legacy GitLab source with an OAuth connection and a raw repository URL, first select a verified provider repository (select_data_source_provider_repository in MCP). Selection requires read and update access to the data source.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/branches (the `ListDataSourceBranches` operationId).
 func (c *Client) ListDataSourceBranches(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57873,7 +57873,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListDataSourceBranchesWithResponse List data source branches
 	//
-	// Lists remote branches for a git-compatible data source. Only git, GitHub, and GitLab data sources support this endpoint.
+	// Lists remote branches for a Git, GitHub, or GitLab data source. For delegated access to a legacy GitLab source with an OAuth connection and a raw repository URL, first select a verified provider repository (select_data_source_provider_repository in MCP). Selection requires read and update access to the data source.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -78545,7 +78545,7 @@ func (c *ClientWithResponses) UpdateDataSourceWithResponse(ctx context.Context, 
 
 // ListDataSourceBranchesWithResponse List data source branches
 //
-// Lists remote branches for a git-compatible data source. Only git, GitHub, and GitLab data sources support this endpoint.
+// Lists remote branches for a Git, GitHub, or GitLab data source. For delegated access to a legacy GitLab source with an OAuth connection and a raw repository URL, first select a verified provider repository (select_data_source_provider_repository in MCP). Selection requires read and update access to the data source.
 //
 // Returns a wrapper object for the known response body format(s).
 //
