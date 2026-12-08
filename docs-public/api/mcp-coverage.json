@@ -74154,10 +74154,34 @@
               ],
               "type": "object"
             },
+            "StripeInvoiceCreatedWindow": {
+              "additionalProperties": false,
+              "description": "Limit invoice creation time to a fixed interval. Keep the same bounds when continuing to another page.",
+              "properties": {
+                "before": {
+                  "description": "Exclusive RFC 3339 timestamp at whole-second precision, or a text query parameter reference.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "from": {
+                  "description": "Inclusive RFC 3339 timestamp at whole-second precision, or a text query parameter reference.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "before"
+              ],
+              "type": "object"
+            },
             "StripeStatement": {
               "additionalProperties": false,
               "description": "Read one page of Stripe revenue records.",
               "properties": {
+                "created": {
+                  "$ref": "#/$defs/StripeInvoiceCreatedWindow"
+                },
                 "limit": {
                   "maximum": 100,
                   "minimum": 1,
@@ -82976,10 +83000,34 @@
               ],
               "type": "object"
             },
+            "StripeInvoiceCreatedWindow": {
+              "additionalProperties": false,
+              "description": "Limit invoice creation time to a fixed interval. Keep the same bounds when continuing to another page.",
+              "properties": {
+                "before": {
+                  "description": "Exclusive RFC 3339 timestamp at whole-second precision, or a text query parameter reference.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "from": {
+                  "description": "Inclusive RFC 3339 timestamp at whole-second precision, or a text query parameter reference.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "before"
+              ],
+              "type": "object"
+            },
             "StripeStatement": {
               "additionalProperties": false,
               "description": "Read one page of Stripe revenue records.",
               "properties": {
+                "created": {
+                  "$ref": "#/$defs/StripeInvoiceCreatedWindow"
+                },
                 "limit": {
                   "maximum": 100,
                   "minimum": 1,
@@ -85789,10 +85837,34 @@
               ],
               "type": "object"
             },
+            "StripeInvoiceCreatedWindow": {
+              "additionalProperties": false,
+              "description": "Limit invoice creation time to a fixed interval. Keep the same bounds when continuing to another page.",
+              "properties": {
+                "before": {
+                  "description": "Exclusive RFC 3339 timestamp at whole-second precision, or a text query parameter reference.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "from": {
+                  "description": "Inclusive RFC 3339 timestamp at whole-second precision, or a text query parameter reference.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "before"
+              ],
+              "type": "object"
+            },
             "StripeStatement": {
               "additionalProperties": false,
               "description": "Read one page of Stripe revenue records.",
               "properties": {
+                "created": {
+                  "$ref": "#/$defs/StripeInvoiceCreatedWindow"
+                },
                 "limit": {
                   "maximum": 100,
                   "minimum": 1,
@@ -102359,10 +102431,34 @@
               ],
               "type": "object"
             },
+            "StripeInvoiceCreatedWindow": {
+              "additionalProperties": false,
+              "description": "Limit invoice creation time to a fixed interval. Keep the same bounds when continuing to another page.",
+              "properties": {
+                "before": {
+                  "description": "Exclusive RFC 3339 timestamp at whole-second precision, or a text query parameter reference.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "from": {
+                  "description": "Inclusive RFC 3339 timestamp at whole-second precision, or a text query parameter reference.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "before"
+              ],
+              "type": "object"
+            },
             "StripeStatement": {
               "additionalProperties": false,
               "description": "Read one page of Stripe revenue records.",
               "properties": {
+                "created": {
+                  "$ref": "#/$defs/StripeInvoiceCreatedWindow"
+                },
                 "limit": {
                   "maximum": 100,
                   "minimum": 1,

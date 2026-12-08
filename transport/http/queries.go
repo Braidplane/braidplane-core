@@ -684,7 +684,7 @@ func buildQueryData(
 		return nil, xerror.ValidationFailed().With(err)
 	}
 	if discriminator.Type == "stripe" && !stripeconnector.IsReadStatement(stmtJSON) {
-		return nil, xerror.InvalidInput(xerror.Query).Detail("invalid Stripe list statement, object, cursor or limit")
+		return nil, xerror.InvalidInput(xerror.Query).Detail("invalid Stripe list statement, object, cursor, limit or invoice creation window")
 	}
 	if discriminator.Type == "google_workspace" {
 		if _, err := workspace.DecodeStatement(stmtJSON); err != nil {

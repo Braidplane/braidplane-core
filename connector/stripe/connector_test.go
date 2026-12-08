@@ -257,6 +257,71 @@ func TestStatementAndCancellation(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 }
 
+func TestInvoiceReadKeepsCreationWindowAcrossPages(t *testing.T) {
+	raw := json.RawMessage(`{"object_type":"invoices","created":{"from":"{{from}}","before":"1970-01-01T00:03:20Z"},"starting_after":"{{cursor}}"}`)
+	require.True(t, IsReadStatement(raw))
+	const newest = `{"object":"list","data":[{"id":"in_newest","created":199,"livemode":false}],"has_more":true}`
+	const oldest = `{"object":"list","data":[{"id":"in_oldest","created":100,"livemode":false}],"has_more":false}`
+	const outside = `{"object":"list","data":[{"id":"in_outside","created":200,"livemode":false}],"has_more":false}`
+	bodies := []string{newest, oldest, outside}
+	calls := 0
+	c := &Connector{key: "rk_test_fixture", transport: provider(func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, "/v1/invoices", req.URL.Path)
+		require.Equal(t, "100", req.URL.Query().Get("created[gte]"))
+		require.Equal(t, "200", req.URL.Query().Get("created[lt]"))
+		if calls == 0 {
+			require.Empty(t, req.URL.Query().Get("starting_after"))
+		} else {
+			require.Equal(t, "in_newest", req.URL.Query().Get("starting_after"))
+		}
+		body := bodies[calls]
+		calls++
+		return response(http.StatusOK, body), nil
+	})}
+	params := map[string]types.TypedParam{"from": {Value: "1970-01-01T00:01:40Z"}, "cursor": {Value: ""}}
+	first, err := c.Execute(t.Context(), raw, params)
+	require.NoError(t, err)
+	require.NoError(t, first.Error())
+	rows, ok := first.ObjectRows()
+	require.True(t, ok)
+	require.NotNil(t, rows.NextCursor)
+	params["cursor"] = types.TypedParam{Value: *rows.NextCursor}
+	second, err := c.Execute(t.Context(), raw, params)
+	require.NoError(t, err)
+	require.NoError(t, second.Error())
+	rows, ok = second.ObjectRows()
+	require.True(t, ok)
+	require.Equal(t, "in_oldest", rows.Rows[0]["id"])
+	require.False(t, rows.HasMore)
+	bad, err := c.Execute(t.Context(), raw, params)
+	require.NoError(t, err)
+	require.ErrorIs(t, bad.Error(), xerror.ConnectionFailed(xerror.DataSource))
+	require.Equal(t, 3, calls)
+}
+
+func TestInvoiceCreationWindowRejectsInvalidBounds(t *testing.T) {
+	for _, raw := range []string{
+		`{"object_type":"payments","created":{"from":"{{from}}","before":"{{before}}"}}`,
+		`{"object_type":"invoices","created":{"from":"1970-01-01T00:00:02Z","before":"1970-01-01T00:00:01Z"}}`,
+		`{"object_type":"invoices","created":{"from":"1970-01-01T00:00:01.5Z","before":"1970-01-01T00:00:02Z"}}`,
+		`{"object_type":"invoices","created":{"from":"{{from}}"}}`,
+	} {
+		require.False(t, IsReadStatement(json.RawMessage(raw)), raw)
+	}
+	c := &Connector{key: "rk_test_fixture", transport: provider(func(*http.Request) (*http.Response, error) {
+		t.Fatal("invalid bounds reached Stripe")
+		return nil, xerror.Unexpected()
+	})}
+	raw := json.RawMessage(`{"object_type":"invoices","created":{"from":"{{from}}","before":"1970-01-01T00:00:02Z"}}`)
+	for _, params := range []map[string]types.TypedParam{
+		nil, {"from": {Value: 1}}, {"from": {Value: "1970-01-01T00:00:02Z"}},
+	} {
+		out, err := c.Execute(t.Context(), raw, params)
+		require.NoError(t, err)
+		require.ErrorIs(t, out.Error(), xerror.InvalidInput(xerror.Query))
+	}
+}
+
 func TestRetainedBudgetAndInvalidCursorBindings(t *testing.T) {
 	calls := 0
 	c := &Connector{key: "rk_test_fixture", transport: provider(func(*http.Request) (*http.Response, error) {

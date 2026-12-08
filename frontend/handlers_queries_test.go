@@ -2934,3 +2934,25 @@ func TestStripeQueryEditorRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestStripeInvoiceWindowQueryEditorRoundTrip(t *testing.T) {
+	t.Parallel()
+	app := fiber.New()
+	app.Post("/", func(c fiber.Ctx) error {
+		stmt, message := buildQueryStatementFromRequest(c, api.DataSourceTypeStripe)
+		require.Empty(t, message)
+		form := views.QueryEditorFormDataFromQuery(api.Query{QueryStatement: stmt})
+		require.Equal(t, "{{from}}", form.StripeCreatedFrom)
+		require.Equal(t, "2026-02-01T00:00:00Z", form.StripeCreatedBefore)
+		return c.SendStatus(http.StatusOK)
+	})
+	values := url.Values{
+		"stripe_object_type": {"invoices"}, "stripe_created_from": {"{{from}}"},
+		"stripe_created_before": {"2026-02-01T00:00:00Z"},
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(values.Encode()))
+	req.Header.Set("Content-Type", fiber.MIMEApplicationForm)
+	resp, err := app.Test(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+}

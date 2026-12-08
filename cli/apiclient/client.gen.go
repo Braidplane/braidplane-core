@@ -13654,13 +13654,20 @@ type StripeCredentials struct {
 	ApiKey *string `json:"api_key,omitempty"`
 }
 
+// StripeInvoiceCreatedWindow defines model for StripeInvoiceCreatedWindow.
+type StripeInvoiceCreatedWindow struct {
+	Before string `json:"before"`
+	From   string `json:"from"`
+}
+
 // StripeStatement defines model for StripeStatement.
 type StripeStatement struct {
-	Limit         *int                      `json:"limit,omitempty"`
-	ObjectType    StripeStatementObjectType `json:"object_type"`
-	Operation     *StripeStatementOperation `json:"operation,omitempty"`
-	StartingAfter *string                   `json:"starting_after,omitempty"`
-	Type          StripeStatementType       `json:"type"`
+	Created       *StripeInvoiceCreatedWindow `json:"created,omitempty"`
+	Limit         *int                        `json:"limit,omitempty"`
+	ObjectType    StripeStatementObjectType   `json:"object_type"`
+	Operation     *StripeStatementOperation   `json:"operation,omitempty"`
+	StartingAfter *string                     `json:"starting_after,omitempty"`
+	Type          StripeStatementType         `json:"type"`
 }
 
 // StripeStatementObjectType defines model for StripeStatement.ObjectType.

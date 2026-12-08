@@ -60,4 +60,20 @@ Each row contains `id`, `created` (Unix seconds) and `livemode`. Monetary amount
 
 Reads return one page in Stripe's list order, newest first. Set `limit` from 1 to 100 (default 100). When `has_more` is true, pass `next_cursor` as `starting_after` on the next read of the same object type. For a reusable saved query, set `"starting_after": "{{cursor}}"` and declare a string parameter named `cursor`. Pass an empty string for the first page.
 
+For invoices, set `created` to read a fixed creation window. Use whole-second
+RFC 3339 timestamps or text query parameters. `from` includes the given second
+and `before` excludes it. Keep the same bounds on each page so newer invoices
+outside the window stay out of the scan.
+
+```json
+{
+  "type": "stripe",
+  "object_type": "invoices",
+  "created": {
+    "from": "2026-01-01T00:00:00Z",
+    "before": "2026-02-01T00:00:00Z"
+  }
+}
+```
+
 A cursor continues an older page. It does not track subsequent updates, newly created objects or deletions. Pipeline runs have no automatic incremental checkpoint. Re-read the relevant pages to reconcile later status changes. Canceled subscriptions are included. Rate-limited reads fail so callers can back off before retrying the same page. Canceling the run cancels the in-flight request.

@@ -18814,6 +18814,23 @@ components:
           type: string
           minLength: 1
           description: Continue after this Stripe object ID.
+        created:
+          $ref: '#/components/schemas/StripeInvoiceCreatedWindow'
+
+    StripeInvoiceCreatedWindow:
+      type: object
+      additionalProperties: false
+      description: Limit invoice creation time to a fixed interval. Keep the same bounds when continuing to another page.
+      required: [from, before]
+      properties:
+        from:
+          type: string
+          minLength: 1
+          description: Inclusive RFC 3339 timestamp at whole-second precision, or a text query parameter reference.
+        before:
+          type: string
+          minLength: 1
+          description: Exclusive RFC 3339 timestamp at whole-second precision, or a text query parameter reference.
 
     HubSpotStatement:
       type: object

@@ -19701,10 +19701,34 @@
         ],
         "type": "object"
       },
+      "StripeInvoiceCreatedWindow": {
+        "additionalProperties": false,
+        "description": "",
+        "properties": {
+          "before": {
+            "description": "",
+            "minLength": 1,
+            "type": "string"
+          },
+          "from": {
+            "description": "",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "before"
+        ],
+        "type": "object"
+      },
       "StripeStatement": {
         "additionalProperties": false,
         "description": "",
         "properties": {
+          "created": {
+            "$ref": "#/components/schemas/StripeInvoiceCreatedWindow"
+          },
           "limit": {
             "maximum": 100,
             "minimum": 1,
