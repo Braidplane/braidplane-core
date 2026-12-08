@@ -398,17 +398,24 @@ func (gitRemoteAdapter) PushRemote(
 }
 
 func pushReplyUnconfirmed(stderr string) bool {
+	var refUpdateFailed, staleRefReported bool
 	for _, line := range strings.Split(stderr, "\n") {
 		line = strings.TrimSpace(line)
-		if line == "send-pack: unexpected disconnect while reading sideband packet" {
+		switch {
+		case line == "send-pack: unexpected disconnect while reading sideband packet":
 			return true
-		}
-		// A native HTTP retry can get a stale-ref rejection after the first update landed.
-		if strings.HasPrefix(line, "! [remote rejected] ") && strings.HasSuffix(line, " (incorrect old value provided)") {
-			return true
+		case strings.HasPrefix(line, "! [remote rejected] "):
+			// A native HTTP retry can get a stale-ref rejection after the first update landed.
+			if strings.HasSuffix(line, " (incorrect old value provided)") {
+				return true
+			}
+			refUpdateFailed = refUpdateFailed || strings.HasSuffix(line, " (failed to update ref)")
+		case strings.HasPrefix(line, "remote: error: cannot lock ref '"):
+			staleRefReported = staleRefReported || strings.Contains(line, "': is at ") && strings.Contains(line, " but expected ")
 		}
 	}
-	return false
+	// Older receive-pack versions report the stale-ref detail separately from the generic status.
+	return refUpdateFailed && staleRefReported
 }
 
 func (a githubRemoteAdapter) CheckRemote(ctx context.Context, repoURL string, env []string) error {

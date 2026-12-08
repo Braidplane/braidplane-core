@@ -14,6 +14,8 @@ import (
 )
 
 func TestPushReplyUnconfirmed(t *testing.T) {
+	const staleRefDetail = "remote: error: cannot lock ref 'refs/heads/main': is at abc123 but expected def456"
+	const legacyStatus = " ! [remote rejected] main -> main (failed to update ref)"
 	for _, tc := range []struct {
 		stderr string
 		want   bool
@@ -22,6 +24,9 @@ func TestPushReplyUnconfirmed(t *testing.T) {
 		{" ! [remote rejected] main -> main (incorrect old value provided)", true},
 		{"remote: ! [remote rejected] main -> main (incorrect old value provided)", false},
 		{" ! [remote rejected] main -> main (pre-receive hook declined)", false},
+		{staleRefDetail + "\n" + legacyStatus, true},
+		{staleRefDetail, false},
+		{legacyStatus, false},
 	} {
 		require.Equal(t, tc.want, pushReplyUnconfirmed(tc.stderr), tc.stderr)
 	}
