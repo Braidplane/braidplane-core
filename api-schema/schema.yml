@@ -8561,8 +8561,9 @@ paths:
         Creates an environment-scoped trigger definition. Schedule and webhook definitions
         require both pipeline_triggers:create and pipelines:execute, including disabled definitions.
         Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning
-        an authored version with a captured deployment resolution in the selected environment. The schedule retains
-        the selected deployment revision and resolution across later redeployments.
+        an authored version with a captured deployment resolution in the selected environment. A pinned schedule
+        retains the selected deployment revision and resolution across later redeployments. A latest_deployed
+        schedule uses the current deployment each time it fires.
         Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source.
         Automatic retries use the failed run's captured deployment.
         Each enabled revision uses the originating user grant or machine registration. Future runs stop when that
