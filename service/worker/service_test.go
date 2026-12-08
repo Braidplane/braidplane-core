@@ -110,6 +110,8 @@ func TestService_QueuesIncludesWorkerQueues(t *testing.T) {
 	require.Equal(t, 1, queues[jobs.EmailQueue].MaxWorkers)
 	require.Contains(t, queues, jobs.NotificationDeliveryQueue)
 	require.Equal(t, 1, queues[jobs.NotificationDeliveryQueue].MaxWorkers)
+	require.Contains(t, queues, jobs.SlackNotificationCandidateQueue)
+	require.Equal(t, 1, queues[jobs.SlackNotificationCandidateQueue].MaxWorkers)
 	require.Contains(t, queues, jobs.EventsQueue)
 	require.Equal(t, 1, queues[jobs.EventsQueue].MaxWorkers)
 	require.Contains(t, queues, jobs.EventMaintenanceQueue)
@@ -770,5 +772,9 @@ func (*recordingScheduleDispatcher) ExecuteTriggerRetryAttempt(
 }
 
 func (*recordingNotificationDeliveryService) ProcessQueuedValidationEmail(context.Context, int64, jobs.EmailSendArgs, func(context.Context, model.NotificationEmailRecipient, model.NotificationEmail) error) error {
+	return nil
+}
+
+func (*recordingNotificationDeliveryService) ProcessQueuedCandidate(context.Context, int64, jobs.NotificationCandidateArgs) error {
 	return nil
 }

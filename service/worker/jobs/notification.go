@@ -60,3 +60,16 @@ func (NotificationDeliveryArgs) InsertOpts() river.InsertOpts {
 		},
 	}
 }
+
+// DelegatedNotificationDeliveryQueue prevents older workers from consuming authorized dispatches as native.
+const DelegatedNotificationDeliveryQueue = "notification_delivery_delegated"
+
+type DelegatedNotificationDeliveryArgs NotificationDeliveryArgs
+
+func (DelegatedNotificationDeliveryArgs) Kind() string { return "notification_delivery_delegated" }
+
+func (a DelegatedNotificationDeliveryArgs) InsertOpts() river.InsertOpts {
+	opts := NotificationDeliveryArgs(a).InsertOpts()
+	opts.Queue = DelegatedNotificationDeliveryQueue
+	return opts
+}

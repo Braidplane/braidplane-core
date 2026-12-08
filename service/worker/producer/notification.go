@@ -42,8 +42,11 @@ func (p *notificationDeliveryProducer) EnqueueNotificationDelivery(
 	tx postgres.DBTX,
 	params notificationsvc.NotificationDeliveryJobParams,
 ) (queue.QueuedJob, error) {
-	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
-		Args:  params.JobArgs(),
-		Queue: p.queue,
-	})
+	args := params.JobArgs()
+	if args.Delegated {
+		return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
+			Args: jobs.DelegatedNotificationDeliveryArgs(args), Queue: jobs.DelegatedNotificationDeliveryQueue,
+		})
+	}
+	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Args: args, Queue: p.queue})
 }

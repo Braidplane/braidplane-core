@@ -2781,23 +2781,25 @@ WITH claimed AS (
         queued_at, delivery_lease_until
     )
     SELECT o.id, $1, nr.id, ap.id, ad.id,
-        ad.type, 'queued', 1, 'notification_delivery', 'notification_delivery', 'running',
-        $2::timestamptz, $3::timestamptz
+        ad.type, 'queued', 1,
+        CASE WHEN $2::boolean THEN 'notification_delivery_delegated' ELSE 'notification_delivery' END,
+        CASE WHEN $2::boolean THEN 'notification_delivery_delegated' ELSE 'notification_delivery' END,
+        'running', $3::timestamptz, $4::timestamptz
     FROM organizations o
-    JOIN notification_records nr ON nr.organization_id=o.id AND nr.slug=$4
-    JOIN alert_destinations ad ON ad.organization_id=o.id AND ad.slug=$5
-    JOIN alert_policies ap ON ap.organization_id=o.id AND ap.slug=$6
+    JOIN notification_records nr ON nr.organization_id=o.id AND nr.slug=$5
+    JOIN alert_destinations ad ON ad.organization_id=o.id AND ad.slug=$6
+    JOIN alert_policies ap ON ap.organization_id=o.id AND ap.slug=$7
     JOIN alert_policy_destinations binding ON binding.organization_id=o.id AND binding.destination_id=ad.id AND binding.alert_policy_id=ap.id
-    WHERE o.slug=$7 AND ad.type='slack' AND ad.enabled AND ap.enabled
+    WHERE o.slug=$8 AND ad.type='slack' AND ad.enabled AND ap.enabled
     ON CONFLICT (organization_id, notification_record_id, destination_id) WHERE destination_type='slack'
     DO UPDATE SET
         status='queued', provider_attempt=alert_delivery_attempts.provider_attempt+1,
         delivery_lease_until=EXCLUDED.delivery_lease_until, job_state='running', updated_at=NOW()
     WHERE alert_delivery_attempts.status<>'sent' AND alert_delivery_attempts.job_state<>'cancelled'
-        AND (NOT $8::boolean OR
+        AND (NOT $2::boolean OR
             (alert_delivery_attempts.status='failed' AND alert_delivery_attempts.job_state='retryable'))
-        AND (alert_delivery_attempts.delivery_lease_until IS NULL OR alert_delivery_attempts.delivery_lease_until <= $2::timestamptz)
-        AND (alert_delivery_attempts.retry_after_at IS NULL OR alert_delivery_attempts.retry_after_at <= $2::timestamptz)
+        AND (alert_delivery_attempts.delivery_lease_until IS NULL OR alert_delivery_attempts.delivery_lease_until <= $3::timestamptz)
+        AND (alert_delivery_attempts.retry_after_at IS NULL OR alert_delivery_attempts.retry_after_at <= $3::timestamptz)
     RETURNING slug, provider_attempt, status, job_state, delivery_lease_until, retry_after_at
 )
 SELECT claimed.slug, claimed.provider_attempt, claimed.status, claimed.job_state, claimed.delivery_lease_until, claimed.retry_after_at, true AS acquired
@@ -2808,20 +2810,20 @@ FROM alert_delivery_attempts attempt
 JOIN organizations o ON o.id=attempt.organization_id
 JOIN notification_records nr ON nr.organization_id=o.id AND nr.id=attempt.notification_record_id
 JOIN alert_destinations ad ON ad.organization_id=o.id AND ad.id=attempt.destination_id
-WHERE o.slug=$7 AND nr.slug=$4 AND ad.slug=$5
+WHERE o.slug=$8 AND nr.slug=$5 AND ad.slug=$6
     AND attempt.destination_type='slack' AND NOT EXISTS (SELECT 1 FROM claimed)
 LIMIT 1
 `
 
 type ClaimConnectionDeliveryParams struct {
 	AttemptSlug           slug.Slug
+	RetryOnlyAfterRefusal bool
 	Now                   pgtype.Timestamptz
 	LeaseUntil            pgtype.Timestamptz
 	RecordSlug            slug.Slug
 	DestinationSlug       slug.Slug
 	AlertPolicySlug       slug.Slug
 	OrgSlug               slug.Slug
-	RetryOnlyAfterRefusal bool
 }
 
 type ClaimConnectionDeliveryRow struct {
@@ -2837,13 +2839,13 @@ type ClaimConnectionDeliveryRow struct {
 func (q *Queries) ClaimConnectionDelivery(ctx context.Context, arg ClaimConnectionDeliveryParams) (ClaimConnectionDeliveryRow, error) {
 	row := q.db.QueryRow(ctx, claimConnectionDelivery,
 		arg.AttemptSlug,
+		arg.RetryOnlyAfterRefusal,
 		arg.Now,
 		arg.LeaseUntil,
 		arg.RecordSlug,
 		arg.DestinationSlug,
 		arg.AlertPolicySlug,
 		arg.OrgSlug,
-		arg.RetryOnlyAfterRefusal,
 	)
 	var i ClaimConnectionDeliveryRow
 	err := row.Scan(
@@ -12264,6 +12266,32 @@ func (q *Queries) FTPArtifactCompletionAuthority(ctx context.Context, arg FTPArt
 	return column_1, err
 }
 
+const fTPArtifactProducerAuthority = `-- name: FTPArtifactProducerAuthority :one
+SELECT COALESCE(public.ftp_artifact_producer_authority($1::uuid, $2::uuid,
+    $3::bigint, $4::text, $5::text), '{}'::jsonb)::jsonb
+`
+
+type FTPArtifactProducerAuthorityParams struct {
+	RequestID    pgtype.UUID
+	Claim        pgtype.UUID
+	JobID        int64
+	UserScope    string
+	MachineScope string
+}
+
+func (q *Queries) FTPArtifactProducerAuthority(ctx context.Context, arg FTPArtifactProducerAuthorityParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, fTPArtifactProducerAuthority,
+		arg.RequestID,
+		arg.Claim,
+		arg.JobID,
+		arg.UserScope,
+		arg.MachineScope,
+	)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const fTPArtifactSubmissionToken = `-- name: FTPArtifactSubmissionToken :one
 SELECT COALESCE((
     SELECT d.submission_token FROM pipeline_artifact_deliveries AS d
@@ -17756,6 +17784,49 @@ func (q *Queries) FindQueuedDelegatedAuthorization(ctx context.Context, jobID in
 		&i.OperationScopeKey,
 		&i.RequestDigest,
 	)
+	return i, err
+}
+
+const findRetainedCompletionResolution = `-- name: FindRetainedCompletionResolution :one
+SELECT r.digest, r.compiled_digest, r.materialization
+FROM pipeline_deployment_resolutions r
+JOIN pipeline_compiled_plans cp ON (cp.project_id, cp.pipeline_slug, cp.digest) =
+    (r.project_id, r.pipeline_slug, r.compiled_digest)
+JOIN project_environments pe ON pe.id = r.project_environment_id AND pe.project_id = r.project_id
+JOIN projects p ON p.id = pe.project_id AND p.organization_id = pe.organization_id
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+WHERE o.slug = $1 AND p.slug = $2 AND e.slug = $3
+    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND NOT e.protected
+    AND r.pipeline_slug = $4 AND cp.authored_spec_hash = $5
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT 1
+`
+
+type FindRetainedCompletionResolutionParams struct {
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+	PipelineSlug    string
+	VersionHash     string
+}
+
+type FindRetainedCompletionResolutionRow struct {
+	Digest          string
+	CompiledDigest  string
+	Materialization []byte
+}
+
+func (q *Queries) FindRetainedCompletionResolution(ctx context.Context, arg FindRetainedCompletionResolutionParams) (FindRetainedCompletionResolutionRow, error) {
+	row := q.db.QueryRow(ctx, findRetainedCompletionResolution,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.PipelineSlug,
+		arg.VersionHash,
+	)
+	var i FindRetainedCompletionResolutionRow
+	err := row.Scan(&i.Digest, &i.CompiledDigest, &i.Materialization)
 	return i, err
 }
 

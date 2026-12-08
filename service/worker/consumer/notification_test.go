@@ -122,3 +122,7 @@ func TestNotificationWorkerHonorsProviderRetryAndPermanentFailure(t *testing.T) 
 func (*recordingNotificationDeliveryService) ProcessQueuedValidationEmail(context.Context, int64, jobs.EmailSendArgs, func(context.Context, model.NotificationEmailRecipient, model.NotificationEmail) error) error {
 	return nil
 }
+
+func (*recordingNotificationDeliveryService) ProcessQueuedCandidate(context.Context, int64, jobs.NotificationCandidateArgs) error {
+	return nil
+}

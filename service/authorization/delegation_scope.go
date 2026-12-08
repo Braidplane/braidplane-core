@@ -17,6 +17,9 @@ var instanceInventoryRoutes = map[string]string{
 	"listInventoryDeployments":   "GET /admin/inventory/organizations/:organization_slug/deployments",
 }
 
+// OperationPublishPipelineFTPArtifact is the additional consent for producing an FTP handoff.
+const OperationPublishPipelineFTPArtifact = "publishPipelineFTPArtifact"
+
 var delegatedScopeKeys = func() map[Source]map[string]string {
 	scopes := make(map[Source]map[string]string)
 	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine, SourceDelegatedAccount, SourceDelegatedInstance} {
@@ -57,6 +60,9 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 			if artifact := standingArtifactTriggerScopeOperation(id); artifact != "" {
 				scopes[source][artifact] = delegationScopeKey(source, artifact, op)
 			}
+			if id == "executePipeline" {
+				scopes[source][OperationPublishPipelineFTPArtifact] = delegationScopeKey(source, OperationPublishPipelineFTPArtifact, op)
+			}
 		}
 	}
 	return scopes
@@ -77,6 +83,10 @@ func delegationScopeKey(source Source, id string, op operation) string {
 		value.WriteString(ownPermissionsSelector)
 	}
 	for _, permission := range slices.Sorted(maps.Keys(op.selectors)) {
+		// FTP publication has its own consent revision. Keep the existing ordinary run key.
+		if id == "executePipeline" && (permission == "datasources:read" || permission == "queries:execute") {
+			continue
+		}
 		value.WriteByte('\n')
 		value.WriteString(permission)
 		value.WriteByte('=')
@@ -448,6 +458,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Initialize incremental source checkpoints for a deployed pipeline"
 		case "executePipeline":
 			operation = "Start a run or backfill of a deployed pipeline"
+		case OperationPublishPipelineFTPArtifact:
+			operation = "Publish an FTP handoff artifact from a manually started pipeline"
 		case "comparePipelineDeployment":
 			operation = "Compare a submitted specification with a deployed pipeline version"
 		case "previewPipelineDeployment":

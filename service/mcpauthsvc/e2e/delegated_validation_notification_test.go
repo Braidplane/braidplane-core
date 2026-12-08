@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -82,28 +83,33 @@ DELETE FROM role_permissions rp USING permissions p WHERE rp.permission_id=p.id
 		require.Contains(t, string(diagnostics), "ODCS_REFERENCE_UNAVAILABLE")
 		return result.ValidationSlug
 	}
-	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET operation_scope_keys=array_remove(operation_scope_keys,$2) WHERE grant_id=$1", grantID, key)
+	slackKey := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationDeliverValidationSlackNotification)
+	inAppScopes := slices.DeleteFunc(slices.Clone(originalScopes), func(scope string) bool { return scope == slackKey })
+	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET operation_scope_keys=array_remove($2::text[],$3) WHERE grant_id=$1", grantID, inAppScopes, key)
 	require.NoError(t, err)
 	withoutConsent := validation(request(t, http.MethodPost, path, writer, "", http.StatusOK))
 	var count int
-	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind='notification_candidate'
-    AND args#>>'{candidate,SourceRefs,validation_result_slug}'=$1`, withoutConsent).Scan(&count))
+	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE args#>>'{candidate,SourceRefs,validation_result_slug}'=$1`, withoutConsent).Scan(&count))
 	require.Zero(t, count)
-	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET operation_scope_keys=$2 WHERE grant_id=$1", grantID, originalScopes)
+	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET operation_scope_keys=$2 WHERE grant_id=$1", grantID, inAppScopes)
 	require.NoError(t, err)
 
-	loadJob := func(slug string) *river.Job[jobs.NotificationCandidateArgs] {
+	loadJob := func(slug string) *river.Job[jobs.DelegatedNotificationCandidateArgs] {
 		t.Helper()
-		job := &river.Job[jobs.NotificationCandidateArgs]{JobRow: &rivertype.JobRow{}}
+		job := &river.Job[jobs.DelegatedNotificationCandidateArgs]{JobRow: &rivertype.JobRow{}}
 		var payload []byte
-		require.NoError(t, db.QueryRow(ctx, `SELECT id,args FROM river_job WHERE kind='notification_candidate'
+		require.NoError(t, db.QueryRow(ctx, `SELECT id,args FROM river_job WHERE kind='notification_candidate_delegated' AND queue='notification_candidate_delegated'
     AND args#>>'{candidate,SourceRefs,validation_result_slug}'=$1`, slug).Scan(&job.ID, &payload))
 		require.NoError(t, json.Unmarshal(payload, &job.Args))
 		require.True(t, job.Args.Delegated)
 		require.NotNil(t, job.Args.DelegatedActor)
+		require.NotContains(t, string(payload), `"allow_slack"`, "older workers must be able to verify in-app-only jobs")
+		legacy := jobs.NotificationCandidateArgs(job.Args)
+		require.NotEqual(t, legacy.Kind(), job.Args.Kind())
+		require.NotEqual(t, legacy.InsertOpts().Queue, job.Args.InsertOpts().Queue)
 		return job
 	}
-	worker := consumer.NewNotificationCandidateWorker(notificationService)
+	worker := consumer.NewDelegatedNotificationCandidateWorker(notificationService)
 	for _, call := range calls {
 		job := loadJob(validation(mcpStructuredResult(t, call(writer, "revalidate_pipeline", deploymentArgs, http.StatusOK))))
 		changed := *job
@@ -113,7 +119,12 @@ DELETE FROM role_permissions rp USING permissions p WHERE rp.permission_id=p.id
 		require.NoError(t, worker.Work(ctx, job))
 		targets, err := notifications.New().ListDeliveryTargetsForRecord(ctx, db, "first", job.Args.ObservationSlug)
 		require.NoError(t, err)
-		require.Len(t, targets, 1, "an independently configured destination is eligible for the in-app alert")
+		require.True(t, slices.ContainsFunc(targets, func(target notifications.DeliveryTarget) bool {
+			return target.DestinationSlug == "fixture-validation-alert"
+		}), "the independently configured destination is eligible for the in-app alert")
+		require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind='notification_delivery' AND args->>'record_slug'=$1`,
+			job.Args.ObservationSlug).Scan(&count))
+		require.Zero(t, count)
 	}
 	job := loadJob(validation(request(t, http.MethodPost, path, writer, "", http.StatusOK)))
 	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1", grantID)
@@ -121,7 +132,7 @@ DELETE FROM role_permissions rp USING permissions p WHERE rp.permission_id=p.id
 	require.ErrorIs(t, worker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
 	_, err = notifications.New().FindRecordBySlug(ctx, db, "first", job.Args.ObservationSlug)
 	require.ErrorIs(t, err, notificationsvc.ErrRecordNotFound)
-	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", grantID)
+	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL, operation_scope_keys=$2 WHERE grant_id=$1", grantID, originalScopes)
 	require.NoError(t, err)
 	checkDelegatedValidationSlack(t, db, writer, path, deploymentArgs, request, calls, notificationService, slack, grantID, originalScopes, validation, loadJob)
 }

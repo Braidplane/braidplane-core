@@ -27,3 +27,31 @@ func (NotificationCandidateArgs) InsertOpts() river.InsertOpts {
 		ByArgs: true, ByState: rivertype.UniqueOptsByStateDefault(),
 	}}
 }
+
+// DelegatedNotificationCandidateQueue is separate so older workers cannot consume delegated observations.
+const DelegatedNotificationCandidateQueue = "notification_candidate_delegated"
+
+// DelegatedNotificationCandidateArgs uses a distinct River kind during mixed-version upgrades.
+type DelegatedNotificationCandidateArgs NotificationCandidateArgs
+
+func (DelegatedNotificationCandidateArgs) Kind() string { return "notification_candidate_delegated" }
+
+func (a DelegatedNotificationCandidateArgs) InsertOpts() river.InsertOpts {
+	opts := NotificationCandidateArgs(a).InsertOpts()
+	opts.Queue = DelegatedNotificationCandidateQueue
+	return opts
+}
+
+// SlackNotificationCandidateQueue isolates Slack-enabled candidates from workers
+// that cannot verify the additional field in the retained payload.
+const SlackNotificationCandidateQueue = "notification_candidate_slack_delegated"
+
+type SlackNotificationCandidateArgs NotificationCandidateArgs
+
+func (SlackNotificationCandidateArgs) Kind() string { return SlackNotificationCandidateQueue }
+
+func (a SlackNotificationCandidateArgs) InsertOpts() river.InsertOpts {
+	opts := NotificationCandidateArgs(a).InsertOpts()
+	opts.Queue = SlackNotificationCandidateQueue
+	return opts
+}

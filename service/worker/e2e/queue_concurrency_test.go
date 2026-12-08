@@ -38,3 +38,7 @@ func (noopNotificationDeliveryService) ProcessQueuedDelivery(context.Context, in
 func (noopNotificationDeliveryService) ProcessQueuedValidationEmail(context.Context, int64, jobs.EmailSendArgs, func(context.Context, model.NotificationEmailRecipient, model.NotificationEmail) error) error {
 	return nil
 }
+
+func (noopNotificationDeliveryService) ProcessQueuedCandidate(context.Context, int64, jobs.NotificationCandidateArgs) error {
+	return nil
+}
