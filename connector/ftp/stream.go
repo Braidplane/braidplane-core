@@ -42,15 +42,25 @@ func (p ftpProvider) ReadFileTo(ctx context.Context, target string, maxBytes int
 	return metadata, nil
 }
 
-func (p ftpProvider) WriteFileFrom(ctx context.Context, req remotefile.StreamWriteRequest) (_ int64, retErr error) {
-	c := p.connector
+func (p ftpProvider) WriteFileFrom(ctx context.Context, req remotefile.StreamWriteRequest) (int64, error) {
 	// FTP has no atomic conditional rename; refuse a racy no-overwrite promise.
 	if !req.Overwrite {
 		return 0, xerror.Unsupported(xerror.DataSource).WithPublicDetail("FTP streaming writes require overwrite; atomic no-overwrite publication is unavailable.")
 	}
-	finish, err := c.beginOperation(ctx)
+	verified, err := filestream.NewVerifiedReader(ctx, req.Body, req.Reference.SizeBytes, req.Reference.SHA256)
 	if err != nil {
 		return 0, err
+	}
+	if err := p.connector.writeStagedFile(ctx, req.Target, verified); err != nil {
+		return 0, err
+	}
+	return req.Reference.SizeBytes, nil
+}
+
+func (c *Connector) writeStagedFile(ctx context.Context, target string, content io.Reader) (retErr error) {
+	finish, err := c.beginOperation(ctx)
+	if err != nil {
+		return err
 	}
 	guarded := providercall.HasCheck(ctx)
 	var staged, published, renameUncertain bool
@@ -68,13 +78,9 @@ func (p ftpProvider) WriteFileFrom(ctx context.Context, req remotefile.StreamWri
 		}
 	}()
 	if err := ctx.Err(); err != nil {
-		return 0, xerror.ExecutionFailed().With(err)
+		return xerror.ExecutionFailed().With(err)
 	}
-	verified, err := filestream.NewVerifiedReader(ctx, req.Body, req.Reference.SizeBytes, req.Reference.SHA256)
-	if err != nil {
-		return 0, err
-	}
-	temporary := path.Join(path.Dir(req.Target), ".braidplane-stream-"+uuid.New().String()+".part")
+	temporary := path.Join(path.Dir(target), ".braidplane-stream-"+uuid.New().String()+".part")
 	defer func() {
 		if published || renameUncertain || guarded && !staged {
 			return
@@ -87,26 +93,26 @@ func (p ftpProvider) WriteFileFrom(ctx context.Context, req remotefile.StreamWri
 			retErr = xerror.ExecutionFailed().With(xerror.Join(retErr, err)).WithPublicDetail("FTP temporary-file cleanup failed; inspect partial uploads before recovery.")
 		}
 	}()
-	staged, err = c.storeFile(ctx, temporary, verified)
+	staged, err = c.storeFile(ctx, temporary, content)
 	if err != nil {
-		return 0, xerror.ExecutionFailed().With(err)
+		return xerror.ExecutionFailed().With(err)
 	}
 	staged = true
 	if err := ctx.Err(); err != nil {
-		return 0, xerror.ExecutionFailed().With(err)
+		return xerror.ExecutionFailed().With(err)
 	}
-	if err := c.conn.Rename(temporary, req.Target); err != nil {
+	if err := c.conn.Rename(temporary, target); err != nil {
 		if !ftpRenameRejected(err) {
 			// A failed exchange can follow a completed rename. Deleting the temporary name cannot resolve it.
 			renameUncertain = true
 			_ = c.closeSockets()
-			return 0, writegate.ErrAcknowledgementUncertain.With(err).
+			return writegate.ErrAcknowledgementUncertain.With(err).
 				WithPublicDetail("FTP server did not acknowledge the rename. Compare the destination with the source before retrying.")
 		}
-		return 0, xerror.ExecutionFailed().With(err).WithPublicDetail("FTP server rejected the rename. Check destination permissions and server settings before retrying.")
+		return xerror.ExecutionFailed().With(err).WithPublicDetail("FTP server rejected the rename. Check destination permissions and server settings before retrying.")
 	}
 	published = true
-	return req.Reference.SizeBytes, nil
+	return nil
 }
 
 func ftpRenameRejected(err error) bool {

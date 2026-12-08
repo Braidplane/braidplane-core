@@ -43,7 +43,7 @@ func TestFTPOperationCancellationInterruptsStalledIO(t *testing.T) {
 					if stage == "STOR-data" {
 						content = []byte(strings.Repeat("x", 4<<20))
 					}
-					_, err = (ftpProvider{connector}).WriteFile(ctx, remotefile.WriteRequest{Target: "/fixture", Content: content, Overwrite: true})
+					_, err = (ftpProvider{connector}).WriteFile(ctx, remotefile.WriteRequest{Target: "/fixture", Content: content})
 				default:
 					_, err = connector.IntrospectSchema(ctx)
 				}
@@ -211,6 +211,22 @@ func TestFTPExistenceProbeDoesNotWriteAfterAmbiguousRefusal(t *testing.T) {
 	}
 }
 
+func TestBufferedFTPOverwriteCleansStagingOnTransferError(t *testing.T) {
+	connector, cleaned, _ := newCancellationFTP(t, t.Context(), "STOR-error")
+	t.Cleanup(func() { _ = connector.Close() })
+
+	result, err := (ftpProvider{connector}).WriteFile(t.Context(), remotefile.WriteRequest{
+		Target: "/fixture", Content: []byte("replacement"), Overwrite: true,
+	})
+	require.ErrorIs(t, err, xerror.ExecutionFailed())
+	require.Nil(t, result)
+	select {
+	case <-cleaned:
+	default:
+		t.Fatal("buffered overwrite did not remove the failed staging upload")
+	}
+}
+
 // newCancellationFTP owns a minimal loopback server with a releasable protocol stall.
 func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*Connector, <-chan struct{}, func()) {
 	t.Helper()
@@ -265,7 +281,7 @@ func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*
 			if err != nil {
 				return
 			}
-			command := strings.Fields(line)[0]
+			command, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
 			switch command {
 			case "USER":
 				_, _ = io.WriteString(control, "230 logged in\r\n")
@@ -310,9 +326,13 @@ func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*
 				if err != nil {
 					return
 				}
-				if strings.HasPrefix(stall, "550 ") && command == "RETR" {
+				if command == "RETR" && (strings.HasPrefix(stall, "550 ") || strings.HasPrefix(stall, "STOR-")) {
 					_ = data.Close()
-					_, _ = io.WriteString(control, stall+"\r\n")
+					reply := stall
+					if strings.HasPrefix(stall, "STOR-") {
+						reply = "550 File not found"
+					}
+					_, _ = io.WriteString(control, reply+"\r\n")
 					continue
 				}
 				if command == "STOR" && (stall == "550 File unavailable." || stall == "550 Permission denied: file not found") {
@@ -350,6 +370,15 @@ func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*
 				_ = data.Close()
 				stopData()
 				wait(command + "-final")
+				if command == "STOR" && stall == "STOR-error" {
+					if !strings.HasPrefix(arg, "/.braidplane-stream-") || !strings.HasSuffix(arg, ".part") {
+						t.Errorf("buffered overwrite sent data to the final path %q", arg)
+						return
+					}
+					_, _ = io.WriteString(control, "426 transfer failed\r\n226 data complete\r\n")
+					serveFTPTemporaryCleanup(t, listener, reached)
+					return
+				}
 				if stall == command+"-error" {
 					_, _ = io.WriteString(control, "426 transfer failed\r\n226 data complete\r\n")
 				} else {

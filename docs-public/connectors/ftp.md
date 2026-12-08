@@ -145,10 +145,12 @@ checkpoints. Results expose row counts and fields for structured reads, write
 counts where available, and safe file metadata. Raw bytes are not retained in
 historical run diagnostics for later download.
 
-For raw writes, Core uploads a temporary file before renaming it to the target.
-If Core loses the rename reply, the server may already have published the file.
-Compare the destination with the source before retrying. Check for a temporary
-file if you need to reconcile the transfer.
+With `overwrite: true`, Core uploads a temporary file in the destination
+directory, then renames it to the target after the server confirms the upload.
+The account needs permission to create, rename, and delete temporary files in
+that directory. The server must allow rename to replace the target.
+If Core loses the rename reply, compare the destination with the source before
+retrying. The server may already have published the file.
 
 ### Spreadsheet example
 
@@ -184,8 +186,8 @@ metadata and does not evaluate formulas. OpenDocument workbooks are unsupported.
 - Missing files: check the base path, exact name, and FTP account permissions.
 - Connection success but transfer failure: verify passive data connectivity
   and server permissions, not just the control port.
-- Failed buffered upload: inspect the final path before retrying. It can contain
-  partial bytes. Read the [tagged FTPS evidence](https://github.com/Braidplane/braidplane-core/issues/246#issuecomment-7518523986).
+- Failed upload with `overwrite: false`: inspect the destination before retrying.
+  The new file can contain partial bytes.
 
 See [operation and pipeline basics](connect-a-system.md#use-the-examples) for
 where to use these statements, parameters, environment bindings, and replay
