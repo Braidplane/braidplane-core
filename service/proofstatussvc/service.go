@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -138,13 +139,13 @@ func (s *service) publish(ctx context.Context, receipt model.ProofReceipt, queue
 	if !allowed {
 		return false, nil
 	}
-	checkID := proofCheckID(receipt)
+	var standingMappingID int64
 	if queued != nil {
-		if queued.args.StandingMappingID > 0 {
-			checkID += "-standing"
-		} else {
-			checkID += "-delegated"
-		}
+		standingMappingID = queued.args.StandingMappingID
+	}
+	checkID := proofCheckID(receipt, standingMappingID)
+	if queued != nil && standingMappingID == 0 {
+		checkID += "-delegated"
 	}
 	readProposal := func(ctx context.Context, publisher gitprovider.ProofCheckClient) (*gitprovider.ProposalRef, error) {
 		proposal, err := publisher.GetProposal(ctx, gitprovider.ProposalGetRequest{ProposalID: receipt.Candidate.ChangeRequestID})
@@ -398,14 +399,21 @@ func (s *service) authorizedPublicationReceipt(ctx context.Context, queued *queu
 	})
 }
 
-func proofCheckID(receipt model.ProofReceipt) string {
+func proofCheckID(receipt model.ProofReceipt, standingMappingID int64) string {
 	candidate := receipt.Candidate
 	identity := []string{candidate.RepositoryID, candidate.ChangeRequestID, candidate.HeadSHA, candidate.PipelinePath}
-	if receipt.DeployedCompatibility != nil {
+	if standingMappingID > 0 || receipt.DeployedCompatibility != nil {
 		identity = append(identity, candidate.OrganizationSlug.String(), candidate.ProjectSlug.String(), candidate.EnvironmentSlug.String())
 	}
+	if standingMappingID > 0 {
+		identity = append(identity, strconv.FormatInt(standingMappingID, 10))
+	}
 	sum := sha256.Sum256([]byte(strings.Join(identity, "\x00")))
-	return "proof-check-" + hex.EncodeToString(sum[:16])
+	checkID := "proof-check-" + hex.EncodeToString(sum[:16])
+	if standingMappingID > 0 {
+		checkID += "-standing"
+	}
+	return checkID
 }
 
 func deployedCompatibilitySummary(receipt model.ProofReceipt) string {

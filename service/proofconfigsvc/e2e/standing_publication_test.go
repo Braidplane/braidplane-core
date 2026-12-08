@@ -2,12 +2,14 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -52,32 +54,42 @@ func TestStandingProofPublicationChecksConsentBeforeProviderWrite(t *testing.T) 
 
 func checkStandingProofPublication(t *testing.T, provider repostore.Provider) {
 	t.Helper()
-	org, user := slug.Slug("proof-standing-publication-"+string(provider)), slug.Slug("proof-standing-publisher-"+string(provider))
+	org := slug.Slug("proof-standing-publication-" + string(provider))
 	source := slug.Slug(provider)
 	const issuer, audience = "https://core.example.test", "https://core.example.test/api/mcp"
+	const machineClient = "standing-proof-machine"
 	ctx := t.Context()
 	pool := e2edb.OpenPostgresPool(t, "standing Proof publication")
 	txm := postgres.NewTransactionManager(pool)
 	repo := proofreceipts.New()
-	scope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationEnableDataSourceProof)
-	publishScope := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationPublishStandingProofChecks)
-	scopes := []string{scope, publishScope}
+	origin := authorization.SourceDelegatedUser
 	if provider == repostore.ProviderGitLab {
-		scopes = append(scopes, authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationSetupGitLabProofWebhook))
+		origin = authorization.SourceDelegatedMachine
 	}
+	scopesWithoutPublishing := []string{authorization.DelegationScopeKey(origin, authorization.OperationEnableDataSourceProof)}
+	if provider == repostore.ProviderGitLab {
+		scopesWithoutPublishing = append(scopesWithoutPublishing, authorization.DelegationScopeKey(origin, authorization.OperationSetupGitLabProofWebhook))
+	}
+	scopes := append(slices.Clone(scopesWithoutPublishing), authorization.DelegationScopeKey(origin, authorization.OperationPublishStandingProofChecks))
 	configuration, err := proofconfigsvc.New(txm, proofconfig.New(), standingPublicationSources{}, eventtest.NewProducer(nil))
 	require.NoError(t, err)
 	var grantID, mappingID int64
 	var summary model.ProofReceipt
 	err = txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, tx postgres.DBTX) error {
 		installation := seedStandingProofTarget(t, ctx, tx, org, string(provider))
-		principal := authorization.DelegatedPrincipal{Organization: org, User: user}
-		var memberID int32
+		principal := authorization.DelegatedPrincipal{Organization: org}
 		var hash string
-		grantID, memberID, hash = seedStandingProofGrant(t, ctx, tx, org, user, issuer, audience, scope, publishScope)
-		_, err := tx.Exec(ctx, `UPDATE mcp_oauth_grants SET operation_scope_keys=$1 WHERE grant_id=$2`, scopes, grantID)
-		require.NoError(t, err)
-		principal.PrincipalID = fmt.Sprintf("member:%d", memberID)
+		if origin == authorization.SourceDelegatedMachine {
+			var keyID int64
+			grantID, keyID, hash = seedStandingProofMachine(t, ctx, tx, org, issuer, audience, machineClient, scopes)
+			principal.APIKey = machineClient
+			principal.PrincipalID = fmt.Sprintf("api_key:%d", keyID)
+		} else {
+			principal.User = "proof-standing-publisher"
+			var memberID int32
+			grantID, memberID, hash = seedStandingProofGrant(t, ctx, tx, org, principal.User, issuer, audience, scopes)
+			principal.PrincipalID = fmt.Sprintf("member:%d", memberID)
+		}
 		admission := authorization.WithDelegatedPrincipal(ctx, principal, scopes, func(context.Context, postgres.DBTX) error { return nil })
 		admission = authorization.WithDelegatedCredential(admission, grantID, issuer, audience, hash)
 		require.NoError(t, configuration.EnableRetained(admission, org, source, principal.EventActor(), proofconfigsvc.Settings{
@@ -102,6 +114,15 @@ func checkStandingProofPublication(t *testing.T, provider repostore.Provider) {
 	})
 	require.NoError(t, err)
 
+	setScopes := func(ctx context.Context, keys []string) error {
+		if origin == authorization.SourceDelegatedMachine {
+			_, err := pool.Exec(ctx, `UPDATE mcp_oauth_machine_clients SET operation_scope_keys=$1 WHERE issuer=$2 AND audience=$3 AND client_id=$4`, keys, issuer, audience, machineClient)
+			return err
+		}
+		_, err := pool.Exec(ctx, `UPDATE mcp_oauth_grants SET operation_scope_keys=$1 WHERE grant_id=$2`, keys, grantID)
+		return err
+	}
+
 	var loseConsentOnList atomic.Bool
 	var proposalReads, checkReads, checkWrites atomic.Int32
 	head := summary.Candidate.HeadSHA
@@ -125,8 +146,7 @@ func checkStandingProofPublication(t *testing.T, provider repostore.Provider) {
 		case "GET /repos/proof-test/data/commits/" + head + "/check-runs", "GET /api/v4/projects/42/merge_requests/7/notes":
 			checkReads.Add(1)
 			if loseConsentOnList.Load() {
-				_, err := pool.Exec(r.Context(), `UPDATE mcp_oauth_grants SET operation_scope_keys=array_remove(operation_scope_keys,$1) WHERE grant_id=$2`, publishScope, grantID)
-				assert.NoError(t, err)
+				assert.NoError(t, setScopes(r.Context(), scopesWithoutPublishing))
 			}
 			if provider == repostore.ProviderGitLab {
 				_, _ = io.WriteString(w, `[]`)
@@ -205,14 +225,17 @@ func checkStandingProofPublication(t *testing.T, provider repostore.Provider) {
 	require.Equal(t, int32(1), checkReads.Load())
 	require.Zero(t, checkWrites.Load(), "revocation after the provider read must prevent creation")
 
-	_, err = pool.Exec(ctx, `UPDATE mcp_oauth_grants SET operation_scope_keys=array_append(operation_scope_keys,$1) WHERE grant_id=$2`, publishScope, grantID)
-	require.NoError(t, err)
+	require.NoError(t, setScopes(ctx, scopes))
 	loseConsentOnList.Store(false)
 	var refresh *river.JobSnoozeError
 	require.ErrorAs(t, worker.Work(ctx, job), &refresh)
 	require.Equal(t, int32(1), checkWrites.Load())
 
-	_, err = pool.Exec(ctx, `UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1`, grantID)
+	if origin == authorization.SourceDelegatedMachine {
+		_, err = pool.Exec(ctx, `UPDATE mcp_oauth_machine_clients SET revoked_at=now() WHERE issuer=$1 AND audience=$2 AND client_id=$3`, issuer, audience, machineClient)
+	} else {
+		_, err = pool.Exec(ctx, `UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1`, grantID)
+	}
 	require.NoError(t, err)
 	require.ErrorAs(t, worker.Work(ctx, job), &canceled)
 	wantProposalReads := int32(2)
@@ -225,6 +248,31 @@ func checkStandingProofPublication(t *testing.T, provider repostore.Provider) {
 	published, err := status.Refresh(ctx, org, "data", "staging", summary.ID)
 	require.NoError(t, err)
 	require.False(t, published, "native publication cannot resume after origin revocation")
+}
+
+func seedStandingProofMachine(t *testing.T, ctx context.Context, tx postgres.DBTX, org slug.Slug, issuer, audience, client string, scopes []string) (int64, int64, string) {
+	t.Helper()
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(client)))
+	var grantID, keyID int64
+	var roleID int32
+	require.NoError(t, tx.QueryRow(ctx, `WITH role AS (
+    INSERT INTO roles (organization_id,slug,name) SELECT id,'proof-machine','Proof machine' FROM organizations WHERE slug=$1
+    RETURNING id,organization_id
+), api_key AS (
+    INSERT INTO api_keys (organization_id,name,slug,token_hash,token_prefix,role_id)
+    SELECT organization_id,$4::text,$4::text,'synthetic-standing-proof-key','standing',id FROM role RETURNING id,token_hash
+), registration AS (
+    INSERT INTO mcp_oauth_machine_clients (issuer,audience,client_id,client_secret_hash,api_key_id,api_key_token_hash,operation_scope_keys,expires_at)
+    SELECT $2,$3,$4::text,repeat('a',64),id,token_hash,$5::text[],now()+interval '1 hour' FROM api_key RETURNING issuer,audience,client_id
+), tenant_grant AS (
+    INSERT INTO mcp_oauth_grants (issuer,audience,client_id,machine_client_id,operation_scope_keys,expires_at)
+    SELECT issuer,audience,client_id,client_id,$5::text[],now()+interval '10 minutes' FROM registration RETURNING grant_id
+), token AS (
+    INSERT INTO mcp_oauth_credentials (credential_hash,grant_id,kind,redirect_uri,challenge,expires_at)
+    SELECT $6,grant_id,'access','','',now()+interval '10 minutes' FROM tenant_grant
+) SELECT tenant_grant.grant_id,api_key.id,role.id FROM tenant_grant,api_key,role`, org, issuer, audience, client, scopes, hash).Scan(&grantID, &keyID, &roleID))
+	seedStandingProofPermissions(t, ctx, tx, roleID)
+	return grantID, keyID, hash
 }
 
 func createStandingPublicationReceipt(t *testing.T, ctx context.Context, db postgres.DBTX, repo proofreceipts.Repository, target *proofreceipts.CandidateTarget) model.ProofReceipt {

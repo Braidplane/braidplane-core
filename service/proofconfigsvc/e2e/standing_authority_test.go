@@ -41,7 +41,7 @@ func TestStandingProofMappingStopsOnOriginOrPermissionLoss(t *testing.T) {
 		require.NotEmpty(t, publicationScope)
 		require.NotEqual(t, scope, publicationScope)
 		const issuer, audience = "https://core.example.test", "https://core.example.test/api/mcp"
-		grantID, memberID, hash := seedStandingProofGrant(t, ctx, tx, org, user, issuer, audience, scope, publicationScope)
+		grantID, memberID, hash := seedStandingProofGrant(t, ctx, tx, org, user, issuer, audience, []string{scope, publicationScope})
 		principal := authorization.DelegatedPrincipal{Organization: org, User: user, PrincipalID: fmt.Sprintf("member:%d", memberID)}
 		admission := authorization.WithDelegatedPrincipal(ctx, principal, []string{scope}, func(context.Context, postgres.DBTX) error { return nil })
 		admission = authorization.WithDelegatedCredential(admission, grantID, issuer, audience, hash)
@@ -119,11 +119,11 @@ func TestStandingProofMappingStopsOnOriginOrPermissionLoss(t *testing.T) {
 	require.ErrorIs(t, err, rollback)
 }
 
-func seedStandingProofGrant(t *testing.T, ctx context.Context, tx postgres.DBTX, org, user slug.Slug, issuer, audience, scope, publicationScope string) (int64, int32, string) {
+func seedStandingProofGrant(t *testing.T, ctx context.Context, tx postgres.DBTX, org, user slug.Slug, issuer, audience string, scopes []string) (int64, int32, string) {
 	t.Helper()
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(user)))
 	var grantID int64
-	var memberID int32
+	var memberID, roleID int32
 	require.NoError(t, tx.QueryRow(ctx, `WITH member_user AS (
     INSERT INTO users (slug,email,role,verified_at) VALUES ($2::text,$2::text||'@example.test','user',now())
     RETURNING id,authentication_version
@@ -135,22 +135,27 @@ func seedStandingProofGrant(t *testing.T, ctx context.Context, tx postgres.DBTX,
     SELECT member_role.organization_id, member_user.id, member_role.id FROM member_user, member_role RETURNING id
 ), tenant_grant AS (
     INSERT INTO mcp_oauth_grants (issuer,audience,client_id,member_id,authentication_version,operation_scope_keys,expires_at)
-    SELECT $3,$4,'proof-client',member.id,member_user.authentication_version,ARRAY[$5::text,$7::text],now()+interval '1 hour'
+    SELECT $3,$4,'proof-client',member.id,member_user.authentication_version,$5::text[],now()+interval '1 hour'
     FROM member_user,member RETURNING grant_id, member_id
 ), token AS (
     INSERT INTO mcp_oauth_credentials (credential_hash,grant_id,kind,redirect_uri,challenge,expires_at)
     SELECT $6,grant_id,'access','','',now()+interval '10 minutes' FROM tenant_grant
-) SELECT grant_id,member_id FROM tenant_grant`, org, user, issuer, audience, scope, hash, publicationScope).Scan(&grantID, &memberID))
+) SELECT grant_id,member_id,(SELECT id FROM member_role) FROM tenant_grant`, org, user, issuer, audience, scopes, hash).Scan(&grantID, &memberID, &roleID))
+	seedStandingProofPermissions(t, ctx, tx, roleID)
+	return grantID, memberID, hash
+}
+
+func seedStandingProofPermissions(t *testing.T, ctx context.Context, tx postgres.DBTX, roleID int32) {
+	t.Helper()
 	_, err := tx.Exec(ctx, `INSERT INTO permissions(resource,action)
     VALUES ('datasources','read'), ('datasources','update'), ('pipelines','update'), ('pipelines','read'), ('projects','read'), ('environments','read')
     ON CONFLICT DO NOTHING`)
 	require.NoError(t, err)
 	_, err = tx.Exec(ctx, `INSERT INTO role_permissions(role_id,permission_id)
-SELECT member.role_id, permission.id FROM organization_members member CROSS JOIN permissions permission
-WHERE member.id=$1 AND (permission.resource,permission.action) IN
-    (('datasources','read'), ('datasources','update'), ('pipelines','update'), ('pipelines','read'), ('projects','read'), ('environments','read'))`, memberID)
+SELECT $1::integer, permission.id FROM permissions permission
+WHERE (permission.resource,permission.action) IN
+    (('datasources','read'), ('datasources','update'), ('pipelines','update'), ('pipelines','read'), ('projects','read'), ('environments','read'))`, roleID)
 	require.NoError(t, err)
-	return grantID, memberID, hash
 }
 
 func seedStandingProofTarget(t *testing.T, ctx context.Context, tx postgres.DBTX, org slug.Slug, provider string) string {
