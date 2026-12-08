@@ -120,6 +120,8 @@ type QueryEditorFormData struct {
 	StripeObjectType    string
 	StripeLimit         string
 	StripeStartingAfter string
+	StripeCreatedFrom   string
+	StripeCreatedBefore string
 
 	// HubSpot-specific fields (for hubspot type)
 	HubSpotObjectType   string
@@ -682,6 +684,10 @@ func QueryEditorFormDataFromQuery(query api.Query) QueryEditorFormData {
 			if stmt, err := query.QueryStatement.AsStripeStatement(); err == nil {
 				result.StripeObjectType = string(stmt.ObjectType)
 				result.StripeStartingAfter = valueOrEmpty(stmt.StartingAfter)
+				if stmt.Created != nil {
+					result.StripeCreatedFrom = stmt.Created.From
+					result.StripeCreatedBefore = stmt.Created.Before
+				}
 				if stmt.Limit != nil {
 					result.StripeLimit = fmt.Sprint(*stmt.Limit)
 				}

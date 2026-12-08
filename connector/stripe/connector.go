@@ -89,11 +89,17 @@ func (c *Connector) Close() error {
 }
 
 type statement struct {
-	Type          string `json:"type"`
-	ObjectType    string `json:"object_type"`
-	Operation     string `json:"operation"`
-	StartingAfter string `json:"starting_after"`
-	Limit         *int   `json:"limit"`
+	Type          string                `json:"type"`
+	ObjectType    string                `json:"object_type"`
+	Operation     string                `json:"operation"`
+	StartingAfter string                `json:"starting_after"`
+	Limit         *int                  `json:"limit"`
+	Created       *invoiceCreatedWindow `json:"created"`
+}
+
+type invoiceCreatedWindow struct {
+	From   string `json:"from"`
+	Before string `json:"before"`
 }
 
 func parseStatement(raw json.RawMessage) (statement, resource, error) {
@@ -106,6 +112,9 @@ func parseStatement(raw json.RawMessage) (statement, resource, error) {
 		(s.Limit != nil && (*s.Limit < 1 || *s.Limit > 100)) {
 		return statement{}, resource{}, invalid
 	}
+	if s.Created != nil && (s.ObjectType != "invoices" || !s.Created.valid()) {
+		return statement{}, resource{}, invalidInvoiceCreatedWindow()
+	}
 	_, binding := param.ExactParamName(s.StartingAfter)
 	for _, r := range resources {
 		if r.name == s.ObjectType && (validCursor(s.StartingAfter, r) || binding) {
@@ -113,6 +122,41 @@ func parseStatement(raw json.RawMessage) (statement, resource, error) {
 		}
 	}
 	return statement{}, resource{}, invalid
+}
+
+func invalidInvoiceCreatedWindow() error {
+	return xerror.InvalidInput(xerror.Query).WithPublicDetail(
+		"Use two ordered, whole-second RFC 3339 timestamps or text parameters for an invoice creation window.",
+	)
+}
+
+func invoiceBound(value string) (time.Time, bool) {
+	bound, err := time.Parse(time.RFC3339, value)
+	return bound, err == nil && bound.Nanosecond() == 0 && bound.Unix() >= 0
+}
+
+func (w invoiceCreatedWindow) valid() bool {
+	from, fromOK := invoiceBound(w.From)
+	before, beforeOK := invoiceBound(w.Before)
+	_, fromParam := param.ExactParamName(w.From)
+	_, beforeParam := param.ExactParamName(w.Before)
+	return (fromOK || fromParam) && (beforeOK || beforeParam) &&
+		(fromParam || beforeParam || from.Before(before))
+}
+
+func (w invoiceCreatedWindow) stripeRange(params map[string]types.TypedParam) (*sdk.RangeQueryParams, error) {
+	bounds := [2]string{w.From, w.Before}
+	for i, value := range bounds {
+		if name, ok := param.ExactParamName(value); ok {
+			bounds[i], _ = params[name].Value.(string)
+		}
+	}
+	from, fromOK := invoiceBound(bounds[0])
+	before, beforeOK := invoiceBound(bounds[1])
+	if !fromOK || !beforeOK || !from.Before(before) {
+		return nil, invalidInvoiceCreatedWindow()
+	}
+	return &sdk.RangeQueryParams{GreaterThanOrEqual: from.Unix(), LesserThan: before.Unix()}, nil
 }
 
 func validCursor(s string, r resource) bool {
@@ -125,7 +169,7 @@ func IsReadStatement(raw json.RawMessage) bool {
 }
 
 func (c *Connector) TestConnection(ctx context.Context) error {
-	_, err := c.list(ctx, resources[0], "", 1, maxResponseBytes)
+	_, err := c.list(ctx, resources[0], "", 1, maxResponseBytes, nil)
 	return err
 }
 
@@ -176,7 +220,15 @@ func (c *Connector) executeList(ctx context.Context, s statement, r resource, pa
 			return nil, xerror.InvalidInput(xerror.Query).Detail("Stripe cursor binding requires an object ID or empty string")
 		}
 	}
-	return c.list(ctx, r, cursor, limit, budget)
+	var created *sdk.RangeQueryParams
+	if s.Created != nil {
+		var err error
+		created, err = s.Created.stripeRange(params)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return c.list(ctx, r, cursor, limit, budget, created)
 }
 
 type boundedTransport struct {
@@ -217,7 +269,7 @@ type listPage struct {
 	HasMore *bool                        `json:"has_more"`
 }
 
-func (c *Connector) list(ctx context.Context, r resource, cursor string, limit int, budget int64) (*result.ObjectRowsResult, error) {
+func (c *Connector) list(ctx context.Context, r resource, cursor string, limit int, budget int64, created *sdk.RangeQueryParams) (*result.ObjectRowsResult, error) {
 	if providercall.HasCheck(ctx) && c.apiURL != nil {
 		return nil, xerror.Forbidden(xerror.DataSource).Detail("guarded Stripe reads require the official Stripe API origin")
 	}
@@ -240,6 +292,9 @@ func (c *Connector) list(ctx context.Context, r resource, cursor string, limit i
 	var args sdk.ParamsContainer = p
 	if r.name == "subscriptions" {
 		args = &sdk.SubscriptionListParams{ListParams: *p, Status: sdk.String("all")}
+	}
+	if created != nil {
+		args = &sdk.InvoiceListParams{ListParams: *p, CreatedRange: created}
 	}
 	var page listPage
 	if err := backend.Call(http.MethodGet, r.path, c.key, args, &page); err != nil {
@@ -292,6 +347,12 @@ func (c *Connector) list(ctx context.Context, r resource, cursor string, limit i
 		id, ok := row["id"].(string)
 		if !ok || id == "" || !validCursor(id, r) || row["livemode"] != c.live {
 			return nil, invalidPage
+		}
+		if created != nil {
+			stamp, ok := row["created"].(int64)
+			if !ok || stamp < created.GreaterThanOrEqual || stamp >= created.LesserThan {
+				return nil, invalidPage
+			}
 		}
 		rows.Rows = append(rows.Rows, row)
 		if rows.HasMore && len(rows.Rows) == len(page.Data) {

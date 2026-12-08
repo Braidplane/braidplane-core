@@ -486,6 +486,10 @@ templ QueryDetailPageContent(orgSlug string, dataSourceSlug string, query api.Qu
 						if editFormData.StripeStartingAfter != "" {
 							@EntityFact("Start after object ID") { { editFormData.StripeStartingAfter } }
 						}
+						if editFormData.StripeCreatedFrom != "" {
+							@EntityFact("Created at or after") { { editFormData.StripeCreatedFrom } }
+							@EntityFact("Created before") { { editFormData.StripeCreatedBefore } }
+						}
 					} else if editFormData.StatementType == "hubspot" {
 						<div class="mt-3 grid gap-3 md:grid-cols-2">
 							<div>

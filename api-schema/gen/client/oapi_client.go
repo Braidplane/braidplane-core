@@ -19908,11 +19908,22 @@ type StripeCredentials struct {
 	ApiKey *string `json:"api_key,omitempty"`
 }
 
+// StripeInvoiceCreatedWindow Limit invoice creation time to a fixed interval. Keep the same bounds when continuing to another page.
+type StripeInvoiceCreatedWindow struct {
+	// Before Exclusive RFC 3339 timestamp at whole-second precision, or a text query parameter reference.
+	Before string `json:"before"`
+
+	// From Inclusive RFC 3339 timestamp at whole-second precision, or a text query parameter reference.
+	From string `json:"from"`
+}
+
 // StripeStatement Read one page of Stripe revenue records.
 type StripeStatement struct {
-	Limit      *int                      `json:"limit,omitempty"`
-	ObjectType StripeStatementObjectType `json:"object_type"`
-	Operation  *StripeStatementOperation `json:"operation,omitempty"`
+	// Created Limit invoice creation time to a fixed interval. Keep the same bounds when continuing to another page.
+	Created    *StripeInvoiceCreatedWindow `json:"created,omitempty"`
+	Limit      *int                        `json:"limit,omitempty"`
+	ObjectType StripeStatementObjectType   `json:"object_type"`
+	Operation  *StripeStatementOperation   `json:"operation,omitempty"`
 
 	// StartingAfter Continue after this Stripe object ID.
 	StartingAfter *string             `json:"starting_after,omitempty"`

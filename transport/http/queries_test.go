@@ -2396,6 +2396,8 @@ func TestBuildStripeQueryData(t *testing.T) {
 		valid bool
 	}{
 		{`{"type":"stripe","object_type":"invoices","starting_after":"{{cursor}}"}`, true},
+		{`{"type":"stripe","object_type":"invoices","created":{"from":"{{from}}","before":"2026-02-01T00:00:00Z"}}`, true},
+		{`{"type":"stripe","object_type":"customers","created":{"from":"{{from}}","before":"2026-02-01T00:00:00Z"}}`, false},
 		{`{"type":"stripe","object_type":"invoices","operation":"delete"}`, false},
 		{`{"type":"stripe","object_type":"invoices","starting_after":"cus_wrongtype"}`, false},
 	} {

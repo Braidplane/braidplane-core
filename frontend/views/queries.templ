@@ -765,4 +765,16 @@ templ stripeQueryFields(form QueryEditorFormData) {
 		<span class="label-text text-xs">Start after object ID (optional)</span>
 		<input class="input input-bordered input-sm w-full" type="text" name="stripe_starting_after" value={ form.StripeStartingAfter } data-param-source-input/>
 	</label>
+	<fieldset class="space-y-2">
+		<legend class="label-text text-xs">Invoice creation window (optional)</legend>
+		<label class="form-control w-full">
+			<span class="label-text text-xs">Created at or after</span>
+			<input class="input input-bordered input-sm w-full" type="text" name="stripe_created_from" value={ form.StripeCreatedFrom } data-param-source-input/>
+		</label>
+		<label class="form-control w-full">
+			<span class="label-text text-xs">Created before</span>
+			<input class="input input-bordered input-sm w-full" type="text" name="stripe_created_before" value={ form.StripeCreatedBefore } data-param-source-input/>
+		</label>
+		<p class="text-xs text-base-content/60">For invoices, enter both bounds as whole-second RFC 3339 timestamps or text parameters.</p>
+	</fieldset>
 }
