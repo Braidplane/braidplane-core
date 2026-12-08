@@ -186,6 +186,9 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		return ctx, empty, nil, err
 	}
 	bound.verifyTransaction = func(ctx context.Context, tx postgres.DBTX) error {
+		if _, err := projectRepo.FindBySlugForUpdate(ctx, tx, org, request.Project); err != nil {
+			return err
+		}
 		if err := s.repo.LockDataSourceForUpdate(ctx, tx, org, request.Source); err != nil {
 			return err
 		}

@@ -64,10 +64,12 @@ func (Repository) ClaimedODCSSourceAuthorization(ctx context.Context, db postgre
 	})
 	var facts ODCSSourceAuthorization
 	if err != nil {
-		return facts, err
+		return facts, xerror.Unexpected().With(err)
 	}
 	if len(raw) != 0 {
-		err = json.Unmarshal(raw, &facts)
+		if err := json.Unmarshal(raw, &facts); err != nil {
+			return facts, xerror.Unexpected().With(err)
+		}
 	}
-	return facts, err
+	return facts, nil
 }
