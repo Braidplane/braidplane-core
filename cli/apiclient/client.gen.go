@@ -11041,6 +11041,7 @@ type PipelineDeploymentPreview struct {
 	DeploymentRevision   int64                                         `json:"deployment_revision"`
 	PreviewDigest        string                                        `json:"preview_digest"`
 	ProofReceiptSlug     *Slug                                         `json:"proof_receipt_slug,omitempty"`
+	ReferenceExpansions  *[]PipelineDeploymentReferenceExpansion       `json:"reference_expansions,omitempty"`
 	TargetChanges        []PipelineDeploymentTargetChange              `json:"target_changes"`
 }
 
@@ -11054,6 +11055,14 @@ type PipelineDeploymentPreviewRequest struct {
 	ResolutionDigest   *string                               `json:"resolution_digest,omitempty"`
 	ResolutionInputs   *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
 	SpecHash           string                                `json:"spec_hash"`
+}
+
+// PipelineDeploymentReferenceExpansion defines model for PipelineDeploymentReferenceExpansion.
+type PipelineDeploymentReferenceExpansion struct {
+	AffectedBindings     int                       `json:"affected_bindings"`
+	CurrentCapabilities  []DataSourceRefCapability `json:"current_capabilities"`
+	ReferenceSlug        Slug                      `json:"reference_slug"`
+	RequiredCapabilities []DataSourceRefCapability `json:"required_capabilities"`
 }
 
 // PipelineDeploymentRequest defines model for PipelineDeploymentRequest.

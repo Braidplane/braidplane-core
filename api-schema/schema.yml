@@ -9406,8 +9406,11 @@ paths:
         to require the same target at confirmation. Flat deployments continue to
         resolve their bindings when they run. Delegated callers can preview
         current bindings and compiled inputs they can read. The preview omits
-        retained resolution details and does not project capability expansions
-        across environments. Preview of a saved operation requires its current
+        retained resolution details. Expanding an existing data source reference
+        requires read access to that reference and every affected environment,
+        binding, and data source. References bound in protected environments require an
+        explicit reference update with protected confirmation before deployment.
+        Preview of a saved operation requires its current
         definition to match the compiled snapshot. Delegated callers can
         review a retained resolution when bindings still match. Any saved
         runtime input must have a retained identity and a currently readable,
@@ -9487,6 +9490,8 @@ paths:
         at preview. Its deployed-compatibility evidence must still match the
         current baseline. Use preview_deployment_targets in MCP.
         This operation does not run the pipeline.
+        Reviewed reference expansions also require update access to each changed
+        reference and read access to all affected environments, bindings, and data sources.
       tags:
         - pipelines
       operationId: deployPipeline
@@ -21750,6 +21755,28 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PipelineDeploymentTargetChange'
+        reference_expansions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PipelineDeploymentReferenceExpansion'
+
+    PipelineDeploymentReferenceExpansion:
+      type: object
+      required: [reference_slug, current_capabilities, required_capabilities, affected_bindings]
+      properties:
+        reference_slug:
+          $ref: '#/components/schemas/Slug'
+        current_capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/DataSourceRefCapability'
+        required_capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/DataSourceRefCapability'
+        affected_bindings:
+          type: integer
+          minimum: 0
 
     PipelineDeploymentTarget:
       type: object

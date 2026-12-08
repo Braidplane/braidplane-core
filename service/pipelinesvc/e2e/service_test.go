@@ -175,8 +175,12 @@ func (noopPipelineRuntimeResolver) ResolvePipelineDataSourceRefs(
 	return &datasourcerefssvc.ResolvedPipeline{Pipeline: pipeline}, nil
 }
 
-func (noopPipelineRuntimeResolver) PreviewPipelineDataSourceRefs(_ context.Context, _, _, _ slug.Slug, _, pipeline *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error) {
+func (noopPipelineRuntimeResolver) PreviewPipelineDataSourceRefs(_ context.Context, _, _, _ slug.Slug, _, pipeline *pipelinespec.Pipeline, _ bool) (*datasourcerefssvc.ResolvedPipeline, error) {
 	return &datasourcerefssvc.ResolvedPipeline{Pipeline: pipeline}, nil
+}
+
+func (noopPipelineRuntimeResolver) ApplyReviewedRefExpansions(context.Context, slug.Slug, slug.Slug, slug.Slug, []datasourcerefssvc.ReviewedRefExpansion, model.EventActor) (*datasourcerefssvc.PipelineDataSourceRefSyncResult, error) {
+	return &datasourcerefssvc.PipelineDataSourceRefSyncResult{}, nil
 }
 
 func (noopPipelineRuntimeResolver) SyncPipelineDataSourceRefs(

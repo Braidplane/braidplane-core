@@ -14333,8 +14333,9 @@ type PipelineDeploymentPreview struct {
 	// ProofReceiptSlug URL-friendly identifier
 	//
 	// Example: acme-corp
-	ProofReceiptSlug *Slug                            `json:"proof_receipt_slug,omitempty"`
-	TargetChanges    []PipelineDeploymentTargetChange `json:"target_changes"`
+	ProofReceiptSlug    *Slug                                   `json:"proof_receipt_slug,omitempty"`
+	ReferenceExpansions *[]PipelineDeploymentReferenceExpansion `json:"reference_expansions,omitempty"`
+	TargetChanges       []PipelineDeploymentTargetChange        `json:"target_changes"`
 }
 
 // PipelineDeploymentPreviewCurrentTargetsStatus defines model for PipelineDeploymentPreview.CurrentTargetsStatus.
@@ -14349,6 +14350,18 @@ type PipelineDeploymentPreviewRequest struct {
 	ResolutionDigest *string                               `json:"resolution_digest,omitempty"`
 	ResolutionInputs *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
 	SpecHash         string                                `json:"spec_hash"`
+}
+
+// PipelineDeploymentReferenceExpansion defines model for PipelineDeploymentReferenceExpansion.
+type PipelineDeploymentReferenceExpansion struct {
+	AffectedBindings    int                       `json:"affected_bindings"`
+	CurrentCapabilities []DataSourceRefCapability `json:"current_capabilities"`
+
+	// ReferenceSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	ReferenceSlug        Slug                      `json:"reference_slug"`
+	RequiredCapabilities []DataSourceRefCapability `json:"required_capabilities"`
 }
 
 // PipelineDeploymentRequest Request to deploy an existing immutable pipeline version to one environment.

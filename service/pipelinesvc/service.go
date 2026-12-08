@@ -742,7 +742,8 @@ type pipelineDataSourceRefResolver interface {
 		orgSlug, projectSlug, environmentSlug slug.Slug,
 		pipeline *pipelinespec.Pipeline,
 	) (*datasourcerefssvc.ResolvedPipeline, error)
-	PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error)
+	PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline, confirm bool) (*datasourcerefssvc.ResolvedPipeline, error)
+	ApplyReviewedRefExpansions(ctx context.Context, org, project, pipeline slug.Slug, updates []datasourcerefssvc.ReviewedRefExpansion, actor model.EventActor) (*datasourcerefssvc.PipelineDataSourceRefSyncResult, error)
 	SyncPipelineDataSourceRefs(
 		ctx context.Context,
 		orgSlug, projectSlug slug.Slug,
@@ -2393,7 +2394,7 @@ func (s *service) Deploy(
 			if reviewErr != nil {
 				return deploymentPreviewConfirmationError(reviewErr)
 			}
-			if delegated && candidate.refSyncRequired {
+			if delegated && candidate.refSyncRequired && len(candidate.reviewedRefExpansions) == 0 {
 				return ErrDeploymentPreviewDenied
 			}
 			current, currentErr := s.pipelineStore.FindDeployment(ctx, orgSlug, projectSlug, environmentSlug, pipelineSlug)
@@ -2417,7 +2418,11 @@ func (s *service) Deploy(
 			}
 			resolved = candidate.resolved
 			if candidate.refSyncRequired {
-				dataSourceRefSync, err = s.dataSourceRefResolver.SyncPipelineDataSourceRefs(ctx, orgSlug, projectSlug, candidate.authored, actor)
+				if delegated {
+					dataSourceRefSync, err = s.dataSourceRefResolver.ApplyReviewedRefExpansions(ctx, orgSlug, projectSlug, pipelineSlug, candidate.reviewedRefExpansions, actor)
+				} else {
+					dataSourceRefSync, err = s.dataSourceRefResolver.SyncPipelineDataSourceRefs(ctx, orgSlug, projectSlug, candidate.authored, actor)
+				}
 				if err != nil {
 					return deploymentPreviewConfirmationError(err)
 				}

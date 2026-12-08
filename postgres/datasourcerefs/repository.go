@@ -21,6 +21,7 @@ type Repository interface {
 		orgSlug, projectSlug, pipelineSlug, dataSourceRefSlug slug.Slug,
 	) (*DataSourceRef, error)
 	LockDataSourceRef(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug, pipelineSlug, dataSourceRefSlug slug.Slug) error
+	LockReviewedRefBindings(ctx context.Context, tx postgres.DBTX, orgSlug, projectSlug, pipelineSlug, dataSourceRefSlug slug.Slug) error
 	ListDataSourceRefs(
 		ctx context.Context,
 		tx postgres.DBTX,

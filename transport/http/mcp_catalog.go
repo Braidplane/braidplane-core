@@ -24,6 +24,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/environmentssvc"
 	"github.com/Braidplane/braidplane-core/service/memberssvc"
@@ -527,7 +528,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		pipelinesvc.ErrPipelineDraftConflict, runrecencysvc.ErrRevisionConflict,
 		pipelinesvc.ErrPipelineReconcileSourceChanged,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale, pipelinesvc.ErrProofReceiptLinkMismatch,
-		pipelinesvc.ErrDeploymentArtifactUnavailable,
+		pipelinesvc.ErrDeploymentArtifactUnavailable, datasourcerefssvc.ErrReviewedRefExpansionProtected,
 		pipelinetriggersvc.ErrDelegatedTriggerActivation, pipelinetriggersvc.ErrDelegatedWebhookIssuance,
 		pipelinetriggersvc.ErrWebhookTriggerRetainedRun, pipelinewebhooksvc.ErrReplayUnavailable,
 		memberssvc.ErrCannotRemoveLastAdmin, memberssvc.ErrInvitationNotPending,

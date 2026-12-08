@@ -220,6 +220,13 @@ func (r *repository) LockDataSourceRef(
 	return nil
 }
 
+func (r *repository) LockReviewedRefBindings(ctx context.Context, tx postgres.DBTX, org, project, pipeline, ref slug.Slug) error {
+	_, err := dbgen.New(tx).LockReviewedRefBindings(ctx, dbgen.LockReviewedRefBindingsParams{
+		OrgSlug: org, ProjectSlug: project, PipelineSlug: pipeline, DataSourceRefSlug: ref,
+	})
+	return err
+}
+
 func (r *repository) ListDataSourceRefs(
 	ctx context.Context,
 	tx postgres.DBTX,

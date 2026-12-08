@@ -71,7 +71,8 @@ type Service interface {
 		orgSlug, projectSlug, environmentSlug slug.Slug,
 		pipeline *pipelinespec.Pipeline,
 	) (*ResolvedPipeline, error)
-	PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline) (*ResolvedPipeline, error)
+	PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline, confirm bool) (*ResolvedPipeline, error)
+	ApplyReviewedRefExpansions(ctx context.Context, org, project, pipeline slug.Slug, updates []ReviewedRefExpansion, actor model.EventActor) (*PipelineDataSourceRefSyncResult, error)
 	SyncPipelineDataSourceRefs(
 		ctx context.Context,
 		orgSlug, projectSlug slug.Slug,
@@ -92,10 +93,22 @@ type Service interface {
 }
 
 type ResolvedPipeline struct {
-	Inputs          []deploymentplan.Input
-	Pipeline        *pipelinespec.Pipeline
-	Resolutions     []model.ResolvedPipelineDataSourceRef
-	RefSyncRequired bool
+	Inputs                []deploymentplan.Input
+	Pipeline              *pipelinespec.Pipeline
+	Resolutions           []model.ResolvedPipelineDataSourceRef
+	RefSyncRequired       bool
+	ReviewedRefExpansions []ReviewedRefExpansion
+}
+
+// ReviewedRefExpansion binds the proposed capability set to the whole affected binding snapshot.
+type ReviewedRefExpansion struct {
+	Slug                slug.Slug
+	CurrentCapabilities []model.DataSourceRefCapability
+	Capabilities        []model.DataSourceRefCapability
+	AffectedBindings    int
+	Digest              string
+	previous            *model.DataSourceRef
+	lockedIn            postgres.DBTX
 }
 
 // PipelineDataSourceRefSyncStatus describes the idempotent ref sync action.
