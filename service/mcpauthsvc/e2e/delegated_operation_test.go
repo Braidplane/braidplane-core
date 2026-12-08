@@ -151,6 +151,7 @@ ALTER SEQUENCE roles_id_seq RESTART WITH 100000;
 ALTER SEQUENCE credentials_id_seq RESTART WITH 100000;
 ALTER SEQUENCE data_sources_id_seq RESTART WITH 100000;
 ALTER SEQUENCE projects_id_seq RESTART WITH 100000;
+ALTER SEQUENCE pipeline_specs_id_seq RESTART WITH 100000;
 ALTER SEQUENCE environments_id_seq RESTART WITH 100000;
 ALTER SEQUENCE project_environments_id_seq RESTART WITH 100000;
 INSERT INTO organizations (id,name,slug) VALUES (10,'First','first'),(20,'Second','second');
