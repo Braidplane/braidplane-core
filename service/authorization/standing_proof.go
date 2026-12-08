@@ -3,6 +3,7 @@ package authorization
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -91,6 +92,29 @@ func SaveStandingProofMapping(ctx context.Context, tx postgres.DBTX, org, source
 	return nil
 }
 
+// CheckStandingProofPublicationConsent rechecks the separate live provider scope while saving Proof settings.
+func CheckStandingProofPublicationConsent(ctx context.Context, tx postgres.DBTX, org, source slug.Slug) error {
+	if !DelegatedOperationInScope(ctx, OperationPublishStandingProofChecks) {
+		return ErrQueuedDelegationDenied
+	}
+	input := QueuedActorInput(Input{
+		Operation: OperationEnableDataSourceProof, OrgSlug: &org, Resource: model.ResourceDataSources, Action: model.Update,
+		Target: model.AuthorizationTarget{Kind: "datasources", Slug: source},
+	}, DelegatedActor(ctx))
+	binding, err := DelegatedProviderBinding(ctx, tx, input)
+	if err != nil {
+		return err
+	}
+	if err := mcpauth.LockTenantGrantUse(ctx, tx, binding); err != nil {
+		if xerror.Is(err, mcpauth.ErrNotFound) {
+			return ErrQueuedAuthorityLost.With(err)
+		}
+		return err
+	}
+	input.Operation = OperationPublishStandingProofChecks
+	return checkQueuedCredential(ctx, tx, binding, input)
+}
+
 // LockStandingProofMapping holds the source and originating authority through a Proof transaction.
 func LockStandingProofMapping(ctx context.Context, tx postgres.DBTX, org, source slug.Slug, mappingID int64) error {
 	queries := dbgen.New(tx)
@@ -112,6 +136,15 @@ func LockStandingProofMapping(ctx context.Context, tx postgres.DBTX, org, source
 
 // CheckStandingProofMapping rechecks the origin and live OPA authorization for one eligible mapping.
 func CheckStandingProofMapping(ctx context.Context, tx postgres.DBTX, org slug.Slug, mappingID int64) (DelegatedPrincipal, error) {
+	return checkStandingProofMapping(ctx, tx, org, mappingID, false)
+}
+
+// CheckStandingProofPublication also requires live check publishing consent and source enablement.
+func CheckStandingProofPublication(ctx context.Context, tx postgres.DBTX, org slug.Slug, mappingID int64) (DelegatedPrincipal, error) {
+	return checkStandingProofMapping(ctx, tx, org, mappingID, true)
+}
+
+func checkStandingProofMapping(ctx context.Context, tx postgres.DBTX, org slug.Slug, mappingID int64, publish bool) (DelegatedPrincipal, error) {
 	origin, err := dbgen.New(tx).FindStandingProofMappingAuthority(ctx, dbgen.FindStandingProofMappingAuthorityParams{OrgSlug: org, MappingID: mappingID})
 	if xerror.Is(err, pgx.ErrNoRows) {
 		return DelegatedPrincipal{}, ErrQueuedAuthorityLost
@@ -122,6 +155,12 @@ func CheckStandingProofMapping(ctx context.Context, tx postgres.DBTX, org slug.S
 	principal := DelegatedPrincipal{Organization: org, User: slug.Slug(origin.UserSlug), APIKey: slug.Slug(origin.ApiKeySlug), PrincipalID: origin.PrincipalID}
 	if scope := DelegationScopeKey(principal.Source(), OperationEnableDataSourceProof); scope == "" || scope != origin.OperationScopeKey {
 		return DelegatedPrincipal{}, ErrQueuedAuthorityLost
+	}
+	if publish {
+		scope := DelegationScopeKey(principal.Source(), OperationPublishStandingProofChecks)
+		if !origin.ProofChecksEnabled || scope == "" || !slices.Contains(origin.OperationScopeKeys, scope) {
+			return DelegatedPrincipal{}, ErrQueuedAuthorityLost
+		}
 	}
 	dataSource := model.AuthorizationTarget{Kind: "datasources", Slug: origin.DataSourceSlug}
 	checks := []Input{

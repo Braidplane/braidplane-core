@@ -212,7 +212,7 @@ func TestDelegatedObservedProofPublication(t *testing.T) {
 	publicationPool, err := pgxpool.NewWithConfig(t.Context(), poolConfig)
 	require.NoError(t, err)
 	t.Cleanup(publicationPool.Close)
-	status, err := proofstatussvc.New(postgres.NewTransactionManager(publicationPool), repo, postgres.NewSessionLocker(publicationPool), resolver, compiler, services.publication, true, "https://braidplane.example.test",
+	status, err := proofstatussvc.New(postgres.NewTransactionManager(publicationPool), repo, postgres.NewSessionLocker(publicationPool), resolver, compiler, services.publication, true, false, "https://braidplane.example.test",
 		func(context.Context, repostore.Provider, string, []string) (gitprovider.ProofCheckClient, error) {
 			return publisher, nil
 		}, func(ctx context.Context, config gitprovider.Config, credentials gitprovider.Credentials, ref gitprovider.RepositoryRef) (gitprovider.ProofCheckClient, error) {

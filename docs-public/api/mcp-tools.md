@@ -307,12 +307,11 @@ REST responses
 ## `enable_data_source_proof`
 
 Selects exact project, environment, ref and pipeline targets for the saved GitHub App or GitLab repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions.
-GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling. Use signed-in Core settings to enable provider check publication.
+GitLab activation requires consent to set up the project webhook and a configured GitLab OAuth server with access to the saved repository. Review the repository and targets before enabling.
+Provider check publication is optional and requires separate delegated consent and installation support. Each provider call rechecks the retained grant or registration and its current permissions.
 
 
 OpenAPI operation `enableDataSourceProof` uses `POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation`.
-
-**Not covered:** Provider check publication uses signed-in Core settings.
 
 REST responses
 
@@ -330,7 +329,7 @@ Disable Proof assessments and check publication for one repository data source. 
 
 OpenAPI operation `setDataSourceProofConfiguration` uses `PUT /organizations/{slug}/data-sources/{ds_slug}/proof`.
 
-**Not covered:** Provider check publication uses signed-in Core settings.
+**Not covered:** Use enable_data_source_proof to enable or update exact retained targets.
 
 REST responses
 

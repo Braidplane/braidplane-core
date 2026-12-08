@@ -659,7 +659,7 @@ func (q *Queries) AddPermissionToRole(ctx context.Context, arg AddPermissionToRo
 
 const advanceProofPublicationCredentialVersion = `-- name: AdvanceProofPublicationCredentialVersion :execrows
 UPDATE river_job job SET metadata = jsonb_set(job.metadata, '{proof_credential_version}', to_jsonb($1::text))
-WHERE job.id = $2::bigint AND job.kind = 'proof_publication' AND job.queue = 'proof_publication_delegated_v2'
+WHERE job.id = $2::bigint AND job.kind = 'proof_publication' AND job.queue IN ('proof_publication_delegated_v2','proof_publication_standing')
     AND coalesce(job.metadata->>'proof_credential_version', job.args #>> '{provider,credential_version}') = $3::text
 `
 
@@ -17418,7 +17418,7 @@ SELECT ds.slug::varchar AS source_slug, mapping.provider::text AS provider, mapp
     coalesce(repository.full_name, '')::text AS github_repository_name
 FROM proof_receipts receipt
 JOIN organizations org ON org.id = receipt.organization_id
-JOIN active_proof_candidate_mappings mapping ON (mapping.organization_id, mapping.id) = (receipt.organization_id, receipt.mapping_id)
+JOIN eligible_proof_candidate_mappings mapping ON (mapping.organization_id, mapping.id) = (receipt.organization_id, receipt.mapping_id)
 JOIN data_sources ds ON (ds.organization_id, ds.id) = (mapping.organization_id, mapping.data_source_id)
 JOIN credentials credential ON (credential.organization_id, credential.id) = (ds.organization_id, ds.credential_id)
 LEFT JOIN github_app_installations installation ON mapping.provider = 'github' AND installation.organization_id = org.id
@@ -17428,6 +17428,8 @@ LEFT JOIN github_app_repositories repository ON (repository.organization_id, rep
     AND repository.repository_id::text = mapping.repository_id AND repository.removed_at IS NULL
 LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
 WHERE org.slug = $1 AND receipt.slug = $2
+    AND (($3::bigint = 0 AND NOT mapping.delegated)
+        OR ($3::bigint = mapping.id AND mapping.delegated AND receipt.delegated_publication_job_id IS NULL))
     AND ds.proof_checks_enabled AND receipt.receipt->'operational' IS NULL
     AND LEAST(receipt.retain_until, receipt.created_at + interval '168 hours') > statement_timestamp()
     AND receipt.receipt #>> '{candidate,provider_connection_slug}' = ds.slug
@@ -17439,8 +17441,9 @@ WHERE org.slug = $1 AND receipt.slug = $2
 `
 
 type FindProofPublicationProviderParams struct {
-	OrgSlug     slug.Slug
-	ReceiptSlug slug.Slug
+	OrgSlug           slug.Slug
+	ReceiptSlug       slug.Slug
+	StandingMappingID int64
 }
 
 type FindProofPublicationProviderRow struct {
@@ -17456,7 +17459,7 @@ type FindProofPublicationProviderRow struct {
 }
 
 func (q *Queries) FindProofPublicationProvider(ctx context.Context, arg FindProofPublicationProviderParams) (FindProofPublicationProviderRow, error) {
-	row := q.db.QueryRow(ctx, findProofPublicationProvider, arg.OrgSlug, arg.ReceiptSlug)
+	row := q.db.QueryRow(ctx, findProofPublicationProvider, arg.OrgSlug, arg.ReceiptSlug, arg.StandingMappingID)
 	var i FindProofPublicationProviderRow
 	err := row.Scan(
 		&i.SourceSlug,
@@ -18159,7 +18162,8 @@ func (q *Queries) FindScopedProofObservationJob(ctx context.Context, arg FindSco
 const findStandingProofMappingAuthority = `-- name: FindStandingProofMappingAuthority :one
 SELECT mapping.data_source_id, mapping.project_id, mapping.project_environment_id,
     ds.slug AS data_source_slug, p.slug AS project_slug, e.slug AS environment_slug,
-    origin.principal_id, origin.operation_scope_key,
+    origin.principal_id, origin.operation_scope_key, ds.proof_checks_enabled,
+    COALESCE(u.operation_scope_keys,m.operation_scope_keys,'{}'::text[]) AS operation_scope_keys,
     COALESCE(u.user_slug, '')::text AS user_slug, COALESCE(m.api_key_slug, '')::text AS api_key_slug
 FROM eligible_proof_candidate_mappings mapping
 JOIN proof_change_mapping_delegations origin ON origin.mapping_id=mapping.id
@@ -18194,6 +18198,8 @@ type FindStandingProofMappingAuthorityRow struct {
 	EnvironmentSlug      slug.Slug
 	PrincipalID          string
 	OperationScopeKey    string
+	ProofChecksEnabled   bool
+	OperationScopeKeys   []string
 	UserSlug             string
 	ApiKeySlug           string
 }
@@ -18210,6 +18216,8 @@ func (q *Queries) FindStandingProofMappingAuthority(ctx context.Context, arg Fin
 		&i.EnvironmentSlug,
 		&i.PrincipalID,
 		&i.OperationScopeKey,
+		&i.ProofChecksEnabled,
+		&i.OperationScopeKeys,
 		&i.UserSlug,
 		&i.ApiKeySlug,
 	)
@@ -33726,7 +33734,7 @@ func (q *Queries) ProofPublicationCreationPending(ctx context.Context, arg Proof
 
 const proofPublicationCredentialVersion = `-- name: ProofPublicationCredentialVersion :one
 SELECT coalesce(job.metadata->>'proof_credential_version', job.args #>> '{provider,credential_version}', '')::text AS credential_version
-FROM river_job job WHERE job.id = $1::bigint AND job.kind = 'proof_publication' AND job.queue = 'proof_publication_delegated_v2'
+FROM river_job job WHERE job.id = $1::bigint AND job.kind = 'proof_publication' AND job.queue IN ('proof_publication_delegated_v2','proof_publication_standing')
 `
 
 func (q *Queries) ProofPublicationCredentialVersion(ctx context.Context, jobID int64) (string, error) {

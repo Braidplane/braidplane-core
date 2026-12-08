@@ -48,6 +48,10 @@ type ProofStatusPublisher interface {
 	Publish(context.Context, model.ProofReceipt) error
 }
 
+type standingProofStatusPublisher interface {
+	PublishStanding(context.Context, model.ProofReceipt, int64) error
+}
+
 type Service struct {
 	txm              postgres.TransactionManager
 	mappings         MappingResolver
@@ -204,9 +208,15 @@ func (s *Service) Process(ctx context.Context, event gitprovider.VerifiedChangeE
 		receipt, err := s.compiler.Compile(mappingCtx, organization, target.candidate)
 		if err != nil {
 			compileErrs = append(compileErrs, err)
-		} else if s.gitChecksEnabled && !target.mapping.Delegated {
-			if err := s.statusPublisher.Publish(ctx, receipt.Value); err != nil {
-				compileErrs = append(compileErrs, err)
+		} else if s.gitChecksEnabled {
+			if !target.mapping.Delegated {
+				if err := s.statusPublisher.Publish(ctx, receipt.Value); err != nil {
+					compileErrs = append(compileErrs, err)
+				}
+			} else if publisher, ok := s.statusPublisher.(standingProofStatusPublisher); ok {
+				if err := publisher.PublishStanding(mappingCtx, receipt.Value, target.mapping.ID); err != nil {
+					compileErrs = append(compileErrs, err)
+				}
 			}
 		}
 	}

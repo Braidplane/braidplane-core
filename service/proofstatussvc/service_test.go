@@ -22,6 +22,21 @@ import (
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 )
 
+func TestStandingProofCheckIDIncludesTheRetainedMapping(t *testing.T) {
+	source := model.ProofReceipt{Candidate: model.ProofCandidateIdentity{
+		OrganizationSlug: "acme", ProjectSlug: "data", EnvironmentSlug: "staging", RepositoryID: "42",
+		ChangeRequestID: "7", HeadSHA: strings.Repeat("a", 40), PipelinePath: "pipelines/orders.yaml",
+	}}
+	production := source
+	production.Candidate.EnvironmentSlug = "production"
+	require.Equal(t, proofCheckID(source, 0), proofCheckID(production, 0))
+	check := proofCheckID(source, 17)
+	require.NotEqual(t, check, proofCheckID(production, 18))
+	require.NotEqual(t, check, proofCheckID(source, 19), "replacement authorization has a distinct check and recovery hold")
+	source.DeployedCompatibility = &model.ProofDeployedCompatibility{}
+	require.Equal(t, check, proofCheckID(source, 17), "deployed comparison does not change the retained check identity")
+}
+
 func TestPublishUsesOnlySanitizedAggregateAndExactHead(t *testing.T) {
 	client := &fakeClient{proposal: gitprovider.ProposalRef{State: gitprovider.ProposalStateOpen, RepositoryID: "42", HeadSHA: strings.Repeat("a", 40)}}
 	svc := testService(client)
@@ -82,7 +97,7 @@ func TestDeployedCompatibilityPublicationRemainsAdvisoryAndRefreshes(t *testing.
 	require.Equal(t, checkID, client.check.ExternalID)
 	candidateInAnotherEnvironment := receipt
 	candidateInAnotherEnvironment.Candidate.EnvironmentSlug = "prod"
-	require.NotEqual(t, checkID, proofCheckID(candidateInAnotherEnvironment))
+	require.NotEqual(t, checkID, proofCheckID(candidateInAnotherEnvironment, 0))
 
 	client.proposal.HeadSHA = strings.Repeat("b", 40)
 	again, err = svc.Refresh(t.Context(), "acme", "data", "staging", receipt.ID)
@@ -149,11 +164,11 @@ func TestPublishInvalidatesOnlyExistingCheckOnChangedHead(t *testing.T) {
 
 func TestProofCheckIDSurvivesRefreshedReceiptOnly(t *testing.T) {
 	receipt := model.ProofReceipt{ID: "proof-1", Candidate: model.ProofCandidateIdentity{RepositoryID: "42", ChangeRequestID: "7", HeadSHA: strings.Repeat("a", 40), PipelinePath: "pipelines/proof.yaml"}}
-	first := proofCheckID(receipt)
+	first := proofCheckID(receipt, 0)
 	receipt.ID = "proof-2"
-	require.Equal(t, first, proofCheckID(receipt))
+	require.Equal(t, first, proofCheckID(receipt, 0))
 	receipt.Candidate.HeadSHA = strings.Repeat("b", 40)
-	require.NotEqual(t, first, proofCheckID(receipt))
+	require.NotEqual(t, first, proofCheckID(receipt, 0))
 }
 
 func TestPublishReturnsProviderFailureAfterLock(t *testing.T) {

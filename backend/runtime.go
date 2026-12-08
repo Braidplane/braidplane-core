@@ -1190,7 +1190,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 	proofSessionLocker := postgres.NewSessionLocker(pool)
 	proofReceiptService = operationalProofCompiler.WithRetentionSessionLock(proofSessionLocker)
 
-	proofStatusService, err := proofstatussvc.New(txm, proofreceipts.New(), proofSessionLocker, datasourcesService, proofReceiptService, proofPublicationProducer, cfg.Proof.GitChecksEnabled, cfg.FrontendURL, providerclient.NewProofCheckPublisher, providerclient.NewBoundProofCheckPublisher)
+	proofStatusService, err := proofstatussvc.New(txm, proofreceipts.New(), proofSessionLocker, datasourcesService, proofReceiptService, proofPublicationProducer, cfg.Proof.GitChecksEnabled, cfg.MCPOAuth.Enabled, cfg.FrontendURL, providerclient.NewProofCheckPublisher, providerclient.NewBoundProofCheckPublisher)
 	if err != nil {
 		return xerror.Wrapf("failed to initialize proof status service: %w", err)
 	}
@@ -1442,7 +1442,8 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 			).WithInventoryService(inventorysvc.New(txm)).WithConnectorRegistry(connectorRegistry).
 				WithSnowflakeWorkloadIdentity(datasourceConfig.SnowflakeWIFIssuer != "").
 				WithGitHubProofActivation(githubProofActivationConfigured).
-				WithGitLabProofActivation(providerRegistry["gitlab"] != nil)
+				WithGitLabProofActivation(providerRegistry["gitlab"] != nil).
+				WithStandingProofChecksActivation(cfg.Proof.GitChecksEnabled && cfg.MCPOAuth.Enabled)
 
 			swagger, err := extension.Document()
 			if err != nil {

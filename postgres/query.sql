@@ -12077,7 +12077,8 @@ SELECT id FROM principal WHERE (SELECT count(*) FROM locked_roles) > 0;
 -- name: FindStandingProofMappingAuthority :one
 SELECT mapping.data_source_id, mapping.project_id, mapping.project_environment_id,
     ds.slug AS data_source_slug, p.slug AS project_slug, e.slug AS environment_slug,
-    origin.principal_id, origin.operation_scope_key,
+    origin.principal_id, origin.operation_scope_key, ds.proof_checks_enabled,
+    COALESCE(u.operation_scope_keys,m.operation_scope_keys,'{}'::text[]) AS operation_scope_keys,
     COALESCE(u.user_slug, '')::text AS user_slug, COALESCE(m.api_key_slug, '')::text AS api_key_slug
 FROM eligible_proof_candidate_mappings mapping
 JOIN proof_change_mapping_delegations origin ON origin.mapping_id=mapping.id
@@ -13278,7 +13279,7 @@ SELECT ds.slug::varchar AS source_slug, mapping.provider::text AS provider, mapp
     coalesce(repository.full_name, '')::text AS github_repository_name
 FROM proof_receipts receipt
 JOIN organizations org ON org.id = receipt.organization_id
-JOIN active_proof_candidate_mappings mapping ON (mapping.organization_id, mapping.id) = (receipt.organization_id, receipt.mapping_id)
+JOIN eligible_proof_candidate_mappings mapping ON (mapping.organization_id, mapping.id) = (receipt.organization_id, receipt.mapping_id)
 JOIN data_sources ds ON (ds.organization_id, ds.id) = (mapping.organization_id, mapping.data_source_id)
 JOIN credentials credential ON (credential.organization_id, credential.id) = (ds.organization_id, ds.credential_id)
 LEFT JOIN github_app_installations installation ON mapping.provider = 'github' AND installation.organization_id = org.id
@@ -13288,6 +13289,8 @@ LEFT JOIN github_app_repositories repository ON (repository.organization_id, rep
     AND repository.repository_id::text = mapping.repository_id AND repository.removed_at IS NULL
 LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
 WHERE org.slug = sqlc.arg('org_slug') AND receipt.slug = sqlc.arg('receipt_slug')
+    AND ((sqlc.arg('standing_mapping_id')::bigint = 0 AND NOT mapping.delegated)
+        OR (sqlc.arg('standing_mapping_id')::bigint = mapping.id AND mapping.delegated AND receipt.delegated_publication_job_id IS NULL))
     AND ds.proof_checks_enabled AND receipt.receipt->'operational' IS NULL
     AND LEAST(receipt.retain_until, receipt.created_at + interval '168 hours') > statement_timestamp()
     AND receipt.receipt #>> '{candidate,provider_connection_slug}' = ds.slug
@@ -13299,11 +13302,11 @@ WHERE org.slug = sqlc.arg('org_slug') AND receipt.slug = sqlc.arg('receipt_slug'
 
 -- name: ProofPublicationCredentialVersion :one
 SELECT coalesce(job.metadata->>'proof_credential_version', job.args #>> '{provider,credential_version}', '')::text AS credential_version
-FROM river_job job WHERE job.id = sqlc.arg('job_id')::bigint AND job.kind = 'proof_publication' AND job.queue = 'proof_publication_delegated_v2';
+FROM river_job job WHERE job.id = sqlc.arg('job_id')::bigint AND job.kind = 'proof_publication' AND job.queue IN ('proof_publication_delegated_v2','proof_publication_standing');
 
 -- name: AdvanceProofPublicationCredentialVersion :execrows
 UPDATE river_job job SET metadata = jsonb_set(job.metadata, '{proof_credential_version}', to_jsonb(sqlc.arg('next_version')::text))
-WHERE job.id = sqlc.arg('job_id')::bigint AND job.kind = 'proof_publication' AND job.queue = 'proof_publication_delegated_v2'
+WHERE job.id = sqlc.arg('job_id')::bigint AND job.kind = 'proof_publication' AND job.queue IN ('proof_publication_delegated_v2','proof_publication_standing')
     AND coalesce(job.metadata->>'proof_credential_version', job.args #>> '{provider,credential_version}') = sqlc.arg('previous_version')::text;
 
 -- name: ProofPublicationCreationPending :one

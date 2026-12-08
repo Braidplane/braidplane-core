@@ -383,7 +383,19 @@ type PublicationProvider struct {
 }
 
 func FindPublicationProvider(ctx context.Context, db postgres.DBTX, org, receipt slug.Slug) (PublicationProvider, error) {
-	row, err := dbgen.New(db).FindProofPublicationProvider(ctx, dbgen.FindProofPublicationProviderParams{OrgSlug: org, ReceiptSlug: receipt})
+	return findPublicationProvider(ctx, db, org, receipt, 0)
+}
+
+// FindStandingPublicationProvider binds a durable receipt to one exact retained Proof mapping.
+func FindStandingPublicationProvider(ctx context.Context, db postgres.DBTX, org, receipt slug.Slug, mappingID int64) (PublicationProvider, error) {
+	if mappingID <= 0 {
+		return PublicationProvider{}, ErrReceiptNotFound
+	}
+	return findPublicationProvider(ctx, db, org, receipt, mappingID)
+}
+
+func findPublicationProvider(ctx context.Context, db postgres.DBTX, org, receipt slug.Slug, mappingID int64) (PublicationProvider, error) {
+	row, err := dbgen.New(db).FindProofPublicationProvider(ctx, dbgen.FindProofPublicationProviderParams{OrgSlug: org, ReceiptSlug: receipt, StandingMappingID: mappingID})
 	if xerror.Is(err, pgx.ErrNoRows) {
 		return PublicationProvider{}, ErrReceiptNotFound.With(err)
 	}

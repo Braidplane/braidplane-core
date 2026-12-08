@@ -491,8 +491,9 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 		auditStart := len(audit.actors)
 		t.Cleanup(func() { audit.actors = audit.actors[:auditStart] })
 		checkDelegatedProofActivation(t, db, policy, githubApps, enqueuer, userToken, machineToken, nativeKey, request,
-			func(enabled bool) { server.WithGitHubProofActivation(enabled) }, newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+			func(enabled bool) { server.WithGitHubProofActivation(enabled) }, func(enabled bool) { server.WithStandingProofChecksActivation(enabled) }, newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 		require.Equal(t, []model.EventActor{
+			model.UserEventActor("member"), model.UserEventActor("member"), model.UserEventActor("member"),
 			model.UserEventActor("member"), model.UserEventActor("member"), model.UserEventActor("member"), model.APIKeyEventActor("worker"),
 		}, audit.actors[auditStart:])
 	})

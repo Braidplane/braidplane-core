@@ -113,6 +113,12 @@ func (s *server) WithGitLabProofActivation(configured bool) *Server {
 	return s
 }
 
+// WithStandingProofChecksActivation makes check publishing available to retained activation requests.
+func (s *server) WithStandingProofChecksActivation(configured bool) *Server {
+	s.standingProofChecksConfigured = configured
+	return s
+}
+
 func (s *server) proofActivationAvailable() bool {
 	return (s.githubProofConfigured || s.gitlabProofConfigured) && s.proofConfigurationService != nil && s.admissionService != nil
 }
@@ -178,7 +184,7 @@ func proofActivationSettings(request api.DataSourceProofActivation) (proofconfig
 		return proofconfigsvc.Settings{}, fiber.ErrBadRequest
 	}
 	targets, err := proofTargets(request.Targets)
-	return proofconfigsvc.Settings{Enabled: true, ExpectedRepositoryID: request.ExpectedRepositoryId, Targets: targets}, err
+	return proofconfigsvc.Settings{Enabled: true, PublishChecks: ptr.Value(request.PublishChecks), ExpectedRepositoryID: request.ExpectedRepositoryId, Targets: targets}, err
 }
 
 func proofActivationChecks(source model.AuthorizationTarget, targets []proofconfigsvc.Target) []MCPAdditionalCheck {
@@ -206,11 +212,13 @@ func (s *server) enableProofActivation(ctx context.Context, org, source slug.Slu
 	if !s.proofActivationAvailable() {
 		return api.ProofActivationReceipt{}, errProofActivationUnavailable
 	}
-	providers := proofconfigsvc.ActivationProviders{GitHub: s.githubProofConfigured, GitLab: s.gitlabProofConfigured}
+	providers := proofconfigsvc.ActivationProviders{
+		GitHub: s.githubProofConfigured, GitLab: s.gitlabProofConfigured, PublishChecks: s.standingProofChecksConfigured,
+	}
 	if err := s.proofConfigurationService.EnableRetained(ctx, org, source, reqctx.AuditActor(ctx), settings, providers); err != nil {
 		return api.ProofActivationReceipt{}, err
 	}
-	return api.ProofActivationReceipt{DataSourceSlug: source.String(), Enabled: true}, nil
+	return api.ProofActivationReceipt{DataSourceSlug: source.String(), Enabled: true, PublishChecks: settings.PublishChecks}, nil
 }
 
 func (s *server) setProofConfiguration(ctx context.Context, org, source slug.Slug, actor model.EventActor, settings proofconfigsvc.Settings) (api.DataSourceProofConfiguration, error) {
