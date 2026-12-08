@@ -77,23 +77,8 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 									if capability := form.connectorCapability(choice.ID); capability != "" {
 										<span class="mt-1 block">{ capability }.</span>
 									}
-									<span class="badge badge-sm badge-outline mt-2">{ maturity.Label() }</span>
-									if len(maturity.ProviderModes) > 0 {
-										<span class="mt-1 block">Provider modes: { strings.Join(maturity.ProviderModes, ", ") }.</span>
-									}
-									if maturity.SourcePagination != "" {
-										<span class="mt-1 block">{ maturity.SourcePagination }</span>
-									}
-									if len(maturity.Limitations) > 0 {
-										<span class="mt-1 block">{ maturity.Limitations[0] }</span>
-									}
-									if maturity.Qualification != "" {
-										<span class="mt-1 block">{ maturity.Qualification }</span>
-									}
-									for _, workflow := range maturity.SourceWorkflows {
-										@connectorSourceWorkflow(workflow, "")
-									}
 								</p>
+								@connectorMaturityDisclosure(maturity, "")
 								<span class="badge badge-sm badge-outline mt-2" aria-hidden="true" data-ds-selected hidden?={ form.Type != choice.ID }>Selected</span>
 							</div>
 						</li>
@@ -108,8 +93,9 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 						if reason := form.connectorUnavailableReason(choice.ID); reason != "" {
 							{{ maturity := ConnectorMaturity(choice.ID, form.Connector(choice.ID)) }}
 							<li class="min-w-0 break-words rounded-lg border border-base-300 p-3" data-ds-search-text={ choice.SearchText() }>
-								<p class="font-semibold">{ choice.Name } <span class="badge badge-sm badge-outline">Unavailable</span> <span class="badge badge-sm badge-outline">{ maturity.Label() }</span></p>
+								<p class="font-semibold">{ choice.Name } <span class="badge badge-sm badge-outline">Unavailable</span></p>
 								<p class="mt-1 text-xs text-base-content/80">{ choice.Summary }</p>
+								@connectorMaturityDisclosure(maturity, "")
 								<p class="mt-2 text-sm">{ reason }</p>
 								if descriptor := form.Connector(choice.ID); descriptor == nil || ConnectorAvailable(descriptor.Availability) {
 									if choice.ID == "github" {
@@ -128,28 +114,35 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 	</section>
 }
 
-templ connectorSetupMaturity(maturity model.ConnectorMaturity, sourceObjectType string) {
-	<div class="space-y-1 text-xs text-base-content/80">
-		<p><span class="badge badge-sm badge-outline">{ maturity.Label() }</span> { maturity.Qualification }</p>
-		if len(maturity.CredentialModes) > 0 {
-			<p>Credential methods: { strings.Join(maturity.CredentialModes, ", ") }.</p>
-		}
-		if len(maturity.ProviderModes) > 0 {
-			<p>Provider modes: { strings.Join(maturity.ProviderModes, ", ") }.</p>
-		}
-		if maturity.SourcePagination != "" {
-			<p>{ maturity.SourcePagination }</p>
-		}
-		for _, limitation := range maturity.Limitations {
-			<p>{ limitation }</p>
-		}
-		if maturity.SinkLimitation != "" {
-			<p>Writing rows: { maturity.SinkLimitation }</p>
-		}
-		for _, workflow := range maturity.SourceWorkflows {
-			@connectorSourceWorkflow(workflow, sourceObjectType)
-		}
-	</div>
+templ connectorMaturityDisclosure(maturity model.ConnectorMaturity, sourceObjectType string) {
+	<details class="relative z-10 mt-2 w-fit max-w-full text-xs text-base-content/80" data-connector-maturity>
+		<summary class="w-fit cursor-pointer rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+			<span class="badge badge-sm badge-outline">{ maturity.Label() }</span> Workflow limits
+		</summary>
+		<div class="mt-2 space-y-1">
+			if maturity.Qualification != "" {
+				<p>{ maturity.Qualification }</p>
+			}
+			if len(maturity.CredentialModes) > 0 {
+				<p>Credential methods: { strings.Join(maturity.CredentialModes, ", ") }.</p>
+			}
+			if len(maturity.ProviderModes) > 0 {
+				<p>Provider modes: { strings.Join(maturity.ProviderModes, ", ") }.</p>
+			}
+			if maturity.SourcePagination != "" {
+				<p>{ maturity.SourcePagination }</p>
+			}
+			for _, limitation := range maturity.Limitations {
+				<p>{ limitation }</p>
+			}
+			if maturity.SinkLimitation != "" {
+				<p>Writing rows: { maturity.SinkLimitation }</p>
+			}
+			for _, workflow := range maturity.SourceWorkflows {
+				@connectorSourceWorkflow(workflow, sourceObjectType)
+			}
+		</div>
+	</details>
 }
 
 templ connectorSourceWorkflow(workflow model.ConnectorSourceWorkflow, sourceObjectType string) {

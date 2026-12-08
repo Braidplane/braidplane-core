@@ -306,7 +306,7 @@ templ DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string,
 					<h3 id="data-source-settings" tabindex="-1" class="text-base font-semibold text-base-content">Update connection settings</h3>
 					<p class="mt-1 text-xs text-base-content/70">Update metadata and config separately from credentials.</p>
 					<div class="mt-3">
-						@connectorSetupMaturity(ConnectorMaturity(connectorTypeName(dataSource.Type, dataSource.ConnectorId), updateFormData.Registered), "")
+						@connectorMaturityDisclosure(ConnectorMaturity(connectorTypeName(dataSource.Type, dataSource.ConnectorId), updateFormData.Registered), "")
 					</div>
 					<form
 						class="mt-3 space-y-3"

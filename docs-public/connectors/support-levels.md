@@ -1,4 +1,4 @@
-# Connector support levels
+# Connector maturity and evidence
 
 Braidplane is in Alpha. Each connector's maturity applies to its advertised
 workflows. Check the operations, credential modes and limits for the workflow
@@ -37,8 +37,9 @@ for native-file and SQL-result streaming modes, limits and platform restrictions
 
 ## Shipped scope
 
-The connector picker, setup, and Builder show the catalog's maturity and
-workflow limits. Check provider access separately for each saved connection.
+The connector picker and setup show the maturity label. Open **Workflow limits**
+for the details. Builder shows the relevant limits for the source or sink.
+Check provider access separately for each saved connection.
 Run `braidplane data-source capabilities --output text` for the installed CLI
 build, which can differ from the server. Structured output includes
 `connectors[].maturity` and `connectors[].capabilities`. The latter lists
@@ -47,22 +48,9 @@ recovery. Unlisted operations and payloads are unsupported.
 The maturity metadata lists available credential methods separately from the
 qualification record, which identifies the scope of any provider tests.
 
-### Compatibility mapping
-
-The CLI keeps the legacy `connectors[].support_level` field and its values.
-Use `connectors[].maturity.level` for the public label. The connector descriptor
-API also returns optional `maturity` metadata.
-
-| Legacy value | Public mapping |
-|---|---|
-| `experimental` | Beta. FTP has local explicit FTPS coverage and awaits provider verification. |
-| `preview` | Existing published Preview labels carry forward with their evidence limits. The earlier criteria allowed unverified provider acceptance. Stripe is explicitly Beta based on the one-page read, missing incremental sync and pending tagged verification. |
-| `supported`, `production_ready` | Supported for a scope with an explicit reviewed qualification record. A legacy value alone leaves the scope unverified. No bundled connector has either legacy value today. |
-| `unclassified`, `deprecated` | No current public maturity. Treat the workflow as unverified and follow any separate deprecation guidance. |
-
-Operator-installed adapters have no Core qualification. The existing Preview
-entries in the table retain their published maturity. The evidence record shows
-the gaps to close before qualifying or expanding those claims.
+The connector descriptor API also includes `maturity` metadata.
+Operator-installed adapters have no Core qualification. The evidence record
+shows the gaps still open for existing Preview scopes.
 
 | Connector | Level | Reads and payloads | Writes / load modes | Incremental and pagination | Auth/setup and recovery limits |
 |---|---|---|---|---|---|
@@ -221,7 +209,5 @@ Name the workflow, its catalog maturity, the advertised credential and provider
 modes, and the limits that affect the outcome. Link the connector guide and its
 evidence. Use Supported for maturity and live mode for the provider environment.
 
-For example, Stripe invoice sync to PostgreSQL is Beta. Each read returns one
-page from a Stripe account in test or live mode. The workflow has no automatic
-incremental checkpoint, so scheduled runs can miss new or changed invoices
-and draft deletions. See the [Stripe guide](stripe.md#stripe-invoice-sync-to-postgresql).
+See [Keep an invoice table current](../getting-started/pipeline-specifications.md#keep-an-invoice-table-current)
+for an example of documenting a pipeline's maturity, limits and promotion gaps.

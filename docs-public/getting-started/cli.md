@@ -38,7 +38,7 @@ Use your installation's API base URL, including its `/api` prefix.
 Browser and CLI sessions are separate. If secure credential storage is
 unavailable, contact the team instead of enabling plaintext storage.
 
-Inspect this CLI build's connector roles, support levels, incremental modes and
+Inspect this CLI build's connector roles, maturity, incremental modes and
 replay policies without credentials or a server:
 
 ```sh
@@ -51,13 +51,12 @@ YAML use the same fields. For run watch, JSON is one object per line and YAML
 is a document stream. A nonzero exit can accompany a structured result on
 stdout, so inspect both the result and exit status. Errors remain on stderr.
 
-See [support levels](../connectors/support-levels.md) for classification
+See [connector maturity](../connectors/support-levels.md) for classification
 criteria, maintenance ownership and provider evidence. Structured output
-includes `connectors[].maturity` and `connectors[].capabilities`. The legacy
-`connectors[].support_level` field retains its values. Text output lists public
-maturity, workflow limits, payload binding modes,
-load semantics, pagination, authentication, renewal and recovery for this CLI
-build. Configure provider access using the connector's setup guide.
+includes `connectors[].maturity` and `connectors[].capabilities`. Use
+`connectors[].maturity.level` in scripts. Text output lists maturity, workflow
+limits, payload binding modes, load semantics, pagination, authentication,
+renewal and recovery. Configure provider access using the connector's setup guide.
 
 ## Use the CLI with an agent
 

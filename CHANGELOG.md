@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking change:** `braidplane data-source capabilities` removes
+  `connectors[].support_level` from JSON and YAML. Use
+  `connectors[].maturity.level` for Beta, Preview or Supported. Operator-installed
+  connectors can omit the level when Core has no qualification record. Go
+  callers can read catalog maturity through `Descriptor.Maturity()`.
+
 - Go consumers should import connector adapters from
   `github.com/Braidplane/braidplane-core/connector` and its subpackages.
   Neutral connector contracts remain under `pkg/connector` and `pkg/sinkbinding`.

@@ -114,7 +114,6 @@ pkg/connector/catalog/catalog_test.go
 pkg/connector/catalog/capabilities_test.go
 pkg/connector/catalog/sink_replay_strategy_enumer.go
 pkg/connector/catalog/support.go
-pkg/connector/catalog/support_level_enumer.go
 pkg/connector/googleworkspace/contracts.go
 pkg/connector/googleworkspace/contracts_test.go
 pkg/connector/googleworkspace/file_contract_test.go

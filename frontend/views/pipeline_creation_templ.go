@@ -112,7 +112,7 @@ func QueryPipelineSetupContent(data QueryPipelineSetupData) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = connectorSetupMaturity(data.Maturity, data.SourceObjectType).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = connectorMaturityDisclosure(data.Maturity, data.SourceObjectType).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

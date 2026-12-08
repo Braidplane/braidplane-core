@@ -77,7 +77,10 @@ func ConnectorMaturity(id string, descriptor *api.ConnectorDescriptor) model.Con
 		}
 		return result
 	}
-	return bundledConnectorMaturity[id]
+	if maturity, ok := bundledConnectorMaturity[id]; ok {
+		return maturity
+	}
+	return model.ConnectorMaturity{Qualification: "Workflow qualification is unavailable for this connector."}
 }
 
 func (f DataSourceCreateFormData) Connector(id string) *api.ConnectorDescriptor {

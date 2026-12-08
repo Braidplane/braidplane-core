@@ -1635,7 +1635,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = connectorSetupMaturity(ConnectorMaturity(connectorTypeName(dataSource.Type, dataSource.ConnectorId), updateFormData.Registered), "").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = connectorMaturityDisclosure(ConnectorMaturity(connectorTypeName(dataSource.Type, dataSource.ConnectorId), updateFormData.Registered), "").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

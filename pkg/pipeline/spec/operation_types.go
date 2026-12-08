@@ -31,7 +31,6 @@ const (
 type ConnectorCapability struct {
 	Capabilities                     model.ConnectorCapabilityDetails  `json:"capabilities"`
 	Maturity                         model.ConnectorMaturity           `json:"maturity"`
-	SupportLevel                     string                            `json:"support_level"`
 	DataSourceType                   model.DataSourceType              `json:"type"`
 	SchemaFamily                     string                            `json:"schema_family"`
 	QueryOperationType               string                            `json:"query_operation_type"`
@@ -128,7 +127,6 @@ func AllConnectorCapabilities() []ConnectorCapability {
 		capabilities = append(capabilities, ConnectorCapability{
 			Capabilities:                     descriptor.Capabilities.Clone(),
 			Maturity:                         descriptor.Maturity(),
-			SupportLevel:                     descriptor.SupportLevel.String(),
 			DataSourceType:                   descriptor.Type,
 			SchemaFamily:                     string(descriptor.SchemaFamily),
 			QueryOperationType:               descriptor.QueryOperationType,

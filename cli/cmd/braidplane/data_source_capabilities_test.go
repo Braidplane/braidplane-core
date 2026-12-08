@@ -19,6 +19,7 @@ func TestDataSourceCapabilitiesWithoutServerOrCredentials(t *testing.T) {
 				&stdout, &stderr, cliRuntime{configPath: filepath.Join(t.TempDir(), "absent.toml")})
 			require.NoError(t, err)
 			require.Empty(t, stderr.String())
+			require.NotContains(t, stdout.String(), "support_level")
 			switch format {
 			case "json":
 				var result dataSourceCapabilitiesResult
@@ -28,7 +29,6 @@ func TestDataSourceCapabilitiesWithoutServerOrCredentials(t *testing.T) {
 				require.Regexp(t, `"type"\s*:\s*"stripe"`, stdout.String())
 				for _, capability := range result.Connectors {
 					if capability.DataSourceType.String() == "stripe" {
-						require.Equal(t, "preview", capability.SupportLevel)
 						require.Equal(t, "Beta", capability.Maturity.Level)
 						require.Equal(t, []string{"test", "live"}, capability.Maturity.ProviderModes)
 					}

@@ -74,7 +74,6 @@ func TestPublicMaturityUsesRecordedScope(t *testing.T) {
 
 	stripe, _ := DescriptorFor(model.DataSourceTypeStripe)
 	maturity := stripe.Maturity()
-	require.Equal(t, SupportLevelPreview, stripe.SupportLevel)
 	require.Equal(t, []string{"test", "live"}, maturity.ProviderModes)
 	require.Contains(t, maturity.SourcePagination, "one page")
 	require.Contains(t, maturity.Limitations[0], "No automatic incremental checkpoint")
@@ -91,10 +90,9 @@ func TestPublicMaturityUsesRecordedScope(t *testing.T) {
 	workspace, _ := DescriptorFor(model.DataSourceTypeGoogleWorkspace)
 	require.Contains(t, workspace.Maturity().Qualification, "Historical selected-file OAuth acceptance")
 
-	unverified := Descriptor{SupportLevel: SupportLevelProductionReady}
+	unverified := Descriptor{publicMaturity: model.ConnectorMaturity{Level: model.ConnectorMaturitySupported}}
 	require.Empty(t, unverified.Maturity().Level)
 	qualified := Descriptor{
-		SupportLevel: SupportLevelSupported,
 		publicMaturity: model.ConnectorMaturity{
 			Level: model.ConnectorMaturitySupported, Qualification: "Synthetic reviewed qualification record.",
 		},

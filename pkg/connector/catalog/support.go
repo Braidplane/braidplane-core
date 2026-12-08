@@ -7,22 +7,6 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/model"
 )
 
-// SupportLevel qualifies the documented operation scope, not every provider feature.
-// Criteria and evidence live in the public connector support guide.
-//
-//go:generate -command enumer go tool -modfile=../../../tools/go.mod enumer
-//go:generate enumer -type=SupportLevel -json -text -linecomment -output=support_level_enumer.go
-type SupportLevel int
-
-const (
-	SupportLevelUnknown         SupportLevel = iota // unclassified
-	SupportLevelExperimental                        // experimental
-	SupportLevelPreview                             // preview
-	SupportLevelSupported                           // supported
-	SupportLevelProductionReady                     // production_ready
-	SupportLevelDeprecated                          // deprecated
-)
-
 // #nosec G101 -- The keys and values are public authentication method identifiers and labels.
 var authMethodLabels = map[string]string{
 	"none":                      "No credentials",
@@ -47,7 +31,7 @@ var authMethodLabels = map[string]string{
 	"token":                     "Access token",
 }
 
-// Maturity projects the public classification while preserving legacy support values.
+// Maturity describes the advertised scope and the evidence recorded for it.
 func (d Descriptor) Maturity() model.ConnectorMaturity {
 	result := d.publicMaturity
 	result.Limitations = slices.Clone(d.Capabilities.Limitations)
@@ -71,22 +55,12 @@ func (d Descriptor) Maturity() model.ConnectorMaturity {
 		result.Qualification = "Workflow qualification depends on the installed adapter and is unverified in Core."
 		return result
 	}
-	if result.Level != "" {
-		return result
-	}
-	switch d.SupportLevel {
-	case SupportLevelExperimental:
-		result.Level = model.ConnectorMaturityBeta
-	case SupportLevelPreview:
-		result.Level = model.ConnectorMaturityPreview
-	case SupportLevelUnknown, SupportLevelSupported, SupportLevelProductionReady, SupportLevelDeprecated:
-		// A legacy value alone does not establish a current public classification.
-	}
 	if result.Qualification == "" {
 		switch result.Level {
 		case model.ConnectorMaturityBeta, model.ConnectorMaturityPreview:
 			result.Qualification = "Current tagged workflow qualification is unverified for this scope."
 		default:
+			result.Level = ""
 			result.Qualification = "No current workflow qualification is recorded."
 		}
 	}
