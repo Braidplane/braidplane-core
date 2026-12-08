@@ -240,6 +240,9 @@ func (s *Service) Register(workers *river.Workers) error {
 	); err != nil {
 		return xerror.Wrapf("register notification delivery worker: %w", err)
 	}
+	if err := river.AddWorkerSafely(workers, consumer.NewDelegatedNotificationDeliveryWorker(s.notificationDelivery, s.logger)); err != nil {
+		return xerror.Wrapf("register delegated notification delivery worker: %w", err)
+	}
 	if err := river.AddWorkerSafely(workers, consumer.NewNotificationCandidateWorker(s.notificationDelivery)); err != nil {
 		return xerror.Wrapf("register notification candidate worker: %w", err)
 	}
@@ -314,6 +317,7 @@ func (s *Service) Queues() map[string]river.QueueConfig {
 		jobs.DelegatedProofPublicationQueue:       {MaxWorkers: s.queueConcurrency.PipelineGit},
 		jobs.EmailQueue:                           {MaxWorkers: s.queueConcurrency.Email},
 		jobs.NotificationDeliveryQueue:            {MaxWorkers: s.queueConcurrency.NotificationDelivery},
+		jobs.DelegatedNotificationDeliveryQueue:   {MaxWorkers: s.queueConcurrency.NotificationDelivery},
 		jobs.DelegatedNotificationCandidateQueue:  {MaxWorkers: s.queueConcurrency.NotificationDelivery},
 		jobs.EventsQueue:                          {MaxWorkers: s.queueConcurrency.Events},
 		jobs.EventMaintenanceQueue:                {MaxWorkers: s.queueConcurrency.EventMaintenance},
