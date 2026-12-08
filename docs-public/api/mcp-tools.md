@@ -2643,7 +2643,7 @@ REST responses
 
 ## `delete_project`
 
-Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git sources with static credentials.
+Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, including saved GitHub and GitLab remotes.
 
 
 OpenAPI operation `deleteProject` uses `DELETE /organizations/{slug}/projects/{project_slug}`.

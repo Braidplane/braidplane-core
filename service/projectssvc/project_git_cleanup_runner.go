@@ -21,6 +21,7 @@ import (
 // RemoteProjectGitCleanupExecutor carries a checked claim to isolated Git execution.
 type RemoteProjectGitCleanupExecutor interface {
 	SupportsDelegatedProjectGitCleanup() bool
+	SupportsDelegatedProjectGitCleanupSource(model.DataSourceType) bool
 	ExecuteDelegatedProjectGitCleanup(context.Context, authorization.DeletedProjectCleanupClaim, model.ProjectGitCleanupArgs) error
 }
 
@@ -46,7 +47,8 @@ func projectGitCleanupAuthorization(args jobs.ProjectGitCleanupArgs) authorizati
 
 // Execute binds dispatch to the exact River claim, original grant and saved Git source.
 func (r *ProjectGitCleanupRunner) Execute(ctx context.Context, claim authorization.DeletedProjectCleanupClaim, args jobs.ProjectGitCleanupArgs) error {
-	if !args.Delegated || args.Provider.Provider != model.DataSourceTypeGit.String() || args.SourceID <= 0 ||
+	kind := model.ProjectGitCleanupArgs(args).StaticGitSourceType()
+	if !args.Delegated || !r.remote.SupportsDelegatedProjectGitCleanupSource(kind) || args.SourceID <= 0 ||
 		args.CredentialID <= 0 || args.Repository == "" || len(args.Files) == 0 {
 		return authorization.ErrQueuedDelegationDenied
 	}
@@ -66,7 +68,7 @@ func (r *ProjectGitCleanupRunner) Execute(ctx context.Context, claim authorizati
 			if err != nil {
 				return xerror.Unexpected().With(err)
 			}
-			if model.GitConfigurationHash(source.Config) != args.Provider.ConfigDigest ||
+			if source.SourceType != kind.String() || model.GitConfigurationHash(source.Config) != args.Provider.ConfigDigest ||
 				credentialssvc.RuntimeCredentialVersion(source.CredentialSlug, source.CredentialUpdatedAt.Time) != args.Provider.CredentialVersion {
 				return authorization.ErrQueuedAuthorityLost
 			}

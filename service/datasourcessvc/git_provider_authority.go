@@ -24,6 +24,13 @@ import (
 
 type gitProviderCredentialKey struct{}
 
+type projectGitCleanupCredentialKey struct{}
+
+// WithProjectGitCleanupCredential pins credential resolution to the source retained by the cleanup job.
+func WithProjectGitCleanupCredential(ctx context.Context, binding model.GitProviderBinding) context.Context {
+	return context.WithValue(ctx, projectGitCleanupCredentialKey{}, binding)
+}
+
 type gitExecutionCredentialKey struct{}
 
 type gitExecutionCredentialCheck struct {

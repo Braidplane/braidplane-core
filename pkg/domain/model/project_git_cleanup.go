@@ -24,3 +24,14 @@ type ProjectGitCleanupFile struct {
 	Path         string    `json:"path"`
 	Commit       string    `json:"commit"`
 }
+
+// StaticGitSourceType identifies the connector for a queued static Git write.
+func (a ProjectGitCleanupArgs) StaticGitSourceType() DataSourceType {
+	kind, _ := DataSourceTypeString(a.Provider.Provider)
+	switch kind {
+	case DataSourceTypeGit, DataSourceTypeGithub, DataSourceTypeGitlab:
+		return kind
+	default:
+		return DataSourceTypeUnknown
+	}
+}

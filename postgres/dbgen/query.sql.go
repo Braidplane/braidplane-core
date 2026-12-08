@@ -1428,7 +1428,8 @@ WHERE req.id = $2::uuid AND req.kind = 'delegated_project_git_cleanup' AND req.s
     AND (job.attempt, job.attempted_at) = ($4::integer, $5::timestamptz)
     AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
     AND binding.additional_targets_digest <> '' AND source.slug = job.args->>'data_source_slug'
-    AND source.type = 'git' AND job.args #>> '{provider,provider}' = 'git'
+    AND source.type = job.args #>> '{provider,provider}'
+    AND public.project_git_cleanup_static_remote(source.type::text, source.config)
     AND source.deleted_at IS NULL AND source.is_active AND NOT source.read_only
     AND source.connection_test_revision::text = job.args->>'connection_revision'
     AND encode(sha256(convert_to(source.config::text, 'UTF8')), 'hex') = job.args #>> '{provider,config_digest}'
@@ -17988,13 +17989,13 @@ func (q *Queries) FindQueuedDelegatedAuthorization(ctx context.Context, jobID in
 }
 
 const findQueuedProjectGitCleanupSource = `-- name: FindQueuedProjectGitCleanupSource :one
-SELECT ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
+SELECT ds.type AS source_type, ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
 FROM data_sources ds
 JOIN organizations org ON org.id = ds.organization_id
 JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
 WHERE org.slug = $1 AND ds.slug = $2 AND ds.id = $3
     AND c.id = $4 AND ds.connection_test_revision = $5
-    AND ds.type = 'git' AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+    AND public.project_git_cleanup_static_remote(ds.type::text, ds.config) AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
     AND c.kind = 'static_secret' AND c.credential_type = 'git' AND c.status = 'active' AND c.revoked_at IS NULL
 `
 
@@ -18007,6 +18008,7 @@ type FindQueuedProjectGitCleanupSourceParams struct {
 }
 
 type FindQueuedProjectGitCleanupSourceRow struct {
+	SourceType          string
 	Config              []byte
 	CredentialSlug      slug.Slug
 	CredentialUpdatedAt pgtype.Timestamptz
@@ -18021,7 +18023,12 @@ func (q *Queries) FindQueuedProjectGitCleanupSource(ctx context.Context, arg Fin
 		arg.ConnectionRevision,
 	)
 	var i FindQueuedProjectGitCleanupSourceRow
-	err := row.Scan(&i.Config, &i.CredentialSlug, &i.CredentialUpdatedAt)
+	err := row.Scan(
+		&i.SourceType,
+		&i.Config,
+		&i.CredentialSlug,
+		&i.CredentialUpdatedAt,
+	)
 	return i, err
 }
 
@@ -31486,13 +31493,13 @@ func (q *Queries) LockPipelineWebhookReplayAttempt(ctx context.Context, arg Lock
 
 const lockProjectGitCleanupSource = `-- name: LockProjectGitCleanupSource :one
 SELECT ds.id AS source_id, c.id AS credential_id, ds.slug AS source_slug,
-    ds.config, ds.connection_test_revision, c.slug AS credential_slug, c.updated_at AS credential_updated_at
+    ds.type AS source_type, ds.config, ds.connection_test_revision, c.slug AS credential_slug, c.updated_at AS credential_updated_at
 FROM projects p
 JOIN organizations org ON org.id = p.organization_id
 JOIN data_sources ds ON (ds.organization_id, ds.id) = (p.organization_id, p.pipeline_backend_data_source_id)
 JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
 WHERE org.slug = $1 AND p.slug = $2
-    AND ds.type = 'git' AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+    AND public.project_git_cleanup_static_remote(ds.type::text, ds.config) AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
     AND c.kind = 'static_secret' AND c.credential_type = 'git' AND c.status = 'active' AND c.revoked_at IS NULL
 FOR SHARE OF ds, c
 `
@@ -31506,6 +31513,7 @@ type LockProjectGitCleanupSourceRow struct {
 	SourceID               int
 	CredentialID           int
 	SourceSlug             slug.Slug
+	SourceType             string
 	Config                 []byte
 	ConnectionTestRevision int64
 	CredentialSlug         slug.Slug
@@ -31519,6 +31527,7 @@ func (q *Queries) LockProjectGitCleanupSource(ctx context.Context, arg LockProje
 		&i.SourceID,
 		&i.CredentialID,
 		&i.SourceSlug,
+		&i.SourceType,
 		&i.Config,
 		&i.ConnectionTestRevision,
 		&i.CredentialSlug,

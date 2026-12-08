@@ -2093,6 +2093,18 @@ func (s *service) ResolveGitExecutionAuth(
 	if err != nil {
 		return nil, err
 	}
+	if binding, ok := ctx.Value(projectGitCleanupCredentialKey{}).(model.GitProviderBinding); ok {
+		if !providercall.HasCheck(ctx) || repoDS.Type.String() != binding.Provider || model.GitConfigurationHash(repoDS.Config) != binding.ConfigDigest ||
+			!repoDS.IsActive || repoDS.ReadOnly || repoDS.Credential == nil ||
+			repoDS.Credential.Kind != credentialssvc.CredentialKindStaticSecret.String() ||
+			repoDS.Credential.Status != credentialssvc.CredentialStatusActive.String() || repoDS.Credential.RevokedAt != nil ||
+			credentialssvc.RuntimeCredentialVersion(repoDS.Credential.Slug, repoDS.Credential.UpdatedAt) != binding.CredentialVersion {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if _, managed := managedProviderGitConfig(repoDS); managed {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+	}
 	if expected, ok := ctx.Value(githubProposalCredentialKey{}).(githubProposalCredential); ok {
 		return s.resolveGitHubProposalAuth(ctx, orgSlug, repoDS, expected)
 	}

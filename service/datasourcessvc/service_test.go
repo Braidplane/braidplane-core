@@ -17,6 +17,7 @@ import (
 	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	sqlconnector "github.com/Braidplane/braidplane-core/connector/sql"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -33,6 +34,7 @@ import (
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/githubapps"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 	"github.com/Braidplane/braidplane-core/service/githubappsvc"
@@ -5102,6 +5104,41 @@ func TestResolveGitExecutionAuthUsesGitHubAppToken(t *testing.T) {
 	auth, err = svc.ResolveGitExecutionAuth(t.Context(), orgSlug, dsSlug)
 	require.ErrorIs(t, err, credentialssvc.ErrCredentialAuditUnavailable)
 	require.Nil(t, auth)
+}
+
+func TestStaticProjectGitCleanupRejectsManagedProviderBeforeCredentialRelease(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []model.DataSourceType{model.DataSourceTypeGithub, model.DataSourceTypeGitlab} {
+		t.Run(kind.String(), func(t *testing.T) {
+			revision := time.Unix(1, 0)
+			config := []byte(`{"repo_url":"https://git.example.test/fixture/pipelines.git","Repository":{"id":"42"}}`)
+			repo := testutil.NewFakeDataSourceRepo()
+			repo.FindBySlugFn = func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*repods.DataSource, error) {
+				return &repods.DataSource{
+					Slug: "pipelines", Type: kind, Config: config, IsActive: true,
+					Credential: &repods.CredentialMetadata{Slug: "fixture-credential", Kind: "static_secret", Status: "active", UpdatedAt: revision},
+				}, nil
+			}
+			credentials := newFakeCredentialService()
+			credentials.resolveRuntimeFn = func(context.Context, credentialssvc.ResolveRuntimeCredentialParams) (credentialssvc.RuntimeCredential, error) {
+				t.Fatal("managed configuration reached static cleanup credential release")
+				return credentialssvc.RuntimeCredential{}, nil
+			}
+			svc, err := New(testutil.FakeTransactionManager{}, repo, testutil.NewFakeSchemaMetadataRepo(), nil,
+				credentials, &fakeGitHubAppManager{}, NewNoopGitLabWebhookManager(), testAdmissionService(), nil,
+				eventtest.NewProducer(&fakeDataSourceEventRecorder{}), &fakeDataSourceSchemaImportProducer{}, ServiceConfig{},
+			)
+			require.NoError(t, err)
+			ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
+			ctx = WithProjectGitCleanupCredential(ctx, model.GitProviderBinding{
+				Provider: kind.String(), ConfigDigest: model.GitConfigurationHash(config),
+				CredentialVersion: credentialssvc.RuntimeCredentialVersion("fixture-credential", revision),
+			})
+			auth, err := svc.ResolveGitExecutionAuth(ctx, "fixture-org", "pipelines")
+			require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+			require.Nil(t, auth)
+		})
+	}
 }
 
 func TestPrepareGitExecutionAuthDoesNotReadGitHubContentsPermissionFromTenantPayload(t *testing.T) {

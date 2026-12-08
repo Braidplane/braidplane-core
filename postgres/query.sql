@@ -1016,24 +1016,24 @@ WHERE
 
 -- name: LockProjectGitCleanupSource :one
 SELECT ds.id AS source_id, c.id AS credential_id, ds.slug AS source_slug,
-    ds.config, ds.connection_test_revision, c.slug AS credential_slug, c.updated_at AS credential_updated_at
+    ds.type AS source_type, ds.config, ds.connection_test_revision, c.slug AS credential_slug, c.updated_at AS credential_updated_at
 FROM projects p
 JOIN organizations org ON org.id = p.organization_id
 JOIN data_sources ds ON (ds.organization_id, ds.id) = (p.organization_id, p.pipeline_backend_data_source_id)
 JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
 WHERE org.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
-    AND ds.type = 'git' AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+    AND public.project_git_cleanup_static_remote(ds.type::text, ds.config) AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
     AND c.kind = 'static_secret' AND c.credential_type = 'git' AND c.status = 'active' AND c.revoked_at IS NULL
 FOR SHARE OF ds, c;
 
 -- name: FindQueuedProjectGitCleanupSource :one
-SELECT ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
+SELECT ds.type AS source_type, ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
 FROM data_sources ds
 JOIN organizations org ON org.id = ds.organization_id
 JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
 WHERE org.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('source_slug') AND ds.id = sqlc.arg('source_id')
     AND c.id = sqlc.arg('credential_id') AND ds.connection_test_revision = sqlc.arg('connection_revision')
-    AND ds.type = 'git' AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+    AND public.project_git_cleanup_static_remote(ds.type::text, ds.config) AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
     AND c.kind = 'static_secret' AND c.credential_type = 'git' AND c.status = 'active' AND c.revoked_at IS NULL;
 
 -- name: ListOwnedProjectGitCleanupFiles :many
@@ -15762,7 +15762,8 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_project_gi
     AND (job.attempt, job.attempted_at) = (sqlc.arg('attempt')::integer, sqlc.arg('attempted_at')::timestamptz)
     AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
     AND binding.additional_targets_digest <> '' AND source.slug = job.args->>'data_source_slug'
-    AND source.type = 'git' AND job.args #>> '{provider,provider}' = 'git'
+    AND source.type = job.args #>> '{provider,provider}'
+    AND public.project_git_cleanup_static_remote(source.type::text, source.config)
     AND source.deleted_at IS NULL AND source.is_active AND NOT source.read_only
     AND source.connection_test_revision::text = job.args->>'connection_revision'
     AND encode(sha256(convert_to(source.config::text, 'UTF8')), 'hex') = job.args #>> '{provider,config_digest}'

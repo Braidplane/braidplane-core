@@ -32409,7 +32409,7 @@ type ClientInterface interface {
 
 	// DeleteProject Delete a project
 	//
-	// Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git sources with static credentials.
+	// Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, including saved GitHub and GitLab remotes.
 	//
 	// Corresponds with DELETE /organizations/{slug}/projects/{project_slug} (the `DeleteProject` operationId).
 	DeleteProject(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, params *DeleteProjectParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -37195,7 +37195,7 @@ func (c *Client) CreateProject(ctx context.Context, slug SlugParam, body CreateP
 
 // DeleteProject Delete a project
 //
-// Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git sources with static credentials.
+// Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, including saved GitHub and GitLab remotes.
 //
 // Corresponds with DELETE /organizations/{slug}/projects/{project_slug} (the `DeleteProject` operationId).
 func (c *Client) DeleteProject(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, params *DeleteProjectParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -59200,7 +59200,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteProjectWithResponse Delete a project
 	//
-	// Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git sources with static credentials.
+	// Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, including saved GitHub and GitLab remotes.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -80721,7 +80721,7 @@ func (c *ClientWithResponses) CreateProjectWithResponse(ctx context.Context, slu
 
 // DeleteProjectWithResponse Delete a project
 //
-// Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git sources with static credentials.
+// Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, including saved GitHub and GitLab remotes.
 //
 // Returns a wrapper object for the known response body format(s).
 //

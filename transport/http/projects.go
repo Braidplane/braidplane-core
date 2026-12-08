@@ -9,7 +9,6 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
-	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
@@ -248,7 +247,7 @@ func (s *server) authorizeDelegatedProjectGitCleanup(ctx context.Context, org, p
 	if err != nil {
 		return ctx, err
 	}
-	if !s.projectGitCleanupConfigured || s.connectorRegistry.Availability(model.DataSourceTypeGit, "").Code != connector.Available {
+	if !s.projectGitCleanupConfigured {
 		return ctx, projectssvc.ErrDelegatedProjectGitCleanupUnavailable
 	}
 	return ctx, nil
