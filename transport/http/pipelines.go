@@ -219,11 +219,12 @@ func (s *server) ReconcilePipelines(
 		return err
 	}
 
-	response, err := s.reconcilePipelineSource(c.Context(), orgSlug, projectSlug, userSlug, s.eventActor(c), serviceReq,
-		func() error { return s.canReadReadiness(c, orgSlug) }, s.readinessOperations(c, orgSlug))
+	result, err := s.reconcilePipelineSource(c.Context(), orgSlug, projectSlug, userSlug, s.eventActor(c), serviceReq)
 	if err != nil {
 		return mapServiceErrorContext(c.Context(), err)
 	}
+	response := s.reconcilePipelineReport(c.Context(), orgSlug, projectSlug, result,
+		func() error { return s.canReadReadiness(c, orgSlug) }, s.readinessOperations(c, orgSlug))
 	return c.JSON(response)
 }
 
@@ -232,17 +233,21 @@ func (s *server) reconcilePipelineSource(
 	orgSlug, projectSlug, userSlug slug.Slug,
 	actor model.EventActor,
 	req pipelinesvc.ReconcilePipelinesRequest,
+) (*pipelinesvc.ReconcilePipelinesResult, error) {
+	ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "reconcilePipelines")
+	return s.pipelinesService.ReconcilePipelines(ctx, orgSlug, projectSlug, userSlug, actor, req)
+}
+
+func (s *server) reconcilePipelineReport(
+	ctx context.Context,
+	orgSlug, projectSlug slug.Slug,
+	result *pipelinesvc.ReconcilePipelinesResult,
 	preflight func() error,
 	readOperation readinesssvc.OperationReader,
-) (api.PipelineReconcileResponse, error) {
-	ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "reconcilePipelines")
-	result, err := s.pipelinesService.ReconcilePipelines(ctx, orgSlug, projectSlug, userSlug, actor, req)
-	if err != nil {
-		return api.PipelineReconcileResponse{}, err
-	}
+) api.PipelineReconcileResponse {
 	response := toAPIPipelineReconcileResponse(result)
 	if result == nil || len(result.Specs) == 0 {
-		return response, nil
+		return response
 	}
 	const unavailable = "Environment readiness could not be evaluated."
 	if err := preflight(); err != nil {
@@ -251,7 +256,7 @@ func (s *server) reconcilePipelineSource(
 		if xerror.As(err, &denied) && denied.Code == apierror.CodeAuthForbidden {
 			response.ReadinessWarning = ptr.Ptr("Read access to pipelines, environments and data sources is required to view readiness.")
 		}
-		return response, nil
+		return response
 	}
 	reports, err := readinesssvc.LoadSpecs(ctx, s.environmentsService, s.dataSourceRefsService, readOperation, orgSlug, projectSlug, result.Specs, s.connectorRegistry)
 	if err != nil {
@@ -260,12 +265,12 @@ func (s *server) reconcilePipelineSource(
 		if xerror.As(err, &denied) && denied.Code == apierror.CodeAuthForbidden {
 			response.ReadinessWarning = ptr.Ptr("Read access to queries is required to view saved operation readiness.")
 		}
-		return response, nil
+		return response
 	}
 	for i, report := range reports {
 		response.Synced[i].Readiness = toAPIReadinessReport(report)
 	}
-	return response, nil
+	return response
 }
 
 // ValidatePipeline validates a project-scoped pipeline spec and records failed history for write-authorized callers.

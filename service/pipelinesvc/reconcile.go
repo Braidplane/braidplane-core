@@ -21,6 +21,8 @@ type ReconcilePipelinesRequest struct {
 	DryRun         bool
 	PipelineDir    string
 	PipelineSlugs  []slug.Slug
+	// CaptureResult completes report work before the delegated transaction commits.
+	CaptureResult func(context.Context, *ReconcilePipelinesResult) error `json:"-"`
 }
 
 var ErrPipelineReconcileSourceChanged = xerror.New(
@@ -154,6 +156,11 @@ func (s *service) ReconcilePipelines(
 			result, err := s.reconcilePipelineSnapshot(ctx, orgSlug, projectSlug, actor, req, gitSource, gitSource.PipelineDir)
 			if err != nil {
 				return nil, err
+			}
+			if req.CaptureResult != nil {
+				if err := req.CaptureResult(ctx, result); err != nil {
+					return nil, err
+				}
 			}
 			return result, gitSource.VerifyTransaction(ctx, tx)
 		})

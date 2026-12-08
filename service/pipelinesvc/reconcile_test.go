@@ -13,7 +13,9 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 )
 
@@ -536,6 +538,75 @@ func TestService_ReconcilePipelinesRegistersImportedRefsBeforeDeployment(t *test
 				require.Equal(t, pipelineSlug, resolver.lastSyncPipeline.Metadata.Slug)
 				require.Equal(t, actor, resolver.lastSyncActor)
 			}
+		})
+	}
+}
+
+func TestDelegatedReconciliationCapturesResultBeforeFinalAuthorityCheck(t *testing.T) {
+	t.Parallel()
+	captureFailed := xerror.ExecutionUnavailable().Detail("reconciliation report could not be captured")
+	for _, tc := range []struct {
+		name       string
+		captureErr error
+		verifyErr  error
+		wantOrder  []string
+	}{
+		{name: "captures the applied result", wantOrder: []string{"verify", "apply", "capture", "verify"}},
+		{name: "capture error rolls back apply", captureErr: captureFailed, wantOrder: []string{"verify", "apply", "capture"}},
+		{name: "lost authority rolls back apply and capture", verifyErr: authorization.ErrQueuedAuthorityLost, wantOrder: []string{"verify", "apply", "capture", "verify"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			org, project, user := slug.Slug("acme"), slug.Slug("project"), slug.Slug("member")
+			backend := ReconcilePipelinesExpectedSource{
+				DataSourceSlug: "git-source", Repo: "git.example.test/acme/project", Ref: "refs/heads/main", Commit: "fixture-commit",
+			}
+			txm := &recordingPipelineGitTxManager{}
+			var order []string
+			verifiedOnce := false
+			svc := &service{
+				txm: txm,
+				gitSourceResolver: fakeReconcileGitSourceResolver{resolveFn: func(context.Context, slug.Slug, pipelinegit.SourceRequest) (*pipelinegit.Source, error) {
+					return &pipelinegit.Source{
+						RepoStore: &fakeRepoStore{}, PipelineDir: "team/pipelines",
+						DataSourceSlug: backend.DataSourceSlug, SourceRepo: &backend.Repo, SourceRef: &backend.Ref, LastAppliedCommit: &backend.Commit,
+						VerifyTransaction: func(context.Context, postgres.DBTX) error {
+							order = append(order, "verify")
+							if verifiedOnce {
+								return tc.verifyErr
+							}
+							verifiedOnce = true
+							return nil
+						},
+					}, nil
+				}},
+				pipelineStore: &fakeServicePipelineStore{reconcileFromGitFn: func(_ context.Context, _, _ slug.Slug, _ repostore.RepoStore, params ReconcileFromGitParams) (*ReconcileFromGitResult, error) {
+					require.False(t, params.DryRun)
+					order = append(order, "apply")
+					return &ReconcileFromGitResult{Scanned: 2, Skipped: 2}, nil
+				}},
+			}
+			ctx := authorization.WithDelegatedPrincipal(t.Context(), authorization.DelegatedPrincipal{Organization: org, User: user},
+				authorization.DelegationScopeKeys(authorization.SourceDelegatedUser), func(context.Context, postgres.DBTX) error { return nil })
+			_, err := svc.ReconcilePipelines(ctx, org, project, user, model.UserEventActor(user), ReconcilePipelinesRequest{
+				ExpectedSource: &backend, PipelineDir: "team/pipelines",
+				CaptureResult: func(ctx context.Context, report *ReconcilePipelinesResult) error {
+					require.Equal(t, authorization.SourceDelegatedUser, authorization.DelegatedSource(ctx))
+					require.Same(t, txm, ctx.Value(recordingPipelineGitTxKey{}))
+					require.Equal(t, 1, txm.calls)
+					require.False(t, report.DryRun)
+					require.Equal(t, 2, report.Summary.Skipped)
+					require.Equal(t, backend.Commit, *report.Source.Commit)
+					order = append(order, "capture")
+					return tc.captureErr
+				},
+			})
+			expectedErr := tc.captureErr
+			if expectedErr == nil {
+				expectedErr = tc.verifyErr
+			}
+			require.ErrorIs(t, err, expectedErr)
+			require.ErrorIs(t, txm.rollbackErr, expectedErr)
+			require.Equal(t, tc.wantOrder, order)
 		})
 	}
 }
