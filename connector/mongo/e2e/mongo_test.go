@@ -375,8 +375,12 @@ func TestMongoDBPipelineUpdateWarnsWhenOnlySomeDocumentsChanged(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	sink := sinkbinding.WithSinkExecution(ctx)
-	operation := map[string]any{"collection": collection, "operation": "update_one", "filter": bson.M{"_id": "first"},
-		"update": bson.M{"$set": bson.M{"value": "b"}}}
+	operation := map[string]any{
+		"collection": collection,
+		"operation":  "update_one",
+		"filter":     bson.M{"_id": "first"},
+		"update":     bson.M{"$set": bson.M{"value": "b"}},
+	}
 	_, err = executeMongo(sink, conn, operation, nil)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
