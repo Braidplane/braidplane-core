@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"reflect"
 	"sort"
 	"strings"
@@ -1130,6 +1131,10 @@ func (r *Runner) Replay(
 		retained := checkpoint.Results[step.Slug]
 		if retained == nil {
 			return nil, ErrReplayUnsupportedMode.Detail("sink recovery requires retained outputs for every source and transform").WithPublicDetail("Recovery requires complete retained outputs for every source and transform. These inputs are incomplete; reconcile provider effects before a new evaluation, which reads sources again.")
+		}
+		response, _ := retained.HTTP()
+		if err := httpSourceResponseError(response); err != nil {
+			return nil, ErrReplayUnsafe.With(err).WithPublicDetail("Recovery cannot reuse the source response. " + xerror.PublicDetail(err))
 		}
 		storedPayload, ok := retained.Payload()
 		if ok && storedPayload.Representation == model.ContractRepresentationFile && (storedPayload.File == nil || (storedPayload.FileReference == nil && int64(len(storedPayload.FileBytes)) != storedPayload.File.SizeBytes)) {
@@ -2599,29 +2604,6 @@ func (r *Runner) Run(
 					"incremental query executor is required for incremental source steps",
 				).WithPublicDetail("incremental query executor is required")
 			}
-			if checkpointObservation != nil {
-				normalizeIncrementalObservation(
-					checkpointObservation,
-					step.Slug,
-					incrementalLookup,
-					checkpointInput.LowerBound,
-					r.clock.Now(),
-				)
-				if len(checkpointObservation.ObservedUpperBound) == 0 &&
-					len(checkpointInput.UpperBound) > 0 {
-					checkpointObservation.ObservedUpperBound = cloneRawMessage(checkpointInput.UpperBound)
-				}
-				incrementalObservations[step.Slug] = checkpointObservation
-				timeline.Events = append(
-					timeline.Events,
-					pipelinerun.TimelineEvent{
-						At:     checkpointObservation.ObservedAt,
-						Type:   "checkpoint_observed",
-						Step:   step.Slug,
-						Status: "observed",
-					},
-				)
-			}
 		case step.Query.ArtifactInput:
 			execResult, execErr = req.ArtifactReader(ctx, operations[step.Slug])
 		case operations[step.Slug].Role == "query":
@@ -2642,6 +2624,32 @@ func (r *Runner) Run(
 				queryOperationRef,
 				resolvedParams,
 			)
+		}
+		if execErr == nil && execResult != nil {
+			response, _ := execResult.HTTP()
+			if execErr = httpSourceResponseError(response); execErr != nil {
+				checkpointObservation = nil
+			}
+		}
+		if checkpointObservation != nil {
+			checkpointInput := incrementalInputs[step.Slug]
+			normalizeIncrementalObservation(
+				checkpointObservation,
+				step.Slug,
+				incrementalLookup,
+				checkpointInput.LowerBound,
+				r.clock.Now(),
+			)
+			if len(checkpointObservation.ObservedUpperBound) == 0 && len(checkpointInput.UpperBound) > 0 {
+				checkpointObservation.ObservedUpperBound = cloneRawMessage(checkpointInput.UpperBound)
+			}
+			incrementalObservations[step.Slug] = checkpointObservation
+			timeline.Events = append(timeline.Events, pipelinerun.TimelineEvent{
+				At:     checkpointObservation.ObservedAt,
+				Type:   "checkpoint_observed",
+				Step:   step.Slug,
+				Status: "observed",
+			})
 		}
 		stepCompletedAt := r.clock.Now()
 
@@ -3230,6 +3238,14 @@ func preflightFailureReasonCode(failureSide string) pipelinerun.FailureReasonCod
 	default:
 		return pipelinerun.FailureReasonCodeUnknown
 	}
+}
+
+func httpSourceResponseError(response *result.HTTPResult) error {
+	if response == nil || response.StatusCode >= 200 && response.StatusCode < 300 {
+		return nil
+	}
+	status := strings.TrimSpace(fmt.Sprintf("%d %s", response.StatusCode, http.StatusText(response.StatusCode)))
+	return xerror.ExecutionFailed().WithPublicDetail("HTTP source returned status " + status + ".")
 }
 
 // sourceFailureReasonCode classifies source-step failures using stable typed

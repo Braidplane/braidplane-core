@@ -536,6 +536,68 @@ func TestRunner_RunFailureReasonCodeForSourceQueryError(t *testing.T) {
 	require.Equal(t, "data source unavailable", runResult.Timeline.Failure.Error)
 }
 
+func TestRunnerRejectsHTTPSourceErrorsBeforeDelivery(t *testing.T) {
+	t.Parallel()
+	const privateBody = `{"error":"private provider detail"}`
+	contract := &payload.Contract{
+		Representation: model.ContractRepresentationJSON,
+		Fields:         []payload.ContractField{{Name: "orders", Type: model.ContractFieldTypeValueArray}},
+	}
+	pipeline := &pipelinespec.Pipeline{
+		Metadata: pipelinespec.Metadata{Slug: "orders-sync", Name: "Orders sync"},
+		Steps: []pipelinespec.Step{
+			{Kind: "query", Slug: "read-orders", Query: &pipelinespec.QueryRef{
+				DataSourceSlug: "acme-http", OperationType: "http", OperationRef: "read-orders",
+				OutputContract: contract,
+			}},
+			{Kind: "sink", Slug: "deliver-orders", Sink: &pipelinespec.SinkSpec{
+				Input: &pipelinespec.StepInput{FromStep: "read-orders"}, InputContract: payload.CloneContract(contract),
+				DataSourceSlug: "acme-http", OperationType: "http",
+				OperationInline:  map[string]any{"type": "http", "method": "POST", "path": "/deliver", "body": "{{input}}"},
+				IdempotencyClass: pipelinespec.SinkIdempotencyClassUnsafe,
+			}},
+		},
+	}
+	read := &result.HTTPResult{StatusCode: http.StatusForbidden, Body: json.RawMessage(privateBody)}
+	runner := mustNewRunnerWithStore(&testutil.FakeQueryExecutor{ExecuteFn: func(context.Context, slug.Slug, slug.Slug, slug.Slug, map[string]any) (*result.ExecutionResult, error) {
+		return result.NewHTTPResult(read, 0, nil), nil
+	}}, nil, NewNoopRunStore(), newRunnerPreValidationMockService())
+	deliveries := 0
+	runner.sinkRuntime = &fakeSinkRuntime{executeFn: func(context.Context, *SinkRuntimeInput) error {
+		deliveries++
+		return nil
+	}}
+	req := RunRequest{OrgSlug: "acme", ProjectSlug: "default", EnvironmentSlug: "prod", RunSlug: "denied", Pipeline: pipeline}
+	denied, err := runner.Run(t.Context(), req)
+	require.Error(t, err)
+	require.Zero(t, deliveries)
+	require.Equal(t, "failed", denied.Metadata.Status)
+	require.Equal(t, failureSideSource, denied.Timeline.Failure.Side, "%+v", denied.Timeline.Failure)
+	require.Equal(t, pipelinerun.FailureReasonCodeSourceQueryFailed, denied.Timeline.Failure.ReasonCode)
+	require.Contains(t, denied.Timeline.Failure.Error, "403 Forbidden")
+	require.NotContains(t, denied.Timeline.Failure.Error, "private provider detail")
+
+	require.NoError(t, runner.store.SaveCheckpoint(t.Context(), req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, "legacy", pipelinerun.ReplayCheckpoint{
+		Pipeline: pipeline, StepSlug: "read-orders", Results: map[slug.Slug]*pipelinerun.StepResult{
+			"read-orders": pipelinerun.NewStepResult(result.NewHTTPResult(read, 0, nil)),
+		},
+	}))
+	_, err = runner.Replay(t.Context(), ReplayRequest{
+		OrgSlug: req.OrgSlug, ProjectSlug: req.ProjectSlug, EnvironmentSlug: req.EnvironmentSlug,
+		SourceRunSlug: "legacy", InputMode: ReplayInputModePinned,
+	})
+	require.ErrorIs(t, err, ErrReplayUnsafe)
+	require.Contains(t, xerror.PublicDetail(err), "403 Forbidden")
+	require.Zero(t, deliveries)
+
+	read = &result.HTTPResult{StatusCode: http.StatusOK, Body: json.RawMessage(`{"orders":[]}`)}
+	req.RunSlug = "allowed"
+	allowed, err := runner.Run(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, "succeeded", allowed.Metadata.Status)
+	require.Equal(t, 1, deliveries)
+}
+
 func TestRunner_RunFailureReasonCodeForSourceResultShapeMismatch(t *testing.T) {
 	t.Parallel()
 
