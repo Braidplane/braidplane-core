@@ -105,7 +105,7 @@ func TestStandingProofMappingStopsOnOriginOrPermissionLoss(t *testing.T) {
 		require.True(t, mappings[0].Delegated)
 		_, err = repo.Create(ctx, tx, org, proofCandidate(mappingID, "unadmitted-proof-candidate"))
 		require.ErrorIs(t, err, proofcandidates.ErrMappingTargetNotFound)
-		_, err = repo.Create(proofcandidates.WithAdmittedMapping(ctx, org, mappingID), tx, org, proofCandidate(mappingID, "admitted-proof-candidate"))
+		_, err = repo.Create(proofcandidates.WithAdmittedMapping(ctx, org, mappingID, nil), tx, org, proofCandidate(mappingID, "admitted-proof-candidate"))
 		require.NoError(t, err)
 
 		_, err = tx.Exec(ctx, `DELETE FROM role_permissions rp USING organization_members m, permissions p

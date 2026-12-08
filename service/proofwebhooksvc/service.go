@@ -232,10 +232,13 @@ func (s *Service) mappingAuthority(ctx context.Context, mapping proofrepo.Mappin
 	ctx = authorization.WithDelegatedPrincipal(postgres.WithoutTransactionChecks(ctx), principal,
 		[]string{authorization.DelegationScopeKey(principal.Source(), authorization.OperationEnableDataSourceProof)},
 		func(ctx context.Context, db postgres.DBTX) error {
-			return authorization.LockStandingProofMapping(ctx, db, org, mapping.ProviderConnectionSlug, mappingID)
+			_, err := authorization.CheckStandingProofMapping(ctx, db, org, mappingID)
+			return err
 		})
 	ctx = authorization.WithPipelineInputAuthorization(ctx, s.inputPolicy, authorization.OperationEnableDataSourceProof)
-	ctx = proofrepo.WithAdmittedMapping(ctx, org, mappingID)
+	ctx = proofrepo.WithAdmittedMapping(ctx, org, mappingID, func(ctx context.Context, db postgres.DBTX) error {
+		return authorization.LockStandingProofMapping(ctx, db, org, mapping.ProviderConnectionSlug, mappingID)
+	})
 	ctx = providercall.WithCheck(ctx, func(ctx context.Context) error {
 		_, err := current(ctx)
 		return err

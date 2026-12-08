@@ -19,6 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -58,6 +59,42 @@ func TestCompileProducesDeterministicFreshAndStalePreviewClaims(t *testing.T) {
 			require.Equal(t, repo.created[0].Receipt.ID, got.Value.ID)
 		})
 	}
+}
+
+func TestCompileLocksRetentionAndSourceBeforeTheRetainedOrigin(t *testing.T) {
+	t.Parallel()
+	target := testCandidateTarget(t)
+	repo := &lockOrderReceiptRepository{fakeReceiptRepository: &fakeReceiptRepository{target: target}}
+	now := time.Date(2026, time.August, 31, 8, 0, 0, 0, time.UTC)
+	svc, err := New(testutil.FakeTransactionManager{}, repo, validPipelineValidator{}, bindingResolver{},
+		schemaReader{metadata: &datasources.SchemaMetadata{Slug: "schema-1", SchemaData: json.RawMessage(`{"tables":[]}`), UpdatedAt: now}},
+		deploymentReader{deployment: &pipelinesrepo.PipelineDeployment{CurrentVersionSpecHash: target.SpecHash}},
+		emptySecretResolver{}, noContractValidator{}, fixedClock{now})
+	require.NoError(t, err)
+	revoked := xerror.Forbidden(xerror.DataSource)
+	ctx := proofcandidates.WithAdmittedMapping(t.Context(), target.OrganizationSlug, target.MappingID, func(context.Context, postgres.DBTX) error {
+		repo.locks = append(repo.locks, "origin")
+		return revoked
+	})
+	_, err = svc.Compile(ctx, target.OrganizationSlug, target.CandidateSlug)
+	require.ErrorIs(t, err, revoked)
+	require.Equal(t, []string{"proof-retention:" + target.OrganizationSlug.String(), "source", "origin"}, repo.locks)
+	require.Empty(t, repo.created)
+}
+
+type lockOrderReceiptRepository struct {
+	*fakeReceiptRepository
+	locks []string
+}
+
+func (r *lockOrderReceiptRepository) LockTarget(_ context.Context, _ postgres.DBTX, key string) error {
+	r.locks = append(r.locks, key)
+	return nil
+}
+
+func (r *lockOrderReceiptRepository) LockSource(context.Context, postgres.DBTX, slug.Slug, slug.Slug) error {
+	r.locks = append(r.locks, "source")
+	return nil
 }
 
 func TestCompileRejectsReuseOfInactiveDeployedCompatibilityReceipt(t *testing.T) {
