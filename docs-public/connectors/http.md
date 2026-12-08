@@ -119,12 +119,19 @@ URL-encoded scalar forms use `Content-Type: application/x-www-form-urlencoded`;
 for multipart forms use `multipart/form-data`. Braidplane supplies the multipart
 boundary. Explicit null bodies are JSON-only.
 
+A direct saved query reports the provider's HTTP status in `payload.status_code`.
+Check that field to tell whether the provider accepted the request.
+
 ## Pipeline behavior
 
 Use `operation_type: http`. JSON and CSV source responses retain their payload
 representations; other media types such as PDF or images can produce raw file
 payloads. HTTP also supports multipart form payloads. This does not mean every
 response can feed an SQL transform directly.
+
+An authored HTTP source requires a 2xx response. If the provider returns another
+status, the run stops at that step and shows the status before any downstream
+delivery.
 
 A sink with `body: "{{input}}"` can forward rows, JSON, CSV, files, or forms in
 the corresponding supported representation. Raw file output uses the file media
