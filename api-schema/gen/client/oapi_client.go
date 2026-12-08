@@ -33555,7 +33555,7 @@ type ClientInterface interface {
 
 	// PatchUsersProfileWithBody Update user profile
 	//
-	// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
+	// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Use prepare_email_mfa_change when available to open confirmation for an email MFA change. Confirmation requires a Core browser session for the same account with password or MFA authentication within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -33564,7 +33564,7 @@ type ClientInterface interface {
 
 	// PatchUsersProfile Update user profile
 	//
-	// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
+	// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Use prepare_email_mfa_change when available to open confirmation for an email MFA change. Confirmation requires a Core browser session for the same account with password or MFA authentication within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -39945,7 +39945,7 @@ func (c *Client) GetUsersProfile(ctx context.Context, reqEditors ...RequestEdito
 
 // PatchUsersProfileWithBody Update user profile
 //
-// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
+// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Use prepare_email_mfa_change when available to open confirmation for an email MFA change. Confirmation requires a Core browser session for the same account with password or MFA authentication within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 //
 // Takes any type of body and a specified content type.
 //
@@ -39964,7 +39964,7 @@ func (c *Client) PatchUsersProfileWithBody(ctx context.Context, contentType stri
 
 // PatchUsersProfile Update user profile
 //
-// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
+// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Use prepare_email_mfa_change when available to open confirmation for an email MFA change. Confirmation requires a Core browser session for the same account with password or MFA authentication within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -60258,7 +60258,7 @@ type ClientWithResponsesInterface interface {
 
 	// PatchUsersProfileWithBodyWithResponse Update user profile
 	//
-	// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
+	// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Use prepare_email_mfa_change when available to open confirmation for an email MFA change. Confirmation requires a Core browser session for the same account with password or MFA authentication within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -60267,7 +60267,7 @@ type ClientWithResponsesInterface interface {
 
 	// PatchUsersProfileWithResponse Update user profile
 	//
-	// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
+	// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Use prepare_email_mfa_change when available to open confirmation for an email MFA change. Confirmation requires a Core browser session for the same account with password or MFA authentication within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -82528,7 +82528,7 @@ func (c *ClientWithResponses) GetUsersProfileWithResponse(ctx context.Context, r
 
 // PatchUsersProfileWithBodyWithResponse Update user profile
 //
-// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
+// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Use prepare_email_mfa_change when available to open confirmation for an email MFA change. Confirmation requires a Core browser session for the same account with password or MFA authentication within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -82543,7 +82543,7 @@ func (c *ClientWithResponses) PatchUsersProfileWithBodyWithResponse(ctx context.
 
 // PatchUsersProfileWithResponse Update user profile
 //
-// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Changing email MFA requires a Core browser session authenticated by password or MFA within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
+// Updates the authenticated user's profile information. For MCP, choose Read and make changes when authorizing account-only access. Use prepare_email_mfa_change when available to open confirmation for an email MFA change. Confirmation requires a Core browser session for the same account with password or MFA authentication within the last five minutes. Send an empty string to clear the avatar URL, phone number, job title, or timezone.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
