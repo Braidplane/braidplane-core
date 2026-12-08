@@ -233,7 +233,12 @@ func (s *server) SetProjectPipelineBackend(
 		return err
 	}
 
-	if err := s.canOrg(c, orgSlug, model.Update, model.ResourceProjects); err != nil {
+	delegated := authorization.DelegatedSource(c.Context()) != ""
+	if delegated {
+		if err := s.canTarget(c, orgSlug, model.Update, model.ResourceProjects, model.AuthorizationTarget{Kind: "projects", Slug: projectSlug}); err != nil {
+			return err
+		}
+	} else if err := s.canOrg(c, orgSlug, model.Update, model.ResourceProjects); err != nil {
 		return err
 	}
 
@@ -273,17 +278,22 @@ func (s *server) SetProjectPipelineBackend(
 		return err
 	}
 
+	ctx := c.Context()
+	if delegated {
+		ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "setProjectPipelineBackend")
+	}
 	project, err := s.projectsService.SetProjectPipelineBackend(
-		c.Context(),
+		ctx,
 		orgSlug,
 		projectSlug,
 		model.SetProjectPipelineBackend{
-			DataSourceSlug: dataSourceSlug,
-			TrackedBranch:  strings.TrimSpace(req.TrackedBranch),
-			PipelineDir:    strings.TrimSpace(req.PipelineDir),
-			ProviderOwner:  strings.TrimSpace(stringValue(req.ProviderOwner)),
-			RepositoryName: strings.TrimSpace(stringValue(req.RepositoryName)),
-			Mode:           mode,
+			DataSourceSlug:     dataSourceSlug,
+			TrackedBranch:      strings.TrimSpace(req.TrackedBranch),
+			PipelineDir:        strings.TrimSpace(req.PipelineDir),
+			ProviderOwner:      strings.TrimSpace(stringValue(req.ProviderOwner)),
+			RepositoryName:     strings.TrimSpace(stringValue(req.RepositoryName)),
+			ExpectedRepository: strings.TrimSpace(stringValue(req.ExpectedRepository)),
+			Mode:               mode,
 		},
 	)
 	if err != nil {

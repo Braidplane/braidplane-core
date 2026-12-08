@@ -14,10 +14,13 @@ import (
 
 func (b *Broker) SupportsDelegatedProjectSource() bool { return b != nil }
 
-func bindDelegatedODCSSource(ctx context.Context, tx postgres.DBTX, id uuid.UUID, request pipelinegit.RemoteSourceRequest) error {
+func bindDelegatedProjectGitSource(ctx context.Context, tx postgres.DBTX, id uuid.UUID, request pipelinegit.RemoteSourceRequest) error {
 	source := request.Delegated
 	if source == nil || source.Source != request.DataSourceSlug || source.Branch != request.Branch ||
-		source.Git.Source != source.Source || source.Git.GitOperation() != datasourcessvc.ImportODCSArtifactsOperation {
+		source.Git.Source != source.Source {
+		return authorization.ErrQueuedDelegationDenied
+	}
+	if _, _, allowed := source.ProjectPermission(); !allowed {
 		return authorization.ErrQueuedDelegationDenied
 	}
 	project := source.ProjectGrant
@@ -31,9 +34,9 @@ func bindDelegatedODCSSource(ctx context.Context, tx postgres.DBTX, id uuid.UUID
 	if err != nil {
 		return err
 	}
-	bound, err := requestrepo.New().BindDelegatedODCSSource(ctx, tx, requestrepo.ODCSSourceTarget{
+	bound, err := requestrepo.New().BindDelegatedProjectGitSource(ctx, tx, requestrepo.ProjectGitSourceTarget{
 		GitBranchTarget: git, Project: source.Project, ProjectTarget: projectTarget,
-		Repository: source.Repository, Branch: source.Branch,
+		Repository: source.Repository, Branch: source.Branch, PipelineDir: source.PipelineDir,
 	})
 	if err != nil {
 		return err
@@ -44,17 +47,22 @@ func bindDelegatedODCSSource(ctx context.Context, tx postgres.DBTX, id uuid.UUID
 	return nil
 }
 
-func (b *Broker) checkDelegatedODCSSource(ctx context.Context, id, claim uuid.UUID) error {
-	const operation = datasourcessvc.ImportODCSArtifactsOperation
-	facts, err := postgres.InRead(postgres.WithoutTransaction(ctx), b.txm, func(ctx context.Context, db postgres.DBTX) (requestrepo.ODCSSourceAuthorization, error) {
-		return requestrepo.New().ClaimedODCSSourceAuthorization(ctx, db, id, claim,
+func (b *Broker) checkDelegatedProjectGitSource(ctx context.Context, id, claim uuid.UUID, binding *datasourcessvc.DelegatedGitProjectSource) error {
+	action, resource, allowed := binding.ProjectPermission()
+	if !allowed {
+		return authorization.ErrQueuedDelegationDenied
+	}
+	operation := binding.Git.GitOperation()
+	projectPermission := resource.String() + ":" + action.String()
+	facts, err := postgres.InRead(postgres.WithoutTransaction(ctx), b.txm, func(ctx context.Context, db postgres.DBTX) (requestrepo.ProjectGitSourceAuthorization, error) {
+		return requestrepo.New().ClaimedProjectGitSourceAuthorization(ctx, db, id, claim,
 			authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation),
-			authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation))
+			authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation), binding.PipelineDir, projectPermission)
 	})
 	if err != nil {
 		return err
 	}
-	projectAllowed, err := authorization.CanWithResolvedFacts(ctx, model.Create, model.ResourceProjects, facts.Project)
+	projectAllowed, err := authorization.CanWithResolvedFacts(ctx, action, resource, facts.Project)
 	if err != nil {
 		return err
 	}

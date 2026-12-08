@@ -17889,6 +17889,9 @@ type ProjectRepositorySetup struct {
 	RepositoryUrl *string                        `json:"repository_url,omitempty"`
 	Request       CreateProjectRepositoryRequest `json:"request"`
 
+	// ReviewUrl First-party Core URL for an authorized browser to review and resume a delegated setup.
+	ReviewUrl *string `json:"review_url,omitempty"`
+
 	// Slug URL-friendly identifier
 	//
 	// Example: acme-corp
@@ -19565,6 +19568,9 @@ type SetProjectPipelineBackendRequest struct {
 	//
 	// Example: acme-corp
 	DataSourceSlug Slug `json:"data_source_slug"`
+
+	// ExpectedRepository Exact normalized repository from the saved Git data source. Required when a delegated caller adopts an existing repository.
+	ExpectedRepository *string `json:"expected_repository,omitempty"`
 
 	// Mode Required backend attach mode.
 	// `adopt_existing` makes the target repo/branch authoritative and imports the pipeline files already present there.
@@ -31285,7 +31291,7 @@ type ClientInterface interface {
 
 	// UpdateDataSourceWithBody Update a data source
 	//
-	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31294,7 +31300,7 @@ type ClientInterface interface {
 
 	// UpdateDataSource Update a data source
 	//
-	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32774,7 +32780,10 @@ type ClientInterface interface {
 
 	// SetProjectPipelineBackendWithBody Set a project pipeline backend
 	//
-	// Configures the git pipeline backend identity for a project.
+	// Configure the Git pipeline backend for a project. Delegated callers can adopt
+	// one existing writable plain Git source for an unconfigured project. Provide
+	// the exact saved repository with expected_repository. Saved ODCS references
+	// require read permission on the referenced contract.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32783,7 +32792,10 @@ type ClientInterface interface {
 
 	// SetProjectPipelineBackend Set a project pipeline backend
 	//
-	// Configures the git pipeline backend identity for a project.
+	// Configure the Git pipeline backend for a project. Delegated callers can adopt
+	// one existing writable plain Git source for an unconfigured project. Provide
+	// the exact saved repository with expected_repository. Saved ODCS references
+	// require read permission on the referenced contract.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -33085,6 +33097,8 @@ type ClientInterface interface {
 	// Repeating the same request resumes the same setup and preserves created resources.
 	// Requires organization update, project update and data source create permissions.
 	// A different target or an existing unrelated backend is never replaced.
+	// Delegated callers only save the target and receive a Core review URL. A separately
+	// authorized native caller can resume setup. Browser users can review and resume from the URL.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -33101,6 +33115,8 @@ type ClientInterface interface {
 	// Repeating the same request resumes the same setup and preserves created resources.
 	// Requires organization update, project update and data source create permissions.
 	// A different target or an existing unrelated backend is never replaced.
+	// Delegated callers only save the target and receive a Core review URL. A separately
+	// authorized native caller can resume setup. Browser users can review and resume from the URL.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -34918,7 +34934,7 @@ func (c *Client) GetDataSource(ctx context.Context, slug SlugParam, dsSlug DataS
 
 // UpdateDataSourceWithBody Update a data source
 //
-// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes any type of body and a specified content type.
 //
@@ -34937,7 +34953,7 @@ func (c *Client) UpdateDataSourceWithBody(ctx context.Context, slug SlugParam, d
 
 // UpdateDataSource Update a data source
 //
-// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -38287,7 +38303,10 @@ func (c *Client) RecoverPipelineRun(ctx context.Context, slug SlugParam, project
 
 // SetProjectPipelineBackendWithBody Set a project pipeline backend
 //
-// Configures the git pipeline backend identity for a project.
+// Configure the Git pipeline backend for a project. Delegated callers can adopt
+// one existing writable plain Git source for an unconfigured project. Provide
+// the exact saved repository with expected_repository. Saved ODCS references
+// require read permission on the referenced contract.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38306,7 +38325,10 @@ func (c *Client) SetProjectPipelineBackendWithBody(ctx context.Context, slug Slu
 
 // SetProjectPipelineBackend Set a project pipeline backend
 //
-// Configures the git pipeline backend identity for a project.
+// Configure the Git pipeline backend for a project. Delegated callers can adopt
+// one existing writable plain Git source for an unconfigured project. Provide
+// the exact saved repository with expected_repository. Saved ODCS references
+// require read permission on the referenced contract.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -38968,6 +38990,8 @@ func (c *Client) GetProjectRepositorySetup(ctx context.Context, slug SlugParam, 
 // Repeating the same request resumes the same setup and preserves created resources.
 // Requires organization update, project update and data source create permissions.
 // A different target or an existing unrelated backend is never replaced.
+// Delegated callers only save the target and receive a Core review URL. A separately
+// authorized native caller can resume setup. Browser users can review and resume from the URL.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38994,6 +39018,8 @@ func (c *Client) CreateProjectRepositoryWithBody(ctx context.Context, slug SlugP
 // Repeating the same request resumes the same setup and preserves created resources.
 // Requires organization update, project update and data source create permissions.
 // A different target or an existing unrelated backend is never replaced.
+// Delegated callers only save the target and receive a Core review URL. A separately
+// authorized native caller can resume setup. Browser users can review and resume from the URL.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -57272,7 +57298,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateDataSourceWithBodyWithResponse Update a data source
 	//
-	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57281,7 +57307,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateDataSourceWithResponse Update a data source
 	//
-	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58965,7 +58991,10 @@ type ClientWithResponsesInterface interface {
 
 	// SetProjectPipelineBackendWithBodyWithResponse Set a project pipeline backend
 	//
-	// Configures the git pipeline backend identity for a project.
+	// Configure the Git pipeline backend for a project. Delegated callers can adopt
+	// one existing writable plain Git source for an unconfigured project. Provide
+	// the exact saved repository with expected_repository. Saved ODCS references
+	// require read permission on the referenced contract.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58974,7 +59003,10 @@ type ClientWithResponsesInterface interface {
 
 	// SetProjectPipelineBackendWithResponse Set a project pipeline backend
 	//
-	// Configures the git pipeline backend identity for a project.
+	// Configure the Git pipeline backend for a project. Delegated callers can adopt
+	// one existing writable plain Git source for an unconfigured project. Provide
+	// the exact saved repository with expected_repository. Saved ODCS references
+	// require read permission on the referenced contract.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -59310,6 +59342,8 @@ type ClientWithResponsesInterface interface {
 	// Repeating the same request resumes the same setup and preserves created resources.
 	// Requires organization update, project update and data source create permissions.
 	// A different target or an existing unrelated backend is never replaced.
+	// Delegated callers only save the target and receive a Core review URL. A separately
+	// authorized native caller can resume setup. Browser users can review and resume from the URL.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -59326,6 +59360,8 @@ type ClientWithResponsesInterface interface {
 	// Repeating the same request resumes the same setup and preserves created resources.
 	// Requires organization update, project update and data source create permissions.
 	// A different target or an existing unrelated backend is never replaced.
+	// Delegated callers only save the target and receive a Core review URL. A separately
+	// authorized native caller can resume setup. Browser users can review and resume from the URL.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -74057,12 +74093,16 @@ type ReconcilePipelinesResponse struct {
 	JSON200 *PipelineReconcileResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *ErrorResponse
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ErrorResponse
 }
@@ -74075,6 +74115,11 @@ func (r ReconcilePipelinesResponse) GetJSON200() *PipelineReconcileResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ReconcilePipelinesResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ReconcilePipelinesResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -74090,6 +74135,11 @@ func (r ReconcilePipelinesResponse) GetJSON409() *ErrorResponse {
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
 func (r ReconcilePipelinesResponse) GetJSON422() *ErrorResponse {
 	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ReconcilePipelinesResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -77517,7 +77567,7 @@ func (c *ClientWithResponses) GetDataSourceWithResponse(ctx context.Context, slu
 
 // UpdateDataSourceWithBodyWithResponse Update a data source
 //
-// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -77532,7 +77582,7 @@ func (c *ClientWithResponses) UpdateDataSourceWithBodyWithResponse(ctx context.C
 
 // UpdateDataSourceWithResponse Update a data source
 //
-// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -80338,7 +80388,10 @@ func (c *ClientWithResponses) RecoverPipelineRunWithResponse(ctx context.Context
 
 // SetProjectPipelineBackendWithBodyWithResponse Set a project pipeline backend
 //
-// Configures the git pipeline backend identity for a project.
+// Configure the Git pipeline backend for a project. Delegated callers can adopt
+// one existing writable plain Git source for an unconfigured project. Provide
+// the exact saved repository with expected_repository. Saved ODCS references
+// require read permission on the referenced contract.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -80353,7 +80406,10 @@ func (c *ClientWithResponses) SetProjectPipelineBackendWithBodyWithResponse(ctx 
 
 // SetProjectPipelineBackendWithResponse Set a project pipeline backend
 //
-// Configures the git pipeline backend identity for a project.
+// Configure the Git pipeline backend for a project. Delegated callers can adopt
+// one existing writable plain Git source for an unconfigured project. Provide
+// the exact saved repository with expected_repository. Saved ODCS references
+// require read permission on the referenced contract.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -80905,6 +80961,8 @@ func (c *ClientWithResponses) GetProjectRepositorySetupWithResponse(ctx context.
 // Repeating the same request resumes the same setup and preserves created resources.
 // Requires organization update, project update and data source create permissions.
 // A different target or an existing unrelated backend is never replaced.
+// Delegated callers only save the target and receive a Core review URL. A separately
+// authorized native caller can resume setup. Browser users can review and resume from the URL.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -80927,6 +80985,8 @@ func (c *ClientWithResponses) CreateProjectRepositoryWithBodyWithResponse(ctx co
 // Repeating the same request resumes the same setup and preserves created resources.
 // Requires organization update, project update and data source create permissions.
 // A different target or an existing unrelated backend is never replaced.
+// Delegated callers only save the target and receive a Core review URL. A separately
+// authorized native caller can resume setup. Browser users can review and resume from the URL.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -92840,6 +92900,13 @@ func ParseReconcilePipelinesResponse(rsp *http.Response) (*ReconcilePipelinesRes
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -92860,6 +92927,13 @@ func ParseReconcilePipelinesResponse(rsp *http.Response) (*ReconcilePipelinesRes
 			return nil, err
 		}
 		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse

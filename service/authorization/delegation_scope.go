@@ -227,12 +227,16 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Revoke a pending member invitation"
 		case "removeMember":
 			operation = "Remove an organization member"
+		case "createProjectRepository":
+			operation = "Save a private project repository target for browser review"
 		case "listProjects":
 			operation = "List projects"
 		case "getProject":
 			operation = "View projects"
 		case "updateProject":
 			operation = "Rename projects"
+		case "setProjectPipelineBackend":
+			operation = "Adopt an existing repository for a project without a pipeline backend"
 		case "createProject":
 			operation = "Create projects and enable their default environment"
 		case "deleteProject":
@@ -277,6 +281,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Run a supported saved read query against its configured data source"
 		case "importODCSArtifacts":
 			operation = "Preview or import data contract artifacts from the project's saved Git source"
+		case "reconcilePipelines":
+			operation = "Preview or reconcile pipeline files from the project's saved Git source"
 		case "listODCSContracts":
 			operation = "List data contracts in a project"
 		case "getODCSContract":

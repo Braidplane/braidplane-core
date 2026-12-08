@@ -280,7 +280,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	environmentRepo := environments.NewRepository()
 	admission := &observedAdmission{Service: admissionsvc.New(txm, orgRepo)}
 	audit := &projectAudit{}
-	projectService := projectssvc.New(txm, projectRepo, orgRepo, environmentRepo, nil, nil, nil, nil, audit)
+	projectService := &projectBackendAdoptionFixture{Service: projectssvc.New(txm, projectRepo, orgRepo, environmentRepo, nil, nil, nil, nil, audit)}
 	queueClient, err := queue.NewEnqueueOnly(db)
 	require.NoError(t, err)
 	enqueuer := queue.NewEnqueuer(queueClient)
@@ -374,7 +374,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	require.NoError(t, err)
 	runJobs, err := workerproducer.NewPipelineRunProducer(enqueuer, pipelineruns.New())
 	require.NoError(t, err)
-	pipelineService, pipelineStore := newPipelineCatalog(t, db, txm, policy, admission, dataSources, bindingService, queryService, projectService, eventtest.NewProducer(nil), gitJobs, runJobs)
+	pipelineService, pipelineStore := newPipelineCatalog(t, db, txm, policy, admission, dataSources, bindingService, queryService, projectService, artifactSource, eventtest.NewProducer(nil), gitJobs, runJobs)
 	compiledPlans, err := contractplansvc.New(pipelines.New(), txm, compiledplans.NewRepository(), queries.New(), contractRepo, pipelineStore, bindingService)
 	require.NoError(t, err)
 	creations, err := pipelinesvc.NewCreationService(txm, pipelinecreations.New(), projectService, pipelineStore, policy, gitJobs, audit)
@@ -1523,13 +1523,22 @@ AND (entity_slug,actor_type,actor_slug) IN (
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		modern := newMCPFixtureCall(t, server, tokens)
 		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		registry, err := connector.NewRegistry([]string{"github", "gitlab"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(registry)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
+		checkRepositorySetupPreparation(t, db, userToken, machineToken, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 		checkRepositorySetup(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, func(token, name, args string, status int) string {
 			if token == machineToken {
 				return legacy(token, name, args, status)
 			}
 			return modern(token, name, args, status)
 		})
-		require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker")}, setupAudit.actors)
+		require.Equal(t, []model.EventActor{
+			model.UserEventActor("member"), model.APIKeyEventActor("worker"),
+			model.UserEventActor("member"), model.APIKeyEventActor("worker"),
+		}, setupAudit.actors)
 	})
 	t.Run("role reductions preserve exact authority and audit", func(t *testing.T) {
 		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
@@ -1967,7 +1976,7 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 		})
 	})
 	t.Run("delegated ODCS import binds the exact Git backend", func(t *testing.T) {
-		checkDelegatedODCSImport(t, db, projectService, artifactSource,
+		checkDelegatedODCSImport(t, db, projectService, pipelineStore, artifactSource,
 			request, userToken, machineToken, func(t *testing.T, user slug.Slug) string {
 				return issueBrowserToken(t, user, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 			}, newMCPFixtureCall(t, server, tokens),

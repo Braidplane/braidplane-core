@@ -17888,6 +17888,9 @@ type ProjectRepositorySetup struct {
 	RepositoryUrl *string                        `json:"repository_url,omitempty"`
 	Request       CreateProjectRepositoryRequest `json:"request"`
 
+	// ReviewUrl First-party Core URL for an authorized browser to review and resume a delegated setup.
+	ReviewUrl *string `json:"review_url,omitempty"`
+
 	// Slug URL-friendly identifier
 	//
 	// Example: acme-corp
@@ -19564,6 +19567,9 @@ type SetProjectPipelineBackendRequest struct {
 	//
 	// Example: acme-corp
 	DataSourceSlug Slug `json:"data_source_slug"`
+
+	// ExpectedRepository Exact normalized repository from the saved Git data source. Required when a delegated caller adopts an existing repository.
+	ExpectedRepository *string `json:"expected_repository,omitempty"`
 
 	// Mode Required backend attach mode.
 	// `adopt_existing` makes the target repo/branch authoritative and imports the pipeline files already present there.
@@ -55820,6 +55826,15 @@ func (response ReconcilePipelines400JSONResponse) VisitReconcilePipelinesRespons
 	return ctx.JSON(&response)
 }
 
+type ReconcilePipelines401JSONResponse ErrorResponse
+
+func (response ReconcilePipelines401JSONResponse) VisitReconcilePipelinesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type ReconcilePipelines403JSONResponse ErrorResponse
 
 func (response ReconcilePipelines403JSONResponse) VisitReconcilePipelinesResponse(ctx fiber.Ctx) error {
@@ -55843,6 +55858,15 @@ type ReconcilePipelines422JSONResponse ErrorResponse
 func (response ReconcilePipelines422JSONResponse) VisitReconcilePipelinesResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
+type ReconcilePipelines429JSONResponse ErrorResponse
+
+func (response ReconcilePipelines429JSONResponse) VisitReconcilePipelinesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
 
 	return ctx.JSON(&response)
 }

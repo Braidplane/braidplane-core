@@ -536,6 +536,8 @@ type ExecutionOdcsSourceTarget struct {
 	GithubAccountID      pgtype.Int8
 	GithubTokenExpiresAt pgtype.Timestamptz
 	GitlabAccountID      pgtype.Text
+	PipelineDirectory    string
+	Operation            string
 }
 
 type ExecutionPipelineConnectorTarget struct {

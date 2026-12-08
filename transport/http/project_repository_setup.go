@@ -2,10 +2,13 @@ package http
 
 import (
 	"context"
+	"fmt"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -48,23 +51,68 @@ func (s *server) CreateProjectRepository(c fiber.Ctx, orgParam api.SlugParam, pr
 	if err := c.Bind().Body(&req); err != nil {
 		return apierror.InvalidRequestBody()
 	}
-	provider, err := model.DataSourceTypeString(string(req.Provider))
+	request, err := projectRepositorySetupRequest(req, ptr.Value(params.MoreTime))
 	if err != nil {
-		return apierror.ValidationFailed("Invalid repository provider")
+		return err
 	}
 	if err := chargeAuthorizedOrganizationAbuseControl(c, org.String(), "pipeline.reconcile", false); err != nil {
 		return err
 	}
-	setup, err := s.repositorySetupService.Create(c.Context(), org, project, model.CreateProjectRepository{
-		Provider: provider, Owner: req.Owner, RepositoryName: req.RepositoryName,
-		TrackedBranch: stringValue(req.TrackedBranch), PipelineDir: stringValue(req.PipelineDir),
-		CreatePrivateRepository: bool(req.CreatePrivateRepository),
-		MoreTime:                ptr.Value(params.MoreTime),
-	}, s.eventActor(c))
+	if authorization.DelegatedSource(c.Context()) != "" {
+		result, err := s.prepareProjectRepositorySetup(c.Context(), org, project, request, s.eventActor(c))
+		if err != nil {
+			return mapServiceErrorContext(c.Context(), err)
+		}
+		return c.JSON(result)
+	}
+	setup, err := s.repositorySetupService.Create(c.Context(), org, project, request, s.eventActor(c))
 	if err != nil {
-		return mapServiceError(err)
+		return mapServiceErrorContext(c.Context(), err)
 	}
 	return c.JSON(projectRepositorySetupToHTTP(setup))
+}
+
+func projectRepositorySetupRequest(req api.CreateProjectRepositoryRequest, moreTime bool) (model.CreateProjectRepository, error) {
+	provider, err := model.DataSourceTypeString(string(req.Provider))
+	if err != nil {
+		return model.CreateProjectRepository{}, apierror.ValidationFailed("Invalid repository provider")
+	}
+	return model.CreateProjectRepository{
+		Provider: provider, Owner: req.Owner, RepositoryName: req.RepositoryName,
+		TrackedBranch: stringValue(req.TrackedBranch), PipelineDir: stringValue(req.PipelineDir),
+		CreatePrivateRepository: bool(req.CreatePrivateRepository), MoreTime: moreTime,
+	}, nil
+}
+
+type projectRepositorySetupPreparation interface {
+	Prepare(context.Context, slug.Slug, slug.Slug, model.CreateProjectRepository, model.EventActor) (*model.ProjectRepositorySetup, error)
+}
+
+func (s *server) repositorySetupReviewAuthority() (string, bool) {
+	authority, ok := httpsecurity.MCPOAuthAuthority(s.frontendURL)
+	_, supported := s.repositorySetupService.(projectRepositorySetupPreparation)
+	return authority, ok && supported && s.admissionService != nil &&
+		(s.connectorRegistry.Availability(model.DataSourceTypeGithub, "").Code == connector.Available ||
+			s.connectorRegistry.Availability(model.DataSourceTypeGitlab, "").Code == connector.Available)
+}
+
+func (s *server) prepareProjectRepositorySetup(ctx context.Context, org, project slug.Slug, req model.CreateProjectRepository, actor model.EventActor) (api.ProjectRepositorySetup, error) {
+	authority, ok := s.repositorySetupReviewAuthority()
+	if !ok {
+		return api.ProjectRepositorySetup{}, connector.ErrConnectorUnavailable
+	}
+	if err := s.connectorRegistry.Require(req.Provider, ""); err != nil {
+		return api.ProjectRepositorySetup{}, err
+	}
+	setup, err := s.repositorySetupService.(projectRepositorySetupPreparation).Prepare(ctx, org, project, req, actor)
+	if err != nil {
+		return api.ProjectRepositorySetup{}, err
+	}
+	status := projectRepositorySetupStatus(ctx, setup)
+	if setup.Status != model.ProjectRepositorySetupStatusAttached {
+		status.ReviewUrl = ptr.Ptr(fmt.Sprintf("https://%s/organizations/%s/projects/%s?section=repository&repository_path=create", authority, org, project))
+	}
+	return status, nil
 }
 
 func (s *server) GetProjectRepositorySetupAttempt(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, setupParam api.Slug) error {

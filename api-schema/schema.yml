@@ -2461,6 +2461,8 @@ paths:
         Repeating the same request resumes the same setup and preserves created resources.
         Requires organization update, project update and data source create permissions.
         A different target or an existing unrelated backend is never replaced.
+        Delegated callers only save the target and receive a Core review URL. A separately
+        authorized native caller can resume setup. Browser users can review and resume from the URL.
       tags: [projects]
       operationId: createProjectRepository
       parameters:
@@ -2643,7 +2645,11 @@ paths:
   /organizations/{slug}/projects/{project_slug}/pipeline-backend:
     put:
       summary: Set a project pipeline backend
-      description: Configures the git pipeline backend identity for a project.
+      description: |
+        Configure the Git pipeline backend for a project. Delegated callers can adopt
+        one existing writable plain Git source for an unconfigured project. Provide
+        the exact saved repository with expected_repository. Saved ODCS references
+        require read permission on the referenced contract.
       tags:
         - projects
       operationId: setProjectPipelineBackend
@@ -2661,6 +2667,7 @@ paths:
               tracked_branch: main
               pipeline_dir: pipelines
               mode: adopt_existing
+              expected_repository: https://git.example.test/team/pipelines
       responses:
         '200':
           description: Project pipeline backend updated
@@ -4982,7 +4989,7 @@ paths:
       summary: Update a data source
       description: >-
         Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source.
-        They may rename it or make a non-Git source read-only without retesting the connection.
+        They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable.
         Operator-provided demo connections keep their configuration and read-only mode fixed.
       tags:
         - data-sources
@@ -7734,6 +7741,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -7748,6 +7761,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
           description: Git source unavailable or unsupported for reconciliation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: The project Git operation rate limit was exceeded
           content:
             application/json:
               schema:
@@ -13839,6 +13858,10 @@ components:
         first_commit_sha:
           type: string
           description: Initial complete template head, which may follow multiple provider bootstrap commits.
+        review_url:
+          type: string
+          format: uri
+          description: First-party Core URL for an authorized browser to review and resume a delegated setup.
         authorization_url:
           type: string
           description: Temporary provider authorization link returned only when starting consent.
@@ -13871,6 +13894,11 @@ components:
           minLength: 1
           maxLength: 255
           example: main
+        expected_repository:
+          type: string
+          description: Exact normalized repository from the saved Git data source. Required when a delegated caller adopts an existing repository.
+          minLength: 1
+          maxLength: 2048
         pipeline_dir:
           type: string
           description: Repository-relative directory containing canonical pipeline specs.
@@ -21030,6 +21058,17 @@ components:
         - skipped
         - drift_resets
         - failures
+
+    PipelineReconcileMCPResult:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/PipelineReconcileResponse'
+        - type: object
+          required: [details_truncated]
+          properties:
+            details_truncated:
+              type: boolean
+              description: The full reconciliation report exceeded the MCP result limit.
 
     PipelineReconcileSourceMetadata:
       type: object

@@ -67,7 +67,7 @@ createPersonalAccessToken,credential_boundary,Core authority management,product 
 createPipelineProposal,tool,,,,
 createPipelineTrigger,partial_tool,,creates a schedule or ordinary completion trigger; enabled revisions and subsequent runs retain their originating authorization,,Webhook creation needs first-party delivery of its one-time secret. Artifact handoff completion needs its own authorized execution path.
 createProject,tool,,,project admission and actor attribution,
-createProjectRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
+createProjectRepository,partial_tool,,saves the private repository target for first-party review,first-party Core browser,Provider setup continues through independently authorized native access. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.
 createQuery,tool,,,,
 createRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createRoleGrant,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
@@ -235,7 +235,7 @@ previewPipelineDeployment,tool,,,,
 publishPipelineDraft,tool,,,,
 purgeQuery,tool,,,,
 receivePipelineWebhook,workflow_stage,Pipeline trigger delivery,product state change,signed provider ingress,Verify receiver proof and queued authority
-reconcilePipelines,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+reconcilePipelines,partial_tool,,previews or applies the saved project Git source,,Delegated reconciliation uses the saved directory and a pinned preview source for apply. The authorized Core REST response can return larger reports.
 recoverPipelineRun,workflow_stage,Pipeline run recovery,confirms and starts recovery for the independently authorized run,first-party browser,Verify protected environment confirmation and native authorization before recovery
 refreshDataSourceProviderGrant,partial_tool,,refreshes a GitLab grant owned by the selected data source,Core’s encrypted credential store and verified GitLab issuer,Other OAuth providers require their own delegated refresh checks
 refreshDataSourceSchema,tool,,,,
@@ -264,7 +264,7 @@ savePipelineDraft,tool,,,,
 selectDataSourceProviderRepository,partial_tool,,selects a verified GitHub App or GitLab OAuth repository and tests that exact binding,,Verify delegated datasources:read and datasources:update on the exact source with both MCP versions. Expired GitLab credentials need authorized Core renewal before a retry.
 setDataSourceProofConfiguration,partial_tool,,disables Proof and check publication with required audit,,Enablement and changes to enabled settings require delegated provider repository and webhook authorization
 setPipelineExecutionControl,tool,,,,
-setProjectPipelineBackend,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+setProjectPipelineBackend,partial_tool,,adopts an existing writable plain Git source for an unconfigured project,existing Git source with exact repository identity,Provider-managed Git sources and replacement or creation of a repository use native setup.
 setProofObservationPolicy,tool,,,audited replacement of observation limits in one project environment,
 startOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startOrganizationGitLabAuthorization,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
@@ -276,7 +276,7 @@ testStoredDataSourceConnection,workflow_stage,Stored data source connection test
 updateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateAlertDestination,tool,,,,
 updateAlertPolicy,tool,,,,
-updateDataSource,partial_tool,,,updates the display name or makes a non-Git data source read-only with a durable audit and no provider call,Git write-mode changes need serialization with project backend attachment. Configuration and activation changes and restoration of write access require live provider authorization.
+updateDataSource,partial_tool,,,updates the display name or makes an eligible source read-only with a durable audit and no provider call,Configuration and activation changes and restoration of write access require live provider authorization.
 updateDataSourceCredentials,workflow_stage,Data source credential replacement,stores replacement credentials for the selected source,Core credential form,Verify exact source update permission and deny direct delegated credential submission
 updateDataSourceRef,tool,,,,
 updateEnvironment,tool,,,,

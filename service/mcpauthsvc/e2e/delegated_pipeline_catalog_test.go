@@ -47,7 +47,7 @@ type unavailablePipelineExecution struct {
 	pipelineruntime.EnvironmentSecretResolver
 }
 
-func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.TransactionManager, policy authorization.Service, admission admissionsvc.Service, dataSources datasourcessvc.Service, refs datasourcerefssvc.Service, queries queriessvc.Service, projects pipelinegit.ProjectBackendService, audit workerproducer.EventProducer, gitJobs workerproducer.PipelineGitProducer, runJobs workerproducer.PipelineRunProducer) (pipelinesvc.Service, pipelinesvc.PipelineStore) {
+func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.TransactionManager, policy authorization.Service, admission admissionsvc.Service, dataSources datasourcessvc.Service, refs datasourcerefssvc.Service, queries queriessvc.Service, projects pipelinegit.ProjectBackendService, source pipelinegit.SourceResolver, audit workerproducer.EventProducer, gitJobs workerproducer.PipelineGitProducer, runJobs workerproducer.PipelineRunProducer) (pipelinesvc.Service, pipelinesvc.PipelineStore) {
 	t.Helper()
 	store, err := pipelinesvc.NewPipelineStore(db, txm, pipelines.New(), odcscontracts.NewRepository())
 	require.NoError(t, err)
@@ -59,7 +59,7 @@ func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.Transaction
 	require.NoError(t, err)
 	service, err := pipelinesvc.New(compiledplans.NewRepository(), deploymentresolutions.NewRepository(),
 		store, db, txm, runs, incrementalcheckpoints.New(), runStore, driftimpact.New(), queries, policy, admission,
-		dataSources, projects, deps, nil, runJobs, gitJobs, audit, deps, ledger, proofreceipts.New(), notifier)
+		dataSources, projects, source, nil, runJobs, gitJobs, audit, deps, ledger, proofreceipts.New(), notifier)
 	require.NoError(t, err)
 	return service, store
 }

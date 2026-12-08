@@ -71,7 +71,7 @@ const (
 	kindGitProposalRefresh                = "git_proposal_refresh"
 	kindGitRepository                     = "git_repository"
 	kindGitSource                         = "git_source_snapshot"
-	kindDelegatedODCSSource               = "delegated_odcs_source_snapshot"
+	kindDelegatedProjectGitSource         = "delegated_odcs_source_snapshot"
 	kindGitBranchList                     = "git_branch_list"
 	kindDelegatedGitBranchList            = "delegated_git_branch_list"
 	requestRetention                      = 15 * time.Minute
@@ -714,7 +714,7 @@ func (b *Broker) ExecuteGitSourceSnapshot(
 ) (*pipelinegit.RemoteSourceSnapshot, error) {
 	kind := kindGitSource
 	if request.Delegated != nil {
-		kind = kindDelegatedODCSSource
+		kind = kindDelegatedProjectGitSource
 	}
 	response, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kind, request)
 	if err != nil {
@@ -1201,8 +1201,8 @@ func (b *Broker) submitAndWait(
 				return err
 			}
 		}
-		if kind == kindDelegatedODCSSource {
-			if err := bindDelegatedODCSSource(ctx, tx, id, payload.(pipelinegit.RemoteSourceRequest)); err != nil {
+		if kind == kindDelegatedProjectGitSource {
+			if err := bindDelegatedProjectGitSource(ctx, tx, id, payload.(pipelinegit.RemoteSourceRequest)); err != nil {
 				return err
 			}
 		}
@@ -1404,7 +1404,7 @@ func executionMayHaveExternalSideEffects(kind string) bool {
 	}
 	switch kind {
 	case "connection_test", kindSchema,
-		kindDelegatedProposalRefresh, "transform", kindGitSource, kindDelegatedODCSSource, kindGitBranchList, kindDelegatedGitBranchList, kindPrepareS3Write,
+		kindDelegatedProposalRefresh, "transform", kindGitSource, kindDelegatedProjectGitSource, kindGitBranchList, kindDelegatedGitBranchList, kindPrepareS3Write,
 		kindDelegatedPipelineGitHubRead, kindDelegatedPipelineGitLabRead, kindDelegatedPipelineBigQuery, kindDelegatedPipelineS3Preparation, kindFTPArtifactPrepare, kindFTPArtifactRead:
 		return false
 	default:
@@ -2064,9 +2064,9 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			if err != nil {
 				response.ErrorCode, succeeded = safeRepositoryErrorCode(err), false
 			}
-		case kindGitSource, kindDelegatedODCSSource:
+		case kindGitSource, kindDelegatedProjectGitSource:
 			var payload pipelinegit.RemoteSourceRequest
-			delegated := request.Kind == kindDelegatedODCSSource
+			delegated := request.Kind == kindDelegatedProjectGitSource
 			if err := json.Unmarshal(plaintext, &payload); err != nil || delegated != (payload.Delegated != nil) {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
@@ -2080,7 +2080,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			}
 			if delegated {
 				execCtx = providercall.WithCheck(execCtx, func(ctx context.Context) error {
-					return b.checkDelegatedODCSSource(ctx, id, claimToken)
+					return b.checkDelegatedProjectGitSource(ctx, id, claimToken, payload.Delegated)
 				})
 			}
 			response.SourceSnapshot, err = pipelinegit.ExecuteGitSourceSnapshot(execCtx, payload)

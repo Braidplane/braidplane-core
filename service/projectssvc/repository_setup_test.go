@@ -468,6 +468,34 @@ func TestRepositorySetupServiceFailsClosedForNilBootstrapResult(t *testing.T) {
 	require.Zero(t, fx.sources.creates)
 }
 
+func TestPrepareRepositorySetupLeavesProviderContactToTheResumingBrowser(t *testing.T) {
+	f := newRepositorySetupFixture(t)
+	intent := githubSetupRequest()
+	actor := model.UserEventActor("alice")
+	prepared, err := f.service.Prepare(t.Context(), "acme", "project", intent, actor)
+	require.NoError(t, err)
+	require.Equal(t, model.ProjectRepositorySetupStatusPending, prepared.Status)
+	require.Empty(t, prepared.AuthorizationURL)
+	require.Zero(t, f.github.startCalls)
+	require.Empty(t, f.credentials.starts)
+	require.Empty(t, f.bootstrap.requests)
+
+	repeat, err := f.service.Prepare(t.Context(), "acme", "project", intent, actor)
+	require.NoError(t, err)
+	require.Equal(t, prepared.Slug, repeat.Slug)
+	different := intent
+	different.RepositoryName = "another-repository"
+	_, err = f.service.Prepare(t.Context(), "acme", "project", different, actor)
+	require.ErrorContains(t, err, "different target")
+	require.Zero(t, f.github.startCalls)
+
+	resumed, err := f.service.Create(t.Context(), "acme", "project", intent, actor)
+	require.NoError(t, err)
+	require.Equal(t, prepared.Slug, resumed.Slug)
+	require.NotEmpty(t, resumed.AuthorizationURL)
+	require.Equal(t, 1, f.github.startCalls)
+}
+
 func TestRepositorySetupServiceGitHubCreateStartsAuthorizationWithoutProviderMutation(t *testing.T) {
 	t.Parallel()
 	fx := newRepositorySetupFixture(t)

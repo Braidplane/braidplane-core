@@ -119,6 +119,21 @@ func (s *RepositorySetupService) Get(ctx context.Context, org, project slug.Slug
 }
 
 func (s *RepositorySetupService) Create(ctx context.Context, org, project slug.Slug, request model.CreateProjectRepository, actor model.EventActor) (*model.ProjectRepositorySetup, error) {
+	stored, err := s.saveSetupTarget(ctx, org, project, request, actor)
+	if err != nil {
+		return nil, err
+	}
+	return s.runSetup(ctx, org, project, stored, actor, nil, request.MoreTime)
+}
+
+func (s *RepositorySetupService) Prepare(ctx context.Context, org, project slug.Slug, request model.CreateProjectRepository, actor model.EventActor) (*model.ProjectRepositorySetup, error) {
+	if err := s.preparationPolicy.CheckSetup(ctx, org, project); err != nil {
+		return nil, err
+	}
+	return s.saveSetupTarget(ctx, org, project, request, actor)
+}
+
+func (s *RepositorySetupService) saveSetupTarget(ctx context.Context, org, project slug.Slug, request model.CreateProjectRepository, actor model.EventActor) (*model.ProjectRepositorySetup, error) {
 	request, err := normalizeRepositorySetupRequest(request)
 	if err != nil {
 		return nil, err
@@ -159,8 +174,7 @@ func (s *RepositorySetupService) Create(ctx context.Context, org, project slug.S
 	if !sameRepositorySetupRequest(stored.Request, request) {
 		return nil, xerror.AlreadyExists(xerror.Project).Detail("project repository setup already exists with a different target")
 	}
-
-	return s.runSetup(ctx, org, project, stored, actor, nil, request.MoreTime)
+	return stored, nil
 }
 
 func (s *RepositorySetupService) GetAttempt(ctx context.Context, org, project, setup slug.Slug) (*model.ProjectRepositorySetup, error) {

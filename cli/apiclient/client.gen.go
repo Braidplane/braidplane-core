@@ -12818,6 +12818,7 @@ type ProjectRepositorySetup struct {
 	RepositoryId     *string                        `json:"repository_id,omitempty"`
 	RepositoryUrl    *string                        `json:"repository_url,omitempty"`
 	Request          CreateProjectRepositoryRequest `json:"request"`
+	ReviewUrl        *string                        `json:"review_url,omitempty"`
 	Slug             Slug                           `json:"slug"`
 	Status           ProjectRepositorySetupStatus   `json:"status"`
 }
@@ -13465,12 +13466,13 @@ type SetProjectPipelineBackendCreateWithoutRepositoryNameMode string
 
 // SetProjectPipelineBackendRequest defines model for SetProjectPipelineBackendRequest.
 type SetProjectPipelineBackendRequest struct {
-	DataSourceSlug Slug                                 `json:"data_source_slug"`
-	Mode           SetProjectPipelineBackendRequestMode `json:"mode"`
-	PipelineDir    string                               `json:"pipeline_dir"`
-	ProviderOwner  *string                              `json:"provider_owner,omitempty"`
-	RepositoryName *string                              `json:"repository_name,omitempty"`
-	TrackedBranch  string                               `json:"tracked_branch"`
+	DataSourceSlug     Slug                                 `json:"data_source_slug"`
+	ExpectedRepository *string                              `json:"expected_repository,omitempty"`
+	Mode               SetProjectPipelineBackendRequestMode `json:"mode"`
+	PipelineDir        string                               `json:"pipeline_dir"`
+	ProviderOwner      *string                              `json:"provider_owner,omitempty"`
+	RepositoryName     *string                              `json:"repository_name,omitempty"`
+	TrackedBranch      string                               `json:"tracked_branch"`
 }
 
 // SetProjectPipelineBackendRequestMode defines model for SetProjectPipelineBackendRequest.Mode.
@@ -53321,12 +53323,16 @@ type ReconcilePipelinesResponse struct {
 	JSON200 *PipelineReconcileResponse
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
 	// JSON422 the response for an HTTP 422 `application/json` response
 	JSON422 *ErrorResponse
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ErrorResponse
 }
@@ -53339,6 +53345,11 @@ func (r ReconcilePipelinesResponse) GetJSON200() *PipelineReconcileResponse {
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r ReconcilePipelinesResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ReconcilePipelinesResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
@@ -53354,6 +53365,11 @@ func (r ReconcilePipelinesResponse) GetJSON409() *ErrorResponse {
 // GetJSON422 returns the response for an HTTP 422 `application/json` response
 func (r ReconcilePipelinesResponse) GetJSON422() *ErrorResponse {
 	return r.JSON422
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ReconcilePipelinesResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
@@ -66542,6 +66558,13 @@ func ParseReconcilePipelinesResponse(rsp *http.Response) (*ReconcilePipelinesRes
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -66562,6 +66585,13 @@ func ParseReconcilePipelinesResponse(rsp *http.Response) (*ReconcilePipelinesRes
 			return nil, err
 		}
 		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse

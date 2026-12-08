@@ -16754,6 +16754,11 @@
           "request": {
             "$ref": "#/components/schemas/CreateProjectRepositoryRequest"
           },
+          "review_url": {
+            "description": "",
+            "format": "uri",
+            "type": "string"
+          },
           "slug": {
             "$ref": "#/components/schemas/Slug"
           },
@@ -19120,6 +19125,12 @@
         "properties": {
           "data_source_slug": {
             "$ref": "#/components/schemas/Slug"
+          },
+          "expected_repository": {
+            "description": "",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
           },
           "mode": {
             "description": "",
@@ -33402,6 +33413,16 @@
             },
             "description": ""
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
           "403": {
             "content": {
               "application/json": {
@@ -33423,6 +33444,16 @@
             "description": ""
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {

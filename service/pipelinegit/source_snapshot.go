@@ -111,7 +111,10 @@ func ExecuteGitSourceSnapshot(ctx context.Context, request RemoteSourceRequest) 
 	}
 	directory := ""
 	if delegated {
-		directory = "contracts"
+		directory = request.Delegated.PipelineDir
+		if directory == "" {
+			directory = "contracts"
+		}
 	}
 	entries, err := store.ListFiles(ctx, directory)
 	if err != nil {

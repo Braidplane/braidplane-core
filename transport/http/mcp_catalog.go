@@ -525,6 +525,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		orgsvc.ErrOrganizationNotFound, orgsvc.ErrDeletionBlocked, orgsvc.ErrDeletionConflict,
 		projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
 		pipelinesvc.ErrPipelineDraftConflict, runrecencysvc.ErrRevisionConflict,
+		pipelinesvc.ErrPipelineReconcileSourceChanged,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale, pipelinesvc.ErrProofReceiptLinkMismatch,
 		pipelinetriggersvc.ErrDelegatedTriggerActivation, pipelinetriggersvc.ErrDelegatedWebhookIssuance,
 		pipelinetriggersvc.ErrWebhookTriggerRetainedRun, pipelinewebhooksvc.ErrReplayUnavailable,

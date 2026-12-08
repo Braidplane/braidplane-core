@@ -421,6 +421,74 @@ REST responses
 - `401` Authentication required or delegated credential outside its organization
 - `403` Forbidden
 
+## `adopt_project_pipeline_backend`
+
+Adopt an existing writable plain Git source for a project without a pipeline backend. Give the exact saved repository with expected_repository. Requires project update, data source read, and read permission on any referenced saved ODCS contracts.
+
+OpenAPI operation `setProjectPipelineBackend` uses `PUT /organizations/{slug}/projects/{project_slug}/pipeline-backend`.
+
+**Not covered:** Provider-managed Git sources and replacement or creation of a repository use native setup.
+
+REST responses
+
+- `200` Project pipeline backend updated
+- `400` Invalid repository, branch, pipeline path, or onboarding mode
+- `403` Provider connection lacks permission to validate or create the repository
+- `404` Organization or project not found
+- `409` Backend identity conflict or migration conflict. A repository and tracked branch already attached to another project returns safe recovery guidance in error.detailed_error.
+- `422` Provider operation or repository cleanup could not be completed
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "data_source_slug": "pipelines-git",
+    "expected_repository": "https://git.example.test/team/pipelines",
+    "mode": "adopt_existing",
+    "pipeline_dir": "pipelines",
+    "tracked_branch": "main"
+  }
+}
+```
+
+## `reconcile_pipelines`
+
+Reconciles pipeline specs from the project's git pipeline source into DB-canonical storage.
+Apply registers the imported logical data-source references for binding without deploying a runtime version.
+Preview does not change references or bindings. Existing references and bindings remain available to deployed versions.
+The operation is synchronous for the MVP and returns a concrete per-pipeline reconciliation report.
+ Requires pipelines:update on the project and datasources:read on its saved Git data source. Delegated calls use the saved pipeline directory. Pass the complete preview source as expected_source and its pipeline_dir to apply. Saved ODCS references also require read access to each contract. Large reports return counts and source provenance.
+
+OpenAPI operation `reconcilePipelines` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines:reconcile`.
+
+**Not covered:** Delegated reconciliation uses the saved directory and a pinned preview source for apply. The authorized Core REST response can return larger reports.
+
+REST responses
+
+- `200` Pipeline reconcile completed
+- `400` Invalid input (validation error, malformed JSON, malformed slug)
+- `401` Authentication required
+- `403` Forbidden
+- `409` The Git source changed since preview; request a fresh preview before applying.
+- `422` Git source unavailable or unsupported for reconciliation
+- `429` The project Git operation rate limit was exceeded
+- `500` Internal server error
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "dry_run": true,
+    "pipeline_dir": "pipelines",
+    "pipeline_slugs": [
+      "acme-users-sync"
+    ]
+  }
+}
+```
+
 ## `list_pipeline_validation_results`
 
 Lists durable non-run validation results for one project runtime target. These records capture API, setup, revalidation, and execution preflight validation evidence without creating or implying a pipeline run.
@@ -1051,6 +1119,22 @@ REST responses
 - `200` Durable setup progress without provider credentials
 - `204` No repository setup has started
 - `404` Project not found
+
+## `prepare_project_repository_setup`
+
+Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. Open the URL to review and resume in an independently authorized Core session.
+
+OpenAPI operation `createProjectRepository` uses `POST /organizations/{slug}/projects/{project_slug}/repository-setup`.
+
+**Not covered:** Provider setup continues through independently authorized native access. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.
+
+REST responses
+
+- `200` Durable setup progress, with a GitHub authorization URL when user consent is needed
+- `400` Invalid target or missing explicit creation consent
+- `403` Missing Braidplane or provider creation permission
+- `404` Project not found
+- `409` Another setup is running, the target differs, or a repository already exists
 
 ## `get_project_repository_setup_attempt`
 
@@ -2033,11 +2117,11 @@ REST responses
 
 ## `update_data_source`
 
-Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make a non-Git source read-only without retesting the connection. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema.
+Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state. Use get_data_source to read the retained configuration or cached schema.
 
 OpenAPI operation `updateDataSource` uses `PATCH /organizations/{slug}/data-sources/{ds_slug}`.
 
-**Not covered:** Git write-mode changes need serialization with project backend attachment. Configuration and activation changes and restoration of write access require live provider authorization.
+**Not covered:** Configuration and activation changes and restoration of write access require live provider authorization.
 
 REST responses
 

@@ -21,8 +21,11 @@ import (
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 )
 
-// ImportODCSArtifactsOperation is the delegated project-source operation for contract imports.
-const ImportODCSArtifactsOperation = "importODCSArtifacts"
+const (
+	ImportODCSArtifactsOperation  = "importODCSArtifacts"
+	ReconcilePipelinesOperation   = "reconcilePipelines"
+	AdoptPipelineBackendOperation = "setProjectPipelineBackend"
+)
 
 // DelegatedGitProjectSource pins the saved project backend and its Git connection.
 type DelegatedGitProjectSource struct {
@@ -30,10 +33,24 @@ type DelegatedGitProjectSource struct {
 	Source       slug.Slug                   `json:"source"`
 	Repository   string                      `json:"repository"`
 	Branch       string                      `json:"branch"`
+	PipelineDir  string                      `json:"pipeline_dir,omitempty"`
 	ProjectGrant mcpauth.QueuedAuthorization `json:"project_grant"`
 	Git          DelegatedGitBranchBinding   `json:"git"`
 
 	verifyTransaction func(context.Context, postgres.DBTX) error
+}
+
+func (s *DelegatedGitProjectSource) ProjectPermission() (model.Action, model.Resource, bool) {
+	switch s.Git.GitOperation() {
+	case ImportODCSArtifactsOperation:
+		return model.Create, model.ResourceProjects, s.PipelineDir == ""
+	case ReconcilePipelinesOperation:
+		return model.Update, model.ResourcePipelines, s.PipelineDir != ""
+	case AdoptPipelineBackendOperation:
+		return model.Update, model.ResourceProjects, s.PipelineDir != ""
+	default:
+		return 0, 0, false
+	}
 }
 
 func (s *DelegatedGitProjectSource) VerifyTransaction(ctx context.Context, tx postgres.DBTX) error {
@@ -63,13 +80,19 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 	context.Context, GitExecutionAuth, *DelegatedGitProjectSource, error,
 ) {
 	var empty GitExecutionAuth
-	if request.Project == "" || request.Source == "" || request.Repository == "" || request.Branch == "" ||
+	projectAction, projectResource, allowed := request.ProjectPermission()
+	if !allowed || request.Project == "" || request.Source == "" || request.Repository == "" || request.Branch == "" ||
 		authorization.DelegatedSource(ctx) == "" {
 		return ctx, empty, nil, authorization.ErrQueuedDelegationDenied
 	}
 	source, err := s.findRepoDataSource(ctx, org, request.Source)
 	if err != nil {
 		return ctx, empty, nil, err
+	}
+	operation := request.Git.GitOperation()
+	adopting := operation == AdoptPipelineBackendOperation
+	if adopting && (source.Type != model.DataSourceTypeGit || source.ReadOnly) {
+		return ctx, empty, nil, authorization.ErrQueuedDelegationDenied
 	}
 	if !source.IsActive || source.Credential == nil {
 		return ctx, empty, nil, authorization.ErrQueuedAuthorityLost
@@ -92,17 +115,17 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 	}
 	actor := authorization.DelegatedActor(ctx)
 	projectInput := authorization.QueuedActorInput(authorization.Input{
-		Operation: ImportODCSArtifactsOperation, Action: model.Create, Resource: model.ResourceProjects,
+		Operation: operation, Action: projectAction, Resource: projectResource,
 		OrgSlug: &org, Target: model.AuthorizationTarget{Kind: "projects", Slug: request.Project},
 	}, actor)
 	sourceInput := authorization.QueuedActorInput(authorization.Input{
-		Operation: ImportODCSArtifactsOperation, Action: model.Read, Resource: model.ResourceDataSources,
+		Operation: operation, Action: model.Read, Resource: model.ResourceDataSources,
 		OrgSlug: &org, Target: model.AuthorizationTarget{Kind: "datasources", Slug: request.Source},
 	}, actor)
 	bound := &DelegatedGitProjectSource{
-		Project: request.Project, Source: request.Source, Repository: request.Repository, Branch: request.Branch,
+		Project: request.Project, Source: request.Source, Repository: request.Repository, Branch: request.Branch, PipelineDir: request.PipelineDir,
 		Git: DelegatedGitBranchBinding{
-			Operation: ImportODCSArtifactsOperation, Source: source.Slug, Config: source.Config, Revision: source.ConnectionTestRevision,
+			Operation: operation, Source: source.Slug, Config: source.Config, Revision: source.ConnectionTestRevision,
 		},
 	}
 	projectRepo := projects.NewRepository()
@@ -121,10 +144,14 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		if err != nil {
 			return err
 		}
-		if ptr.Value(project.PipelineBackendDataSourceSlug) != request.Source ||
-			ptr.Value(project.PipelineBackendRepo) != request.Repository ||
-			ptr.Value(project.PipelineBackendTrackedBranch) != request.Branch ||
-			(bound.ProjectGrant.TargetID != "" && bound.ProjectGrant != projectGrant) ||
+		backendMatches := project.PipelineBackendDataSourceSlug == nil
+		if !adopting {
+			backendMatches = ptr.Value(project.PipelineBackendDataSourceSlug) == request.Source &&
+				ptr.Value(project.PipelineBackendRepo) == request.Repository &&
+				ptr.Value(project.PipelineBackendTrackedBranch) == request.Branch &&
+				(request.PipelineDir == "" || ptr.Value(project.PipelineBackendPipelineDir) == request.PipelineDir)
+		}
+		if !backendMatches || (bound.ProjectGrant.TargetID != "" && bound.ProjectGrant != projectGrant) ||
 			(bound.Git.Authorization.TargetID != "" && bound.Git.Authorization != sourceGrant) {
 			return authorization.ErrQueuedAuthorityLost
 		}
@@ -136,7 +163,8 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		if expectedVersion != version {
 			revision++
 		}
-		if !sameGitBranchSource(source, current, expectedVersion, digest) || current.ConnectionTestRevision != revision {
+		if !sameGitBranchSource(source, current, expectedVersion, digest) || current.ConnectionTestRevision != revision ||
+			(adopting && current.ReadOnly) {
 			return authorization.ErrQueuedAuthorityLost
 		}
 		bound.ProjectGrant = projectGrant
@@ -217,8 +245,10 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 
 // BindDelegatedProjectSourceRead installs the same guarded Git transport used by saved branch reads.
 func BindDelegatedProjectSourceRead(ctx context.Context, auth GitExecutionAuth, binding *DelegatedGitProjectSource) (context.Context, GitExecutionAuth, error) {
-	if binding == nil || binding.Git.GitOperation() != ImportODCSArtifactsOperation ||
-		binding.ProjectGrant.TargetID == "" || binding.Git.Authorization.TargetID == "" || !providercall.HasCheck(ctx) {
+	if binding == nil || binding.ProjectGrant.TargetID == "" || binding.Git.Authorization.TargetID == "" || !providercall.HasCheck(ctx) {
+		return ctx, auth, authorization.ErrQueuedDelegationDenied
+	}
+	if _, _, allowed := binding.ProjectPermission(); !allowed {
 		return ctx, auth, authorization.ErrQueuedDelegationDenied
 	}
 	return bindGitBranchRead(ctx, GitBranchRequest{Auth: auth, Delegated: &binding.Git})
