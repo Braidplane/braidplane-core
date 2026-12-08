@@ -190,6 +190,10 @@ func (s *service) CreateCandidate(
 	ctx context.Context,
 	params CreateCandidateParams,
 ) (*CreateCandidateResult, error) {
+	return s.createCandidateWithDelivery(ctx, params, true)
+}
+
+func (s *service) createCandidateWithDelivery(ctx context.Context, params CreateCandidateParams, deliver bool) (*CreateCandidateResult, error) {
 	sourceRefs, safeMetadata, err := normalizeCreateCandidateInput(params)
 	if err != nil {
 		return nil, err
@@ -215,7 +219,7 @@ func (s *service) CreateCandidate(
 		if err != nil {
 			return nil, err
 		}
-		if result != nil && result.Record != nil {
+		if deliver && result != nil && result.Record != nil {
 			if err := s.enqueueRecordDeliveries(ctx, tx, params.OrgSlug, result.Record.Slug); err != nil {
 				return nil, err
 			}

@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"fmt"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
@@ -31,9 +33,27 @@ func (p *notificationCandidateProducer) EnqueueCandidate(ctx context.Context, tx
 		record := slug.Slug(fmt.Sprintf("notification-%x", identity))
 		candidate.RecordSlug = &record
 	}
-	_, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
-		Queue: jobs.NotificationDeliveryQueue,
-		Args:  jobs.NotificationCandidateArgs{OrganizationSlug: candidate.OrgSlug, ObservationSlug: *candidate.RecordSlug, Candidate: candidate},
-	})
-	return err
+	args := jobs.NotificationCandidateArgs{OrganizationSlug: candidate.OrgSlug, ObservationSlug: *candidate.RecordSlug, Candidate: candidate}
+	var input authorization.Input
+	var reads []authorization.Input
+	if authorization.DelegatedSource(ctx) != "" && candidate.SourceEntityType == model.EventEntityTypePipeline &&
+		candidate.SourceAction == model.EventActionValidate {
+		actor := authorization.DelegatedActor(ctx)
+		args.Delegated, args.DelegatedActor = true, &actor
+		var err error
+		input, reads, err = notificationsvc.ValidationCandidateAuthorization(args)
+		if err != nil {
+			return err
+		}
+	}
+	if args.DelegatedActor == nil {
+		_, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Queue: jobs.NotificationDeliveryQueue, Args: args})
+		return err
+	}
+	delegated := jobs.DelegatedNotificationCandidateArgs(args)
+	queued, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Queue: jobs.DelegatedNotificationCandidateQueue, Args: delegated})
+	if err != nil {
+		return err
+	}
+	return authorization.SaveQueuedDelegation(ctx, tx, queued.ID, input, delegated, reads...)
 }

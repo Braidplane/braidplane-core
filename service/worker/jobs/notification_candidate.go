@@ -11,9 +11,11 @@ import (
 // NotificationCandidateArgs carries only validated declaration identities and
 // safe diagnostics. Rendered messages, credentials and provider data stay out.
 type NotificationCandidateArgs struct {
+	Delegated        bool                        `json:"delegated,omitempty"`
 	OrganizationSlug slug.Slug                   `json:"organization_slug" river:"unique"`
 	ObservationSlug  slug.Slug                   `json:"observation_slug" river:"unique"`
 	Candidate        model.NotificationCandidate `json:"candidate"`
+	DelegatedActor   *model.EventActor           `json:"delegated_actor,omitempty"`
 }
 
 func (NotificationCandidateArgs) Kind() string { return "notification_candidate" }
@@ -22,4 +24,18 @@ func (NotificationCandidateArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: NotificationDeliveryQueue, UniqueOpts: river.UniqueOpts{
 		ByArgs: true, ByState: rivertype.UniqueOptsByStateDefault(),
 	}}
+}
+
+// DelegatedNotificationCandidateQueue is separate so older workers cannot consume delegated observations.
+const DelegatedNotificationCandidateQueue = "notification_candidate_delegated"
+
+// DelegatedNotificationCandidateArgs uses a distinct River kind during mixed-version upgrades.
+type DelegatedNotificationCandidateArgs NotificationCandidateArgs
+
+func (DelegatedNotificationCandidateArgs) Kind() string { return "notification_candidate_delegated" }
+
+func (a DelegatedNotificationCandidateArgs) InsertOpts() river.InsertOpts {
+	opts := NotificationCandidateArgs(a).InsertOpts()
+	opts.Queue = DelegatedNotificationCandidateQueue
+	return opts
 }

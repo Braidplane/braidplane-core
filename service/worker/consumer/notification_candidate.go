@@ -6,6 +6,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
@@ -31,8 +32,40 @@ func (w *notificationCandidateWorker) Work(ctx context.Context, job *river.Job[j
 	if args.Candidate.RecordSlug == nil || args.Candidate.OrgSlug != args.OrganizationSlug || *args.Candidate.RecordSlug != args.ObservationSlug {
 		return xerror.Wrapf("cancel notification candidate: %w", river.JobCancel(xerror.InvalidInput(xerror.Notification).Detail("notification candidate identity mismatch")))
 	}
+	if args.Delegated || args.DelegatedActor != nil {
+		return notificationCandidateDisposition(authorization.ErrQueuedDelegationDenied)
+	}
 	_, err := w.service.CreateCandidate(ctx, args.Candidate)
-	if xerror.Is(err, notificationsvc.ErrInvalidInput) {
+	return notificationCandidateDisposition(err)
+}
+
+type DelegatedNotificationCandidateProcessor interface {
+	ProcessQueuedCandidate(context.Context, int64, jobs.NotificationCandidateArgs) error
+}
+
+func NewDelegatedNotificationCandidateWorker(processor DelegatedNotificationCandidateProcessor) river.Worker[jobs.DelegatedNotificationCandidateArgs] {
+	if processor == nil {
+		panic("nil delegated notification candidate processor")
+	}
+	return &delegatedNotificationCandidateWorker{processor: processor}
+}
+
+type delegatedNotificationCandidateWorker struct {
+	river.WorkerDefaults[jobs.DelegatedNotificationCandidateArgs]
+	processor DelegatedNotificationCandidateProcessor
+}
+
+func (w *delegatedNotificationCandidateWorker) Work(ctx context.Context, job *river.Job[jobs.DelegatedNotificationCandidateArgs]) error {
+	args := jobs.NotificationCandidateArgs(job.Args)
+	if job.JobRow == nil || !args.Delegated || args.DelegatedActor == nil {
+		return notificationCandidateDisposition(authorization.ErrQueuedDelegationDenied)
+	}
+	return notificationCandidateDisposition(w.processor.ProcessQueuedCandidate(ctx, job.ID, args))
+}
+
+func notificationCandidateDisposition(err error) error {
+	if xerror.Is(err, notificationsvc.ErrInvalidInput) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) ||
+		xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
 		return xerror.Wrapf("cancel notification candidate: %w", river.JobCancel(err))
 	}
 	return err

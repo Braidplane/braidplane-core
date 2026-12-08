@@ -3467,3 +3467,7 @@ func (*fakePipelinesService) ReconcileInterruptedRuns(context.Context, time.Time
 func (*fakePipelinesService) FailUnadmittedRun(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug) error {
 	return nil
 }
+
+func (*fakeNotificationsService) ProcessQueuedCandidate(context.Context, int64, jobs.NotificationCandidateArgs) error {
+	return nil
+}

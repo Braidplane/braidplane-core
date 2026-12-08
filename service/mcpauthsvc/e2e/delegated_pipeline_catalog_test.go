@@ -29,6 +29,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
+	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -47,7 +48,7 @@ type unavailablePipelineExecution struct {
 	pipelineruntime.EnvironmentSecretResolver
 }
 
-func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.TransactionManager, policy authorization.Service, admission admissionsvc.Service, dataSources datasourcessvc.Service, refs datasourcerefssvc.Service, queries queriessvc.Service, projects pipelinegit.ProjectBackendService, source pipelinegit.SourceResolver, audit workerproducer.EventProducer, gitJobs workerproducer.PipelineGitProducer, runJobs workerproducer.PipelineRunProducer) (pipelinesvc.Service, pipelinesvc.PipelineStore) {
+func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.TransactionManager, policy authorization.Service, admission admissionsvc.Service, dataSources datasourcessvc.Service, refs datasourcerefssvc.Service, queries queriessvc.Service, projects pipelinegit.ProjectBackendService, source pipelinegit.SourceResolver, audit workerproducer.EventProducer, gitJobs workerproducer.PipelineGitProducer, runJobs workerproducer.PipelineRunProducer, candidateProducer notificationsvc.CandidateProducer) (pipelinesvc.Service, pipelinesvc.PipelineStore) {
 	t.Helper()
 	store, err := pipelinesvc.NewPipelineStore(db, txm, pipelines.New(), odcscontracts.NewRepository())
 	require.NoError(t, err)
@@ -59,13 +60,13 @@ func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.Transaction
 	require.NoError(t, err)
 	service, err := pipelinesvc.New(compiledplans.NewRepository(), deploymentresolutions.NewRepository(),
 		store, db, txm, runs, incrementalcheckpoints.New(), runStore, driftimpact.New(), queries, policy, admission,
-		dataSources, projects, source, nil, runJobs, gitJobs, audit, deps, ledger, proofreceipts.New(), notifier,
+		dataSources, projects, source, nil, runJobs, gitJobs, audit, deps, ledger, proofreceipts.New(), candidateProducer,
 		pipelinesvc.WithFTPArtifactExecution(queries, unexpectedArtifactDispatch{t: t}))
 	require.NoError(t, err)
 	return service, store
 }
 
-func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, bindingService proofreceiptsvc.BindingResolver, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService, admission *observedAdmission) {
+func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, bindingService proofreceiptsvc.BindingResolver, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService, admission *observedAdmission, notificationService notificationsvc.Service) {
 	t.Helper()
 	const (
 		org              = "/organizations/first"
@@ -265,6 +266,9 @@ VALUES (10,19,NULL,72,'resource','pipelines',71)`)
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_validation_results
 WHERE project_id=11 AND pipeline_slug='catalog' AND validation_slug<>'local-validation' AND jsonb_array_length(diagnostics)>0`).Scan(&detailed))
 		require.Equal(t, 3, detailed)
+		t.Run("in-app validation alerts recheck their queued origin", func(t *testing.T) {
+			checkDelegatedValidationNotification(t, db, writer, path, deploymentArgs, request, calls, notificationService)
+		})
 	})
 	t.Run("recency expectation writes retain deployment scope and revision", func(t *testing.T) {
 		const tool = "update_successful_run_recency"
