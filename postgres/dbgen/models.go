@@ -576,6 +576,17 @@ type ExecutionPipelineConnectorTarget struct {
 	CompletionAttemptedAt pgtype.Timestamptz
 }
 
+// One isolated cleanup request per queued project deletion
+type ExecutionProjectGitCleanupTarget struct {
+	JobID               int64
+	RequestID           pgtype.UUID
+	Attempt             int32
+	AttemptedAt         pgtype.Timestamptz
+	CredentialUpdatedAt pgtype.Timestamptz
+	// Once the isolated executor reaches provider authorization, the job cannot bind another request even if the receipt is removed
+	ProviderAccessStartedAt pgtype.Timestamptz
+}
+
 type ExecutionProposalRefreshTarget struct {
 	RequestID           pgtype.UUID
 	JobID               int64

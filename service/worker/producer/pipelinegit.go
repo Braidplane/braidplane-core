@@ -4,7 +4,9 @@ import (
 	"context"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -131,6 +133,16 @@ func (p *pipelineGitProducer) EnqueueDeleteFile(
 		},
 		Queue:             p.queue,
 		InitiatingAccount: executiondelivery.InitiatingUser(ctx),
+	})
+}
+
+func (p *pipelineGitProducer) EnqueueProjectGitCleanup(ctx context.Context, tx postgres.DBTX, args jobs.ProjectGitCleanupArgs) (queue.QueuedJob, error) {
+	var owner slug.Slug
+	if args.Actor.Type == model.EventActorTypeUser {
+		owner = ptr.Value(args.Actor.Slug)
+	}
+	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
+		Args: args, Queue: jobs.DelegatedProjectGitCleanupQueue, InitiatingAccount: owner,
 	})
 }
 

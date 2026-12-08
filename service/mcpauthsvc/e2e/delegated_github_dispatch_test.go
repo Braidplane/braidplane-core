@@ -302,7 +302,12 @@ func checkDelegatedGitHubProviderCalls(t *testing.T, db *pgxpool.Pool, lifecycle
 
 func proposalExecutorPool(t *testing.T, db *pgxpool.Pool) *pgxpool.Pool {
 	t.Helper()
-	_, err := db.Exec(t.Context(), `
+	return proposalExecutorPoolWithContext(t, t.Context(), db)
+}
+
+func proposalExecutorPoolWithContext(t *testing.T, ctx context.Context, db *pgxpool.Pool) *pgxpool.Pool {
+	t.Helper()
+	_, err := db.Exec(ctx, `
 	CREATE ROLE core_308_fixture_executor NOLOGIN;
 	GRANT USAGE ON SCHEMA public TO core_308_fixture_executor;
 	GRANT EXECUTE ON FUNCTION public.claim_execution_request(uuid), public.heartbeat_execution_request(uuid,uuid),
@@ -311,6 +316,7 @@ func proposalExecutorPool(t *testing.T, db *pgxpool.Pool) *pgxpool.Pool {
 		public.claimed_git_branch_authorization(uuid,uuid,text,text),
 		public.claimed_git_branch_authorization(uuid,uuid,text,text,text),
 		public.claimed_odcs_source_authorization(uuid,uuid,text,text),
+		public.claimed_project_git_cleanup_authorization(uuid,uuid,bigint,integer,timestamptz,jsonb,text,text),
 		public.claimed_project_git_source_authorization(uuid,uuid,text,text,text,text),
 		public.claimed_schema_authorization(uuid,uuid,text,text), public.claimed_saved_query_authorization(uuid,uuid,text,text),
 		public.claimed_standing_schema_authorization(uuid,uuid,text,text,text,text,text,text),
@@ -322,7 +328,7 @@ func proposalExecutorPool(t *testing.T, db *pgxpool.Pool) *pgxpool.Pool {
 		TO core_308_fixture_executor;`)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		_, err := db.Exec(context.Background(), "DROP OWNED BY core_308_fixture_executor; DROP ROLE core_308_fixture_executor")
+		_, err := db.Exec(context.WithoutCancel(ctx), "DROP OWNED BY core_308_fixture_executor; DROP ROLE core_308_fixture_executor")
 		require.NoError(t, err)
 	})
 	config := db.Config().Copy()
@@ -330,11 +336,11 @@ func proposalExecutorPool(t *testing.T, db *pgxpool.Pool) *pgxpool.Pool {
 		_, err := conn.Exec(ctx, "SET ROLE core_308_fixture_executor")
 		return err
 	}
-	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	pool, err := pgxpool.NewWithConfig(ctx, config)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	var canReadGrants bool
-	require.NoError(t, pool.QueryRow(t.Context(), "SELECT has_table_privilege(current_user, 'mcp_oauth_grants', 'SELECT')").Scan(&canReadGrants))
+	require.NoError(t, pool.QueryRow(ctx, "SELECT has_table_privilege(current_user, 'mcp_oauth_grants', 'SELECT')").Scan(&canReadGrants))
 	require.False(t, canReadGrants)
 	return pool
 }

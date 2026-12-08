@@ -11,6 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/environments"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
 func (s *service) CreateProject(
@@ -241,7 +242,13 @@ func (s *service) DeleteProject(
 ) error {
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		if options.CleanupRemote {
-			if err := s.enqueueProjectRemoteCleanup(ctx, tx, orgSlug, projectSlug); err != nil {
+			var err error
+			if authorization.DelegatedSource(ctx) != "" {
+				err = s.enqueueDelegatedProjectGitCleanup(ctx, tx, orgSlug, projectSlug)
+			} else {
+				err = s.enqueueProjectRemoteCleanup(ctx, tx, orgSlug, projectSlug)
+			}
+			if err != nil {
 				return err
 			}
 		}

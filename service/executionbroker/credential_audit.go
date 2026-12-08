@@ -73,6 +73,8 @@ func (b *Broker) recordCredentialHandoff(ctx context.Context, org slug.Slug, req
 		source, reference = gitAuditReference(request.Auth)
 	case pipelinegit.RemoteDeleteRequest:
 		source, reference = gitAuditReference(request.Auth)
+	case pipelinegit.RemoteProjectGitCleanupRequest:
+		source, reference = gitAuditReference(request.Auth)
 	case pipelinegit.RemoteProposalRequest:
 		source, reference = gitAuditReference(request.Auth)
 	case pipelinegit.RemoteProposalRefreshRequest:

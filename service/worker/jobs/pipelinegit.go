@@ -16,6 +16,7 @@ const (
 	DelegatedGitHubCreationQueue     = "pipeline_git_creation_delegated_v2"
 	DelegatedGitBranchProposalQueue  = "pipeline_git_branch_delegated_v2"
 	GitLabProposalQueue              = "pipeline_gitlab_proposal_v1"
+	DelegatedProjectGitCleanupQueue  = "project_git_cleanup_delegated"
 )
 
 var ErrPipelineProposalAuthorityDenied = xerror.New(
@@ -62,6 +63,15 @@ func (PipelineGitDeleteFileArgs) Kind() string {
 
 func (PipelineGitDeleteFileArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: PipelineGitQueue}
+}
+
+// ProjectGitCleanupArgs adapts the retained inventory for the River queue.
+type ProjectGitCleanupArgs model.ProjectGitCleanupArgs
+
+func (ProjectGitCleanupArgs) Kind() string { return "project_git_cleanup" }
+
+func (ProjectGitCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: DelegatedProjectGitCleanupQueue}
 }
 
 // PipelineGitPublishProposalArgs is the durable River payload for publishing a Git-authored draft proposal.

@@ -28,6 +28,7 @@ import (
 	filepayload "github.com/Braidplane/braidplane-core/pkg/payload/file"
 	pipepayload "github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
 	transformsql "github.com/Braidplane/braidplane-core/pkg/pipeline/transform/sql"
+	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/resourcescope"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -1208,6 +1209,11 @@ func (b *Broker) submitAndWait(
 				return err
 			}
 		}
+		if kind == kindDelegatedProjectGitCleanup {
+			if err := b.bindDelegatedProjectGitCleanup(ctx, tx, id, payload.(pipelinegit.RemoteProjectGitCleanupRequest)); err != nil {
+				return err
+			}
+		}
 		if kind == kindDelegatedGitBranchList {
 			if err := bindDelegatedGitBranch(ctx, tx, id, payload.(datasourcessvc.GitBranchRequest)); err != nil {
 				return err
@@ -1262,6 +1268,10 @@ func (b *Broker) submitAndWait(
 		}
 	}
 	if err != nil {
+		if kind == kindDelegatedProjectGitCleanup && commitAttempted {
+			recordBrokerOutcome(kind, "ambiguous", startedAt)
+			return encryptedResponse{}, writegate.ErrAcknowledgementUncertain
+		}
 		if isGuardedProposalWrite(kind) && commitAttempted {
 			recordBrokerOutcome(kind, "ambiguous", startedAt)
 			return encryptedResponse{}, gitprovider.ErrProposalWriteUncertain
@@ -1396,7 +1406,7 @@ func contextOutcome(err error) string {
 
 func uncertainExecution(kind string, delegatedSink bool) *xerror.Error {
 	switch {
-	case delegatedSink:
+	case delegatedSink || kind == kindDelegatedProjectGitCleanup:
 		return writegate.ErrAcknowledgementUncertain
 	case isGuardedProposalWrite(kind):
 		return gitprovider.ErrProposalWriteUncertain
@@ -1445,17 +1455,18 @@ func (b *Broker) readResponse(
 	case requestrepo.StateAmbiguous:
 		return encryptedResponse{}, true, uncertainExecution(request.Kind, delegatedSink)
 	case requestrepo.StateSucceeded, requestrepo.StateFailed:
+		writeMayHaveSucceeded := delegatedSink || isGuardedProposalWrite(request.Kind) || request.Kind == kindDelegatedProjectGitCleanup
 		plaintext, err := b.cipher.Decrypt(request.ResultCiphertext)
 		defer clear(plaintext)
 		if err != nil {
-			if delegatedSink || isGuardedProposalWrite(request.Kind) {
+			if writeMayHaveSucceeded {
 				return encryptedResponse{}, true, uncertainExecution(request.Kind, delegatedSink)
 			}
 			return encryptedResponse{}, true, xerror.Wrapf("decrypt execution response: %w", err)
 		}
 		response, err := decodeResponsePlaintext(plaintext)
 		if err != nil {
-			if delegatedSink || isGuardedProposalWrite(request.Kind) {
+			if writeMayHaveSucceeded {
 				return encryptedResponse{}, true, uncertainExecution(request.Kind, delegatedSink)
 			}
 			return encryptedResponse{}, true, xerror.Wrapf("decode execution response: %w", err)
@@ -1537,6 +1548,8 @@ func responseErrorCause(response encryptedResponse) error {
 	switch response.ErrorCode {
 	case delegatedProviderAuthorityLost:
 		return authorization.ErrQueuedAuthorityLost
+	case errorCodeProjectGitCleanupConflict:
+		return repostore.ErrGitCleanupConflict
 	case artifactReadUnavailable, artifactReadChanged, artifactReadTransient, artifactBindingRefused, artifactPublishUncertain:
 		return FTPArtifactError(response.ErrorCode)
 	case "sink_effect_unknown":
@@ -2070,6 +2083,34 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			response.RepositoryResult, err = pipelinegit.ExecuteResolvedGitRepository(execCtx, payload)
 			if err != nil {
 				response.ErrorCode, succeeded = safeRepositoryErrorCode(err), false
+			}
+		case kindDelegatedProjectGitCleanup:
+			var payload pipelinegit.RemoteProjectGitCleanupRequest
+			if err := json.Unmarshal(plaintext, &payload); err != nil {
+				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
+				break
+			}
+			defer clear(payload.Auth.CredentialsJSON)
+			if b.registry != nil {
+				if err := b.registry.RequireRuntime(payload.Auth.DataSourceType, payload.Auth.CredentialsJSON); err != nil {
+					response, succeeded = unavailableConnectorResponse(err), false
+					break
+				}
+			}
+			cleanupClaim, err := projectGitCleanupClaim(payload)
+			if err != nil {
+				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
+				break
+			}
+			if err = pipelinegit.ExecuteResolvedProjectGitCleanup(execCtx, payload, func(ctx context.Context) error {
+				return b.checkDelegatedProjectGitCleanup(ctx, id, claimToken, cleanupClaim)
+			}); err != nil {
+				response.ErrorCode, succeeded = safeQueryErrorCode(err), false
+				if xerror.Is(err, repostore.ErrGitCleanupConflict) {
+					response.ErrorCode = errorCodeProjectGitCleanupConflict
+				} else if xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
+					response.ErrorCode = delegatedProviderAuthorityLost
+				}
 			}
 		case kindGitSource, kindDelegatedProjectGitSource:
 			var payload pipelinegit.RemoteSourceRequest
