@@ -15,14 +15,15 @@ type UpsertRuntimeVariable struct {
 }
 
 type RuntimeVariableDefinition struct {
-	CreateOnly   bool
-	Key          string
-	ValueType    RuntimeVariableValueType
-	Description  *string
-	Required     bool
-	DefaultValue *string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	AuthorizationID int64 `json:"-"`
+	CreateOnly      bool
+	Key             string
+	ValueType       RuntimeVariableValueType
+	Description     *string
+	Required        bool
+	DefaultValue    *string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 type RuntimeVariableSource string

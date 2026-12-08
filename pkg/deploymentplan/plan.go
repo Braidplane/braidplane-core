@@ -37,6 +37,8 @@ type Input struct {
 	Type     model.RuntimeVariableValueType `json:"type"`
 	Value    string                         `json:"value"`
 	Revision string                         `json:"revision"`
+
+	AuthorityDigest string `json:"authority_digest,omitempty"`
 }
 
 type Plan struct {
@@ -113,7 +115,8 @@ func Read(raw []byte, expected string) (*Plan, error) {
 		return nil, ErrInvalid
 	}
 	for i, input := range plan.Inputs {
-		if input.Key != keys[i] || !input.Type.IsARuntimeVariableValueType() || input.Type == model.RuntimeVariableValueTypeUnknown || input.Revision == "" {
+		if input.Key != keys[i] || !input.Type.IsARuntimeVariableValueType() || input.Type == model.RuntimeVariableValueTypeUnknown || input.Revision == "" ||
+			input.AuthorityDigest != "" && !validDigest(input.AuthorityDigest) {
 			return nil, ErrInvalid
 		}
 	}

@@ -657,11 +657,13 @@ func (r *repository) ListRuntimeVariableResolutionInputs(ctx context.Context, tx
 			return nil, nil, err
 		}
 		if !row.IsDefinition {
+			variable.AuthorizationID = row.AuthorizationID
 			overrides = append(overrides, variable)
 			continue
 		}
 		definition := model.RuntimeVariableDefinition{
-			Key: variable.Key, ValueType: variable.ValueType, Description: variable.Description,
+			AuthorizationID: row.AuthorizationID,
+			Key:             variable.Key, ValueType: variable.ValueType, Description: variable.Description,
 			CreatedAt: variable.CreatedAt, UpdatedAt: variable.UpdatedAt,
 		}
 		if row.HasValue {

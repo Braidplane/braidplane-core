@@ -3692,7 +3692,7 @@ REST responses
 
 ## `preview_deployment_targets`
 
-Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. This includes a scoped S3 plan when the saved source matches the pinned object scope. FTP artifact deployments need an enabled artifact capability and operator-qualified storage. Delegated FTP rollback also needs the same retained storage qualification. Use a native preview for other retained resolutions. Obtain the confirmation digest with the principal that will authorize deployment.
+Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution when bindings still match. Any saved runtime input must have a retained identity and a currently readable, matching revision. Resolutions with stored specialization values need a native preview. Delegated review includes a scoped S3 plan when the saved source matches the pinned object scope. FTP artifact deployments need an enabled artifact capability and operator-qualified storage. Delegated FTP rollback also needs the same retained storage qualification. Use a native preview for other retained resolutions. Obtain the confirmation digest with the principal that will authorize deployment.
 
 
 OpenAPI operation `previewPipelineDeployment` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview`.
@@ -3712,7 +3712,7 @@ Points one project environment at an existing immutable pipeline version. Promot
 
 OpenAPI operation `deployPipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy`.
 
-**Not covered:** Retained resolutions with stored runtime or specialization values, FTP artifact rollback without a matching retained storage qualification, and reference reconciliation require separate delegated authorization
+**Not covered:** Retained specialization values, runtime values without a matching retained identity and revision, FTP artifact rollback without a matching retained storage qualification, and reference reconciliation require separate delegated authorization
 
 REST responses
 

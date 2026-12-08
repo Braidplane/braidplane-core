@@ -1,11 +1,13 @@
 package e2e
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -22,11 +24,24 @@ func checkReviewedRetainedRollback(t *testing.T, db *pgxpool.Pool, writer, machi
 	t.Helper()
 	const previewTool = "preview_deployment_targets"
 	const confirmTool = "confirm_pipeline_deployment"
+	var storedRuntime []byte
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT materialization FROM pipeline_deployment_resolutions
+WHERE project_environment_id=2160 AND digest=$1`, retained).Scan(&storedRuntime))
+	runtimePlan, err := deploymentplan.Read(storedRuntime, retained)
+	require.NoError(t, err)
+	require.Len(t, runtimePlan.Inputs, 1)
+	require.NotEmpty(t, runtimePlan.Inputs[0].AuthorityDigest)
+	runtimePlan.Inputs[0].AuthorityDigest = ""
+	historical, historicalDigest, err := deploymentplan.Encode(*runtimePlan)
+	require.NoError(t, err)
+	_, err = db.Exec(t.Context(), `INSERT INTO pipeline_deployment_resolutions(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization)
+VALUES (11,2160,'catalog',$1,$2,$3)`, compiled, historicalDigest, historical)
+	require.NoError(t, err)
 	protection := fmt.Sprintf(`"protected_environment_confirmation":"reviewed-compiled-qa","preview_digest":%q,"expected_revision":%d`, prior.PreviewDigest, prior.DeploymentRevision)
-	ineligible := fmt.Sprintf(`{"spec_hash":%q,"resolution_digest":%q}`, version, retained)
+	ineligible := fmt.Sprintf(`{"spec_hash":%q,"resolution_digest":%q}`, version, historicalDigest)
 	request(t, http.MethodPost, target+"/deployment:preview", writer, ineligible, http.StatusForbidden)
 	requireMCPErrorCode(t, modern(writer, previewTool, args(ineligible), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
-	requireMCPErrorCode(t, legacy(machine, confirmTool, args(fmt.Sprintf(`{"spec_hash":%q,"resolution_digest":%q,%s}`, version, retained, protection)),
+	requireMCPErrorCode(t, legacy(machine, confirmTool, args(fmt.Sprintf(`{"spec_hash":%q,"resolution_digest":%q,%s}`, version, historicalDigest, protection)),
 		http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
 
 	var stored []byte
@@ -69,6 +84,53 @@ VALUES (2161,11,'catalog',$1,$2,repeat('f',40),'pipelines/compiled-rollback.json
 		require.NotNil(t, value.CurrentResolutionDigest)
 		return value
 	}
+	runtimeRollback := selectBody(version, "resolution_digest", retained)
+	require.JSONEq(t, request(t, http.MethodPost, target+"/deployment:preview", writer, runtimeRollback, http.StatusOK),
+		mcpStructuredResult(t, modern(writer, previewTool, args(runtimeRollback), http.StatusOK)))
+	runtimeReview := parsePreview(mcpStructuredResult(t, legacy(machine, previewTool, args(runtimeRollback), http.StatusOK)))
+	var savedRevision time.Time
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT updated_at FROM runtime_variable_definitions WHERE organization_id=10 AND key='COMPILE_LABEL'`).Scan(&savedRevision))
+	restoreRevision := func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `UPDATE runtime_variable_definitions SET updated_at=$1 WHERE organization_id=10 AND key='COMPILE_LABEL'`, savedRevision)
+		require.NoError(t, err)
+	}
+	t.Cleanup(restoreRevision)
+	_, err = db.Exec(t.Context(), `UPDATE runtime_variable_definitions SET updated_at=updated_at+interval '1 second' WHERE organization_id=10 AND key='COMPILE_LABEL'`)
+	require.NoError(t, err)
+	requireMCPErrorCode(t, legacy(machine, confirmTool, args(withPreview(runtimeRollback, runtimeReview)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+	restoreRevision()
+	restoreGrant := func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,15,205,'resource','runtime_variable_definitions',authorization_id FROM runtime_variable_definitions WHERE organization_id=10 AND key='COMPILE_LABEL' ON CONFLICT DO NOTHING`)
+		require.NoError(t, err)
+	}
+	t.Cleanup(restoreGrant)
+	_, err = db.Exec(t.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=205 AND api_key_id=15 AND target_kind='runtime_variable_definitions'`)
+	require.NoError(t, err)
+	requireMCPErrorCode(t, legacy(machine, confirmTool, args(withPreview(runtimeRollback, runtimeReview)), http.StatusOK), "AUTH_FORBIDDEN")
+	restoreGrant()
+
+	var overrideID int64
+	require.NoError(t, db.QueryRow(t.Context(), `INSERT INTO environment_runtime_variables (organization_id,environment_id,key,value_type,value_text,updated_at)
+SELECT 10,2160,key,value_type,default_value,updated_at FROM runtime_variable_definitions WHERE organization_id=10 AND key='COMPILE_LABEL' RETURNING id`).Scan(&overrideID))
+	removeOverride := func() {
+		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id=205 AND api_key_id=15 AND target_kind='environment_runtime_variables' AND target_id=$1`, overrideID)
+		require.NoError(t, err)
+		_, err = db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM environment_runtime_variables WHERE id=$1`, overrideID)
+		require.NoError(t, err)
+	}
+	t.Cleanup(removeOverride)
+	_, err = db.Exec(t.Context(), `INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,15,205,'resource','environment_runtime_variables',$1)`, overrideID)
+	require.NoError(t, err)
+	requireMCPErrorCode(t, legacy(machine, confirmTool, args(withPreview(runtimeRollback, runtimeReview)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+	removeOverride()
+	var runtimeRestored api.PipelineDeployment
+	result := mcpStructuredResult(t, legacy(machine, confirmTool, args(withPreview(runtimeRollback, runtimeReview)), http.StatusOK))
+	require.NoError(t, json.Unmarshal([]byte(result), &runtimeRestored))
+	require.NotNil(t, runtimeRestored.CurrentResolutionDigest)
+	require.NotEqual(t, retained, *runtimeRestored.CurrentResolutionDigest)
+
 	first := deploy(selectBody(eligibleVersion, "compiled_plan_digest", eligible.Digest))
 	require.Equal(t, eligibleVersion, first.CurrentVersionSpecHash)
 	deploy(selectBody(version, "compiled_plan_digest", compiled))

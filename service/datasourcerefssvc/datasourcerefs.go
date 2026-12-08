@@ -2,6 +2,7 @@ package datasourcerefssvc
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -454,13 +455,18 @@ func (s *service) resolvePipelineDataSourceRefs(
 		}
 		for _, key := range keys {
 			definition, override := definitionsByKey[key], overridesByKey[key]
+			var definitionID, overrideID int64
 			if definition != nil {
+				definitionID = definition.AuthorizationID
 				if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
 					Resource: model.ResourceEnvironments, CheckPurpose: "runtime_input",
 					Target: model.AuthorizationTarget{Kind: "runtime_variable_definitions", Slug: slug.Slug(key)},
 				}); err != nil {
 					return nil, err
 				}
+			}
+			if override != nil {
+				overrideID = override.AuthorizationID
 			}
 			if override != nil || definition == nil {
 				if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
@@ -480,7 +486,11 @@ func (s *service) resolvePipelineDataSourceRefs(
 			}
 			variable := *resolution.Variable
 			variables = append(variables, variable)
-			inputs = append(inputs, deploymentplan.Input{Key: key, Type: variable.ValueType, Value: variable.Value, Revision: variable.UpdatedAt.UTC().Format(time.RFC3339Nano)})
+			input := deploymentplan.Input{Key: key, Type: variable.ValueType, Value: variable.Value, Revision: variable.UpdatedAt.UTC().Format(time.RFC3339Nano)}
+			if (definition == nil || definitionID > 0) && (override == nil || overrideID > 0) {
+				input.AuthorityDigest = fmt.Sprintf("sha256:%x", sha256.Sum256(fmt.Appendf(nil, "%d/%d", definitionID, overrideID)))
+			}
+			inputs = append(inputs, input)
 		}
 	}
 	if err := pipelineruntime.ResolvePipeline(resolved, variables); err != nil {

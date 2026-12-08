@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -106,8 +107,9 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		if err != nil || !old.Matches(org, project, environment, version.PipelineSlug) {
 			return nil, deploymentplan.ErrInvalid.With(err)
 		}
-		// Older resolutions do not retain authorization identities for stored values.
-		if delegatedRollback && (len(old.Inputs) != 0 || len(old.ResolutionInputs) != 0 || old.CompiledDigest != old.TemplateDigest) {
+		// Specialized values and historical runtime inputs lack retained authority.
+		if delegatedRollback && (len(old.ResolutionInputs) != 0 || old.CompiledDigest != old.TemplateDigest ||
+			slices.ContainsFunc(old.Inputs, func(input deploymentplan.Input) bool { return input.AuthorityDigest == "" })) {
 			return nil, ErrDeploymentPreviewDenied
 		}
 		compiledID = &old.TemplateDigest
@@ -164,6 +166,13 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		return nil, deploymentplan.ErrInvalid
 	}
 	plan := deploymentplan.Plan{TemplateDigest: *compiledID, ResolutionInputs: inputs, Inputs: resolved.Inputs, Organization: org, Project: project, Environment: environment, CompiledDigest: executableID, CompiledPlan: raw, Pipeline: resolved.Pipeline}
+	for i := range plan.Inputs {
+		// Revalidation must preserve the digest of historical resolutions.
+		includeAuthority := delegated && !revalidateOnly || revalidateOnly && old != nil && i < len(old.Inputs) && old.Inputs[i].AuthorityDigest != ""
+		if !includeAuthority {
+			plan.Inputs[i].AuthorityDigest = ""
+		}
+	}
 	revalidateScopedSource := revalidateOnly && delegated
 	for i, step := range resolved.Pipeline.Steps {
 		for _, role := range []string{"query", "sink"} {
@@ -324,7 +333,7 @@ func (s *service) executionResolution(ctx context.Context, org, project, environ
 	return raw, err
 }
 
-func sameExecutableResolution(old, current *deploymentplan.Plan, exactBinding bool) bool {
+func sameExecutableResolution(old, current *deploymentplan.Plan, delegated bool) bool {
 	before, err := json.Marshal(old.Pipeline)
 	if err != nil {
 		return false
@@ -337,7 +346,7 @@ func sameExecutableResolution(old, current *deploymentplan.Plan, exactBinding bo
 		found := false
 		for _, b := range current.Targets {
 			if a.Step == b.Step && a.Role == b.Role && a.Reference == b.Reference && a.DataSource == b.DataSource &&
-				a.ConfigDigest == b.ConfigDigest && (!exactBinding || a.BindingRevision == b.BindingRevision) {
+				a.ConfigDigest == b.ConfigDigest && (!delegated || a.BindingRevision == b.BindingRevision) {
 				found = true
 				break
 			}
@@ -348,7 +357,8 @@ func sameExecutableResolution(old, current *deploymentplan.Plan, exactBinding bo
 	}
 	for i, a := range old.Inputs {
 		b := current.Inputs[i]
-		if a.Key != b.Key || a.Type != b.Type || a.Value != b.Value {
+		if a.Key != b.Key || a.Type != b.Type || a.Value != b.Value ||
+			delegated && (a.Revision != b.Revision || a.AuthorityDigest != b.AuthorityDigest) {
 			return false
 		}
 	}
