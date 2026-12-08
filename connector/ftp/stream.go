@@ -51,13 +51,13 @@ func (p ftpProvider) WriteFileFrom(ctx context.Context, req remotefile.StreamWri
 	if err != nil {
 		return 0, err
 	}
-	if err := p.connector.writeStagedFile(ctx, req.Target, verified); err != nil {
+	if err := p.connector.writeStagedFile(ctx, context.WithoutCancel(ctx), req.Target, verified); err != nil {
 		return 0, err
 	}
 	return req.Reference.SizeBytes, nil
 }
 
-func (c *Connector) writeStagedFile(ctx context.Context, target string, content io.Reader) (retErr error) {
+func (c *Connector) writeStagedFile(ctx, cleanupCtx context.Context, target string, content io.Reader) (retErr error) {
 	finish, err := c.beginOperation(ctx)
 	if err != nil {
 		return err
@@ -82,10 +82,10 @@ func (c *Connector) writeStagedFile(ctx context.Context, target string, content 
 	}
 	temporary := path.Join(path.Dir(target), ".braidplane-stream-"+uuid.New().String()+".part")
 	defer func() {
-		if published || renameUncertain || guarded && !staged {
+		if published || renameUncertain || guarded && !staged || cleanupCtx.Err() != nil {
 			return
 		}
-		if err := c.deleteTemporaryFile(ctx, temporary); err != nil {
+		if err := c.deleteTemporaryFile(cleanupCtx, temporary); err != nil {
 			if guarded {
 				retErr = writegate.ErrAcknowledgementUncertain.With(xerror.Join(retErr, err))
 				return
@@ -133,7 +133,7 @@ func ftpRenameRejected(err error) bool {
 
 func (c *Connector) deleteTemporaryFile(ctx context.Context, temporary string) error {
 	// An interrupted transfer may have closed the original session. Recheck before reconnecting.
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	cleanupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := providercall.Check(cleanupCtx); err != nil {
 		return err

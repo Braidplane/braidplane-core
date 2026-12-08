@@ -494,7 +494,7 @@ func (provider ftpProvider) WriteFile(
 	guarded := providercall.HasCheck(ctx)
 	// A buffered write under delegated authority covers the authorized target path.
 	if req.Overwrite && !guarded {
-		if err := c.writeStagedFile(ctx, req.Target, bytes.NewReader(req.Content)); err != nil {
+		if err := c.writeStagedFile(ctx, ctx, req.Target, bytes.NewReader(req.Content)); err != nil {
 			return nil, err
 		}
 		return &remotefile.WriteResult{WrittenBytes: len(req.Content)}, nil

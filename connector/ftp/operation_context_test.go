@@ -43,7 +43,7 @@ func TestFTPOperationCancellationInterruptsStalledIO(t *testing.T) {
 					if stage == "STOR-data" {
 						content = []byte(strings.Repeat("x", 4<<20))
 					}
-					_, err = (ftpProvider{connector}).WriteFile(ctx, remotefile.WriteRequest{Target: "/fixture", Content: content})
+					_, err = (ftpProvider{connector}).WriteFile(ctx, remotefile.WriteRequest{Target: "/fixture", Content: content, Overwrite: true})
 				default:
 					_, err = connector.IntrospectSchema(ctx)
 				}
@@ -326,13 +326,9 @@ func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*
 				if err != nil {
 					return
 				}
-				if command == "RETR" && (strings.HasPrefix(stall, "550 ") || strings.HasPrefix(stall, "STOR-")) {
+				if strings.HasPrefix(stall, "550 ") && command == "RETR" {
 					_ = data.Close()
-					reply := stall
-					if strings.HasPrefix(stall, "STOR-") {
-						reply = "550 File not found"
-					}
-					_, _ = io.WriteString(control, reply+"\r\n")
+					_, _ = io.WriteString(control, stall+"\r\n")
 					continue
 				}
 				if command == "STOR" && (stall == "550 File unavailable." || stall == "550 Permission denied: file not found") {

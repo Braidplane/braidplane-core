@@ -190,6 +190,9 @@ metadata and does not evaluate formulas. OpenDocument workbooks are unsupported.
 - A buffered write uploads directly to the target when it uses delegated
   authority or sets `overwrite: false`. After a failure, inspect the target
   for partial bytes before retrying.
+- Canceling a buffered overwrite can leave a temporary
+  `.braidplane-stream-*.part` file in the destination directory. Check for it
+  before retrying.
 
 See [operation and pipeline basics](connect-a-system.md#use-the-examples) for
 where to use these statements, parameters, environment bindings, and replay
