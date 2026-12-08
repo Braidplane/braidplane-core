@@ -143,6 +143,7 @@ type UpdateParams struct {
 	ReadOnly                 bool
 	ReadOnlySet              bool
 	ConnectionTimeoutSeconds *int
+	WriteModeReviewDigest    string
 	// ValidateDelegatedResult checks any required result projection before the delegated update commits.
 	ValidateDelegatedResult func(*DataSource) error `validate:"-"`
 }

@@ -5179,6 +5179,39 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/data-sources/{ds_slug}/restore-write-mode:
+    get:
+      summary: Prepare data source write-mode restoration
+      description: Returns a link to review the saved read-only source and its exact connection revision in a signed-in Core browser. Requires read and update permission on the source.
+      tags: [data-sources]
+      operationId: prepareDataSourceWriteModeRestoration
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+      responses:
+        '200':
+          description: Write-mode restoration review for the saved source
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataSourceWriteModeReview'
+        '400':
+          description: Invalid data source or unavailable connector method
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+        '403':
+          description: Forbidden
+        '404':
+          description: Data source not found
+        '409':
+          description: The source is already writable
+        '503':
+          description: First-party review or a writable connector is unavailable
+
   /organizations/{slug}/data-sources/{ds_slug}/test-connection:
     get:
       summary: Prepare a stored data source connection test
@@ -5362,7 +5395,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
-          description: The delegated grant does not allow this data-source change.
+          description: The caller lacks authority for this data-source change or submitted a browser review without a browser session.
           content:
             application/json:
               schema:
@@ -5373,8 +5406,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The saved source changed after review or while preparing the update.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: The connection test ran and could not verify the saved source. The reviewed write-mode change was not applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: The update or its required audit could not be completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: The reviewed source could not be verified because the connection test is unavailable.
           content:
             application/json:
               schema:
@@ -18140,6 +18191,24 @@ components:
           type: boolean
           description: Whether the data source is read-only. Read-only data sources cannot be used as pipeline sinks.
           default: false
+        write_mode_review_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: First-party review digest when confirming only read_only false with a browser session. A changed source requires a new review.
+
+    DataSourceWriteModeReview:
+      type: object
+      additionalProperties: false
+      required: [review_url, review_digest]
+      properties:
+        review_url:
+          type: string
+          format: uri
+          description: First-party Core browser confirmation for this source and revision.
+        review_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: Identifier of the exact source state shown in the browser.
 
     DataSourceUpdateReceipt:
       type: object

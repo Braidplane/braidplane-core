@@ -14,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	sqlconnector "github.com/Braidplane/braidplane-core/connector/sql"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
@@ -104,6 +105,63 @@ func TestConnectionOutcomesPersistInPostgres(t *testing.T) {
 			tt.assertDB(t, stack.FindDataSource(t, orgSlug, dsSlug))
 		})
 	}
+}
+
+func TestWriteModeReviewKeepsSourceReadOnlyUntilVerified(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("skipping PostgreSQL write-mode review test in short mode")
+	}
+
+	pool := e2edb.OpenPostgresPool(t, "write-mode review integration test")
+	org := datasourcee2e.UniqueSlug(t, "write-mode-review-org")
+	source := datasourcee2e.UniqueSlug(t, "write-mode-review-source")
+	datasourcee2e.SeedOrganization(t, pool, org)
+	stack := datasourcee2e.NewStack(t, pool)
+	var testErr error
+	svc := stack.Service(t, datasourcee2e.ConnectionTestExecutorFunc(func(ctx context.Context, _ datasourcessvc.ConnectionTestRequest) error {
+		var readOnly bool
+		err := pool.QueryRow(ctx, `SELECT ds.read_only FROM data_sources ds
+			JOIN organizations o ON o.id = ds.organization_id WHERE o.slug = $1 AND ds.slug = $2`, org, source).Scan(&readOnly)
+		require.NoError(t, err)
+		require.True(t, readOnly)
+		return testErr
+	}))
+	actor := model.ExternalEventActor()
+	create := datasourcee2e.NewPostgresDataSourceParams(source, "Read-only connection fixture")
+	create.ReadOnly = true
+	original, err := svc.Create(t.Context(), org, actor, create)
+	require.NoError(t, err)
+	require.True(t, original.ReadOnly)
+	require.True(t, original.IsActive)
+	params := &datasourcessvc.UpdateParams{ReadOnlySet: true, WriteModeReviewDigest: original.WriteModeReviewDigest(org)}
+
+	notExecuted := xerror.Unavailable(xerror.DataSource)
+	testErr = executiondelivery.MarkNotExecuted(notExecuted)
+	_, err = svc.Update(t.Context(), org, source, actor, params)
+	require.ErrorIs(t, err, notExecuted)
+	stored := stack.FindDataSource(t, org, source)
+	require.True(t, stored.ReadOnly)
+	require.True(t, stored.IsActive)
+	require.Equal(t, original.ConnectionRevision, stored.ConnectionTestRevision)
+
+	testErr = xerror.Unavailable(xerror.DataSource)
+	_, err = svc.Update(t.Context(), org, source, actor, params)
+	require.ErrorIs(t, err, datasourcessvc.ErrConnectionFailed)
+	stored = stack.FindDataSource(t, org, source)
+	require.True(t, stored.ReadOnly)
+	require.Equal(t, original.ConnectionRevision, stored.ConnectionTestRevision)
+
+	testErr = nil
+	verified, err := svc.Update(t.Context(), org, source, actor, params)
+	require.NoError(t, err)
+	require.False(t, verified.ReadOnly)
+	require.True(t, verified.IsActive)
+	require.NotNil(t, verified.Credential)
+	require.False(t, stack.FindDataSource(t, org, source).ReadOnly)
+
+	_, err = svc.Update(t.Context(), org, source, actor, params)
+	require.ErrorIs(t, err, datasourcessvc.ErrConnectionTestConflict)
 }
 
 func TestConcurrentEditDoesNotBlockAndRejectsStaleConnectionCompletion(t *testing.T) {

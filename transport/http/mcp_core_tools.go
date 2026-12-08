@@ -414,10 +414,14 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_cached_data_source_schema_page", "getCachedDataSourceSchemaPage", "200", "reads a bounded fragment of the stored schema without contacting a provider", "exact source scope, cache-only redaction, bounded reconstruction, and cursor invalidation after a cache change", nil},
 	{"prepare_data_source_provider_grant_revocation", "prepareDataSourceProviderGrantRevocation", "200", "opens first-party review for revoking the selected source's active OAuth grant", "exact data-source update scope and independent browser confirmation of the reviewed grant", nil},
 	{"refresh_data_source_provider_grant", "refreshDataSourceProviderGrant", "200", "refreshes an authorized saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot or Stripe grant", "exact source update and verified binding for the renewed grant", nil},
+	{"prepare_data_source_write_mode_restoration", "prepareDataSourceWriteModeRestoration", "200", "opens browser review to make the exact saved data source writable", "exact source read and update authority, revision-bound browser confirmation and no provider contact before confirmation", nil},
 	{"prepare_stored_data_source_connection_test", "prepareStoredDataSourceConnectionTest", "200", "opens browser review to test the selected saved connection", "exact source update, no provider contact before independent browser confirmation", nil},
 	{
 		"update_data_source", "updateDataSource", "200", "renames a source, updates a supported connection timeout, makes an eligible source read-only, or disables Snowflake without a connection test", "exact source read and update permissions and durable audit",
-		[]apischema.MCPFieldOmission{{Component: "UpdateDataSourceRequest", Property: "config", FromInput: true}},
+		[]apischema.MCPFieldOmission{
+			{Component: "UpdateDataSourceRequest", Property: "config", FromInput: true},
+			{Component: "UpdateDataSourceRequest", Property: "write_mode_review_digest", FromInput: true},
+		},
 	},
 	{"archive_data_source", "deleteDataSource", "204", "archives a data source after its project pipeline backend references are removed", "exact data source scope, write consent, admission, and audit actor parity", nil},
 	{"restore_data_source", "restoreDataSource", "204", "restores a soft-deleted data source", "exact archived source scope, admission, and audit actor parity", nil},
@@ -813,6 +817,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"prepareDataSourceProviderGrantRevocation": {s.prepareMCPDataSourceProviderGrantRevocation, func() bool { _, ok := s.providerGrantRevocationOrigin(); return ok }},
 		"refreshDataSourceProviderGrant":           {s.prepareMCPRefreshDataSourceProviderGrant, s.mcpDataSourceGrantRefreshAvailable},
 
+		"prepareDataSourceWriteModeRestoration": {s.prepareMCPDataSourceWriteModeReview, func() bool { _, ok := s.dataSourceSetupAuthority(); return ok }},
 		"prepareStoredDataSourceConnectionTest": {s.prepareMCPStoredDataSourceConnectionTest, func() bool { _, ok := s.dataSourceSetupAuthority(); return ok }},
 
 		"preparePipelineRunRecovery": {s.prepareMCPPipelineRunRecovery, func() bool {

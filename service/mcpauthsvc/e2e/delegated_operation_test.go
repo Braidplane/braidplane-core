@@ -1164,6 +1164,10 @@ WHERE organization_id=10 AND event_class='security_audit' AND entity_type='data_
 	})
 
 	t.Run("data source update requires exact read and write authority with a durable audit", func(t *testing.T) {
+		registry, err := connector.NewRegistry([]string{"postgres", "git", "snowflake"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(registry)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
 		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		checkDataSourceUpdate(t, db, sourceUpdateAudit, reader, userToken, machineToken, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))

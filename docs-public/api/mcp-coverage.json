@@ -240,6 +240,24 @@
       }
     },
     {
+      "id": "UI GET /orgs/:slug/data-sources/:dsSlug/restore-write-mode/review",
+      "status": "workflow_stage",
+      "workflow": "Data source write mode",
+      "effects": "shows the exact source and current revision",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify read and update authority and reject a changed source without provider contact",
+      "policy": {
+        "method": "GET",
+        "path": "/orgs/:slug/data-sources/:dsSlug/restore-write-mode/review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: show exact source review"
+      }
+    },
+    {
       "id": "UI GET /orgs/:slug/data-sources/:dsSlug/test-connection/review",
       "status": "workflow_stage",
       "workflow": "Stored data source connection test",
@@ -546,6 +564,24 @@
           "workspace"
         ],
         "conditions": "local: report the outcome without provider diagnostics"
+      }
+    },
+    {
+      "id": "UI POST /orgs/:slug/data-sources/:dsSlug/restore-write-mode/review",
+      "status": "workflow_stage",
+      "workflow": "Data source write mode",
+      "effects": "makes the reviewed source writable using the existing update action",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify session and CSRF and reject a stale review before credential access",
+      "policy": {
+        "method": "POST",
+        "path": "/orgs/:slug/data-sources/:dsSlug/restore-write-mode/review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: confirm the reviewed write mode"
       }
     },
     {
@@ -5725,6 +5761,35 @@
       }
     },
     {
+      "id": "prepareDataSourceWriteModeRestoration",
+      "status": "tool",
+      "effects": "opens browser review to make the exact saved data source writable",
+      "sensitiveChannel": "authenticated Core browser",
+      "acceptance": "exact source read and update authority, revision-bound browser confirmation and no provider contact before confirmation",
+      "tool": "prepare_data_source_write_mode_restoration",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/restore-write-mode",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "datasources:update",
+          "datasources:read"
+        ],
+        "selectors": [
+          "datasources:update=datasources",
+          "datasources:read=datasources"
+        ],
+        "conditions": "Returns a first-party review link for the exact saved source and connection revision"
+      }
+    },
+    {
       "id": "prepareEnvironmentSecret",
       "status": "tool",
       "effects": "opens the signed-in Core form for one exact environment secret key",
@@ -7119,7 +7184,7 @@
       "status": "partial_tool",
       "effects": "renames a source, updates a supported connection timeout, makes an eligible source read-only, or disables Snowflake without a connection test",
       "acceptance": "exact source read and update permissions and durable audit",
-      "pendingVariant": "Other delegated connection settings and activation or restoration of write access require live provider authorization.",
+      "pendingVariant": "Other delegated connection settings and activation require live provider authorization. Use the first-party write-mode review to restore write access.",
       "tool": "update_data_source",
       "policy": {
         "method": "PATCH",
@@ -61374,6 +61439,114 @@
       }
     },
     {
+      "name": "prepare_data_source_write_mode_restoration",
+      "operation": "prepareDataSourceWriteModeRestoration",
+      "successStatus": "200",
+      "effect": "opens browser review to make the exact saved data source writable",
+      "acceptance": "exact source read and update authority, revision-bound browser confirmation and no provider contact before confirmation",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/restore-write-mode",
+        "description": "Returns a link to review the saved read-only source and its exact connection revision in a signed-in Core browser. Requires read and update permission on the source.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "review_digest": {
+              "description": "Identifier of the exact source state shown in the browser.",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "review_url": {
+              "description": "First-party Core browser confirmation for this source and revision.",
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "review_url",
+            "review_digest"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Write-mode restoration review for the saved source",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid data source or unavailable connector method",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required"
+          },
+          {
+            "status": "403",
+            "description": "Forbidden"
+          },
+          {
+            "status": "404",
+            "description": "Data source not found"
+          },
+          {
+            "status": "409",
+            "description": "The source is already writable"
+          },
+          {
+            "status": "503",
+            "description": "First-party review or a writable connector is unavailable"
+          }
+        ]
+      }
+    },
+    {
       "name": "prepare_stored_data_source_connection_test",
       "operation": "prepareStoredDataSourceConnectionTest",
       "successStatus": "200",
@@ -61666,7 +61839,7 @@
           },
           {
             "status": "403",
-            "description": "The delegated grant does not allow this data-source change.",
+            "description": "The caller lacks authority for this data-source change or submitted a browser review without a browser session.",
             "mediaTypes": [
               "application/json"
             ]
@@ -61679,8 +61852,29 @@
             ]
           },
           {
+            "status": "409",
+            "description": "The saved source changed after review or while preparing the update.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "The connection test ran and could not verify the saved source. The reviewed write-mode change was not applied.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
             "status": "500",
             "description": "The update or its required audit could not be completed.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "The reviewed source could not be verified because the connection test is unavailable.",
             "mediaTypes": [
               "application/json"
             ]
