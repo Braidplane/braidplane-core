@@ -19,6 +19,7 @@ import (
 const Scope = "stripe_apps"
 
 var (
+	ErrGrantMismatch   = xerror.New(xerror.KindUnavailable, "STRIPE_OAUTH_GRANT_MISMATCH", "Stripe returned different grant authorization")
 	ErrInvalidGrant    = xerror.New(xerror.KindInvalidInput, "STRIPE_INVALID_GRANT", "Stripe OAuth grant is invalid")
 	accountID          = regexp.MustCompile(`^acct_[A-Za-z0-9_]+$`)
 	developerKey       = regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
@@ -148,9 +149,11 @@ func (c *Client) exchange(ctx context.Context, form url.Values) (TokenSet, error
 	}
 	var tokens TokenSet
 	if json.Unmarshal(body, &tokens) != nil || strings.TrimSpace(tokens.AccessToken) == "" || strings.TrimSpace(tokens.RefreshToken) == "" ||
-		!ValidAccountID(tokens.AccountID) || tokens.Scope != Scope || !strings.EqualFold(tokens.TokenType, "bearer") ||
-		tokens.LiveMode == nil || *tokens.LiveMode != (c.config.Mode == "live") {
+		!strings.EqualFold(tokens.TokenType, "bearer") {
 		return TokenSet{}, xerror.Unavailable(xerror.DataSource).Detail("Stripe returned an incomplete or mismatched grant")
+	}
+	if !ValidAccountID(tokens.AccountID) || tokens.Scope != Scope || tokens.LiveMode == nil || *tokens.LiveMode != (c.config.Mode == "live") {
+		return TokenSet{}, xerror.Unavailable(xerror.DataSource).With(ErrGrantMismatch).Detail("Stripe returned an incomplete or mismatched grant")
 	}
 	return tokens, nil
 }

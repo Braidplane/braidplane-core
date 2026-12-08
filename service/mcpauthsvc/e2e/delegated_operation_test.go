@@ -3003,6 +3003,18 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		}
 	})
 
+	t.Run("explicit Stripe grant refresh binds the saved account and mode", func(t *testing.T) {
+		for _, mode := range []string{"test", "live"} {
+			t.Run(mode, func(t *testing.T) {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				checkDelegatedStripeGrantRefresh(t, db, sourceStack.Credentials, providerFixtures, server, tokens,
+					issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken,
+					issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken, grant.AccessToken, request, mode)
+			})
+		}
+	})
+
 	t.Run("Workspace file tools reuse REST authority at every provider request", func(t *testing.T) {
 		checkWorkspaceDiscovery(t, db, sourceStack, providerFixtures, schemaJobs, server, tokens, resource, nativeKey, issueBrowserToken, request)
 	})

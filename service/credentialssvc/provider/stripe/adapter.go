@@ -12,6 +12,7 @@ import (
 
 type Adapter struct {
 	client *stripeoauth.Client
+	mode   string
 }
 
 func New(config stripeoauth.Config) (*Adapter, error) {
@@ -19,7 +20,12 @@ func New(config stripeoauth.Config) (*Adapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Adapter{client: client}, nil
+	return &Adapter{client: client, mode: config.Mode}, nil
+}
+
+// SupportsGuardedStripeRefresh reports whether the configured Stripe App matches the saved mode.
+func (a *Adapter) SupportsGuardedStripeRefresh(mode string) bool {
+	return a != nil && a.client != nil && a.mode == mode
 }
 
 func (*Adapter) OAuthScopePlan() credentialssvc.OAuthScopePlan {
