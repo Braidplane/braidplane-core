@@ -13804,7 +13804,7 @@ WITH eligible AS MATERIALIZED (
         provider_attempt=CASE WHEN eligible.status='failed' THEN eligible.provider_attempt+1 ELSE eligible.provider_attempt END,
         updated_at=sqlc.arg('now')::timestamptz
     FROM eligible WHERE attempt.id=eligible.id
-        AND ((eligible.status='queued' AND eligible.job_state IN ('available', 'scheduled', 'pending'))
+        AND ((eligible.status='queued' AND eligible.job_state='queued')
              OR (eligible.status='failed' AND eligible.job_state='retryable' AND eligible.retry_after_at<=sqlc.arg('now')::timestamptz))
     RETURNING attempt.slug, attempt.provider_attempt, attempt.status, attempt.job_state, attempt.delivery_lease_until, attempt.retry_after_at
 )

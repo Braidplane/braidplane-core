@@ -53,7 +53,10 @@ func (p *notificationCandidateProducer) EnqueueCandidate(ctx context.Context, tx
 		return err
 	}
 	var delegated queue.JobArgs = jobs.DelegatedNotificationCandidateArgs(args)
-	if args.AllowSlack {
+	switch {
+	case args.AllowEmail:
+		delegated = jobs.EmailNotificationCandidateArgs(args)
+	case args.AllowSlack:
 		delegated = jobs.SlackNotificationCandidateArgs(args)
 	}
 	queued, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Queue: delegated.InsertOpts().Queue, Args: delegated})

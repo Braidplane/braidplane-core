@@ -23,11 +23,6 @@ import (
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 )
 
-type unavailableNotificationEffects struct {
-	notificationsvc.NotificationDeliveryProducer
-	notificationsvc.NotificationEmailProducer
-}
-
 // River does not promise insertion result order.
 type reversedNotificationQueue struct{ queue.BatchEnqueuer }
 
@@ -38,9 +33,9 @@ func (q reversedNotificationQueue) EnqueueBatchTx(ctx context.Context, tx postgr
 }
 
 func newNotificationCatalog(txm postgres.TransactionManager, enqueuer queue.Enqueuer, slack notificationsvc.ConnectionProvider,
-	audit notificationsvc.LifecycleEventProducer, deliveries notificationsvc.NotificationDeliveryProducer,
+	audit notificationsvc.LifecycleEventProducer, deliveries notificationsvc.NotificationDeliveryProducer, emails notificationsvc.NotificationEmailProducer,
 ) notificationsvc.Service {
-	return notificationsvc.New(txm, notifications.New(), clock.New(), deliveries, unavailableNotificationEffects{}, audit,
+	return notificationsvc.New(txm, notifications.New(), clock.New(), deliveries, emails, audit,
 		notificationsvc.ConnectionProviders{model.AlertDestinationTypeSlack: slack}, "", notificationsvc.WithDelegatedAlertTestQueue(enqueuer))
 }
 

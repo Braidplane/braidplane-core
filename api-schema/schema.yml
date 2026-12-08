@@ -9796,9 +9796,9 @@ paths:
         Delegated revalidation stores diagnostics and returns the verdict and
         validation record identifier. In-app alerts for blocking contract
         failures require separate consent and current pipeline authorization.
-        Configured Slack delivery also requires separate consent and current read
-        access to the matching alert policy and destination. Delegated email
-        delivery requires a separate dispatch path.
+        Configured Slack and email delivery each require separate consent and
+        current read access to the matching alert policy and destination.
+        Delivery uses the originating authorization and checks it again before sending.
         With separate permission to record validation impact, the request can
         update saved contract impact reports. View diagnostic details in the
         signed-in Core validation history.

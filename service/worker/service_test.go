@@ -112,6 +112,8 @@ func TestService_QueuesIncludesWorkerQueues(t *testing.T) {
 	require.Equal(t, 1, queues[jobs.NotificationDeliveryQueue].MaxWorkers)
 	require.Contains(t, queues, jobs.SlackNotificationCandidateQueue)
 	require.Equal(t, 1, queues[jobs.SlackNotificationCandidateQueue].MaxWorkers)
+	require.Contains(t, queues, jobs.EmailNotificationCandidateQueue)
+	require.Equal(t, 1, queues[jobs.EmailNotificationCandidateQueue].MaxWorkers)
 	require.Contains(t, queues, jobs.EventsQueue)
 	require.Equal(t, 1, queues[jobs.EventsQueue].MaxWorkers)
 	require.Contains(t, queues, jobs.EventMaintenanceQueue)

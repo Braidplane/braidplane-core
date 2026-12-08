@@ -84,7 +84,10 @@ DELETE FROM role_permissions rp USING permissions p WHERE rp.permission_id=p.id
 		return result.ValidationSlug
 	}
 	slackKey := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationDeliverValidationSlackNotification)
-	inAppScopes := slices.DeleteFunc(slices.Clone(originalScopes), func(scope string) bool { return scope == slackKey })
+	emailKey := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationDeliverValidationEmailNotification)
+	require.Contains(t, originalScopes, emailKey)
+	slackScopes := slices.DeleteFunc(slices.Clone(originalScopes), func(scope string) bool { return scope == emailKey })
+	inAppScopes := slices.DeleteFunc(slices.Clone(slackScopes), func(scope string) bool { return scope == slackKey })
 	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET operation_scope_keys=array_remove($2::text[],$3) WHERE grant_id=$1", grantID, inAppScopes, key)
 	require.NoError(t, err)
 	withoutConsent := validation(request(t, http.MethodPost, path, writer, "", http.StatusOK))
@@ -132,7 +135,13 @@ DELETE FROM role_permissions rp USING permissions p WHERE rp.permission_id=p.id
 	require.ErrorIs(t, worker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
 	_, err = notifications.New().FindRecordBySlug(ctx, db, "first", job.Args.ObservationSlug)
 	require.ErrorIs(t, err, notificationsvc.ErrRecordNotFound)
-	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL, operation_scope_keys=$2 WHERE grant_id=$1", grantID, originalScopes)
+	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL, operation_scope_keys=$2 WHERE grant_id=$1", grantID, slackScopes)
 	require.NoError(t, err)
-	checkDelegatedValidationSlack(t, db, writer, path, deploymentArgs, request, calls, notificationService, slack, grantID, originalScopes, validation, loadJob)
+	checkDelegatedValidationSlack(t, db, writer, path, deploymentArgs, request, calls, notificationService, slack, grantID, slackScopes, validation, loadJob)
+	t.Run("email pins each recipient and rechecks authorization before SMTP", func(t *testing.T) {
+		emailScopes := slices.DeleteFunc(slices.Clone(originalScopes), func(scope string) bool { return scope == slackKey })
+		checkDelegatedValidationEmail(t, db, grantID, emailScopes, notificationService, func(t *testing.T, index int) string {
+			return validation(mcpStructuredResult(t, calls[index](writer, "revalidate_pipeline", deploymentArgs, http.StatusOK)))
+		})
+	})
 }

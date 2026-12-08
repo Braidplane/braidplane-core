@@ -55,3 +55,16 @@ func (a SlackNotificationCandidateArgs) InsertOpts() river.InsertOpts {
 	opts.Queue = SlackNotificationCandidateQueue
 	return opts
 }
+
+// EmailNotificationCandidateQueue isolates candidates whose digest includes email consent.
+const EmailNotificationCandidateQueue = "notification_candidate_email_delegated"
+
+type EmailNotificationCandidateArgs NotificationCandidateArgs
+
+func (EmailNotificationCandidateArgs) Kind() string { return EmailNotificationCandidateQueue }
+
+func (a EmailNotificationCandidateArgs) InsertOpts() river.InsertOpts {
+	opts := NotificationCandidateArgs(a).InsertOpts()
+	opts.Queue = EmailNotificationCandidateQueue
+	return opts
+}
