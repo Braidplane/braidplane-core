@@ -3,8 +3,10 @@ package datasourcessvc
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Braidplane/braidplane-core/connector"
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
@@ -171,4 +173,81 @@ func (s *service) organizationGitLabForRepository(ctx context.Context, org slug.
 		return credentialssvc.OrganizationGitLabConnection{}, ErrInvalidInput.Detail("The organization GitLab connection permits reads only. Choose read-only or reconnect with Git write permission.")
 	}
 	return connection, nil
+}
+
+type gitLabSetupSourceKey struct{}
+
+type gitLabSetupSource struct {
+	setup model.ProjectRepositorySetup
+	admit func(context.Context, slug.Slug) error
+}
+
+// WithGitLabSetupSource supplies the provider receipt and admission check held by the setup operation.
+func WithGitLabSetupSource(ctx context.Context, setup model.ProjectRepositorySetup, admit func(context.Context, slug.Slug) error) context.Context {
+	return context.WithValue(ctx, gitLabSetupSourceKey{}, gitLabSetupSource{setup: setup, admit: admit})
+}
+
+func (s *service) normalizeGitLabSetupSource(ctx context.Context, org slug.Slug, params *CreateParams, binding gitLabSetupSource) ([]byte, []byte, slug.Slug, string, error) {
+	setup := binding.setup
+	if !authorization.DelegatedForOrganization(ctx, org) ||
+		!authorization.DelegatedOperationInScope(ctx, authorization.OperationBindProjectGitLabRepositorySetupSource) ||
+		setup.Status < model.ProjectRepositorySetupStatusRepositoryCreated || setup.Request.Provider != model.DataSourceTypeGitlab ||
+		params.Slug != setup.Slug || params.Name != setup.Request.RepositoryName || len(params.Credentials) != 0 || params.ReadOnly || binding.admit == nil {
+		return nil, nil, "", "", authorization.ErrQueuedDelegationDenied
+	}
+	web, err := url.Parse(setup.RepositoryURL)
+	instance, instanceErr := url.Parse(setup.RepositoryInstance)
+	if err != nil || instanceErr != nil || web.Scheme != "https" || instance.Scheme != web.Scheme ||
+		instance.Hostname() == "" || !strings.EqualFold(web.Host, instance.Host) || web.User != nil ||
+		web.RawQuery != "" || web.ForceQuery || web.Fragment != "" || instance.User != nil ||
+		instance.RawQuery != "" || instance.ForceQuery || instance.Fragment != "" {
+		return nil, nil, "", "", authorization.ErrQueuedDelegationDenied
+	}
+	if strings.EqualFold(web.Host, "gitlab.com") {
+		web.Path = strings.TrimSuffix(web.Path, ".git")
+		web.RawPath = strings.TrimSuffix(web.RawPath, ".git")
+	}
+	relative, ok := strings.CutPrefix(web.EscapedPath(), strings.TrimRight(instance.EscapedPath(), "/")+"/")
+	fullName, err := url.PathUnescape(relative)
+	if !ok || err != nil || !strings.EqualFold(fullName, setup.Request.Owner+"/"+setup.Request.RepositoryName) ||
+		setup.RepositoryID == "" || setup.FirstCommitSHA == "" {
+		return nil, nil, "", "", authorization.ErrQueuedDelegationDenied
+	}
+	if err := binding.admit(ctx, org); err != nil {
+		return nil, nil, "", "", err
+	}
+	connection, err := s.organizationGitLabForRepository(ctx, org, false)
+	if err != nil {
+		return nil, nil, "", "", err
+	}
+	credential := connection.Credential
+	if !credential.OAuth.AccessTokenExpiresAt.After(time.Now()) {
+		return nil, nil, "", "", credentialssvc.ErrGitLabRepositoryGrantExpired
+	}
+	version := credentialssvc.RuntimeCredentialVersion(credential.Slug, credential.UpdatedAt)
+	owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: org}
+	runtime, err := s.credentials.ResolveRuntimeCredential(ctx, credentialssvc.ResolveRuntimeCredentialParams{
+		Owner: owner, ExpectedVersion: version, ExpectedGitLabInstance: setup.RepositoryInstance, RequireUnexpired: true,
+	})
+	if err != nil {
+		return nil, nil, "", "", err
+	}
+	defer clear(runtime.PlaintextJSON)
+	var tokens credentialssvc.OAuthTokenSet
+	if runtime.Kind != credentialssvc.CredentialKindOAuth2Grant || json.Unmarshal(runtime.PlaintextJSON, &tokens) != nil || tokens.AccessToken == "" {
+		return nil, nil, "", "", xerror.InvalidCredentials()
+	}
+
+	params.ConfigJSON, err = json.Marshal(gitconnector.ProviderConfig{Repository: gitconnector.ProviderRepository{
+		ID: setup.RepositoryID, Name: setup.Request.RepositoryName, FullName: fullName, WebURL: web.String(), DefaultBranch: setup.Request.TrackedBranch,
+	}})
+	if err != nil {
+		return nil, nil, "", "", err
+	}
+	configJSON, err := json.Marshal(gitconnector.Config{RepoURL: web.String() + ".git", DefaultBranch: setup.Request.TrackedBranch})
+	if err != nil {
+		return nil, nil, "", "", err
+	}
+	credentialsJSON, err := json.Marshal(gitconnector.Credentials{AuthType: gitconnector.AuthTypeHTTPS, Username: "oauth2", Token: tokens.AccessToken})
+	return configJSON, credentialsJSON, credential.Slug, version, err
 }

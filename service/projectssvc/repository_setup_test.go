@@ -845,6 +845,10 @@ func (f *fakeSetupCredentials) ConsumeOAuthInstall(context.Context, credentialss
 	return f.install, nil
 }
 
+func (*fakeSetupCredentials) ResolveRuntimeCredential(context.Context, credentialssvc.ResolveRuntimeCredentialParams) (credentialssvc.RuntimeCredential, error) {
+	return credentialssvc.RuntimeCredential{}, credentialssvc.ErrCredentialNotFound
+}
+
 func (f *fakeSetupCredentials) GetOrganizationGitLabConnection(context.Context, slug.Slug) (credentialssvc.OrganizationGitLabConnection, error) {
 	return f.connection, f.getErr
 }

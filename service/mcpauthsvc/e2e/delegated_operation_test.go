@@ -1604,12 +1604,21 @@ AND (entity_slug,actor_type,actor_slug) IN (
 		registry, err := connector.NewRegistry([]string{"gitlab"}, nil)
 		require.NoError(t, err)
 		server.WithConnectorRegistry(registry)
-		providerFixtures["gitlab"] = issuerlessGitLabFixture{}
+		gitLabWriter := &gitLabSetupWriterFixture{issuer: "https://gitlab.example.test/scm"}
+		providerFixtures["gitlab"] = gitLabWriter
 		t.Cleanup(func() {
 			server.WithConnectorRegistry(nil)
 			delete(providerFixtures, "gitlab")
 		})
-		checkGitLabRepositoryProvisioning(t, db, setupBootstrap, setupAudit, reader, userToken, machineToken, nativeKey, request,
+		writer := configureGitLabSetupWriter(t, db, sourceStack.Credentials)
+		delegatedBranchExecutor = datasourcee2e.GitBranchExecutorFunc(func(_ context.Context, args datasourcessvc.GitBranchRequest) ([]datasourcessvc.DataSourceBranch, error) {
+			if args.Delegated == nil || !args.Delegated.IsConnectionProbe() {
+				return nil, xerror.Unexpected().Detail("the fixture expected a guarded connection probe")
+			}
+			return []datasourcessvc.DataSourceBranch{{Name: "main", IsDefault: true}}, nil
+		})
+		t.Cleanup(func() { delegatedBranchExecutor = nil })
+		checkGitLabRepositoryProvisioning(t, db, setupBootstrap, setupAudit, admission, writer, gitLabWriter, sourceStack.Credentials, reader, userToken, machineToken, nativeKey, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("role reductions preserve exact authority and audit", func(t *testing.T) {

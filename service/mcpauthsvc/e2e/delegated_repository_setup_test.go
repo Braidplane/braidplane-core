@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -14,6 +16,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 )
@@ -27,8 +31,11 @@ func (unavailableRepositorySetupPolicy) CheckSetup(_ context.Context, org, proje
 	panic("a setup read must not start setup")
 }
 
-func (unavailableRepositorySetupPolicy) CreateRepositorySource(context.Context, projectssvc.RepositorySourceService, slug.Slug, slug.Slug, model.EventActor, *datasourcessvc.CreateParams) (*datasourcessvc.DataSource, error) {
-	panic("a setup read must not create a repository source")
+func (unavailableRepositorySetupPolicy) CreateRepositorySource(ctx context.Context, source projectssvc.RepositorySourceService, org, project slug.Slug, actor model.EventActor, params *datasourcessvc.CreateParams) (*datasourcessvc.DataSource, error) {
+	if org == "first" && project == "repo-provision" {
+		return source.Create(ctx, org, actor, params)
+	}
+	panic("a setup read or prepare must not create a repository source")
 }
 
 func checkRepositorySetup(t *testing.T, db *pgxpool.Pool, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, call func(string, string, string, int) string) {
@@ -236,7 +243,66 @@ func (b *delegatedSetupBootstrap) BootstrapGitLabRepository(ctx context.Context,
 	return result, nil
 }
 
-func checkGitLabRepositoryProvisioning(t *testing.T, db *pgxpool.Pool, bootstrap *delegatedSetupBootstrap, audit *projectAudit, reader, user, machine, native string,
+type gitLabSetupWriterFixture struct {
+	credentialssvc.RepositoryProvider
+	issuer    string
+	lookups   atomic.Int32
+	refreshes atomic.Int32
+}
+
+func (*gitLabSetupWriterFixture) OAuthScopePlan() credentialssvc.OAuthScopePlan {
+	return credentialssvc.OAuthScopePlan{Required: []string{"read_user", "api", "write_repository"}}
+}
+
+func (*gitLabSetupWriterFixture) AuthorizationURL(context.Context, credentialssvc.AuthorizationURLParams) (string, error) {
+	return "https://gitlab.example.test/scm/oauth/authorize", nil
+}
+
+func (f *gitLabSetupWriterFixture) ExchangeCode(context.Context, credentialssvc.ExchangeCodeParams) (credentialssvc.OAuthTokenSet, error) {
+	return credentialssvc.OAuthTokenSet{
+		GitLabBaseURL: f.issuer, AccessToken: "synthetic-gitlab-setup-access", RefreshToken: "synthetic-refresh",
+		ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"read_user", "api", "write_repository"}, Account: credentialssvc.ProviderAccount{ID: "123"},
+	}, nil
+}
+
+func (f *gitLabSetupWriterFixture) Refresh(context.Context, credentialssvc.RefreshParams) (credentialssvc.OAuthTokenSet, error) {
+	f.refreshes.Add(1)
+	return credentialssvc.OAuthTokenSet{}, xerror.Unexpected().Detail("GitLab setup binding must not refresh the writer")
+}
+
+func (f *gitLabSetupWriterFixture) ResolveRepository(_ context.Context, token, repositoryID string) (credentialssvc.ProviderRepository, error) {
+	f.lookups.Add(1)
+	if token != "synthetic-gitlab-setup-access" || repositoryID != "42" {
+		return credentialssvc.ProviderRepository{}, xerror.Unexpected().Detail("unexpected GitLab setup repository")
+	}
+	return credentialssvc.ProviderRepository{
+		ID: "42", Name: "pipelines", FullName: "sample/pipelines", DefaultBranch: "main",
+		WebURL: "https://gitlab.example.test/scm/sample/pipelines", CloneURL: "https://gitlab.example.test/scm/sample/pipelines.git",
+	}, nil
+}
+
+func configureGitLabSetupWriter(t *testing.T, db *pgxpool.Pool, credentials credentialssvc.Service) slug.Slug {
+	t.Helper()
+	ctx := t.Context()
+	owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: "first"}
+	created, err := credentials.CreateOrganizationGitLabConnection(ctx, credentialssvc.CreateOrganizationGitLabConnectionParams{OrganizationSlug: owner.OrgSlug, Provider: "gitlab"})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		cleanup := context.WithoutCancel(ctx)
+		_, err := db.Exec(cleanup, `DELETE FROM organization_gitlab_connections WHERE organization_id=10`)
+		require.NoError(t, err)
+		_, err = db.Exec(cleanup, `DELETE FROM credentials WHERE organization_id=10 AND slug=$1`, created.Credential.Slug)
+		require.NoError(t, err)
+	})
+	install, err := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentCreate, IncludeWriteScopes: true})
+	require.NoError(t, err)
+	callback, err := credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-code"})
+	require.NoError(t, err)
+	return callback.Credential.Slug
+}
+
+func checkGitLabRepositoryProvisioning(t *testing.T, db *pgxpool.Pool, bootstrap *delegatedSetupBootstrap, audit *projectAudit, admission *observedAdmission,
+	writer slug.Slug, gitLabWriter *gitLabSetupWriterFixture, credentials credentialssvc.Service, reader, user, machine, native string,
 	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
 ) {
 	t.Helper()
@@ -249,10 +315,10 @@ func checkGitLabRepositoryProvisioning(t *testing.T, db *pgxpool.Pool, bootstrap
 	exec(`
 INSERT INTO projects(organization_id,name,slug) VALUES(10,'Repository provisioning','repo-provision');
 INSERT INTO roles(organization_id,name,slug) VALUES(10,'Repository provisioning','repo-provision');
-INSERT INTO permissions(resource,action) VALUES ('organizations','update'),('projects','update'),('projects','read'),('datasources','create') ON CONFLICT DO NOTHING;
+INSERT INTO permissions(resource,action) VALUES ('organizations','update'),('projects','update'),('projects','read'),('datasources','create'),('datasources','update') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE (r.organization_id,r.slug)=(10,'repo-provision')
-AND (p.resource,p.action) IN (('organizations','update'),('projects','update'),('projects','read'),('datasources','create'));
+AND (p.resource,p.action) IN (('organizations','update'),('projects','update'),('projects','read'),('datasources','create'),('datasources','update'));
 INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 SELECT 10, actor.member_id,actor.key_id,r.id,'organization','organizations',10 FROM roles r
 CROSS JOIN (VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,key_id)
@@ -265,6 +331,7 @@ DELETE FROM roles WHERE organization_id=10 AND slug='repo-provision';`)
 		require.NoError(t, err)
 	})
 	const base = "/organizations/first/projects/repo-provision"
+	const sourceTool = "bind_project_gitlab_repository_setup_source"
 	const setupPayload = `{"provider":"gitlab","owner":"sample","repository_name":"pipelines","create_private_repository":true}`
 	var setup struct {
 		Slug string `json:"slug"`
@@ -274,6 +341,12 @@ DELETE FROM roles WHERE organization_id=10 AND slug='repo-provision';`)
 	const tool = "provision_project_gitlab_repository_setup"
 	args := `{"path":{"project_slug":"repo-provision","setup_slug":"` + setup.Slug + `"}}`
 	path := base + "/repository-setups/" + setup.Slug + "/provision-gitlab"
+	bindPath := base + "/repository-setups/" + setup.Slug + "/bind-gitlab-source"
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM data_sources WHERE organization_id=10 AND slug=$1`, setup.Slug)
+		require.NoError(t, err)
+	})
+	request(t, http.MethodPost, bindPath, user, "", http.StatusBadRequest)
 	request(t, http.MethodPost, path, reader, "", http.StatusForbidden)
 	request(t, http.MethodPost, path, native, "", http.StatusForbidden)
 	request(t, http.MethodPost, path, user, `{"repository":"wrong"}`, http.StatusBadRequest)
@@ -324,4 +397,79 @@ AND (p.resource,p.action)=('datasources','create');`
 	require.Equal(t, "42", bootstrap.requests[1].ExpectedRepositoryID)
 	require.Equal(t, "https://gitlab.example.test/scm", bootstrap.requests[1].ExpectedInstance)
 	require.Equal(t, model.UserEventActor("member"), audit.actors[len(audit.actors)-1])
+
+	request(t, http.MethodPost, bindPath, reader, "", http.StatusForbidden)
+	request(t, http.MethodPost, bindPath, user, `{"repository":"wrong"}`, http.StatusBadRequest)
+	requireMCPErrorCode(t, modern(user, sourceTool, strings.Replace(args, "repo-provision", "hidden", 1), http.StatusOK), "AUTH_FORBIDDEN")
+	admission.afterDataSourceCheck = func(context.Context) error { return xerror.ValidationFailed().Detail("synthetic source limit") }
+	t.Cleanup(func() { admission.afterDataSourceCheck = nil })
+	request(t, http.MethodPost, bindPath, user, "", http.StatusBadRequest)
+	var sources int
+	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM data_sources WHERE organization_id=10 AND slug=$1`, setup.Slug).Scan(&sources))
+	require.Zero(t, sources)
+	admission.afterDataSourceCheck = nil
+
+	bound := mcpStructuredResult(t, legacy(machine, sourceTool, args, http.StatusOK))
+	require.Contains(t, bound, `"status":"source_created"`)
+	require.NotContains(t, bound, "synthetic-gitlab-setup-access")
+	admission.afterDataSourceCheck = func(context.Context) error {
+		return xerror.ValidationFailed().Detail("synthetic source limit after binding")
+	}
+	require.JSONEq(t, bound, request(t, http.MethodPost, bindPath, user, "", http.StatusOK))
+	require.JSONEq(t, bound, mcpStructuredResult(t, modern(user, sourceTool, args, http.StatusOK)))
+
+	var active, tested, readOnly bool
+	var credential, webURL, repositoryID string
+	require.NoError(t, db.QueryRow(ctx, `SELECT ds.is_active, ds.last_tested_at IS NOT NULL, ds.read_only, c.slug,
+  ds.config->'repository'->>'web_url', ds.config->'repository'->>'id'
+  FROM data_sources ds JOIN credentials c ON c.id=ds.credential_id WHERE ds.organization_id=10 AND ds.slug=$1`, setup.Slug).
+		Scan(&active, &tested, &readOnly, &credential, &webURL, &repositoryID))
+	require.False(t, active)
+	require.False(t, tested)
+	require.False(t, readOnly)
+	require.Equal(t, writer.String(), credential)
+	require.Equal(t, "https://gitlab.example.test/scm/sample/pipelines", webURL)
+	require.Equal(t, "42", repositoryID)
+	require.Len(t, bootstrap.requests, 2)
+	require.Zero(t, gitLabWriter.lookups.Load())
+	require.Zero(t, gitLabWriter.refreshes.Load())
+
+	request(t, http.MethodPost, "/organizations/first/data-sources/"+setup.Slug+"/gitlab-connection", user, "", http.StatusNoContent)
+	require.Positive(t, gitLabWriter.lookups.Load())
+	require.NoError(t, db.QueryRow(ctx, `SELECT is_active, last_tested_at IS NOT NULL FROM data_sources
+WHERE organization_id=10 AND slug=$1`, setup.Slug).Scan(&active, &tested))
+	require.True(t, active)
+	require.True(t, tested)
+
+	exec(`UPDATE credential_oauth_grants SET access_token_expires_at = NULL
+WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections WHERE organization_id=10)`)
+	unrecorded := request(t, http.MethodPost, bindPath, user, "", http.StatusBadRequest)
+	require.Contains(t, unrecorded, "GITLAB_REPOSITORY_GRANT_EXPIRED")
+	exec(`UPDATE credential_oauth_grants SET access_token_expires_at = clock_timestamp() - interval '1 minute'
+WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections WHERE organization_id=10)`)
+	expired := request(t, http.MethodPost, bindPath, user, "", http.StatusBadRequest)
+	require.Contains(t, expired, "GITLAB_REPOSITORY_GRANT_EXPIRED")
+	require.Zero(t, gitLabWriter.refreshes.Load())
+
+	gitLabWriter.issuer = "https://gitlab.example.test/different"
+	owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: "first"}
+	install, err := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentRotate, IncludeWriteScopes: true})
+	require.NoError(t, err)
+	replaced, err := credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-cross-instance-code"})
+	require.NoError(t, err)
+	require.NotEqual(t, writer, replaced.Credential.Slug)
+	t.Cleanup(func() {
+		cleanup := context.WithoutCancel(ctx)
+		_, err := db.Exec(cleanup, `DELETE FROM data_sources WHERE organization_id=10 AND slug=$1`, setup.Slug)
+		require.NoError(t, err)
+		_, err = db.Exec(cleanup, `DELETE FROM organization_gitlab_connections WHERE organization_id=10`)
+		require.NoError(t, err)
+		_, err = db.Exec(cleanup, `DELETE FROM credentials WHERE organization_id=10 AND slug=$1`, replaced.Credential.Slug)
+		require.NoError(t, err)
+	})
+	require.NoError(t, db.QueryRow(ctx, `SELECT c.slug FROM data_sources ds
+JOIN credentials c ON c.id=ds.credential_id WHERE ds.organization_id=10 AND ds.slug=$1`, setup.Slug).Scan(&credential))
+	require.Equal(t, replaced.Credential.Slug.String(), credential)
+	mismatched := request(t, http.MethodPost, bindPath, user, "", http.StatusBadRequest)
+	require.Contains(t, mismatched, "GITLAB_REPOSITORY_GRANT_UNVERIFIED")
 }

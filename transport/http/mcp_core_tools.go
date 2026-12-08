@@ -80,7 +80,7 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			}
 		}
 		if tool.Operation == "createProjectRepository" {
-			contract.Description = "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, call provision_project_gitlab_repository_setup with the saved setup slug and dedicated consent. The review URL opens the separately authorized Core browser flow."
+			contract.Description = "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, provision the saved setup with provision_project_gitlab_repository_setup, then bind its data source with bind_project_gitlab_repository_setup_source. Both stages require their own delegated consent. The review URL opens the separately authorized Core browser flow."
 		}
 		if tool.Operation == "deployPipeline" {
 			contract.InputSchema, err = reviewedDeploymentToolSchema(contract.InputSchema)
@@ -332,6 +332,11 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{
 		"provision_project_gitlab_repository_setup", authorization.OperationProvisionProjectGitLabRepositorySetup, "200", "creates or initializes the selected saved private GitLab repository",
 		"exact setup, project, organization and data source permissions with dedicated consent and a verified GitLab writer checked before each provider request",
+		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
+	},
+	{
+		"bind_project_gitlab_repository_setup_source", authorization.OperationBindProjectGitLabRepositorySetupSource, "200", "binds an inactive data source to the exact provisioned private GitLab repository",
+		"exact setup, project, organization and data source create permissions, source admission and a verified shared GitLab writer. Activate the saved source with attach_data_source_organization_gitlab_connection",
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
 	},
 	{
@@ -652,6 +657,8 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		}},
 
 		authorization.OperationProvisionProjectGitLabRepositorySetup: {s.prepareMCPGitLabRepositoryProvision, s.projectGitLabRepositoryProvisioningAvailable},
+
+		authorization.OperationBindProjectGitLabRepositorySetupSource: {s.prepareMCPGitLabRepositorySetupSourceBinding, s.gitLabRepositorySetupSourceBindingAvailable},
 
 		"getProjectRepositorySetupAttempt":   {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
 		"abandonProjectRepositorySetup":      {s.prepareMCPRepositorySetupAbandon, func() bool { return repositorySetupAvailable() && s.admissionService != nil }},

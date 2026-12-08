@@ -37,6 +37,14 @@ func (s *server) prepareMCPRepositorySetupCreate(raw json.RawMessage) (MCPInvoca
 }
 
 func (s *server) prepareMCPGitLabRepositoryProvision(raw json.RawMessage) (MCPInvocation, error) {
+	return prepareMCPGitLabRepositorySetupStage(raw, s.provisionProjectGitLabRepositorySetup)
+}
+
+func (s *server) prepareMCPGitLabRepositorySetupSourceBinding(raw json.RawMessage) (MCPInvocation, error) {
+	return prepareMCPGitLabRepositorySetupStage(raw, s.bindProjectGitLabRepositorySetupSource)
+}
+
+func prepareMCPGitLabRepositorySetupStage(raw json.RawMessage, execute gitLabRepositorySetupStage) (MCPInvocation, error) {
 	var args struct {
 		Path struct {
 			Project string `json:"project_slug"`
@@ -57,7 +65,7 @@ func (s *server) prepareMCPGitLabRepositoryProvision(raw json.RawMessage) (MCPIn
 	return MCPInvocation{
 		Action: model.Update, Resource: model.ResourceProjects,
 		Target:           model.AuthorizationTarget{Kind: "project_repository_setups", ProjectSlug: project, Slug: setup},
-		AdditionalChecks: gitLabRepositoryProvisionChecks(project),
+		AdditionalChecks: gitLabRepositorySetupStageChecks(project),
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
 			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "pipeline.reconcile"); err != nil {
 				return nil, err
@@ -66,7 +74,7 @@ func (s *server) prepareMCPGitLabRepositoryProvision(raw json.RawMessage) (MCPIn
 			if err != nil {
 				return nil, err
 			}
-			return s.provisionProjectGitLabRepositorySetup(ctx, org, project, setup, input, reqctx.AuditActor(ctx))
+			return execute(ctx, org, project, setup, input, reqctx.AuditActor(ctx))
 		},
 	}, nil
 }

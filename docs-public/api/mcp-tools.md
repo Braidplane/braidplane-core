@@ -1151,11 +1151,11 @@ REST responses
 
 ## `prepare_project_repository_setup`
 
-Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, call provision_project_gitlab_repository_setup with the saved setup slug and dedicated consent. The review URL opens the separately authorized Core browser flow.
+Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, provision the saved setup with provision_project_gitlab_repository_setup, then bind its data source with bind_project_gitlab_repository_setup_source. Both stages require their own delegated consent. The review URL opens the separately authorized Core browser flow.
 
 OpenAPI operation `createProjectRepository` uses `POST /organizations/{slug}/projects/{project_slug}/repository-setup`.
 
-**Not covered:** Use provision_project_gitlab_repository_setup with dedicated consent to initialize a saved GitLab target. Source binding and attachment require separate authorization. GitHub connection uses first-party provider consent.
+**Not covered:** Use provision_project_gitlab_repository_setup with dedicated consent to initialize a saved GitLab target. Bind an inactive source with bind_project_gitlab_repository_setup_source before testing the connection and attaching the backend. GitHub connection uses first-party provider consent.
 
 REST responses
 
@@ -1181,6 +1181,23 @@ REST responses
 - `404` The repository setup is unavailable in this project
 - `409` Another operation is already changing this repository setup
 - `429` The organization provisioning request limit was reached
+
+## `bind_project_gitlab_repository_setup_source`
+
+Create the data source for the exact saved, provisioned GitLab repository using the organization's verified writer connection. Use the existing GitLab connection test to activate the source before attaching it as the project backend.
+
+
+OpenAPI operation `bindProjectGitLabRepositorySetupSource` uses `POST /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/bind-gitlab-source`.
+
+REST responses
+
+- `200` The retained repository setup stage
+- `400` The retained repository or writer connection could not be bound
+- `401` A valid tenant delegated access token is required
+- `403` The delegated grant or permission does not allow this setup
+- `404` The repository setup is unavailable in this project
+- `409` Another operation is already changing this repository setup
+- `429` The organization source binding request limit was reached
 
 ## `get_project_repository_setup_attempt`
 

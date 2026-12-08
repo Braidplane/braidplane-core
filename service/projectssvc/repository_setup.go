@@ -71,6 +71,7 @@ type repositorySetupGitHub interface {
 type repositorySetupCredentials interface {
 	ConsumeOAuthInstall(context.Context, credentialssvc.ConsumeOAuthInstallParams) (credentialssvc.CredentialInstall, error)
 	GetOrganizationGitLabConnection(context.Context, slug.Slug) (credentialssvc.OrganizationGitLabConnection, error)
+	ResolveRuntimeCredential(context.Context, credentialssvc.ResolveRuntimeCredentialParams) (credentialssvc.RuntimeCredential, error)
 	CreateOrganizationGitLabConnection(context.Context, credentialssvc.CreateOrganizationGitLabConnectionParams) (credentialssvc.OrganizationGitLabConnection, error)
 	StartOAuthInstall(context.Context, credentialssvc.StartOAuthInstallParams) (credentialssvc.ProviderConnectorInstall, error)
 	FindOAuthInstall(context.Context, credentialssvc.FindOAuthInstallParams) (credentialssvc.CredentialInstall, error)
@@ -381,7 +382,7 @@ func (s *RepositorySetupService) runSetup(ctx context.Context, org, project slug
 		}
 	}
 	if stored.Status < model.ProjectRepositorySetupStatusSourceCreated {
-		ds, err := s.managedSource(opCtx, org, stored, request, actor)
+		ds, err := s.managedSource(opCtx, org, stored, request, actor, true)
 		if err != nil {
 			stored.FailureCode = "source_create_failed"
 			if xerror.Is(err, ErrRepositorySetupSourceTestRequired) {
@@ -416,17 +417,9 @@ func (s *RepositorySetupService) runSetup(ctx context.Context, org, project slug
 
 // ProvisionGitLab provisions only the repository named by an exact setup receipt.
 func (s *RepositorySetupService) ProvisionGitLab(ctx context.Context, org, project, setup slug.Slug, actor model.EventActor, input authorization.Input) (*model.ProjectRepositorySetup, error) {
-	target := model.AuthorizationTarget{Kind: "project_repository_setups", ProjectSlug: project, Slug: setup}
-	if !authorization.DelegatedForOrganization(ctx, org) || input.Operation != authorization.OperationProvisionProjectGitLabRepositorySetup ||
-		input.OrgSlug == nil || *input.OrgSlug != org || input.Action != model.Update ||
-		input.Resource != model.ResourceProjects || input.Target != target {
-		return nil, authorization.ErrQueuedDelegationDenied
-	}
-	check := func(ctx context.Context) error {
-		return s.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, db postgres.DBTX) error {
-			_, err := authorization.DelegatedProviderBinding(ctx, db, input)
-			return err
-		})
+	check, err := s.gitLabSetupStageCheck(ctx, org, project, setup, input, authorization.OperationProvisionProjectGitLabRepositorySetup)
+	if err != nil {
+		return nil, err
 	}
 	if err := check(ctx); err != nil {
 		return nil, err
@@ -473,6 +466,117 @@ func (s *RepositorySetupService) ProvisionGitLab(ctx context.Context, org, proje
 		return nil, err
 	}
 	return stored, nil
+}
+
+// BindGitLabSource creates or finds the source pinned by a completed repository setup.
+func (s *RepositorySetupService) BindGitLabSource(ctx context.Context, org, project, setup slug.Slug, actor model.EventActor, input authorization.Input, admit func(context.Context, slug.Slug) error) (*model.ProjectRepositorySetup, error) {
+	check, err := s.gitLabSetupStageCheck(ctx, org, project, setup, input, authorization.OperationBindProjectGitLabRepositorySetupSource)
+	if err != nil {
+		return nil, err
+	}
+	if err := check(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.preparationPolicy.CheckSetup(ctx, org, project); err != nil {
+		return nil, err
+	}
+	stored, lease, err := s.claimSetup(ctx, org, project, setup)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = s.releaseSetupLease(postgres.WithoutTransactionChecks(ctx), org, project, lease) }()
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if stored.Request.Provider != model.DataSourceTypeGitlab || stored.Status < model.ProjectRepositorySetupStatusRepositoryCreated ||
+		stored.RepositoryID == "" || stored.RepositoryURL == "" || stored.FirstCommitSHA == "" {
+		return nil, xerror.InvalidInput(xerror.Project).Detail("provision the saved GitLab repository before binding its source")
+	}
+	if err := s.checkGitLabSetupInstance(stored); err != nil {
+		return nil, err
+	}
+	if stored.Status >= model.ProjectRepositorySetupStatusSourceCreated {
+		if err := s.verifyBoundGitLabSetupSource(ctx, org, stored); err != nil {
+			return nil, err
+		}
+		return stored, nil
+	}
+	current, err := s.projects.GetProject(ctx, org, project)
+	if err != nil {
+		return nil, err
+	}
+	if current.PipelineBackend != nil {
+		return nil, xerror.AlreadyExists(xerror.Project).Detail("project already has a pipeline backend")
+	}
+
+	provisionCtx := datasourcessvc.WithGitLabSetupSource(ctx, *stored, admit)
+	ds, err := s.managedSource(provisionCtx, org, stored, stored.Request, actor, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.verifyGitLabSetupSourceCredential(ctx, org, *stored, ds); err != nil {
+		return nil, err
+	}
+	stored.DataSourceSlug, stored.Status, stored.FailureCode = ds.Slug, model.ProjectRepositorySetupStatusSourceCreated, ""
+	if err := s.persistProgress(ctx, org, project, lease, stored, ""); err != nil {
+		return nil, err
+	}
+	return stored, nil
+}
+
+func (s *RepositorySetupService) verifyBoundGitLabSetupSource(ctx context.Context, org slug.Slug, setup *model.ProjectRepositorySetup) error {
+	ds, err := s.sources.FindBySlug(ctx, org, setup.DataSourceSlug)
+	if err != nil {
+		return err
+	}
+	if _, err := verifyManagedSource(ds, setup, false); err != nil {
+		return err
+	}
+	return s.verifyGitLabSetupSourceCredential(ctx, org, *setup, ds)
+}
+
+func (s *RepositorySetupService) verifyGitLabSetupSourceCredential(ctx context.Context, org slug.Slug, setup model.ProjectRepositorySetup, ds *datasourcessvc.DataSource) error {
+	connection, err := s.credentials.GetOrganizationGitLabConnection(ctx, org)
+	if err != nil {
+		return err
+	}
+	current := connection.Credential
+	if !ds.OrganizationGitLabConnection || ds.Credential == nil || ds.Credential.Slug != current.Slug ||
+		!ds.Credential.UpdatedAt.Equal(current.UpdatedAt) || current.OAuth.Provider != "gitlab" ||
+		current.Kind != credentialssvc.CredentialKindOAuth2Grant || current.Status != credentialssvc.CredentialStatusActive ||
+		current.OAuth.RevokedAt != nil || (!slices.Contains(current.OAuth.Scopes, "api") && !slices.Contains(current.OAuth.Scopes, "write_repository")) {
+		return authorization.ErrQueuedAuthorityLost
+	}
+	if !current.OAuth.AccessTokenExpiresAt.After(time.Now()) {
+		return credentialssvc.ErrGitLabRepositoryGrantExpired
+	}
+	runtime, err := s.credentials.ResolveRuntimeCredential(ctx, credentialssvc.ResolveRuntimeCredentialParams{
+		Owner:                  credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: org},
+		ExpectedVersion:        credentialssvc.RuntimeCredentialVersion(current.Slug, current.UpdatedAt),
+		ExpectedGitLabInstance: setup.RepositoryInstance, RequireUnexpired: true,
+	})
+	clear(runtime.PlaintextJSON)
+	if err != nil {
+		return err
+	}
+	if runtime.Kind != credentialssvc.CredentialKindOAuth2Grant {
+		return authorization.ErrQueuedAuthorityLost
+	}
+	return nil
+}
+
+func (s *RepositorySetupService) gitLabSetupStageCheck(ctx context.Context, org, project, setup slug.Slug, input authorization.Input, operation string) (func(context.Context) error, error) {
+	target := model.AuthorizationTarget{Kind: "project_repository_setups", ProjectSlug: project, Slug: setup}
+	if !authorization.DelegatedForOrganization(ctx, org) || input.Operation != operation ||
+		input.OrgSlug == nil || *input.OrgSlug != org || input.Action != model.Update ||
+		input.Resource != model.ResourceProjects || input.Target != target {
+		return nil, authorization.ErrQueuedDelegationDenied
+	}
+	return func(ctx context.Context) error {
+		return s.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, db postgres.DBTX) error {
+			_, err := authorization.DelegatedProviderBinding(ctx, db, input)
+			return err
+		})
+	}, nil
 }
 
 func (s *RepositorySetupService) claimSetup(ctx context.Context, org, project, setup slug.Slug) (*model.ProjectRepositorySetup, string, error) {
@@ -657,10 +761,10 @@ func (s *RepositorySetupService) prepareGitLabAuthorization(ctx context.Context,
 	return install.AuthorizationURL, nil
 }
 
-func (s *RepositorySetupService) managedSource(ctx context.Context, org slug.Slug, setup *model.ProjectRepositorySetup, request model.CreateProjectRepository, actor model.EventActor) (*datasourcessvc.DataSource, error) {
+func (s *RepositorySetupService) managedSource(ctx context.Context, org slug.Slug, setup *model.ProjectRepositorySetup, request model.CreateProjectRepository, actor model.EventActor, requireActive bool) (*datasourcessvc.DataSource, error) {
 	ds, err := s.sources.FindBySlug(ctx, org, setup.Slug)
 	if err == nil {
-		return verifyManagedSource(ds, setup)
+		return verifyManagedSource(ds, setup, requireActive)
 	}
 	if !xerror.Is(err, datasourcessvc.ErrDataSourceNotFound) {
 		return nil, err
@@ -684,7 +788,7 @@ func (s *RepositorySetupService) managedSource(ctx context.Context, org slug.Slu
 			return nil, err
 		}
 	}
-	return verifyManagedSource(ds, setup)
+	return verifyManagedSource(ds, setup, requireActive)
 }
 
 func (s *RepositorySetupService) persist(ctx context.Context, org, project slug.Slug, leaseOwner string, setup *model.ProjectRepositorySetup, code string, actor *model.EventActor) error {
@@ -826,7 +930,7 @@ func failureCode(err error) string {
 	return "repository_bootstrap_failed"
 }
 
-func verifyManagedSource(ds *datasourcessvc.DataSource, setup *model.ProjectRepositorySetup) (*datasourcessvc.DataSource, error) {
+func verifyManagedSource(ds *datasourcessvc.DataSource, setup *model.ProjectRepositorySetup, requireActive bool) (*datasourcessvc.DataSource, error) {
 	var config gitconnector.ProviderConfig
 	if ds == nil || ds.Type != setup.Request.Provider || ds.ReadOnly ||
 		json.Unmarshal(ds.Config, &config) != nil || config.Repository.ID != setup.RepositoryID {
@@ -836,7 +940,7 @@ func verifyManagedSource(ds *datasourcessvc.DataSource, setup *model.ProjectRepo
 		repostore.NormalizeRemoteURL(config.Repository.WebURL) != repostore.NormalizeRemoteURL(setup.RepositoryURL) {
 		return nil, xerror.AlreadyExists(xerror.DataSource).Detail("managed source URL does not match the GitLab repository setup")
 	}
-	if !ds.IsActive {
+	if requireActive && !ds.IsActive {
 		return nil, ErrRepositorySetupSourceTestRequired
 	}
 	return ds, nil
@@ -865,5 +969,5 @@ func (s *RepositorySetupService) findManagedSource(ctx context.Context, org slug
 	if err != nil {
 		return nil, err
 	}
-	return verifyManagedSource(ds, setup)
+	return verifyManagedSource(ds, setup, true)
 }
