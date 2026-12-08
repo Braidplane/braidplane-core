@@ -20,6 +20,7 @@ func ValidationCandidateAuthorization(args jobs.NotificationCandidateArgs) (auth
 		candidate.EnvironmentSlug == nil || *candidate.EnvironmentSlug == "" ||
 		candidate.OrgSlug == "" || candidate.OrgSlug != args.OrganizationSlug ||
 		candidate.RecordSlug == nil || *candidate.RecordSlug == "" || *candidate.RecordSlug != args.ObservationSlug ||
+		candidate.DedupeFingerprint != args.ObservationSlug.String() ||
 		candidate.NotificationType != model.NotificationTypePipelineContractFailure ||
 		candidate.SourceEntityType != model.EventEntityTypePipeline || candidate.SourceAction != model.EventActionValidate ||
 		candidate.SourceRefs["validation_result_slug"] == "" || candidate.SourceRefs["pipeline_slug"] == "" ||

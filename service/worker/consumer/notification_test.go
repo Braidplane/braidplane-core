@@ -96,12 +96,12 @@ func (*recordingNotificationDeliveryService) CreateCandidate(context.Context, no
 	return &notificationsvc.CreateCandidateResult{}, nil
 }
 
-func (s *recordingNotificationDeliveryService) DeliverNotification(
-	_ context.Context,
-	params notificationsvc.DeliverNotificationParams,
-) error {
+func (s *recordingNotificationDeliveryService) ProcessQueuedDelivery(_ context.Context, _ int64, args jobs.NotificationDeliveryArgs) error {
 	s.calls++
-	s.lastParams = params
+	s.lastParams = notificationsvc.DeliverNotificationParams{
+		Test: args.Test, OrgSlug: args.OrganizationSlug, RecordSlug: args.RecordSlug,
+		DestinationSlug: args.DestinationSlug, AlertPolicySlug: args.AlertPolicySlug,
+	}
 	return s.err
 }
 

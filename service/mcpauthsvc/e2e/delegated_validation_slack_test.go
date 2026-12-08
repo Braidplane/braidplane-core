@@ -113,18 +113,22 @@ WHERE job.kind='notification_delivery' AND args->>'record_slug'=$1 AND args->>'d
 	require.NoError(t, err)
 
 	live := run(0)
+	repeat := run(1)
+	require.NotEqual(t, live.Args.RecordSlug, repeat.Args.RecordSlug)
 	downgraded := *live
 	downgraded.Args.Delegated, downgraded.Args.ValidationSlack = false, nil
 	require.ErrorIs(t, deliveryWorker.Work(ctx, &downgraded), authorization.ErrQueuedDelegationDenied)
 	require.NoError(t, deliveryWorker.Work(ctx, live))
 	require.NoError(t, deliveryWorker.Work(ctx, live))
 	require.Equal(t, 1, sends, "replaying a verified attempt cannot send a duplicate")
+	require.NoError(t, deliveryWorker.Work(ctx, repeat))
+	require.Equal(t, 2, sends, "a repeat validation has its own observation and send")
 
 	stale := run(1)
 	_, err = db.Exec(ctx, "UPDATE alert_destinations SET updated_at=updated_at+interval '1 second' WHERE organization_id=10 AND slug='fixture-validation-slack'")
 	require.NoError(t, err)
 	require.ErrorIs(t, deliveryWorker.Work(ctx, stale), authorization.ErrQueuedAuthorityLost)
-	require.Equal(t, 1, sends)
+	require.Equal(t, 2, sends)
 	revoke := loadDelivery(enqueue(request(t, http.MethodPost, path, writer, "", http.StatusOK)))
 	slack.afterRelease = func(ctx context.Context) {
 		slack.afterRelease = nil
@@ -133,7 +137,7 @@ WHERE job.kind='notification_delivery' AND args->>'record_slug'=$1 AND args->>'d
 	}
 	err = deliveryWorker.Work(ctx, revoke)
 	require.ErrorContains(t, err, "refused before dispatch")
-	require.Equal(t, 1, sends)
+	require.Equal(t, 2, sends)
 	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", grantID)
 	require.NoError(t, err)
 
@@ -146,14 +150,14 @@ WHERE record.organization_id=10 AND record.slug=$1 AND policy.organization_id=10
  AND dest.organization_id=10 AND dest.slug='fixture-validation-slack'`, expired.Args.RecordSlug)
 	require.NoError(t, err)
 	require.ErrorContains(t, deliveryWorker.Work(ctx, expired), "result could be verified")
-	require.Equal(t, 1, sends, "an ambiguous expired attempt must not send again")
+	require.Equal(t, 2, sends, "an ambiguous expired attempt must not send again")
 
 	replaced := run(1)
 	_, err = db.Exec(ctx, `UPDATE pipeline_validation_results SET created_at=created_at+interval '1 minute'
 WHERE project_id=11 AND validation_slug=$1`, replaced.Args.ValidationSlack.ValidationSlug)
 	require.NoError(t, err)
 	require.ErrorIs(t, deliveryWorker.Work(ctx, replaced), authorization.ErrQueuedAuthorityLost)
-	require.Equal(t, 1, sends)
+	require.Equal(t, 2, sends)
 
 	rateLimited := run(0)
 	normal := slack.send
@@ -171,5 +175,5 @@ FROM notification_records record WHERE attempt.notification_record_id=record.id 
 		rateLimited.Args.RecordSlug)
 	require.NoError(t, err)
 	require.NoError(t, deliveryWorker.Work(ctx, rateLimited))
-	require.Equal(t, 3, sends, "a definitively rejected request can be retried under current authority")
+	require.Equal(t, 4, sends, "a definitively rejected request can be retried under current authority")
 }
