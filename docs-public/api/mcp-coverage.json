@@ -2280,7 +2280,7 @@
       "status": "partial_tool",
       "effects": "deploys the reviewed flat or compiled pipeline version without running it and supports a reviewed Proof receipt for flat deployments",
       "acceptance": "exact target and input authorization, protected confirmation and stale preview rejection",
-      "pendingVariant": "Missing references require explicit creation and binding. References bound in protected environments require explicit protected reference updates. Runtime values without a matching retained identity and revision and FTP artifact rollback without a matching retained storage qualification require separate delegated authorization.",
+      "pendingVariant": "Missing references require explicit creation and binding. References bound in protected environments require explicit protected reference updates. Runtime values without a matching retained identity and revision require separate delegated authorization.",
       "tool": "confirm_pipeline_deployment",
       "policy": {
         "method": "POST",

@@ -66,6 +66,12 @@ resolution records the current binding/input revisions and links the original
 resolution in `revalidated_from`. Rollback cannot supply replacement inputs or
 reuse a static spec-only Proof receipt as proof of the richer target plan.
 
+For a historical FTP artifact resolution without a recorded storage
+qualification, delegated rollback preview verifies the exact saved target
+against the current qualification. Confirmation rechecks and records that
+qualification in the new resolution. If the resolution already pins a
+qualification, both steps require it to match.
+
 Rollback selects future work only. Existing attempts retain their snapshots.
 Delivered or partially delivered writes remain delivered; committed source
 checkpoints remain committed. Recovery keeps the original effect/replay identity

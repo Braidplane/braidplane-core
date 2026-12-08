@@ -189,7 +189,9 @@ func (s *service) deploymentPreviewCandidate(ctx context.Context, db postgres.DB
 			if err != nil {
 				return nil, err
 			}
-			if req.ResolutionDigest != nil && plan.ArtifactQualificationDigest != digest {
+			// Older resolutions can be reviewed against current qualified storage.
+			// A resolution that already pins qualification must still match it.
+			if plan.ArtifactQualificationDigest != "" && plan.ArtifactQualificationDigest != digest {
 				return nil, ErrDeploymentPreviewDenied
 			}
 			plan.ArtifactQualificationDigest = digest
