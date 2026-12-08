@@ -6752,7 +6752,7 @@
       "effects": "adopts an existing Git repository for an unconfigured project",
       "sensitiveChannel": "existing Git source with exact repository identity",
       "acceptance": "exact project and saved source authority",
-      "pendingVariant": "Provider-managed Git sources and replacement or creation of a repository use native setup.",
+      "pendingVariant": "Managed GitHub sources and replacement or creation of a repository use native setup.",
       "tool": "adopt_project_pipeline_backend",
       "policy": {
         "method": "PUT",
@@ -16446,7 +16446,7 @@
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/pipeline-backend",
-        "description": "Adopt an existing writable plain Git source for a project without a pipeline backend. Give the exact saved repository with expected_repository. Requires project update, data source read, and read permission on any referenced saved ODCS contracts.",
+        "description": "Configure the Git pipeline backend for a project. Delegated callers can adopt\none existing writable plain Git or managed GitLab OAuth source for an unconfigured\nproject. A managed GitLab source needs a verified repository and current repository\nwrite scope. Provide the exact saved repository with expected_repository.\nRequires project update, data source read, and read permission on any referenced saved\nODCS contracts.\n",
         "inputSchema": {
           "$defs": {
             "SetProjectPipelineBackendCreateWithoutOwner": {

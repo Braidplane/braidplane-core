@@ -100,7 +100,6 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			if err != nil {
 				return nil, err
 			}
-			contract.Description = "Adopt an existing writable plain Git source for a project without a pipeline backend. Give the exact saved repository with expected_repository. Requires project update, data source read, and read permission on any referenced saved ODCS contracts."
 		}
 		if tool.Operation == "reconcilePipelines" {
 			contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineReconcileMCPResult")

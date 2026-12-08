@@ -94,9 +94,10 @@ func ExecuteGitSourceSnapshot(ctx context.Context, request RemoteSourceRequest) 
 	repository := repostore.NormalizeRemoteURL(auth.RepoURL)
 	check := remote.CheckRemote
 	if delegated {
-		if repository != request.Delegated.Repository {
+		if !matchesDelegatedSnapshotRepository(auth.RepoURL, request.Delegated.Repository, request.Auth.GitLabFileRead != nil) {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
+		repository = request.Delegated.Repository
 		check = repostore.CheckGuardedRemote
 	}
 	if err := check(ctx, auth.RepoURL, auth.Env); err != nil {
@@ -152,4 +153,12 @@ func ExecuteGitSourceSnapshot(ctx context.Context, request RemoteSourceRequest) 
 		Files: files, SourceRepo: &repository, SourceRef: sourceRef,
 		LastAppliedCommit: metadata.LastCommit,
 	}, nil
+}
+
+func matchesDelegatedSnapshotRepository(cloneURL, expectedRepository string, managedGitLab bool) bool {
+	if repostore.NormalizeRemoteURL(cloneURL) == expectedRepository {
+		return true
+	}
+	// Managed GitLab's verified clone URL appends .git to the saved web URL.
+	return managedGitLab && repostore.NormalizeRemoteURL(strings.TrimSuffix(cloneURL, ".git")) == expectedRepository
 }

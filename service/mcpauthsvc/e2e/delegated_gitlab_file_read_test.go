@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,15 +33,20 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
+	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
+	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	gitlabcredential "github.com/Braidplane/braidplane-core/service/credentialssvc/provider/gitlab"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
+	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinewebhooksvc"
+	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/Braidplane/braidplane-core/service/worker/consumer"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
@@ -51,6 +57,7 @@ func checkDelegatedGitLabFileReads(t *testing.T, db *pgxpool.Pool, stack *dataso
 	schemaJobs producer.DataSourceSchemaImportProducer, queries queriessvc.Service, queryExecutor *queriessvc.ConnectorExecutor,
 	pipelines pipelinesvc.Service, queuedExecutor *queriessvc.ConnectorExecutor,
 	branchExecutor *datasourcessvc.GitBranchExecutor, modern, compatibility mcpFixtureCall,
+	projectService *projectBackendAdoptionFixture, pipelineStore pipelinesvc.PipelineStore,
 	webhooks *pipelinewebhooksvc.Service, webhookCipher crypto.CredentialCipher,
 	request func(*testing.T, string, string, string, string, int) string,
 	issueToken func(*testing.T, bool) string,
@@ -245,7 +252,8 @@ func checkDelegatedGitLabFileReads(t *testing.T, db *pgxpool.Pool, stack *dataso
 		eventtest.NewProducer(nil), schemaJobs, datasourcessvc.ServiceConfig{SchemaIntrospectionExecutor: broker})
 	require.NoError(t, err)
 	worker := consumer.NewDataSourceSchemaImportWorker(sourceService, logger)
-	isolated, err := executionbroker.New(postgres.NewTransactionManager(proposalExecutorPool(t, db)), cipher, dispatch,
+	executorDB := proposalExecutorPool(t, db)
+	isolated, err := executionbroker.New(postgres.NewTransactionManager(executorDB), cipher, dispatch,
 		10*time.Second, connector.NewConnectorWithTransportPolicy(func(ctx context.Context, kind model.DataSourceType, raw, creds []byte) (connector.Connector, error) {
 			var config gitconnector.Config
 			var credential gitconnector.Credentials
@@ -1108,4 +1116,186 @@ WHERE (ds.organization_id,ds.slug)=(10,$1)`, sourceSlug, legacy.Slug).Scan(&curr
 		require.NoError(t, db.QueryRow(ctx, "SELECT connection_test_revision FROM data_sources WHERE (organization_id,slug)=(10,$1)", sourceSlug).Scan(&finalRevision))
 		require.Equal(t, currentRevision, finalRevision)
 	})
+
+	t.Run("managed GitLab backend adoption", func(t *testing.T) {
+		const source = "gitlab-schema-fixture"
+		const writerScopes = "read_user api write_repository"
+		const commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		const fixturePipeline = `{"metadata":{"slug":"adopted","name":"Adopted pipeline"},"steps":[{"kind":"query","slug":"read","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders"}}]}`
+		ctx := t.Context()
+		projectSlugs := []string{"gitlab-adopt-rest", "gitlab-adopt-modern", "gitlab-adopt-legacy"}
+		_, err := db.Exec(ctx, "INSERT INTO projects(organization_id,name,slug) SELECT 10,slug,slug FROM unnest($1::text[]) slug", projectSlugs)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), "DELETE FROM projects WHERE organization_id=10 AND slug=ANY($1)", projectSlugs)
+			require.NoError(t, err)
+		})
+		_, err = db.Exec(ctx, `
+INSERT INTO permissions(resource,action) VALUES ('projects','update'),('datasources','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE (r.organization_id,r.slug)=(10,'gitlab-schema-fixture')
+AND (p.resource,p.action) IN (('projects','update'),('datasources','read')) ON CONFLICT DO NOTHING;`)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, `
+INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,actor.member_id,actor.api_key_id,r.id,'resource','projects',p.id FROM projects p
+JOIN roles r ON (r.organization_id,r.slug)=(10,'gitlab-schema-fixture')
+CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id)
+WHERE p.organization_id=10 AND p.slug=ANY($1);`, projectSlugs)
+		require.NoError(t, err)
+		enableFixture := func() {
+			t.Helper()
+			_, err := db.Exec(ctx, "UPDATE data_sources SET is_active=true, read_only=false WHERE organization_id=10 AND slug=$1", source)
+			require.NoError(t, err)
+		}
+		enableFixture()
+		repository := repostore.NormalizeRemoteURL(webURL)
+		payload := func(branch string) string {
+			return fmt.Sprintf(`{"mode":"adopt_existing","data_source_slug":%q,"tracked_branch":%q,"pipeline_dir":"pipelines","expected_repository":%q}`,
+				source, branch, repository)
+		}
+		user, machine := issueToken(t, false), issueToken(t, true)
+		mcp := func(call mcpFixtureCall, token, project string) string {
+			return call(token, "adopt_project_pipeline_backend", mcpODCSArguments(t, project, "", "", payload(project), nil), http.StatusOK)
+		}
+		setWriteScope := func(enabled bool) error {
+			_, err := db.Exec(ctx, `UPDATE credential_oauth_grants SET scopes=CASE
+    WHEN $1::bool THEN array_append(array_remove(scopes,'write_repository'),'write_repository')
+    ELSE array_remove(scopes,'write_repository') END
+WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections WHERE organization_id=10)`, enabled)
+			return err
+		}
+		var rejectedRequest pipelinegit.RemoteSourceRequest
+		var snapshots int
+		loseWriteScope := false
+		executor := gitLabBackendSnapshotFunc(func(checkCtx context.Context, req pipelinegit.RemoteSourceRequest) (*pipelinegit.RemoteSourceSnapshot, error) {
+			if err := providercall.Check(checkCtx); err != nil {
+				return nil, err
+			}
+			snapshots++
+			assert.Equal(t, datasourcessvc.AdoptPipelineBackendOperation, req.Delegated.Git.GitOperation())
+			assert.Equal(t, repository, req.Delegated.Repository)
+			assert.NotNil(t, req.Auth.GitLabFileRead)
+			if loseWriteScope {
+				loseWriteScope = false
+				rejectedRequest = req
+				if err := setWriteScope(false); err != nil {
+					return nil, err
+				}
+			}
+			ref := "refs/heads/" + req.Branch
+			lastCommit := commit
+			return &pipelinegit.RemoteSourceSnapshot{
+				SourceRepo: &repository, SourceRef: &ref, LastAppliedCommit: &lastCommit,
+				Files: map[string][]byte{"pipelines/adopted.pipeline.json": []byte(fixturePipeline)},
+			}, nil
+		})
+		projectService.adopt = projectssvc.New(stack.Txm, projects.NewRepository(), nil, nil, sourceService,
+			pipelineStore, nil, nil, nil, projectssvc.WithRemotePipelineBackendExecution(executor, 8<<20))
+		t.Cleanup(func() { projectService.adopt = nil })
+		providerHandler.Store(nil)
+		requireMCPErrorCode(t, mcp(modern, user, projectSlugs[1]), "AUTH_FORBIDDEN")
+		require.Zero(t, snapshots)
+		var contacts atomic.Int32
+		writer := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/gitlab/oauth/token":
+				_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":%q,"expires_in":3600,"scope":%q}`, initialAccess, initialRefresh, writerScopes)
+			case "/gitlab/api/v4/user":
+				assert.Equal(t, "Bearer "+initialAccess, r.Header.Get("Authorization"))
+				_, _ = fmt.Fprint(w, `{"id":36,"name":"Fixture Account","username":"fixture"}`)
+			case "/gitlab/api/v4/projects/42":
+				assert.Equal(t, "Bearer "+initialAccess, r.Header.Get("Authorization"))
+				contacts.Add(1)
+				_, _ = fmt.Fprintf(w, `{"id":42,"name":"fixture","path_with_namespace":"nested/fixture","web_url":%q,"http_url_to_repo":%q,"default_branch":"saved-main"}`, webURL, webURL+".git")
+			default:
+				t.Errorf("unexpected GitLab request %q", r.URL.Path)
+				http.NotFound(w, r)
+			}
+		})
+		providerHandler.Store(&writer)
+		t.Cleanup(func() { providerHandler.Store(nil) })
+		install, err := stack.Credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
+			Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentRotate, IncludeWriteScopes: true,
+		})
+		require.NoError(t, err)
+		_, err = stack.Credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "synthetic-writer"})
+		require.NoError(t, err)
+		enableFixture()
+		loseWriteScope = true
+		requireMCPErrorCode(t, mcp(modern, user, projectSlugs[1]), "AUTH_FORBIDDEN")
+		require.Equal(t, 1, snapshots)
+		var untouched bool
+		require.NoError(t, db.QueryRow(ctx, "SELECT pipeline_backend_data_source_id IS NULL FROM projects WHERE organization_id=10 AND slug=$1", projectSlugs[1]).Scan(&untouched))
+		require.True(t, untouched)
+		binding := rejectedRequest.Delegated
+		require.NotNil(t, binding)
+		credentialSlug, revision, valid := strings.Cut(rejectedRequest.Auth.CredentialReference, "/")
+		require.True(t, valid)
+		updatedAt, err := time.Parse(time.RFC3339Nano, revision)
+		require.NoError(t, err)
+		executions := executionrequests.New()
+		id := uuid.New()
+		deadline := time.Now().Add(time.Minute)
+		require.NoError(t, executions.Create(ctx, db, executionrequests.Request{
+			ID: id, OrganizationSlug: "first", Kind: "delegated_odcs_source_snapshot",
+			RequestCiphertext: []byte("synthetic"), DeadlineAt: deadline,
+		}, deadline))
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), "DELETE FROM execution_requests WHERE id=$1", id)
+			require.NoError(t, err)
+		})
+		target := executionrequests.ProjectGitSourceTarget{
+			Project: binding.Project, ProjectTarget: binding.ProjectGrant.TargetID,
+			Repository: binding.Repository, Branch: binding.Branch, PipelineDir: binding.PipelineDir,
+			GitBranchTarget: executionrequests.GitBranchTarget{
+				RequestID: id, Operation: binding.Git.GitOperation(), Source: binding.Source, SourceType: model.DataSourceTypeGitlab,
+				Config: binding.Git.Config, ConnectionRevision: binding.Git.Revision, Authority: binding.Git.Authorization,
+				Credential: credentialSlug, CredentialUpdatedAt: updatedAt, GitLabAccountID: rejectedRequest.Auth.GitLabFileRead.AccountID,
+			},
+		}
+		bound, err := executions.BindDelegatedProjectGitSource(ctx, db, target)
+		require.NoError(t, err)
+		require.False(t, bound)
+		require.NoError(t, setWriteScope(true))
+		bound, err = executions.BindDelegatedProjectGitSource(ctx, db, target)
+		require.NoError(t, err)
+		require.True(t, bound)
+		claim, claimed, err := executions.Claim(ctx, executorDB, id)
+		require.NoError(t, err)
+		require.True(t, claimed)
+		checkClaim := func() executionrequests.ProjectGitSourceAuthorization {
+			t.Helper()
+			operation := datasourcessvc.AdoptPipelineBackendOperation
+			facts, err := executions.ClaimedProjectGitSourceAuthorization(ctx, executorDB, id, claim.ClaimToken,
+				authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation),
+				authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation),
+				binding.PipelineDir, "projects:update")
+			require.NoError(t, err)
+			return facts
+		}
+		require.Equal(t, binding.ProjectGrant.TargetID, checkClaim().Project.TargetID)
+		require.NoError(t, setWriteScope(false))
+		require.Empty(t, checkClaim().Project.TargetID)
+		require.NoError(t, setWriteScope(true))
+		for _, raw := range []string{
+			request(t, http.MethodPut, "/organizations/first/projects/"+projectSlugs[0]+"/pipeline-backend", user, payload(projectSlugs[0]), http.StatusOK),
+			mcpStructuredResult(t, mcp(modern, user, projectSlugs[1])),
+			mcpStructuredResult(t, mcp(compatibility, machine, projectSlugs[2])),
+		} {
+			require.Contains(t, raw, commit)
+			require.NotContains(t, raw, initialAccess)
+		}
+		require.Equal(t, 4, snapshots)
+		require.EqualValues(t, 4, contacts.Load())
+	})
+}
+
+type gitLabBackendSnapshotFunc func(context.Context, pipelinegit.RemoteSourceRequest) (*pipelinegit.RemoteSourceSnapshot, error)
+
+func (f gitLabBackendSnapshotFunc) SupportsDelegatedProjectSource() bool { return true }
+
+func (f gitLabBackendSnapshotFunc) ExecuteGitSourceSnapshot(ctx context.Context, request pipelinegit.RemoteSourceRequest) (*pipelinegit.RemoteSourceSnapshot, error) {
+	return f(ctx, request)
 }

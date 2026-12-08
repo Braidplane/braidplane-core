@@ -440,11 +440,17 @@ REST responses
 
 ## `adopt_project_pipeline_backend`
 
-Adopt an existing writable plain Git source for a project without a pipeline backend. Give the exact saved repository with expected_repository. Requires project update, data source read, and read permission on any referenced saved ODCS contracts.
+Configure the Git pipeline backend for a project. Delegated callers can adopt
+one existing writable plain Git or managed GitLab OAuth source for an unconfigured
+project. A managed GitLab source needs a verified repository and current repository
+write scope. Provide the exact saved repository with expected_repository.
+Requires project update, data source read, and read permission on any referenced saved
+ODCS contracts.
+
 
 OpenAPI operation `setProjectPipelineBackend` uses `PUT /organizations/{slug}/projects/{project_slug}/pipeline-backend`.
 
-**Not covered:** Provider-managed Git sources and replacement or creation of a repository use native setup.
+**Not covered:** Managed GitHub sources and replacement or creation of a repository use native setup.
 
 REST responses
 
