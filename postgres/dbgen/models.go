@@ -1134,6 +1134,13 @@ type PipelineDeploymentResolution struct {
 	CreatedAt            pgtype.Timestamptz
 }
 
+type PipelineDeploymentVersionPin struct {
+	DeploymentID       int64
+	PipelineVersionID  int64
+	DeploymentRevision int64
+	ResolutionID       int64
+}
+
 type PipelineDraft struct {
 	ID                        int
 	ProjectID                 int64
