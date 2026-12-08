@@ -141,6 +141,19 @@ func (b *Broker) submitFTPArtifact(ctx context.Context, kind string, req FTPArti
 		req.ResourceScope != nil || len(req.Parameters) != 0 || req.ReconcileOnly || req.HTTPRecordUpdate != nil {
 		return nil, FTPArtifactError(artifactBindingRefused)
 	}
+	if authorization.DelegatedSource(ctx) != "" {
+		return nil, authorization.ErrQueuedAuthorityLost
+	}
+	if queued := req.QueuedSource; authorization.HasQueuedPublication(ctx) || queued != nil {
+		jobID, webhookReplay, standing := authorization.QueuedConnectorJob(ctx)
+		claim, claimed := authorization.StandingCompletionClaimFromContext(ctx)
+		if kind != kindFTPArtifactRead || req.CompletionSnapshotID <= 0 || req.ConsumerAttempt == "" ||
+			jobID <= 0 || webhookReplay || !standing || !claimed || queued == nil || queued.JobID != jobID ||
+			queued.WebhookReplay || !queued.StandingSchedule || queued.CompletionClaim == nil ||
+			claim.Attempt != queued.CompletionClaim.Attempt || !claim.AttemptedAt.Equal(queued.CompletionClaim.AttemptedAt) {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+	}
 	if err := b.registry.Require(req.DataSourceType, ""); err != nil {
 		return nil, err
 	}
@@ -266,7 +279,21 @@ func (b *Broker) checkFTPArtifactDispatch(ctx context.Context, authority request
 				if err != nil {
 					return err
 				}
-				allowed, err := authorization.CanCapturedCompletionAuthority(ctx, facts.Completion)
+				if read.QueuedSource == nil {
+					if facts.StandingScope != "" {
+						return ErrFTPArtifactBindingRefused
+					}
+					allowed, err = authorization.CanCapturedCompletionAuthority(ctx, facts.Completion)
+				} else {
+					source := authorization.SourceDelegatedUser
+					if strings.HasPrefix(facts.Completion.PrincipalID, "api_key:") {
+						source = authorization.SourceDelegatedMachine
+					}
+					if facts.StandingScope == "" || facts.StandingScope != authorization.DelegationScopeKey(source, facts.StandingOperation) {
+						return ErrFTPArtifactBindingRefused
+					}
+					allowed, err = authorization.CanCapturedStandingCompletionAuthority(ctx, facts.Completion, facts.Query.PrincipalID)
+				}
 				if err != nil {
 					return err
 				}

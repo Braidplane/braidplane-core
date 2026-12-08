@@ -97,8 +97,10 @@ func (Repository) CheckFTPArtifactRead(ctx context.Context, db postgres.DBTX, pe
 
 // ArtifactCompletionAuthority contains current facts for a claimed completion read.
 type ArtifactCompletionAuthority struct {
-	Completion model.CompletionAuthoritySnapshot `json:"completion"`
-	Query      model.AuthorizationFacts          `json:"query"`
+	Completion        model.CompletionAuthoritySnapshot `json:"completion"`
+	Query             model.AuthorizationFacts          `json:"query"`
+	StandingScope     string                            `json:"standing_scope"`
+	StandingOperation string                            `json:"standing_operation"`
 }
 
 func (Repository) FTPArtifactCompletionAuthority(ctx context.Context, db postgres.DBTX, permit FTPArtifactPermit, snapshotID int, attempt slug.Slug, queryID int64) (ArtifactCompletionAuthority, error) {

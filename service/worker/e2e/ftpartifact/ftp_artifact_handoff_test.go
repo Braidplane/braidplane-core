@@ -666,7 +666,7 @@ func TestFTPArtifactHandoff(t *testing.T) {
 				require.Equal(t, !dropReply, confirmed)
 				require.Equal(t, confirmed, succeeded)
 			}
-			testCompletionReadFence(t, ctx, pool, api, org, projectID, envID, pinnedRead, priorTenantReceipt, &providerConnections, &proxy.renames, &failTransport, proxy)
+			testCompletionReadFence(t, ctx, pool, api, org, projectID, envID, pinnedRead, priorTenantReceipt, &providerConnections, &proxy.renames, &failTransport, proxy, mode == "river")
 			priorTenantReceipt = pinnedRead.DeliveryID
 		})
 	}
