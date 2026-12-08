@@ -8,6 +8,7 @@ import (
 )
 
 type Mapping struct {
+	Delegated              bool
 	CompareDeployed        bool
 	ID                     int64
 	OrganizationSlug       slug.Slug

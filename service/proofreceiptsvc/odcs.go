@@ -16,6 +16,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
+	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 )
 
 // Only identity and validation outcomes enter the evidence digest, never document values.
@@ -82,6 +84,14 @@ func (s *Compiler) contractInputs(ctx context.Context, org, project slug.Slug, p
 		for _, port := range ports {
 			if port.ref == nil {
 				continue
+			}
+			if proofcandidates.AdmittedMappingID(ctx, org) > 0 {
+				if err := authorization.CheckPipelineInputRead(ctx, org, authorization.Input{
+					Resource: model.ResourceProjects,
+					Target:   model.AuthorizationTarget{Kind: "contracts", Slug: port.ref.ContractSlug, ProjectSlug: project},
+				}); err != nil {
+					return nil, err
+				}
 			}
 			input := contractInput{Path: port.path, Reference: *port.ref, SourceRef: port.source, Step: step.Slug, Port: port.port, Compatibility: model.ProofVerdictUnverified}
 			result, err := s.contracts.ValidateRevision(ctx, org, project, port.ref.ContractSlug, port.ref.RevisionSlug, port.ref.SchemaObjectID)

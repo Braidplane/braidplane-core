@@ -267,6 +267,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_notification_connections", "listNotificationConnections", "200", "lists safe metadata for managed notification connections", "organization scope and credentials omitted", nil},
 	{"create_notification_connection", "createNotificationConnection", "201", "creates a pending Slack notification connection without provider contact", "organization scope and audit with no stored secret or install", nil},
 	{"disconnect_notification_connection", "disconnectNotificationConnection", "200", "revokes the selected local Slack notification connection", "exact connection scope and required audit without provider contact", []apischema.MCPFieldOmission{{Component: "CredentialOAuthMetadata", Property: "failure_code"}, {Component: "CredentialOAuthMetadata", Property: "failure_message"}}},
+	{"enable_data_source_proof", "enableDataSourceProof", "200", "enables recurring Proof assessments for exact targets on a saved GitHub repository", "current source and target authorization retained from the originating OAuth grant or machine registration", nil},
 	{"disable_data_source_proof", "setDataSourceProofConfiguration", "200", "disables Proof and provider check publication without contacting the provider", "exact source scope, organization pipeline update permission and required audit", nil},
 	{"get_data_source_proof_configuration", "getDataSourceProofConfiguration", "200", "reads saved Proof settings and available targets", "source scope and separate organization pipeline authority", nil},
 	{"list_proof_configurations", "listProofConfigurations", "200", "lists saved Proof configurations in the organization", "organization scope for source and pipeline authority", nil},
@@ -568,6 +569,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		prepare   func(json.RawMessage) (MCPInvocation, error)
 		available func() bool
 	}{
+		"enableDataSourceProof":               {s.prepareMCPEnableProofConfiguration, s.proofActivationAvailable},
 		"setDataSourceProofConfiguration":     {s.prepareMCPDisableProofConfiguration, func() bool { return proofConfigurationAvailable() && s.admissionService != nil }},
 		"getDataSourceProofConfiguration":     {s.prepareMCPGetProofConfiguration, proofConfigurationAvailable},
 		"listProofConfigurations":             {s.prepareMCPListProofConfigurations, proofConfigurationAvailable},

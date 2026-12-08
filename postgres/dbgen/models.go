@@ -442,6 +442,22 @@ type DriftImpactReport struct {
 	SupersededAt   pgtype.Timestamptz
 }
 
+type EligibleProofCandidateMapping struct {
+	ID                   int
+	OrganizationID       int32
+	ProjectID            int64
+	ProjectEnvironmentID int64
+	DataSourceID         int64
+	Provider             string
+	ProviderConnectionID string
+	RepositoryID         string
+	TargetRef            string
+	PipelinePath         string
+	CreatedAt            pgtype.Timestamptz
+	DisabledAt           pgtype.Timestamptz
+	Delegated            bool
+}
+
 type Environment struct {
 	ID             int
 	OrganizationID int32
@@ -1760,6 +1776,16 @@ type ProofChangeCandidateMapping struct {
 	CreatedAt            pgtype.Timestamptz
 	DisabledAt           pgtype.Timestamptz
 	CompareDeployed      bool
+}
+
+type ProofChangeMappingDelegation struct {
+	MappingID         int64
+	OperationScopeKey string
+	Issuer            string
+	Audience          string
+	UserGrantID       pgtype.Int8
+	MachineClientID   pgtype.Text
+	PrincipalID       string
 }
 
 type ProofEvidence struct {

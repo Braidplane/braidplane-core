@@ -79,6 +79,7 @@ func (*repository) ResolveWebhookMappings(ctx context.Context, db postgres.DBTX,
 		out[i] = mapping(row.ID, row.OrganizationSlug, row.ProjectSlug, row.EnvironmentSlug,
 			row.ProviderConnectionSlug, row.Provider, row.ProviderConnectionID, row.RepositoryID,
 			row.TargetRef, row.PipelinePath, row.CompareDeployed)
+		out[i].Delegated = row.Delegated
 	}
 	return out, nil
 }
@@ -129,7 +130,8 @@ func (*repository) CreateMapping(ctx context.Context, db postgres.DBTX, params C
 
 func (*repository) ResolveMappings(ctx context.Context, db postgres.DBTX, lookup MappingLookup) ([]Mapping, error) {
 	rows, err := dbgen.New(db).ResolveProofChangeCandidateMappings(ctx, dbgen.ResolveProofChangeCandidateMappingsParams{
-		MappingID: lookup.MappingID, OrgSlug: lookup.OrganizationSlug, Provider: lookup.Provider, ProviderConnectionID: lookup.ProviderConnectionID,
+		AdmittedMappingID: AdmittedMappingID(ctx, lookup.OrganizationSlug),
+		MappingID:         lookup.MappingID, OrgSlug: lookup.OrganizationSlug, Provider: lookup.Provider, ProviderConnectionID: lookup.ProviderConnectionID,
 		RepositoryID: lookup.RepositoryID, TargetRef: lookup.TargetRef, PipelinePath: lookup.PipelinePath,
 	})
 	if err != nil {
@@ -195,7 +197,8 @@ func (*repository) ReopenByKey(ctx context.Context, db postgres.DBTX, orgSlug sl
 
 func (*repository) Create(ctx context.Context, db postgres.DBTX, orgSlug slug.Slug, params CreateCandidateParams) (*Candidate, error) {
 	row, err := dbgen.New(db).CreateProofChangeCandidate(ctx, dbgen.CreateProofChangeCandidateParams{
-		OrgSlug: orgSlug, MappingID: params.MappingID, CandidateSlug: params.Slug,
+		AdmittedMappingID: AdmittedMappingID(ctx, orgSlug),
+		OrgSlug:           orgSlug, MappingID: params.MappingID, CandidateSlug: params.Slug,
 		CandidateKey: params.CandidateKey, ChangeRequestID: params.ChangeRequestID,
 		SourceRef: params.SourceRef, HeadSha: params.HeadSHA, SourceSha256: params.SourceSHA256,
 		SpecHash: params.SpecHash, CanonicalSpec: params.CanonicalSpec,

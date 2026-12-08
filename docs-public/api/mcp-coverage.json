@@ -2389,6 +2389,43 @@
       }
     },
     {
+      "id": "enableDataSourceProof",
+      "status": "partial_tool",
+      "effects": "enables recurring Proof assessments for exact targets on a saved GitHub repository",
+      "acceptance": "current source and target authorization retained from the originating OAuth grant or machine registration",
+      "pendingVariant": "GitLab webhook setup and provider check publication use signed-in Core settings.",
+      "tool": "enable_data_source_proof",
+      "policy": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/proof/activation",
+        "scope": "tenant",
+        "principals": [
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "datasources:update",
+          "datasources:read",
+          "projects:read",
+          "environments:read",
+          "pipelines:update",
+          "pipelines:read",
+          "queries:read"
+        ],
+        "selectors": [
+          "datasources:update=datasources",
+          "datasources:read=binding.data_source_bindings|datasources",
+          "projects:read=projects|contracts",
+          "environments:read=project_environments",
+          "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
+          "pipelines:update=organization",
+          "pipelines:read=organization",
+          "queries:read=queries"
+        ],
+        "conditions": "Retained exact GitHub repository assessments with live grant and saved input checks"
+      }
+    },
+    {
       "id": "enableProjectEnvironment",
       "status": "tool",
       "effects": "enables an environment for a project and can set the project default",
@@ -6652,8 +6689,9 @@
       "id": "setDataSourceProofConfiguration",
       "status": "partial_tool",
       "effects": "disables Proof and provider check publication without contacting the provider",
+      "sensitiveChannel": "enable_data_source_proof enables retained GitHub assessments",
       "acceptance": "exact source scope, organization pipeline update permission and required audit",
-      "pendingVariant": "Enablement and changes to enabled settings require delegated provider repository and webhook authorization",
+      "pendingVariant": "GitLab webhook setup and provider check publication use signed-in Core settings.",
       "tool": "disable_data_source_proof",
       "policy": {
         "method": "PUT",
@@ -12909,6 +12947,207 @@
           {
             "status": "503",
             "description": "Credential storage or notification provider is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "enable_data_source_proof",
+      "operation": "enableDataSourceProof",
+      "successStatus": "200",
+      "effect": "enables recurring Proof assessments for exact targets on a saved GitHub repository",
+      "acceptance": "current source and target authorization retained from the originating OAuth grant or machine registration",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/proof/activation",
+        "description": "Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.\n",
+        "inputSchema": {
+          "$defs": {
+            "DataSourceProofActivation": {
+              "additionalProperties": false,
+              "properties": {
+                "expected_repository_id": {
+                  "description": "The ID of the data source's currently verified GitHub repository.",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "targets": {
+                  "items": {
+                    "$ref": "#/$defs/ProofAssessmentTarget"
+                  },
+                  "maxItems": 100,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "expected_repository_id",
+                "targets"
+              ],
+              "type": "object"
+            },
+            "ProofAssessmentTarget": {
+              "additionalProperties": false,
+              "properties": {
+                "compare_deployed": {
+                  "description": "Compare the exact change head with the deployed version for this target. Defaults to false.",
+                  "type": "boolean"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "pipeline_path": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "project_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "target_ref": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "project_slug",
+                "environment_slug",
+                "target_ref",
+                "pipeline_path"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/DataSourceProofActivation"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "enabled": {
+              "enum": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "publish_checks": {
+              "enum": [
+                false
+              ],
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "data_source_slug",
+            "enabled",
+            "publish_checks"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Assessments enabled",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid request or changed repository or targets",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "A delegated credential is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Required repository or target authority is missing",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Source or target was not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "The GitHub App and Proof webhook are unavailable on this installation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "default",
+            "description": "Request failed",
             "mediaTypes": [
               "application/json"
             ]

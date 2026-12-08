@@ -31,6 +31,30 @@ func (s *server) prepareMCPDisableProofConfiguration(raw json.RawMessage) (MCPIn
 	})
 }
 
+func (s *server) prepareMCPEnableProofConfiguration(raw json.RawMessage) (MCPInvocation, error) {
+	target, err := mcpDataSourceTarget(raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	var args struct {
+		Body api.DataSourceProofActivation `json:"body"`
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return MCPInvocation{}, err
+	}
+	settings, err := proofActivationSettings(args.Body)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
+		AdditionalChecks: proofActivationChecks(target, settings.Targets),
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			return s.enableProofActivation(ctx, org, target.Slug, settings)
+		},
+	}, nil
+}
+
 func prepareMCPProofConfiguration[Result any](raw json.RawMessage, action model.Action, execute func(context.Context, slug.Slug, slug.Slug) (Result, error)) (MCPInvocation, error) {
 	var args struct {
 		Path struct {

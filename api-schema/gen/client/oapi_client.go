@@ -5095,6 +5095,36 @@ func (e ProjectRepositorySetupStatus) Valid() bool {
 	}
 }
 
+// Defines values for ProofActivationReceiptEnabled.
+const (
+	ProofActivationReceiptEnabledTrue ProofActivationReceiptEnabled = true
+)
+
+// Valid indicates whether the value is a known member of the ProofActivationReceiptEnabled enum.
+func (e ProofActivationReceiptEnabled) Valid() bool {
+	switch e {
+	case ProofActivationReceiptEnabledTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProofActivationReceiptPublishChecks.
+const (
+	False ProofActivationReceiptPublishChecks = false
+)
+
+// Valid indicates whether the value is a known member of the ProofActivationReceiptPublishChecks enum.
+func (e ProofActivationReceiptPublishChecks) Valid() bool {
+	switch e {
+	case False:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProofBigQueryTargetConnectorType.
 const (
 	ProofBigQueryTargetConnectorTypeBigquery ProofBigQueryTargetConnectorType = "bigquery"
@@ -10093,6 +10123,13 @@ type DataSourceListResponse struct {
 	//
 	// Example: 2026-02-15T10:10:00Z_xyz789
 	PrevCursor *string `json:"prev_cursor,omitempty"`
+}
+
+// DataSourceProofActivation defines model for DataSourceProofActivation.
+type DataSourceProofActivation struct {
+	// ExpectedRepositoryId The ID of the data source's currently verified GitHub repository.
+	ExpectedRepositoryId string                  `json:"expected_repository_id"`
+	Targets              []ProofAssessmentTarget `json:"targets"`
 }
 
 // DataSourceProofConfiguration defines model for DataSourceProofConfiguration.
@@ -17917,6 +17954,22 @@ type ProjectRepositorySetup struct {
 // ProjectRepositorySetupStatus defines model for ProjectRepositorySetup.Status.
 type ProjectRepositorySetupStatus string
 
+// ProofActivationReceipt defines model for ProofActivationReceipt.
+type ProofActivationReceipt struct {
+	// DataSourceSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	DataSourceSlug Slug                                `json:"data_source_slug"`
+	Enabled        ProofActivationReceiptEnabled       `json:"enabled"`
+	PublishChecks  ProofActivationReceiptPublishChecks `json:"publish_checks"`
+}
+
+// ProofActivationReceiptEnabled defines model for ProofActivationReceipt.Enabled.
+type ProofActivationReceiptEnabled bool
+
+// ProofActivationReceiptPublishChecks defines model for ProofActivationReceipt.PublishChecks.
+type ProofActivationReceiptPublishChecks bool
+
 // ProofAssessmentTarget defines model for ProofAssessmentTarget.
 type ProofAssessmentTarget struct {
 	// CompareDeployed Compare the exact change head with the deployed version for this target. Defaults to false.
@@ -22308,6 +22361,9 @@ type VerifyGoogleWorkspaceFilesJSONRequestBody = GoogleWorkspaceVerificationRequ
 
 // SetDataSourceProofConfigurationJSONRequestBody defines body for SetDataSourceProofConfiguration for application/json ContentType.
 type SetDataSourceProofConfigurationJSONRequestBody = DataSourceProofSettings
+
+// EnableDataSourceProofJSONRequestBody defines body for EnableDataSourceProof for application/json ContentType.
+type EnableDataSourceProofJSONRequestBody = DataSourceProofActivation
 
 // SelectDataSourceProviderRepositoryJSONRequestBody defines body for SelectDataSourceProviderRepository for application/json ContentType.
 type SelectDataSourceProviderRepositoryJSONRequestBody = SelectProviderRepositoryRequest
@@ -31439,7 +31495,7 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
+	// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31452,12 +31508,30 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
+	// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with PUT /organizations/{slug}/data-sources/{ds_slug}/proof (the `SetDataSourceProofConfiguration` operationId).
 	SetDataSourceProofConfiguration(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body SetDataSourceProofConfigurationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// EnableDataSourceProofWithBody Enable recurring Proof assessments for a GitHub data source
+	//
+	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation (the `EnableDataSourceProof` operationId).
+	EnableDataSourceProofWithBody(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// EnableDataSourceProof Enable recurring Proof assessments for a GitHub data source
+	//
+	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation (the `EnableDataSourceProof` operationId).
+	EnableDataSourceProof(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body EnableDataSourceProofJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RefreshDataSourceProviderGrant Refresh data source provider grant
 	//
@@ -35261,7 +35335,7 @@ func (c *Client) GetDataSourceProofConfiguration(ctx context.Context, slug SlugP
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
+// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
 //
 // Takes any type of body and a specified content type.
 //
@@ -35284,13 +35358,51 @@ func (c *Client) SetDataSourceProofConfigurationWithBody(ctx context.Context, sl
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
+// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
 //
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with PUT /organizations/{slug}/data-sources/{ds_slug}/proof (the `SetDataSourceProofConfiguration` operationId).
 func (c *Client) SetDataSourceProofConfiguration(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body SetDataSourceProofConfigurationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSetDataSourceProofConfigurationRequest(c.Server, slug, dsSlug, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// EnableDataSourceProofWithBody Enable recurring Proof assessments for a GitHub data source
+//
+// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation (the `EnableDataSourceProof` operationId).
+func (c *Client) EnableDataSourceProofWithBody(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEnableDataSourceProofRequestWithBody(c.Server, slug, dsSlug, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// EnableDataSourceProof Enable recurring Proof assessments for a GitHub data source
+//
+// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation (the `EnableDataSourceProof` operationId).
+func (c *Client) EnableDataSourceProof(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body EnableDataSourceProofJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEnableDataSourceProofRequest(c.Server, slug, dsSlug, body)
 	if err != nil {
 		return nil, err
 	}
@@ -44152,6 +44264,60 @@ func NewSetDataSourceProofConfigurationRequestWithBody(server string, slug SlugP
 	}
 
 	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewEnableDataSourceProofRequest calls the generic EnableDataSourceProof builder with application/json body
+func NewEnableDataSourceProofRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam, body EnableDataSourceProofJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewEnableDataSourceProofRequestWithBody(server, slug, dsSlug, "application/json", bodyReader)
+}
+
+// NewEnableDataSourceProofRequestWithBody constructs an http.Request for the EnableDataSourceProof method, with any body, and a specified content type
+func NewEnableDataSourceProofRequestWithBody(server string, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "ds_slug", dsSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/proof/activation", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -57774,7 +57940,7 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
+	// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -57787,12 +57953,30 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
+	// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with PUT /organizations/{slug}/data-sources/{ds_slug}/proof (the `SetDataSourceProofConfiguration` operationId).
 	SetDataSourceProofConfigurationWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body SetDataSourceProofConfigurationJSONRequestBody, reqEditors ...RequestEditorFn) (*SetDataSourceProofConfigurationResponse, error)
+
+	// EnableDataSourceProofWithBodyWithResponse Enable recurring Proof assessments for a GitHub data source
+	//
+	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation (the `EnableDataSourceProof` operationId).
+	EnableDataSourceProofWithBodyWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EnableDataSourceProofResponse, error)
+
+	// EnableDataSourceProofWithResponse Enable recurring Proof assessments for a GitHub data source
+	//
+	// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation (the `EnableDataSourceProof` operationId).
+	EnableDataSourceProofWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body EnableDataSourceProofJSONRequestBody, reqEditors ...RequestEditorFn) (*EnableDataSourceProofResponse, error)
 
 	// RefreshDataSourceProviderGrantWithResponse Refresh data source provider grant
 	//
@@ -64044,6 +64228,89 @@ func (r SetDataSourceProofConfigurationResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r SetDataSourceProofConfigurationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type EnableDataSourceProofResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ProofActivationReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r EnableDataSourceProofResponse) GetJSON200() *ProofActivationReceipt {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r EnableDataSourceProofResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r EnableDataSourceProofResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r EnableDataSourceProofResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r EnableDataSourceProofResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r EnableDataSourceProofResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r EnableDataSourceProofResponse) GetJSONDefault() *ErrorResponse {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r EnableDataSourceProofResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r EnableDataSourceProofResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r EnableDataSourceProofResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r EnableDataSourceProofResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -78413,7 +78680,7 @@ func (c *ClientWithResponses) GetDataSourceProofConfigurationWithResponse(ctx co
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
+// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78432,7 +78699,7 @@ func (c *ClientWithResponses) SetDataSourceProofConfigurationWithBodyWithRespons
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
+// Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78443,6 +78710,36 @@ func (c *ClientWithResponses) SetDataSourceProofConfigurationWithResponse(ctx co
 		return nil, err
 	}
 	return ParseSetDataSourceProofConfigurationResponse(rsp)
+}
+
+// EnableDataSourceProofWithBodyWithResponse Enable recurring Proof assessments for a GitHub data source
+//
+// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation (the `EnableDataSourceProof` operationId).
+func (c *ClientWithResponses) EnableDataSourceProofWithBodyWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EnableDataSourceProofResponse, error) {
+	rsp, err := c.EnableDataSourceProofWithBody(ctx, slug, dsSlug, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEnableDataSourceProofResponse(rsp)
+}
+
+// EnableDataSourceProofWithResponse Enable recurring Proof assessments for a GitHub data source
+//
+// Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation (the `EnableDataSourceProof` operationId).
+func (c *ClientWithResponses) EnableDataSourceProofWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body EnableDataSourceProofJSONRequestBody, reqEditors ...RequestEditorFn) (*EnableDataSourceProofResponse, error) {
+	rsp, err := c.EnableDataSourceProof(ctx, slug, dsSlug, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEnableDataSourceProofResponse(rsp)
 }
 
 // RefreshDataSourceProviderGrantWithResponse Refresh data source provider grant
@@ -85338,6 +85635,74 @@ func ParseSetDataSourceProofConfigurationResponse(rsp *http.Response) (*SetDataS
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseEnableDataSourceProofResponse parses an HTTP response from a EnableDataSourceProofWithResponse call
+func ParseEnableDataSourceProofResponse(rsp *http.Response) (*EnableDataSourceProofResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &EnableDataSourceProofResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProofActivationReceipt
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest ErrorResponse

@@ -24,6 +24,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
@@ -171,7 +172,9 @@ func (s *Compiler) compile(ctx context.Context, orgSlug, candidateSlug slug.Slug
 		return nil, xerror.Wrapf("validate proof candidate pipeline: %w", err)
 	}
 	resolved, resolveErr := s.bindings.ResolvePipelineDataSourceRefs(ctx, target.OrganizationSlug, target.ProjectSlug, target.EnvironmentSlug, pipeline)
-	if resolveErr != nil && validation.Valid {
+	var deniedInput *xerror.Error
+	if resolveErr != nil && (validation.Valid || (proofcandidates.AdmittedMappingID(ctx, orgSlug) > 0 &&
+		xerror.As(resolveErr, &deniedInput) && deniedInput.Kind() == xerror.KindForbidden)) {
 		return nil, xerror.Wrapf("resolve proof candidate bindings: %w", resolveErr)
 	}
 	if resolved == nil {
@@ -280,8 +283,14 @@ func (s *Compiler) compile(ctx context.Context, orgSlug, candidateSlug slug.Slug
 		if err := s.repo.LockTarget(ctx, tx, "proof-retention:"+orgSlug.String()); err != nil {
 			return nil, err
 		}
-		if err := s.repo.LockSource(ctx, tx, target.OrganizationSlug, target.ProviderConnectionSlug); err != nil {
+		admitted, err := proofcandidates.LockAdmittedMappingWrite(ctx, tx, orgSlug, target.MappingID)
+		if err != nil {
 			return nil, err
+		}
+		if !admitted {
+			if err := s.repo.LockSource(ctx, tx, target.OrganizationSlug, target.ProviderConnectionSlug); err != nil {
+				return nil, err
+			}
 		}
 		lockKey := target.OrganizationSlug.String() + ":" + strconv.FormatInt(target.MappingID, 10) + ":" + target.ChangeRequestID
 		if err := s.repo.LockTarget(ctx, tx, lockKey); err != nil {
@@ -575,6 +584,14 @@ func (s *Compiler) readEvidenceState(ctx context.Context, target *proofreceipts.
 				continue
 			}
 			seen[resolution.DataSourceSlug] = struct{}{}
+			if proofcandidates.AdmittedMappingID(ctx, target.OrganizationSlug) > 0 {
+				if err := authorization.CheckPipelineInputRead(ctx, target.OrganizationSlug, authorization.Input{
+					Resource: model.ResourceDataSources,
+					Target:   model.AuthorizationTarget{Kind: "datasources", Slug: resolution.DataSourceSlug},
+				}); err != nil {
+					return evidenceState{}, err
+				}
+			}
 			metadata, err := s.schemas.FindByDataSourceSlug(ctx, db, target.OrganizationSlug, resolution.DataSourceSlug)
 			if err != nil {
 				if xerror.Is(err, datasources.ErrSchemaMetadataNotFound) {

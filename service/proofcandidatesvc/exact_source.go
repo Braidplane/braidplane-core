@@ -4,8 +4,10 @@ import (
 	"context"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider/providerclient"
+	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -44,9 +46,12 @@ func (v *exactSourceVerifier) VerifySource(
 	mapping proofrepo.Mapping,
 	change gitprovider.VerifiedChange,
 ) ([]byte, error) {
+	if err := providercall.Check(ctx); err != nil {
+		return nil, changeAuthorityError(err)
+	}
 	auth, err := v.auth.ResolveGitAuth(ctx, mapping.OrganizationSlug, mapping.ProviderConnectionSlug)
 	if err != nil {
-		return nil, gitprovider.ErrChangePermissionLost.With(err)
+		return nil, changeAuthorityError(err)
 	}
 	if auth.Cleanup != nil {
 		defer auth.Cleanup()
@@ -58,6 +63,9 @@ func (v *exactSourceVerifier) VerifySource(
 	client, err := v.newProvider(ctx, provider, auth.RepoURL, auth.Env)
 	if err != nil {
 		return nil, changeProviderError(err)
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return nil, changeAuthorityError(err)
 	}
 	proposal, err := client.GetProposal(ctx, gitprovider.ProposalGetRequest{ProposalID: change.ChangeRequestID})
 	if err != nil {
@@ -78,6 +86,12 @@ func (v *exactSourceVerifier) VerifySource(
 		return nil, gitprovider.ErrChangeStale
 	}
 
+	if providercall.HasCheck(ctx) {
+		if err := providercall.Check(ctx); err != nil {
+			return nil, changeAuthorityError(err)
+		}
+		ctx = repostore.WithGuardedHTTPSRead(ctx, hostguard.NewDestinationPolicy(auth.AllowPrivateHosts))
+	}
 	store, root, cleanup, err := v.remote.CloneRemote(
 		ctx, auth.RepoURL, gitprovider.NormalizeBranchName(change.SourceRef), auth.Env,
 	)
@@ -104,7 +118,20 @@ func (v *exactSourceVerifier) VerifySource(
 	return source, nil
 }
 
+func changeAuthorityError(err error) error {
+	var typed *xerror.Error
+	if xerror.As(err, &typed) &&
+		(typed.Kind() == xerror.KindForbidden || typed.Kind() == xerror.KindUnauthorized || typed.Kind() == xerror.KindNotFound) {
+		return gitprovider.ErrChangePermissionLost.With(err)
+	}
+	return gitprovider.ErrChangeUnavailable.With(err)
+}
+
 func changeCloneError(err error) error {
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return changeAuthorityError(err)
+	}
 	if xerror.Is(err, repostore.ErrRemoteRefNotFound) {
 		return gitprovider.ErrChangeRefDeleted.With(err)
 	}
@@ -121,6 +148,10 @@ func changeCloneError(err error) error {
 }
 
 func changeProviderError(err error) error {
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return changeAuthorityError(err)
+	}
 	var typed *xerror.Error
 	if !xerror.As(err, &typed) {
 		return gitprovider.ErrChangeUnavailable.With(err)

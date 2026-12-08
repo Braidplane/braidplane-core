@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -69,6 +70,48 @@ func TestExactSourceVerifierRejectsChangedProviderState(t *testing.T) {
 			require.ErrorIs(t, err, tt.want)
 		})
 	}
+}
+
+func TestExactSourceVerifierRechecksAuthorityBeforeClone(t *testing.T) {
+	t.Parallel()
+	head := "0123456789abcdef0123456789abcdef01234567"
+	v := exactSourceVerifierForTest(head)
+	newProvider := v.newProvider
+	revoked := false
+	v.newProvider = func(ctx context.Context, provider repostore.Provider, remote string, env []string) (gitprovider.ProposalReader, error) {
+		reader, err := newProvider(ctx, provider, remote, env)
+		return revokingProposal{ProposalReader: reader, revoke: func() { revoked = true }}, err
+	}
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error {
+		if revoked {
+			return xerror.Forbidden(xerror.DataSource)
+		}
+		return nil
+	})
+
+	_, err := v.VerifySource(ctx, validMapping(), validChange(head))
+	require.True(t, revoked)
+	require.ErrorIs(t, err, gitprovider.ErrChangePermissionLost)
+}
+
+type revokingProposal struct {
+	gitprovider.ProposalReader
+	revoke func()
+}
+
+func (p revokingProposal) GetProposal(ctx context.Context, request gitprovider.ProposalGetRequest) (*gitprovider.ProposalRef, error) {
+	p.revoke()
+	return p.ProposalReader.GetProposal(ctx, request)
+}
+
+func TestExactSourceVerifierKeepsAuthorityLookupFailureRetryable(t *testing.T) {
+	t.Parallel()
+	v := exactSourceVerifierForTest("0123456789abcdef0123456789abcdef01234567")
+	lookupErr := xerror.Unexpected().Detail("temporary authority lookup")
+	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return lookupErr })
+	_, err := v.VerifySource(ctx, validMapping(), validChange("0123456789abcdef0123456789abcdef01234567"))
+	require.ErrorIs(t, err, gitprovider.ErrChangeUnavailable)
+	require.ErrorIs(t, err, lookupErr)
 }
 
 func TestExactSourceVerifierClassifiesCloneFailures(t *testing.T) {

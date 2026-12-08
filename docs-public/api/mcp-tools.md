@@ -304,13 +304,32 @@ REST responses
 - `429` Organization credential mutation rate limit exceeded
 - `503` Credential storage or notification provider is unavailable
 
+## `enable_data_source_proof`
+
+Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+
+
+OpenAPI operation `enableDataSourceProof` uses `POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation`.
+
+**Not covered:** GitLab webhook setup and provider check publication use signed-in Core settings.
+
+REST responses
+
+- `200` Assessments enabled
+- `400` Invalid request or changed repository or targets
+- `401` A delegated credential is required
+- `403` Required repository or target authority is missing
+- `404` Source or target was not found
+- `503` The GitHub App and Proof webhook are unavailable on this installation
+- `default` Request failed
+
 ## `disable_data_source_proof`
 
 Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use get_data_source_proof_configuration to inspect the retained configuration with read permission.
 
 OpenAPI operation `setDataSourceProofConfiguration` uses `PUT /organizations/{slug}/data-sources/{ds_slug}/proof`.
 
-**Not covered:** Enablement and changes to enabled settings require delegated provider repository and webhook authorization
+**Not covered:** GitLab webhook setup and provider check publication use signed-in Core settings.
 
 REST responses
 

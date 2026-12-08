@@ -18,6 +18,7 @@ var (
 )
 
 type Source struct {
+	DelegatedMappings                                                                             bool
 	MappingsCurrent                                                                               bool
 	Slug                                                                                          slug.Slug
 	Name, Provider, RepositoryID, ConnectionID                                                    string
@@ -52,7 +53,7 @@ func (*Repository) List(ctx context.Context, db postgres.DBTX, org, ds slug.Slug
 			CredentialActive: row.CredentialStatus == "active" && !row.RevokedAt.Valid,
 			Managed:          row.RepositoryID != "" && (row.Type == "github" || row.Type == "gitlab" && row.CredentialKind == "oauth2_grant"),
 			ConnectionID:     row.InstallationID, RepositoryAccessible: row.GithubConnected && row.GithubRepositoryAccess,
-			WebhookReady: row.GitlabWebhookReady, MappingsCurrent: row.MappingsCurrent.Bool,
+			WebhookReady: row.GitlabWebhookReady, MappingsCurrent: row.MappingsCurrent.Bool, DelegatedMappings: row.DelegatedMappings,
 		}
 		if row.Type == "gitlab" {
 			source.ConnectionID = row.Slug.String()
@@ -102,13 +103,13 @@ func (*Repository) RetireTargets(ctx context.Context, db postgres.DBTX, org, ds 
 	return mapError(err)
 }
 
-func (*Repository) CreateTarget(ctx context.Context, db postgres.DBTX, org slug.Slug, source Source, target Target) error {
-	_, err := dbgen.New(db).CreateProofChangeCandidateMapping(ctx, dbgen.CreateProofChangeCandidateMappingParams{
+func (*Repository) CreateTarget(ctx context.Context, db postgres.DBTX, org slug.Slug, source Source, target Target) (int64, error) {
+	id, err := dbgen.New(db).CreateProofChangeCandidateMapping(ctx, dbgen.CreateProofChangeCandidateMappingParams{
 		OrgSlug: org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment, ProviderConnectionSlug: source.Slug,
 		Provider: source.Provider, ProviderConnectionID: source.ConnectionID, RepositoryID: source.RepositoryID, TargetRef: target.Ref, PipelinePath: target.Path,
 		CompareDeployed: target.CompareDeployed,
 	})
-	return mapError(err)
+	return id, mapError(err)
 }
 
 func mapError(err error) error {

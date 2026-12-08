@@ -57,19 +57,34 @@ func (w *proofWebhookWorker) Work(ctx context.Context, job *river.Job[jobs.Proof
 }
 
 func safeProofWebhookError(err error) (*xerror.Error, bool) {
-	if xerror.Is(err, context.Canceled) || xerror.Is(err, context.DeadlineExceeded) {
+	if retryProofWebhookError(err) {
 		return proofwebhooksvc.ErrProcessingUnavailable, true
-	}
-	if xerror.Is(err, proofrepo.ErrCandidateNotFound) {
-		return proofwebhooksvc.ErrProcessingUnavailable, true
-	}
-	var typed *xerror.Error
-	if xerror.As(err, &typed) {
-		kind := typed.Kind()
-		if kind == xerror.KindConnectionFailed || kind == xerror.KindTimeout ||
-			kind == xerror.KindUnavailable || kind == xerror.KindInternal {
-			return proofwebhooksvc.ErrProcessingUnavailable, true
-		}
 	}
 	return proofwebhooksvc.ErrDeliveryRejected, false
+}
+
+func retryProofWebhookError(err error) bool {
+	if xerror.Is(err, context.Canceled) || xerror.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	if xerror.Is(err, proofrepo.ErrCandidateNotFound) {
+		return true
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, cause := range joined.Unwrap() {
+			if retryProofWebhookError(cause) {
+				return true
+			}
+		}
+		return false
+	}
+	//nolint:errorlint // Inspect this error before walking wrapped or joined causes.
+	if typed, ok := err.(*xerror.Error); ok {
+		kind := typed.Kind()
+		return kind == xerror.KindConnectionFailed || kind == xerror.KindTimeout || kind == xerror.KindUnavailable || kind == xerror.KindInternal
+	}
+	if cause := xerror.Unwrap(err); cause != nil {
+		return retryProofWebhookError(cause)
+	}
+	return true
 }

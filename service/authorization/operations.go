@@ -35,6 +35,7 @@ const (
 	OperationDeliverValidationSlackNotification = "deliverValidationSlackNotification"
 	OperationDeliverValidationEmailNotification = "deliverValidationEmailNotification"
 	OperationUpdatePipeline                     = "updatePipeline"
+	OperationEnableDataSourceProof              = "enableDataSourceProof"
 )
 
 type operation struct {

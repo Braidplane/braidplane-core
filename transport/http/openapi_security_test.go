@@ -76,6 +76,8 @@ func TestOpenAPISecurityMatchesRuntimeRoutes(t *testing.T) {
 				}
 				requiresSession := sessionOnly[operation.OperationID]
 				switch {
+				case operation.OperationID == "enableDataSourceProof":
+					require.Equal(t, &openapi3.SecurityRequirements{{"DelegatedBearerAuth": {}}}, operation.Security)
 				case requiresSession:
 					require.Equal(t, &openapi3.SecurityRequirements{{"SessionAuth": {}}}, operation.Security)
 					delete(sessionOnly, operation.OperationID)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	proofrepo "github.com/Braidplane/braidplane-core/postgres/proofcandidates"
 	"github.com/Braidplane/braidplane-core/service/proofwebhooksvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
@@ -27,6 +28,7 @@ func TestProofWebhookWorkerPersistsAndLogsOnlySafeFailure(t *testing.T) {
 		wantErr    error
 	}{
 		{name: "Retryable", processErr: gitprovider.ErrChangeUnavailable.Detail("raw provider response secret"), wantCode: proofwebhooksvc.ErrProcessingUnavailable.Code(), wantErr: proofwebhooksvc.ErrProcessingUnavailable},
+		{name: "Mixed terminal and temporary failures", processErr: xerror.Join(gitprovider.ErrChangePermissionLost, gitprovider.ErrChangeUnavailable), wantCode: proofwebhooksvc.ErrProcessingUnavailable.Code(), wantErr: proofwebhooksvc.ErrProcessingUnavailable},
 		{name: "Close before ingest commit", processErr: proofrepo.ErrCandidateNotFound, wantCode: proofwebhooksvc.ErrProcessingUnavailable.Code(), wantErr: proofwebhooksvc.ErrProcessingUnavailable},
 		{name: "Terminal", processErr: gitprovider.ErrChangeStale.Detail("raw provider response secret"), wantCancel: true, wantCode: proofwebhooksvc.ErrDeliveryRejected.Code(), wantErr: proofwebhooksvc.ErrDeliveryRejected},
 	} {

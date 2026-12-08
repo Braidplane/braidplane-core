@@ -66,7 +66,8 @@ type GitDataSourceAuth struct {
 	Env []string
 	// RepoURL is a sanitized repository URL whose native Git transport is pinned
 	// through Env to the destination vetted by the data-source host policy.
-	RepoURL string
+	RepoURL           string
+	AllowPrivateHosts bool
 	// DefaultBranch is the branch configured on the data source, may be empty.
 	DefaultBranch string
 	// GitHubContentsPermission is set only from a freshly minted GitHub App installation token.
@@ -2044,6 +2045,7 @@ func (s *service) ResolveGitAuth(
 		Provider:                 repoDS.Type.String(),
 		Env:                      env,
 		RepoURL:                  repoURL,
+		AllowPrivateHosts:        cfg.AllowPrivateHosts,
 		DefaultBranch:            cfg.DefaultBranch,
 		GitHubContentsPermission: gitHubContentsPermission(installationToken),
 		GitHubProposalAuthority:  gitHubProposalAuthority(repoDS, installationToken),

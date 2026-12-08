@@ -631,6 +631,7 @@ linters:
             - $gostd
             - github.com/Braidplane/braidplane-core/postgres$
             - github.com/Braidplane/braidplane-core/postgres/proofconfig$
+            - github.com/Braidplane/braidplane-core/service/authorization$
             - github.com/Braidplane/braidplane-core/pkg/domain/model$
             - github.com/Braidplane/braidplane-core/service/datasourcessvc$
             - github.com/Braidplane/braidplane-core/service/eventrecorder$

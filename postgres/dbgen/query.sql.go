@@ -8615,9 +8615,10 @@ func (q *Queries) CreateProjectRepositorySetup(ctx context.Context, arg CreatePr
 const createProofChangeCandidate = `-- name: CreateProofChangeCandidate :one
 WITH mapping AS MATERIALIZED (
     SELECT active.organization_id, active.id
-    FROM active_proof_candidate_mappings active
-    WHERE active.id = $10 AND active.organization_id = (
-        SELECT organization.id FROM organizations organization WHERE organization.slug = $11
+    FROM eligible_proof_candidate_mappings active
+    WHERE (NOT active.delegated OR active.id=$10::bigint)
+        AND active.id = $11::bigint AND active.organization_id = (
+        SELECT organization.id FROM organizations organization WHERE organization.slug = $12
     )
 ), fenced AS (
     -- Make an older deployment snapshot fail to lock a superseded candidate.
@@ -8665,6 +8666,7 @@ type CreateProofChangeCandidateParams struct {
 	SpecHash              string
 	CanonicalSpec         []byte
 	SupersedesCandidateID pgtype.Int8
+	AdmittedMappingID     int64
 	MappingID             int64
 	OrgSlug               slug.Slug
 }
@@ -8680,6 +8682,7 @@ func (q *Queries) CreateProofChangeCandidate(ctx context.Context, arg CreateProo
 		arg.SpecHash,
 		arg.CanonicalSpec,
 		arg.SupersedesCandidateID,
+		arg.AdmittedMappingID,
 		arg.MappingID,
 		arg.OrgSlug,
 	)
@@ -16982,8 +16985,9 @@ SELECT
     e.slug AS environment_slug,
     ds.slug AS provider_connection_slug
 FROM proof_change_candidates c
-JOIN active_proof_candidate_mappings m ON m.id = c.mapping_id
+JOIN eligible_proof_candidate_mappings m ON m.id = c.mapping_id
     AND m.organization_id = c.organization_id
+    AND (NOT m.delegated OR m.id=$1::bigint)
 JOIN proof_change_candidate_mappings settings ON settings.id = m.id
     AND settings.organization_id = m.organization_id
 JOIN organizations o ON o.id = m.organization_id
@@ -16995,8 +16999,8 @@ JOIN environments e ON e.id = pe.environment_id
     AND e.organization_id = o.id
 JOIN data_sources ds ON ds.id = m.data_source_id
     AND ds.organization_id = o.id
-WHERE o.slug = $1
-    AND c.slug = $2
+WHERE o.slug = $2
+    AND c.slug = $3
     AND (NOT settings.compare_deployed OR (
         c.closed_at IS NULL AND NOT EXISTS (
             SELECT 1 FROM proof_change_candidates newer
@@ -17009,8 +17013,9 @@ WHERE o.slug = $1
 `
 
 type FindProofCandidateReceiptTargetParams struct {
-	OrgSlug       slug.Slug
-	CandidateSlug slug.Slug
+	AdmittedMappingID int64
+	OrgSlug           slug.Slug
+	CandidateSlug     slug.Slug
 }
 
 type FindProofCandidateReceiptTargetRow struct {
@@ -17043,7 +17048,7 @@ type FindProofCandidateReceiptTargetRow struct {
 }
 
 func (q *Queries) FindProofCandidateReceiptTarget(ctx context.Context, arg FindProofCandidateReceiptTargetParams) (FindProofCandidateReceiptTargetRow, error) {
-	row := q.db.QueryRow(ctx, findProofCandidateReceiptTarget, arg.OrgSlug, arg.CandidateSlug)
+	row := q.db.QueryRow(ctx, findProofCandidateReceiptTarget, arg.AdmittedMappingID, arg.OrgSlug, arg.CandidateSlug)
 	var i FindProofCandidateReceiptTargetRow
 	err := row.Scan(
 		&i.ID,
@@ -17944,6 +17949,64 @@ func (q *Queries) FindRuntimeVariableDefinition(ctx context.Context, arg FindRun
 	return i, err
 }
 
+const findSameStandingProofMappings = `-- name: FindSameStandingProofMappings :many
+SELECT mapping.id::bigint AS mapping_id,
+    COALESCE(origin.operation_scope_key=$1 AND origin.issuer=$2
+        AND origin.audience=$3 AND origin.principal_id=$4
+        AND origin.user_grant_id IS NOT DISTINCT FROM $5::bigint
+        AND origin.machine_client_id IS NOT DISTINCT FROM $6::text,false)::boolean AS same_origin
+FROM proof_change_candidate_mappings mapping
+JOIN organizations org ON org.id=mapping.organization_id
+JOIN data_sources ds ON (ds.organization_id,ds.id)=(org.id,mapping.data_source_id)
+LEFT JOIN proof_change_mapping_delegations origin ON origin.mapping_id=mapping.id
+WHERE org.slug=$7 AND ds.slug=$8 AND mapping.disabled_at IS NULL
+`
+
+type FindSameStandingProofMappingsParams struct {
+	OperationScopeKey string
+	Issuer            string
+	Audience          string
+	PrincipalID       string
+	UserGrantID       pgtype.Int8
+	MachineClientID   pgtype.Text
+	OrgSlug           slug.Slug
+	DataSourceSlug    slug.Slug
+}
+
+type FindSameStandingProofMappingsRow struct {
+	MappingID  int64
+	SameOrigin bool
+}
+
+func (q *Queries) FindSameStandingProofMappings(ctx context.Context, arg FindSameStandingProofMappingsParams) ([]FindSameStandingProofMappingsRow, error) {
+	rows, err := q.db.Query(ctx, findSameStandingProofMappings,
+		arg.OperationScopeKey,
+		arg.Issuer,
+		arg.Audience,
+		arg.PrincipalID,
+		arg.UserGrantID,
+		arg.MachineClientID,
+		arg.OrgSlug,
+		arg.DataSourceSlug,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindSameStandingProofMappingsRow
+	for rows.Next() {
+		var i FindSameStandingProofMappingsRow
+		if err := rows.Scan(&i.MappingID, &i.SameOrigin); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findSavedOperationSnapshot = `-- name: FindSavedOperationSnapshot :one
 SELECT ds.type AS data_source_type, q.data, q.expected_input_contract, q.expected_input_contract_ref, q.output_contract, q.output_contract_ref, q.updated_at,
     COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -18083,6 +18146,66 @@ func (q *Queries) FindScopedProofObservationJob(ctx context.Context, arg FindSco
 		&i.Result,
 		&i.SnapshotCiphertext,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const findStandingProofMappingAuthority = `-- name: FindStandingProofMappingAuthority :one
+SELECT mapping.data_source_id, mapping.project_id, mapping.project_environment_id,
+    ds.slug AS data_source_slug, p.slug AS project_slug, e.slug AS environment_slug,
+    origin.principal_id, origin.operation_scope_key,
+    COALESCE(u.user_slug, '')::text AS user_slug, COALESCE(m.api_key_slug, '')::text AS api_key_slug
+FROM eligible_proof_candidate_mappings mapping
+JOIN proof_change_mapping_delegations origin ON origin.mapping_id=mapping.id
+JOIN organizations org ON org.id=mapping.organization_id
+JOIN data_sources ds ON (ds.organization_id,ds.id)=(org.id,mapping.data_source_id)
+JOIN projects p ON (p.organization_id,p.id)=(org.id,mapping.project_id)
+JOIN project_environments pe ON (pe.organization_id,pe.id,pe.project_id)=(org.id,mapping.project_environment_id,p.id)
+JOIN environments e ON (e.organization_id,e.id)=(org.id,pe.environment_id)
+LEFT JOIN active_mcp_oauth_user_grants u
+    ON (u.grant_id,u.issuer,u.audience)=(origin.user_grant_id,origin.issuer,origin.audience)
+    AND u.organization_slug=org.slug AND origin.principal_id='member:' || u.member_id::text
+    AND origin.operation_scope_key=ANY(u.operation_scope_keys)
+LEFT JOIN active_mcp_oauth_machine_clients m
+    ON (m.issuer,m.audience,m.client_id)=(origin.issuer,origin.audience,origin.machine_client_id)
+    AND m.organization_slug=org.slug AND origin.principal_id='api_key:' || m.api_key_id::text
+    AND origin.operation_scope_key=ANY(m.operation_scope_keys)
+WHERE mapping.id=$1::bigint AND org.slug=$2
+    AND (u.grant_id IS NOT NULL OR m.client_id IS NOT NULL)
+`
+
+type FindStandingProofMappingAuthorityParams struct {
+	MappingID int64
+	OrgSlug   slug.Slug
+}
+
+type FindStandingProofMappingAuthorityRow struct {
+	DataSourceID         int64
+	ProjectID            int64
+	ProjectEnvironmentID int64
+	DataSourceSlug       slug.Slug
+	ProjectSlug          slug.Slug
+	EnvironmentSlug      slug.Slug
+	PrincipalID          string
+	OperationScopeKey    string
+	UserSlug             string
+	ApiKeySlug           string
+}
+
+func (q *Queries) FindStandingProofMappingAuthority(ctx context.Context, arg FindStandingProofMappingAuthorityParams) (FindStandingProofMappingAuthorityRow, error) {
+	row := q.db.QueryRow(ctx, findStandingProofMappingAuthority, arg.MappingID, arg.OrgSlug)
+	var i FindStandingProofMappingAuthorityRow
+	err := row.Scan(
+		&i.DataSourceID,
+		&i.ProjectID,
+		&i.ProjectEnvironmentID,
+		&i.DataSourceSlug,
+		&i.ProjectSlug,
+		&i.EnvironmentSlug,
+		&i.PrincipalID,
+		&i.OperationScopeKey,
+		&i.UserSlug,
+		&i.ApiKeySlug,
 	)
 	return i, err
 }
@@ -21910,6 +22033,8 @@ SELECT ds.slug, ds.name, ds.type, ds.proof_enabled, ds.proof_checks_enabled,
     COALESCE(ds.config #>> '{repository,id}', '')::text AS repository_id,
     ds.is_active, credential.kind AS credential_kind, credential.status AS credential_status,
     credential.revoked_at,
+    EXISTS (SELECT 1 FROM proof_change_candidate_mappings mapping JOIN proof_change_mapping_delegations origin ON origin.mapping_id=mapping.id
+        WHERE mapping.organization_id=ds.organization_id AND mapping.data_source_id=ds.id AND mapping.disabled_at IS NULL)::boolean AS delegated_mappings,
     NOT EXISTS (SELECT 1 FROM proof_change_candidate_mappings mapping
         WHERE mapping.organization_id = ds.organization_id AND mapping.data_source_id = ds.id
             AND mapping.disabled_at IS NULL
@@ -21949,6 +22074,7 @@ type ListDataSourceProofConfigurationsRow struct {
 	CredentialKind         string
 	CredentialStatus       string
 	RevokedAt              pgtype.Timestamptz
+	DelegatedMappings      bool
 	MappingsCurrent        pgtype.Bool
 	InstallationID         string
 	GithubConnected        bool
@@ -21976,6 +22102,7 @@ func (q *Queries) ListDataSourceProofConfigurations(ctx context.Context, arg Lis
 			&i.CredentialKind,
 			&i.CredentialStatus,
 			&i.RevokedAt,
+			&i.DelegatedMappings,
 			&i.MappingsCurrent,
 			&i.InstallationID,
 			&i.GithubConnected,
@@ -31549,6 +31676,86 @@ func (q *Queries) LockStandingCompletionRevision(ctx context.Context, arg LockSt
 	return id, err
 }
 
+const lockStandingProofMappingOrigin = `-- name: LockStandingProofMappingOrigin :one
+WITH owner AS MATERIALIZED (
+    SELECT mapping.id, origin.issuer, origin.audience, origin.user_grant_id, origin.machine_client_id, org.id AS organization_id
+    FROM proof_change_candidate_mappings mapping
+    JOIN proof_change_mapping_delegations origin ON origin.mapping_id = mapping.id
+    JOIN organizations org ON org.id = mapping.organization_id
+    JOIN data_sources ds ON (ds.organization_id, ds.id) = (org.id, mapping.data_source_id)
+    WHERE mapping.id = $1::bigint AND org.slug = $2
+        AND ds.slug = $3 AND mapping.disabled_at IS NULL
+), user_origin AS MATERIALIZED (
+    SELECT o.id, o.organization_id, m.id AS member_id, NULL::bigint AS api_key_id, m.role_id
+    FROM owner o
+    JOIN mcp_oauth_grants g ON (g.grant_id, g.issuer, g.audience) = (o.user_grant_id, o.issuer, o.audience)
+    JOIN organization_members m ON m.id = g.member_id AND m.organization_id = o.organization_id
+    JOIN users u ON u.id = m.user_id
+    WHERE g.revoked_at IS NULL AND g.expires_at > clock_timestamp()
+    FOR SHARE OF g, m, u
+), machine_origin AS MATERIALIZED (
+    SELECT o.id, o.organization_id, NULL::integer AS member_id, k.id AS api_key_id, k.role_id
+    FROM owner o
+    JOIN mcp_oauth_machine_clients c ON (c.client_id, c.issuer, c.audience) = (o.machine_client_id, o.issuer, o.audience)
+    JOIN api_keys k ON k.id = c.api_key_id AND k.organization_id = o.organization_id
+    WHERE c.revoked_at IS NULL AND k.revoked_at IS NULL
+    FOR SHARE OF c, k
+), principal AS MATERIALIZED (
+    SELECT id, organization_id, member_id, api_key_id, role_id FROM user_origin UNION ALL SELECT id, organization_id, member_id, api_key_id, role_id FROM machine_origin
+), scoped_roles AS MATERIALIZED (
+    SELECT sg.role_id FROM principal p
+    JOIN authorization_scoped_grants sg ON sg.organization_id = p.organization_id
+        AND (sg.member_id = p.member_id OR sg.api_key_id = p.api_key_id)
+    FOR SHARE OF sg
+), locked_roles AS MATERIALIZED (
+    SELECT r.id FROM roles r JOIN role_permissions rp ON rp.role_id = r.id
+    WHERE r.id IN (SELECT role_id FROM principal UNION SELECT role_id FROM scoped_roles)
+    ORDER BY r.id, rp.permission_id
+    FOR SHARE OF r, rp
+)
+SELECT id FROM principal WHERE (SELECT count(*) FROM locked_roles) > 0
+`
+
+type LockStandingProofMappingOriginParams struct {
+	MappingID  int64
+	OrgSlug    slug.Slug
+	SourceSlug slug.Slug
+}
+
+func (q *Queries) LockStandingProofMappingOrigin(ctx context.Context, arg LockStandingProofMappingOriginParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockStandingProofMappingOrigin, arg.MappingID, arg.OrgSlug, arg.SourceSlug)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockStandingProofMappingTarget = `-- name: LockStandingProofMappingTarget :one
+SELECT ds.id
+FROM proof_change_candidate_mappings mapping
+JOIN organizations org ON org.id = mapping.organization_id
+JOIN data_sources ds ON (ds.organization_id, ds.id) = (org.id, mapping.data_source_id)
+JOIN projects p ON (p.organization_id, p.id) = (org.id, mapping.project_id)
+JOIN project_environments pe ON (pe.organization_id, pe.id, pe.project_id) = (org.id, mapping.project_environment_id, p.id)
+JOIN environments e ON (e.organization_id, e.id) = (org.id, pe.environment_id)
+WHERE mapping.id = $1::bigint AND org.slug = $2
+    AND ds.slug = $3 AND ds.deleted_at IS NULL
+    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND mapping.disabled_at IS NULL
+FOR UPDATE OF ds FOR SHARE OF p, pe, e
+`
+
+type LockStandingProofMappingTargetParams struct {
+	MappingID  int64
+	OrgSlug    slug.Slug
+	SourceSlug slug.Slug
+}
+
+func (q *Queries) LockStandingProofMappingTarget(ctx context.Context, arg LockStandingProofMappingTargetParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockStandingProofMappingTarget, arg.MappingID, arg.OrgSlug, arg.SourceSlug)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockStandingWebhookFinalization = `-- name: LockStandingWebhookFinalization :one
 SELECT delivery.id
 FROM pipeline_webhook_deliveries delivery
@@ -35891,18 +36098,20 @@ JOIN credentials credential
     AND credential.organization_id = mapping.organization_id
     AND credential.status = 'active'
     AND credential.revoked_at IS NULL
-WHERE mapping.id IN (SELECT active.id FROM active_proof_candidate_mappings active)
-    AND mapping.provider = $1
-    AND ($2::bigint = 0 OR mapping.id = $2)
-    AND organization.slug = $3
-    AND mapping.provider_connection_id = $4
-    AND mapping.repository_id = $5
-    AND mapping.target_ref = $6
-    AND mapping.pipeline_path = $7
+JOIN eligible_proof_candidate_mappings eligible ON eligible.id=mapping.id
+WHERE (NOT eligible.delegated OR eligible.id=$1::bigint)
+    AND mapping.provider = $2
+    AND ($3::bigint = 0 OR mapping.id = $3)
+    AND organization.slug = $4
+    AND mapping.provider_connection_id = $5
+    AND mapping.repository_id = $6
+    AND mapping.target_ref = $7
+    AND mapping.pipeline_path = $8
 FOR UPDATE OF mapping
 `
 
 type ResolveProofChangeCandidateMappingsParams struct {
+	AdmittedMappingID    int64
 	Provider             string
 	MappingID            int64
 	OrgSlug              slug.Slug
@@ -35930,6 +36139,7 @@ type ResolveProofChangeCandidateMappingsRow struct {
 // advisory lock only if one repository mapping becomes a measured bottleneck.
 func (q *Queries) ResolveProofChangeCandidateMappings(ctx context.Context, arg ResolveProofChangeCandidateMappingsParams) ([]ResolveProofChangeCandidateMappingsRow, error) {
 	rows, err := q.db.Query(ctx, resolveProofChangeCandidateMappings,
+		arg.AdmittedMappingID,
 		arg.Provider,
 		arg.MappingID,
 		arg.OrgSlug,
@@ -35980,7 +36190,8 @@ SELECT
     mapping.repository_id,
     mapping.target_ref,
     mapping.pipeline_path,
-    mapping.compare_deployed
+    mapping.compare_deployed,
+    eligible.delegated
 FROM proof_change_candidate_mappings mapping
 JOIN organizations organization ON organization.id = mapping.organization_id
 JOIN projects project
@@ -36004,8 +36215,8 @@ JOIN credentials credential
     AND credential.organization_id = mapping.organization_id
     AND credential.status = 'active'
     AND credential.revoked_at IS NULL
-WHERE mapping.id IN (SELECT active.id FROM active_proof_candidate_mappings active)
-    AND mapping.provider = $1
+JOIN eligible_proof_candidate_mappings eligible ON eligible.id=mapping.id
+WHERE mapping.provider = $1
     AND mapping.provider_connection_id = $2
     AND mapping.repository_id = $3
     AND mapping.target_ref = $4
@@ -36031,6 +36242,7 @@ type ResolveProofChangeWebhookMappingsRow struct {
 	TargetRef              string
 	PipelinePath           string
 	CompareDeployed        bool
+	Delegated              bool
 }
 
 // Pre-tenant webhook intake derives tenancy from the verified provider
@@ -36063,6 +36275,7 @@ func (q *Queries) ResolveProofChangeWebhookMappings(ctx context.Context, arg Res
 			&i.TargetRef,
 			&i.PipelinePath,
 			&i.CompareDeployed,
+			&i.Delegated,
 		); err != nil {
 			return nil, err
 		}
@@ -37182,6 +37395,47 @@ func (q *Queries) SaveSchedulePreflight(ctx context.Context, arg SaveSchedulePre
 		arg.TriggerSlug,
 		arg.TriggerRevision,
 		arg.ScheduledFireAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const saveStandingProofMappingAuthority = `-- name: SaveStandingProofMappingAuthority :execrows
+INSERT INTO proof_change_mapping_delegations (mapping_id, operation_scope_key, issuer, audience, user_grant_id, machine_client_id, principal_id)
+SELECT mapping.id, $1, $2, $3,
+    $4, $5, $6
+FROM proof_change_candidate_mappings mapping
+JOIN organizations org ON org.id=mapping.organization_id
+JOIN data_sources ds ON (ds.organization_id,ds.id)=(org.id,mapping.data_source_id)
+WHERE mapping.id=$7::bigint AND org.slug=$8
+    AND ds.slug=$9 AND mapping.disabled_at IS NULL
+`
+
+type SaveStandingProofMappingAuthorityParams struct {
+	OperationScopeKey string
+	Issuer            string
+	Audience          string
+	UserGrantID       pgtype.Int8
+	MachineClientID   pgtype.Text
+	PrincipalID       string
+	MappingID         int64
+	OrgSlug           slug.Slug
+	DataSourceSlug    slug.Slug
+}
+
+func (q *Queries) SaveStandingProofMappingAuthority(ctx context.Context, arg SaveStandingProofMappingAuthorityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveStandingProofMappingAuthority,
+		arg.OperationScopeKey,
+		arg.Issuer,
+		arg.Audience,
+		arg.UserGrantID,
+		arg.MachineClientID,
+		arg.PrincipalID,
+		arg.MappingID,
+		arg.OrgSlug,
+		arg.DataSourceSlug,
 	)
 	if err != nil {
 		return 0, err

@@ -17,8 +17,11 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
+	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/stretchr/testify/require"
 )
 
@@ -194,6 +197,44 @@ func TestODCSDependencyFailuresRemainErrors(t *testing.T) {
 	})}
 	_, err := compiler.contractInputs(t.Context(), "acme", "data", &pipeline)
 	require.ErrorIs(t, err, want)
+}
+
+func TestDelegatedProofChecksContractReadBeforeLoadingRevision(t *testing.T) {
+	repo := referencedCandidate(t, "v1")
+	var pipeline pipelinespec.Pipeline
+	require.NoError(t, json.Unmarshal(repo.target.CanonicalSpec, &pipeline))
+	calls := 0
+	catalogError := xerror.Unexpected().Detail("synthetic catalog failure")
+	compiler := &Compiler{contracts: contractValidatorFunc(func(context.Context, slug.Slug, slug.Slug, slug.Slug, slug.Slug, string) (*odcs.ConversionResult, error) {
+		calls++
+		return nil, catalogError
+	})}
+	principal := authorization.DelegatedPrincipal{Organization: "acme", User: "author", PrincipalID: "member:1"}
+	operation := authorization.OperationEnableDataSourceProof
+	ctx := authorization.WithDelegatedPrincipal(t.Context(), principal,
+		[]string{authorization.DelegationScopeKey(principal.Source(), operation)}, func(context.Context, postgres.DBTX) error { return nil })
+	ctx = proofcandidates.WithAdmittedMapping(ctx, "acme", 1, nil)
+	policy := proofContractInputPolicy{check: func(input authorization.Input) bool {
+		require.Equal(t, model.AuthorizationTarget{Kind: "contracts", ProjectSlug: "data", Slug: "orders"}, input.Target)
+		require.Equal(t, model.Read, input.Action)
+		return false
+	}}
+	_, err := compiler.contractInputs(authorization.WithPipelineInputAuthorization(ctx, policy, operation), "acme", "data", &pipeline)
+	require.ErrorContains(t, err, "Permission to read a pipeline input is required")
+	require.Zero(t, calls)
+	policy.check = func(input authorization.Input) bool { return input.Target.Slug == "orders" }
+	_, err = compiler.contractInputs(authorization.WithPipelineInputAuthorization(ctx, policy, operation), "acme", "data", &pipeline)
+	require.ErrorIs(t, err, catalogError)
+	require.Equal(t, 1, calls)
+}
+
+type proofContractInputPolicy struct {
+	authorization.Service
+	check func(authorization.Input) bool
+}
+
+func (p proofContractInputPolicy) Can(_ context.Context, input authorization.Input) (bool, error) {
+	return p.check(input), nil
 }
 
 func odcsClaim(t *testing.T, claims []model.ProofClaim, suffix string) model.ProofClaim {

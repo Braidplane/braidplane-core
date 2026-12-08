@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/proofconfig"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
@@ -133,6 +134,9 @@ func eligibility(source proofconfig.Source) string {
 }
 
 func (s *Service) Set(ctx context.Context, org, ds slug.Slug, actor model.EventActor, settings Settings) (*Configuration, error) {
+	if settings.Enabled && authorization.DelegatedSource(ctx) != "" {
+		return nil, authorization.ErrQueuedDelegationDenied
+	}
 	targets := make([]proofconfig.Target, len(settings.Targets))
 	for i, target := range settings.Targets {
 		targets[i] = proofconfig.Target(target)
@@ -167,7 +171,7 @@ func (s *Service) Set(ctx context.Context, org, ds slug.Slug, actor model.EventA
 			return nil, ErrConfiguration.Detail("Restore provider access to the selected repository.")
 		}
 	}
-	if err := s.save(ctx, org, ds, actor, settings, targets, current.Source.ConnectionID); err != nil {
+	if err := s.save(ctx, org, ds, actor, settings, targets, current.Source.ConnectionID, false); err != nil {
 		return nil, err
 	}
 	if settings.Enabled && current.Source.Provider == "gitlab" {
@@ -180,10 +184,29 @@ func (s *Service) Set(ctx context.Context, org, ds slug.Slug, actor model.EventA
 
 // Disable commits disabled controls and the required audit without reading configuration details after the write.
 func (s *Service) Disable(ctx context.Context, org, ds slug.Slug, actor model.EventActor) error {
-	return s.save(ctx, org, ds, actor, Settings{}, nil, "")
+	return s.save(ctx, org, ds, actor, Settings{}, nil, "", false)
 }
 
-func (s *Service) save(ctx context.Context, org, ds slug.Slug, actor model.EventActor, settings Settings, targets []proofconfig.Target, expectedConnection string) error {
+// EnableRetained enables recurring assessments with the caller's retained grant.
+func (s *Service) EnableRetained(ctx context.Context, org, ds slug.Slug, actor model.EventActor, settings Settings) error {
+	if !settings.Enabled || settings.PublishChecks || !authorization.DelegatedOperationInScope(ctx, authorization.OperationEnableDataSourceProof) {
+		return authorization.ErrQueuedDelegationDenied
+	}
+	current, err := s.Get(ctx, org, ds)
+	if err != nil {
+		return err
+	}
+	if current.Source.Provider != "github" {
+		return ErrConfiguration.Detail("Delegated Proof enablement requires a managed GitHub repository")
+	}
+	targets := make([]proofconfig.Target, len(settings.Targets))
+	for i, target := range settings.Targets {
+		targets[i] = proofconfig.Target(target)
+	}
+	return s.save(ctx, org, ds, actor, settings, targets, current.Source.ConnectionID, true)
+}
+
+func (s *Service) save(ctx context.Context, org, ds slug.Slug, actor model.EventActor, settings Settings, targets []proofconfig.Target, expectedConnection string, retain bool) error {
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
 		if err := s.repo.Lock(ctx, db, org, ds); err != nil {
 			return err
@@ -196,6 +219,7 @@ func (s *Service) save(ctx context.Context, org, ds slug.Slug, actor model.Event
 			return ErrSourceNotFound
 		}
 		source := sources[0]
+		var retainedMappings []int64
 		if settings.Enabled {
 			if source.RepositoryID != settings.ExpectedRepositoryID || source.ConnectionID != expectedConnection {
 				const message = "Repository connection changed. Reload and confirm the configuration."
@@ -215,19 +239,42 @@ func (s *Service) save(ctx context.Context, org, ds slug.Slug, actor model.Event
 			if err != nil {
 				return err
 			}
-			if !source.MappingsCurrent || !sameTargets(existing, targets) {
+			unchanged := source.MappingsCurrent && sameTargets(existing, targets)
+			switch {
+			case retain && unchanged && source.DelegatedMappings:
+				retainedMappings, err = authorization.SameStandingProofMappings(ctx, db, org, ds)
+				if err != nil {
+					return err
+				}
+				unchanged = len(retainedMappings) != 0
+			default:
+				unchanged = unchanged && !retain && !source.DelegatedMappings
+			}
+			if !unchanged {
 				if err := s.repo.RetireTargets(ctx, db, org, ds); err != nil {
 					return err
 				}
 				for _, target := range targets {
-					if err := s.repo.CreateTarget(ctx, db, org, source, target); err != nil {
+					id, err := s.repo.CreateTarget(ctx, db, org, source, target)
+					if err != nil {
 						return xerror.Wrapf("configure Proof target: %w", err)
+					}
+					if retain {
+						if err := authorization.SaveStandingProofMapping(ctx, db, org, ds, id); err != nil {
+							return err
+						}
+						retainedMappings = append(retainedMappings, id)
 					}
 				}
 			}
 		}
 		if err := s.repo.SetControls(ctx, db, org, ds, settings.Enabled, settings.Enabled && settings.PublishChecks); err != nil {
 			return err
+		}
+		for _, mappingID := range retainedMappings {
+			if _, err := authorization.CheckStandingProofMapping(ctx, db, org, mappingID); err != nil {
+				return err
+			}
 		}
 		_, err = s.events.EnqueueRequired(ctx, db, org, actor, configurationEvent{source: ds, enabled: settings.Enabled, checks: settings.Enabled && settings.PublishChecks})
 		return err

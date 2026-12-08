@@ -1568,7 +1568,7 @@ paths:
         Enabling requires explicit project, environment, ref and pipeline paths.
         Disabling preserves targets and immutable history without disabling Git operations.
         Check publication is separate from assessment and environment observation policy.
-        The current MCP tool can disable Proof using the saved data source slug. Enable Proof through the signed-in Core settings, where the repository and provider connection are verified.
+        Delegated clients can use enable_data_source_proof to enable assessments for a saved GitHub repository. The signed-in Core settings support provider check publication and GitLab setup.
       operationId: setDataSourceProofConfiguration
       tags: [proof]
       requestBody:
@@ -1610,6 +1610,67 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Configuration changed concurrently; reload and retry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /organizations/{slug}/data-sources/{ds_slug}/proof/activation:
+    post:
+      summary: Enable recurring Proof assessments for a GitHub data source
+      description: |
+        Selects exact project, environment, ref and pipeline targets for the saved GitHub App repository. Each assessment rechecks the configuring OAuth grant or machine registration and current permissions. Review the saved data source and targets before enabling. Check publication and GitLab webhook setup use the signed-in Core settings.
+      operationId: enableDataSourceProof
+      tags: [proof]
+      security: [{DelegatedBearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DataSourceProofActivation'
+      responses:
+        '200':
+          description: Assessments enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProofActivationReceipt'
+        '400':
+          description: Invalid request or changed repository or targets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: A delegated credential is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Required repository or target authority is missing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Source or target was not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: The GitHub App and Proof webhook are unavailable on this installation
           content:
             application/json:
               schema:
@@ -11994,6 +12055,10 @@ components:
       type: http
       scheme: bearer
       description: Personal access token or organization API key. Permissions and principal restrictions still apply.
+    DelegatedBearerAuth:
+      type: http
+      scheme: bearer
+      description: An access token issued by the installation's MCP OAuth service for a delegated user or machine registration.
     SessionAuth:
       type: apiKey
       in: cookie
@@ -20506,6 +20571,35 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/ProofAssessmentTarget'
+    DataSourceProofActivation:
+      type: object
+      additionalProperties: false
+      required: [expected_repository_id, targets]
+      properties:
+        expected_repository_id:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The ID of the data source's currently verified GitHub repository.
+        targets:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ProofAssessmentTarget'
+    ProofActivationReceipt:
+      type: object
+      additionalProperties: false
+      required: [data_source_slug, enabled, publish_checks]
+      properties:
+        data_source_slug:
+          $ref: '#/components/schemas/Slug'
+        enabled:
+          type: boolean
+          enum: [true]
+        publish_checks:
+          type: boolean
+          enum: [false]
     ProofDisableMCPReceipt:
       type: object
       description: Identifies the source whose Proof controls were disabled.

@@ -5094,6 +5094,36 @@ func (e ProjectRepositorySetupStatus) Valid() bool {
 	}
 }
 
+// Defines values for ProofActivationReceiptEnabled.
+const (
+	ProofActivationReceiptEnabledTrue ProofActivationReceiptEnabled = true
+)
+
+// Valid indicates whether the value is a known member of the ProofActivationReceiptEnabled enum.
+func (e ProofActivationReceiptEnabled) Valid() bool {
+	switch e {
+	case ProofActivationReceiptEnabledTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProofActivationReceiptPublishChecks.
+const (
+	False ProofActivationReceiptPublishChecks = false
+)
+
+// Valid indicates whether the value is a known member of the ProofActivationReceiptPublishChecks enum.
+func (e ProofActivationReceiptPublishChecks) Valid() bool {
+	switch e {
+	case False:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProofBigQueryTargetConnectorType.
 const (
 	ProofBigQueryTargetConnectorTypeBigquery ProofBigQueryTargetConnectorType = "bigquery"
@@ -10092,6 +10122,13 @@ type DataSourceListResponse struct {
 	//
 	// Example: 2026-02-15T10:10:00Z_xyz789
 	PrevCursor *string `json:"prev_cursor,omitempty"`
+}
+
+// DataSourceProofActivation defines model for DataSourceProofActivation.
+type DataSourceProofActivation struct {
+	// ExpectedRepositoryId The ID of the data source's currently verified GitHub repository.
+	ExpectedRepositoryId string                  `json:"expected_repository_id"`
+	Targets              []ProofAssessmentTarget `json:"targets"`
 }
 
 // DataSourceProofConfiguration defines model for DataSourceProofConfiguration.
@@ -17916,6 +17953,22 @@ type ProjectRepositorySetup struct {
 // ProjectRepositorySetupStatus defines model for ProjectRepositorySetup.Status.
 type ProjectRepositorySetupStatus string
 
+// ProofActivationReceipt defines model for ProofActivationReceipt.
+type ProofActivationReceipt struct {
+	// DataSourceSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	DataSourceSlug Slug                                `json:"data_source_slug"`
+	Enabled        ProofActivationReceiptEnabled       `json:"enabled"`
+	PublishChecks  ProofActivationReceiptPublishChecks `json:"publish_checks"`
+}
+
+// ProofActivationReceiptEnabled defines model for ProofActivationReceipt.Enabled.
+type ProofActivationReceiptEnabled bool
+
+// ProofActivationReceiptPublishChecks defines model for ProofActivationReceipt.PublishChecks.
+type ProofActivationReceiptPublishChecks bool
+
 // ProofAssessmentTarget defines model for ProofAssessmentTarget.
 type ProofAssessmentTarget struct {
 	// CompareDeployed Compare the exact change head with the deployed version for this target. Defaults to false.
@@ -22307,6 +22360,9 @@ type VerifyGoogleWorkspaceFilesJSONRequestBody = GoogleWorkspaceVerificationRequ
 
 // SetDataSourceProofConfigurationJSONRequestBody defines body for SetDataSourceProofConfiguration for application/json ContentType.
 type SetDataSourceProofConfigurationJSONRequestBody = DataSourceProofSettings
+
+// EnableDataSourceProofJSONRequestBody defines body for EnableDataSourceProof for application/json ContentType.
+type EnableDataSourceProofJSONRequestBody = DataSourceProofActivation
 
 // SelectDataSourceProviderRepositoryJSONRequestBody defines body for SelectDataSourceProviderRepository for application/json ContentType.
 type SelectDataSourceProviderRepositoryJSONRequestBody = SelectProviderRepositoryRequest
@@ -30842,6 +30898,9 @@ type ServerInterface interface {
 	// SetDataSourceProofConfiguration Configure optional Proof assessments for a managed Git data source
 	// (PUT /organizations/{slug}/data-sources/{ds_slug}/proof)
 	SetDataSourceProofConfiguration(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	// EnableDataSourceProof Enable recurring Proof assessments for a GitHub data source
+	// (POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation)
+	EnableDataSourceProof(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
 	// RefreshDataSourceProviderGrant Refresh data source provider grant
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh)
 	RefreshDataSourceProviderGrant(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
@@ -34280,6 +34339,43 @@ func (siw *ServerInterfaceWrapper) SetDataSourceProofConfiguration(c fiber.Ctx) 
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.SetDataSourceProofConfiguration(c, slug, dsSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// EnableDataSourceProof operation middleware
+func (siw *ServerInterfaceWrapper) EnableDataSourceProof(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "ds_slug" -------------
+	var dsSlug DataSourceSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ds_slug", c.Params("ds_slug"), &dsSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.EnableDataSourceProof(c, slug, dsSlug)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -44433,6 +44529,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Put(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/proof", wrapper.SetDataSourceProofConfiguration)
 
+	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/proof/activation", wrapper.EnableDataSourceProof)
+
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/provider-grant/refresh", wrapper.RefreshDataSourceProviderGrant)
 
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/provider-grant/revoke", wrapper.PrepareDataSourceProviderGrantRevocation)
@@ -47623,6 +47721,82 @@ type SetDataSourceProofConfigurationdefaultJSONResponse struct {
 }
 
 func (response SetDataSourceProofConfigurationdefaultJSONResponse) VisitSetDataSourceProofConfigurationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type EnableDataSourceProofRequestObject struct {
+	Slug   SlugParam           `json:"slug"`
+	DsSlug DataSourceSlugParam `json:"ds_slug"`
+	Body   *EnableDataSourceProofJSONRequestBody
+}
+
+type EnableDataSourceProofResponseObject interface {
+	VisitEnableDataSourceProofResponse(ctx fiber.Ctx) error
+}
+
+type EnableDataSourceProof200JSONResponse ProofActivationReceipt
+
+func (response EnableDataSourceProof200JSONResponse) VisitEnableDataSourceProofResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type EnableDataSourceProof400JSONResponse ErrorResponse
+
+func (response EnableDataSourceProof400JSONResponse) VisitEnableDataSourceProofResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type EnableDataSourceProof401JSONResponse ErrorResponse
+
+func (response EnableDataSourceProof401JSONResponse) VisitEnableDataSourceProofResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type EnableDataSourceProof403JSONResponse ErrorResponse
+
+func (response EnableDataSourceProof403JSONResponse) VisitEnableDataSourceProofResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type EnableDataSourceProof404JSONResponse ErrorResponse
+
+func (response EnableDataSourceProof404JSONResponse) VisitEnableDataSourceProofResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type EnableDataSourceProof503JSONResponse ErrorResponse
+
+func (response EnableDataSourceProof503JSONResponse) VisitEnableDataSourceProofResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
+type EnableDataSourceProofdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response EnableDataSourceProofdefaultJSONResponse) VisitEnableDataSourceProofResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(response.StatusCode)
 
@@ -58152,6 +58326,9 @@ type StrictServerInterface interface {
 	// SetDataSourceProofConfiguration Configure optional Proof assessments for a managed Git data source
 	// (PUT /organizations/{slug}/data-sources/{ds_slug}/proof)
 	SetDataSourceProofConfiguration(ctx context.Context, request SetDataSourceProofConfigurationRequestObject) (SetDataSourceProofConfigurationResponseObject, error)
+	// EnableDataSourceProof Enable recurring Proof assessments for a GitHub data source
+	// (POST /organizations/{slug}/data-sources/{ds_slug}/proof/activation)
+	EnableDataSourceProof(ctx context.Context, request EnableDataSourceProofRequestObject) (EnableDataSourceProofResponseObject, error)
 	// RefreshDataSourceProviderGrant Refresh data source provider grant
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh)
 	RefreshDataSourceProviderGrant(ctx context.Context, request RefreshDataSourceProviderGrantRequestObject) (RefreshDataSourceProviderGrantResponseObject, error)
@@ -60977,6 +61154,48 @@ func (sh *strictHandler) SetDataSourceProofConfiguration(ctx fiber.Ctx, slug Slu
 		return err
 	} else if validResponse, ok := response.(SetDataSourceProofConfigurationResponseObject); ok {
 		if err := validResponse.VisitSetDataSourceProofConfigurationResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// EnableDataSourceProof operation middleware
+func (sh *strictHandler) EnableDataSourceProof(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
+	var request EnableDataSourceProofRequestObject
+
+	request.Slug = slug
+	request.DsSlug = dsSlug
+
+	var body EnableDataSourceProofJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.EnableDataSourceProof(ctx.Context(), request.(EnableDataSourceProofRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EnableDataSourceProof")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(EnableDataSourceProofResponseObject); ok {
+		if err := validResponse.VisitEnableDataSourceProofResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
