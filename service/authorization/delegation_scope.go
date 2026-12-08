@@ -54,6 +54,9 @@ var delegatedScopeKeys = func() map[Source]map[string]string {
 				continue
 			}
 			scopes[source][id] = delegationScopeKey(source, id, op)
+			if artifact := standingArtifactTriggerScopeOperation(id); artifact != "" {
+				scopes[source][artifact] = delegationScopeKey(source, artifact, op)
+			}
 		}
 	}
 	return scopes
@@ -91,6 +94,22 @@ func DelegationScopeKeys(source Source) []string {
 // DelegationScopeKey returns the current mapping revision for an operation.
 func DelegationScopeKey(source Source, operation string) string {
 	return delegatedScopeKeys[source][operation]
+}
+
+func standingArtifactTriggerScopeOperation(operation string) string {
+	switch operation {
+	case "createPipelineTrigger":
+		return "createPipelineArtifactCompletionTrigger"
+	case "updatePipelineTrigger":
+		return "updatePipelineArtifactCompletionTrigger"
+	default:
+		return ""
+	}
+}
+
+// StandingArtifactTriggerScopeKey returns separate consent for an artifact-consuming completion revision.
+func StandingArtifactTriggerScopeKey(source Source, operation string) string {
+	return DelegationScopeKey(source, standingArtifactTriggerScopeOperation(operation))
 }
 
 // ReadOnlyAccountDelegationScopeKeys returns the reviewed account reads.
@@ -591,6 +610,10 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Create a disabled schedule or completion trigger"
 		case "updatePipelineTrigger":
 			operation = "Disable a pipeline trigger or edit a disabled definition"
+		case "createPipelineArtifactCompletionTrigger":
+			operation = "Create and enable a completion trigger that reads an authorized FTP artifact"
+		case "updatePipelineArtifactCompletionTrigger":
+			operation = "Update and enable a completion trigger that reads an authorized FTP artifact"
 		case "deletePipelineTrigger":
 			operation = "Delete a pipeline trigger and revoke its webhook credentials"
 		case "listPipelineWebhookDeliveries":

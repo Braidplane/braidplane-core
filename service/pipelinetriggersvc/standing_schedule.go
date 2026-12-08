@@ -43,6 +43,14 @@ func bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, e
 	if protection.Protected {
 		return ErrDelegatedTriggerActivation.WithPublicDetail("Delegated trigger activation requires an unprotected environment.")
 	}
+	target := authorization.StandingTriggerTarget{
+		Org: org, Project: project, Environment: environment, Trigger: trigger.Slug, Revision: trigger.Revision, Pipeline: trigger.PipelineSlug,
+	}
+	if trigger.Type == model.PipelineTriggerTypeCompletion && trigger.CompletionConfig.ArtifactHandoff != nil {
+		// The application already verified both artifact endpoints on the retained pinned consumer plan.
+		target.ArtifactHandoff = true
+		return authorization.SaveStandingTriggerDelegation(ctx, tx, target, operation)
+	}
 	deployment, err := repo.FindDeployment(ctx, tx, org, project, environment, trigger.PipelineSlug)
 	if err != nil {
 		return err
@@ -67,11 +75,9 @@ func bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, e
 			return ErrDelegatedTriggerActivation.WithPublicDetail("Delegated completion triggers require a pipeline without artifact handoff.")
 		}
 	}
-	return authorization.SaveStandingTriggerDelegation(ctx, tx, authorization.StandingTriggerTarget{
-		Org: org, Project: project, Environment: environment, Trigger: trigger.Slug, Revision: trigger.Revision, Pipeline: trigger.PipelineSlug,
-	}, operation)
+	return authorization.SaveStandingTriggerDelegation(ctx, tx, target, operation)
 }
 
 func standingCompletionConfig(completion *model.PipelineTriggerCompletionConfig) bool {
-	return completion != nil && completion.ExecutionGrantEnabled && completion.ArtifactHandoff == nil
+	return completion != nil && completion.ExecutionGrantEnabled
 }

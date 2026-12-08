@@ -290,7 +290,7 @@ func (b *Broker) checkFTPArtifactDispatch(ctx context.Context, authority request
 						source = authorization.SourceDelegatedMachine
 					}
 					var cfg ftp.Config
-					if facts.StandingScope == "" || facts.StandingScope != authorization.DelegationScopeKey(source, facts.StandingOperation) ||
+					if facts.StandingScope == "" || facts.StandingScope != authorization.StandingArtifactTriggerScopeKey(source, facts.StandingOperation) ||
 						facts.QualifiedDirectory == "" || json.Unmarshal(read.ConfigJSON, &cfg) != nil ||
 						path.Join("/", strings.TrimSpace(cfg.BasePath), facts.QualifiedDirectory) != path.Dir(authority.FinalPath) {
 						return ErrFTPArtifactBindingRefused
