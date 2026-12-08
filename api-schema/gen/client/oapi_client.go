@@ -33394,6 +33394,13 @@ type ClientInterface interface {
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug} (the `GetProjectRepositorySetupAttempt` operationId).
 	GetProjectRepositorySetupAttempt(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// BindProjectGitLabRepositorySetupSource Bind a data source to the saved private GitLab repository
+	//
+	// Create the data source for the exact saved, provisioned GitLab repository using the organization's verified writer connection. Use the existing GitLab connection test to activate the source before attaching it as the project backend.
+	//
+	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/bind-gitlab-source (the `BindProjectGitLabRepositorySetupSource` operationId).
+	BindProjectGitLabRepositorySetupSource(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ProvisionProjectGitLabRepositorySetup Provision the saved private GitLab repository
 	//
 	// Use dedicated delegated consent and the organization's verified GitLab writer connection to create or finish initializing the exact saved repository. This reports the retained setup stage. Data-source creation and backend attachment are separate steps.
@@ -39473,6 +39480,23 @@ func (c *Client) CompleteProjectRepositoryGitHubAuthorization(ctx context.Contex
 // Corresponds with GET /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug} (the `GetProjectRepositorySetupAttempt` operationId).
 func (c *Client) GetProjectRepositorySetupAttempt(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetProjectRepositorySetupAttemptRequest(c.Server, slug, projectSlug, setupSlug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// BindProjectGitLabRepositorySetupSource Bind a data source to the saved private GitLab repository
+//
+// Create the data source for the exact saved, provisioned GitLab repository using the organization's verified writer connection. Use the existing GitLab connection test to activate the source before attaching it as the project backend.
+//
+// Corresponds with POST /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/bind-gitlab-source (the `BindProjectGitLabRepositorySetupSource` operationId).
+func (c *Client) BindProjectGitLabRepositorySetupSource(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBindProjectGitLabRepositorySetupSourceRequest(c.Server, slug, projectSlug, setupSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -55220,6 +55244,54 @@ func NewGetProjectRepositorySetupAttemptRequest(server string, slug SlugParam, p
 	return req, nil
 }
 
+// NewBindProjectGitLabRepositorySetupSourceRequest constructs an http.Request for the BindProjectGitLabRepositorySetupSource method
+func NewBindProjectGitLabRepositorySetupSourceRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "project_slug", projectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "setup_slug", setupSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/projects/%s/repository-setups/%s/bind-gitlab-source", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewProvisionProjectGitLabRepositorySetupRequest constructs an http.Request for the ProvisionProjectGitLabRepositorySetup method
 func NewProvisionProjectGitLabRepositorySetupRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug) (*http.Request, error) {
 	var err error
@@ -60164,6 +60236,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug} (the `GetProjectRepositorySetupAttempt` operationId).
 	GetProjectRepositorySetupAttemptWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug, reqEditors ...RequestEditorFn) (*GetProjectRepositorySetupAttemptResponse, error)
+
+	// BindProjectGitLabRepositorySetupSourceWithResponse Bind a data source to the saved private GitLab repository
+	//
+	// Create the data source for the exact saved, provisioned GitLab repository using the organization's verified writer connection. Use the existing GitLab connection test to activate the source before attaching it as the project backend.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/bind-gitlab-source (the `BindProjectGitLabRepositorySetupSource` operationId).
+	BindProjectGitLabRepositorySetupSourceWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug, reqEditors ...RequestEditorFn) (*BindProjectGitLabRepositorySetupSourceResponse, error)
 
 	// ProvisionProjectGitLabRepositorySetupWithResponse Provision the saved private GitLab repository
 	//
@@ -75585,6 +75666,89 @@ func (r GetProjectRepositorySetupAttemptResponse) ContentType() string {
 	return ""
 }
 
+type BindProjectGitLabRepositorySetupSourceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ProjectRepositorySetup
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r BindProjectGitLabRepositorySetupSourceResponse) GetJSON200() *ProjectRepositorySetup {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r BindProjectGitLabRepositorySetupSourceResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r BindProjectGitLabRepositorySetupSourceResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r BindProjectGitLabRepositorySetupSourceResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r BindProjectGitLabRepositorySetupSourceResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r BindProjectGitLabRepositorySetupSourceResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r BindProjectGitLabRepositorySetupSourceResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
+}
+
+// GetBody returns the raw response body bytes
+func (r BindProjectGitLabRepositorySetupSourceResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r BindProjectGitLabRepositorySetupSourceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r BindProjectGitLabRepositorySetupSourceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r BindProjectGitLabRepositorySetupSourceResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ProvisionProjectGitLabRepositorySetupResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -82345,6 +82509,21 @@ func (c *ClientWithResponses) GetProjectRepositorySetupAttemptWithResponse(ctx c
 		return nil, err
 	}
 	return ParseGetProjectRepositorySetupAttemptResponse(rsp)
+}
+
+// BindProjectGitLabRepositorySetupSourceWithResponse Bind a data source to the saved private GitLab repository
+//
+// Create the data source for the exact saved, provisioned GitLab repository using the organization's verified writer connection. Use the existing GitLab connection test to activate the source before attaching it as the project backend.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/bind-gitlab-source (the `BindProjectGitLabRepositorySetupSource` operationId).
+func (c *ClientWithResponses) BindProjectGitLabRepositorySetupSourceWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug, reqEditors ...RequestEditorFn) (*BindProjectGitLabRepositorySetupSourceResponse, error) {
+	rsp, err := c.BindProjectGitLabRepositorySetupSource(ctx, slug, projectSlug, setupSlug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBindProjectGitLabRepositorySetupSourceResponse(rsp)
 }
 
 // ProvisionProjectGitLabRepositorySetupWithResponse Provision the saved private GitLab repository
@@ -94742,6 +94921,74 @@ func ParseGetProjectRepositorySetupAttemptResponse(rsp *http.Response) (*GetProj
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseBindProjectGitLabRepositorySetupSourceResponse parses an HTTP response from a BindProjectGitLabRepositorySetupSourceWithResponse call
+func ParseBindProjectGitLabRepositorySetupSourceResponse(rsp *http.Response) (*BindProjectGitLabRepositorySetupSourceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &BindProjectGitLabRepositorySetupSourceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProjectRepositorySetup
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
 
 	}
 

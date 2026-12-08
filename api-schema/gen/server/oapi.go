@@ -31485,6 +31485,9 @@ type ServerInterface interface {
 	// GetProjectRepositorySetupAttempt Inspect an exact current or abandoned repository setup attempt
 	// (GET /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug})
 	GetProjectRepositorySetupAttempt(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug) error
+	// BindProjectGitLabRepositorySetupSource Bind a data source to the saved private GitLab repository
+	// (POST /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/bind-gitlab-source)
+	BindProjectGitLabRepositorySetupSource(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug) error
 	// ProvisionProjectGitLabRepositorySetup Provision the saved private GitLab repository
 	// (POST /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/provision-gitlab)
 	ProvisionProjectGitLabRepositorySetup(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug) error
@@ -43065,6 +43068,51 @@ func (siw *ServerInterfaceWrapper) GetProjectRepositorySetupAttempt(c fiber.Ctx)
 	return handler(c)
 }
 
+// BindProjectGitLabRepositorySetupSource operation middleware
+func (siw *ServerInterfaceWrapper) BindProjectGitLabRepositorySetupSource(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "project_slug" -------------
+	var projectSlug ProjectSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_slug", c.Params("project_slug"), &projectSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter project_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "setup_slug" -------------
+	var setupSlug Slug
+
+	err = runtime.BindStyledParameterWithOptions("simple", "setup_slug", c.Params("setup_slug"), &setupSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter setup_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.BindProjectGitLabRepositorySetupSource(c, slug, projectSlug, setupSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // ProvisionProjectGitLabRepositorySetup operation middleware
 func (siw *ServerInterfaceWrapper) ProvisionProjectGitLabRepositorySetup(c fiber.Ctx) error {
 
@@ -44995,6 +45043,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/repository-setup/github-authorization", wrapper.CompleteProjectRepositoryGitHubAuthorization)
 
 	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/repository-setups/:setup_slug", wrapper.GetProjectRepositorySetupAttempt)
+
+	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/repository-setups/:setup_slug/bind-gitlab-source", wrapper.BindProjectGitLabRepositorySetupSource)
 
 	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/repository-setups/:setup_slug/provision-gitlab", wrapper.ProvisionProjectGitLabRepositorySetup)
 
@@ -56815,6 +56865,79 @@ func (response GetProjectRepositorySetupAttempt404JSONResponse) VisitGetProjectR
 	return ctx.JSON(&response)
 }
 
+type BindProjectGitLabRepositorySetupSourceRequestObject struct {
+	Slug        SlugParam        `json:"slug"`
+	ProjectSlug ProjectSlugParam `json:"project_slug"`
+	SetupSlug   Slug             `json:"setup_slug"`
+}
+
+type BindProjectGitLabRepositorySetupSourceResponseObject interface {
+	VisitBindProjectGitLabRepositorySetupSourceResponse(ctx fiber.Ctx) error
+}
+
+type BindProjectGitLabRepositorySetupSource200JSONResponse ProjectRepositorySetup
+
+func (response BindProjectGitLabRepositorySetupSource200JSONResponse) VisitBindProjectGitLabRepositorySetupSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type BindProjectGitLabRepositorySetupSource400JSONResponse ErrorResponse
+
+func (response BindProjectGitLabRepositorySetupSource400JSONResponse) VisitBindProjectGitLabRepositorySetupSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type BindProjectGitLabRepositorySetupSource401JSONResponse ErrorResponse
+
+func (response BindProjectGitLabRepositorySetupSource401JSONResponse) VisitBindProjectGitLabRepositorySetupSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type BindProjectGitLabRepositorySetupSource403JSONResponse ErrorResponse
+
+func (response BindProjectGitLabRepositorySetupSource403JSONResponse) VisitBindProjectGitLabRepositorySetupSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type BindProjectGitLabRepositorySetupSource404JSONResponse ErrorResponse
+
+func (response BindProjectGitLabRepositorySetupSource404JSONResponse) VisitBindProjectGitLabRepositorySetupSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type BindProjectGitLabRepositorySetupSource409JSONResponse ErrorResponse
+
+func (response BindProjectGitLabRepositorySetupSource409JSONResponse) VisitBindProjectGitLabRepositorySetupSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type BindProjectGitLabRepositorySetupSource429JSONResponse ErrorResponse
+
+func (response BindProjectGitLabRepositorySetupSource429JSONResponse) VisitBindProjectGitLabRepositorySetupSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
+
+	return ctx.JSON(&response)
+}
+
 type ProvisionProjectGitLabRepositorySetupRequestObject struct {
 	Slug        SlugParam        `json:"slug"`
 	ProjectSlug ProjectSlugParam `json:"project_slug"`
@@ -59036,6 +59159,9 @@ type StrictServerInterface interface {
 	// GetProjectRepositorySetupAttempt Inspect an exact current or abandoned repository setup attempt
 	// (GET /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug})
 	GetProjectRepositorySetupAttempt(ctx context.Context, request GetProjectRepositorySetupAttemptRequestObject) (GetProjectRepositorySetupAttemptResponseObject, error)
+	// BindProjectGitLabRepositorySetupSource Bind a data source to the saved private GitLab repository
+	// (POST /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/bind-gitlab-source)
+	BindProjectGitLabRepositorySetupSource(ctx context.Context, request BindProjectGitLabRepositorySetupSourceRequestObject) (BindProjectGitLabRepositorySetupSourceResponseObject, error)
 	// ProvisionProjectGitLabRepositorySetup Provision the saved private GitLab repository
 	// (POST /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/provision-gitlab)
 	ProvisionProjectGitLabRepositorySetup(ctx context.Context, request ProvisionProjectGitLabRepositorySetupRequestObject) (ProvisionProjectGitLabRepositorySetupResponseObject, error)
@@ -66974,6 +67100,35 @@ func (sh *strictHandler) GetProjectRepositorySetupAttempt(ctx fiber.Ctx, slug Sl
 		return err
 	} else if validResponse, ok := response.(GetProjectRepositorySetupAttemptResponseObject); ok {
 		if err := validResponse.VisitGetProjectRepositorySetupAttemptResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// BindProjectGitLabRepositorySetupSource operation middleware
+func (sh *strictHandler) BindProjectGitLabRepositorySetupSource(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, setupSlug Slug) error {
+	var request BindProjectGitLabRepositorySetupSourceRequestObject
+
+	request.Slug = slug
+	request.ProjectSlug = projectSlug
+	request.SetupSlug = setupSlug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.BindProjectGitLabRepositorySetupSource(ctx.Context(), request.(BindProjectGitLabRepositorySetupSourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BindProjectGitLabRepositorySetupSource")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(BindProjectGitLabRepositorySetupSourceResponseObject); ok {
+		if err := validResponse.VisitBindProjectGitLabRepositorySetupSourceResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

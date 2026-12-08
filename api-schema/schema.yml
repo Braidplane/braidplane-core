@@ -2814,6 +2814,67 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/bind-gitlab-source:
+    post:
+      summary: Bind a data source to the saved private GitLab repository
+      description: >
+        Create the data source for the exact saved, provisioned GitLab repository using the
+        organization's verified writer connection. Use the existing GitLab connection test
+        to activate the source before attaching it as the project backend.
+      tags: [projects]
+      operationId: bindProjectGitLabRepositorySetupSource
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/ProjectSlugParam'
+        - name: setup_slug
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Slug'
+      responses:
+        '200':
+          description: The retained repository setup stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectRepositorySetup'
+        '400':
+          description: The retained repository or writer connection could not be bound
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: A valid tenant delegated access token is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The delegated grant or permission does not allow this setup
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The repository setup is unavailable in this project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Another operation is already changing this repository setup
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: The organization source binding request limit was reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/projects/{project_slug}/repository-setup/github-authorization:
     post:
       summary: Complete GitHub consent and resume repository setup

@@ -945,10 +945,20 @@ func (s *service) create(
 	managedProviderCreate := false
 	var managedCredentialsJSON []byte
 	var sharedCredentialSlug slug.Slug
+	var sharedCredentialVersion string
+	setup, setupSource := ctx.Value(gitLabSetupSourceKey{}).(gitLabSetupSource)
+	if setupSource && params.Type != model.DataSourceTypeGitlab {
+		return nil, authorization.ErrQueuedDelegationDenied
+	}
 	switch params.Type {
 	case model.DataSourceTypeGitlab:
 		var err error
-		validationConfigJSON, managedCredentialsJSON, sharedCredentialSlug, err = s.normalizeGitLabCreate(ctx, orgSlug, params)
+		if setupSource {
+			validationConfigJSON, managedCredentialsJSON, sharedCredentialSlug, sharedCredentialVersion, err = s.normalizeGitLabSetupSource(ctx, orgSlug, params, setup)
+			defer clear(managedCredentialsJSON)
+		} else {
+			validationConfigJSON, managedCredentialsJSON, sharedCredentialSlug, err = s.normalizeGitLabCreate(ctx, orgSlug, params)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1046,7 +1056,7 @@ func (s *service) create(
 			if err := json.Unmarshal(params.ConfigJSON, &config); err != nil {
 				return err
 			}
-			if err := s.credentials.AttachOrganizationGitLabConnection(ctx, credentialssvc.AttachOrganizationGitLabConnectionParams{OrganizationSlug: orgSlug, DataSourceSlug: params.Slug, ExpectedRepositoryID: config.Repository.ID, ExpectedCredentialSlug: sharedCredentialSlug}); err != nil {
+			if err := s.credentials.AttachOrganizationGitLabConnection(ctx, credentialssvc.AttachOrganizationGitLabConnectionParams{OrganizationSlug: orgSlug, DataSourceSlug: params.Slug, ExpectedRepositoryID: config.Repository.ID, ExpectedCredentialSlug: sharedCredentialSlug, ExpectedCredentialVersion: sharedCredentialVersion}); err != nil {
 				return err
 			}
 			repoDS, err = s.repo.FindBySlug(ctx, tx, orgSlug, params.Slug)
@@ -1071,6 +1081,11 @@ func (s *service) create(
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	if setupSource {
+		// Delegated callers activate the persisted source through the guarded GitLab connection test.
+		return toDataSourceFromRepo(repoDS)
 	}
 
 	testDS := repoDS

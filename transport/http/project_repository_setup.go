@@ -125,7 +125,21 @@ func (s *server) projectGitLabRepositoryProvisioningAvailable() bool {
 		s.connectorRegistry.Availability(model.DataSourceTypeGitlab, "").Code == connector.Available
 }
 
+type gitLabRepositorySourceBinder interface {
+	BindGitLabSource(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor, authorization.Input, func(context.Context, slug.Slug) error) (*model.ProjectRepositorySetup, error)
+}
+
+type gitLabRepositorySetupStage func(context.Context, slug.Slug, slug.Slug, slug.Slug, authorization.Input, model.EventActor) (api.ProjectRepositorySetup, error)
+
 func (s *server) ProvisionProjectGitLabRepositorySetup(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, setupParam api.Slug) error {
+	return s.runGitLabRepositorySetupStage(c, orgParam, projectParam, setupParam, s.provisionProjectGitLabRepositorySetup)
+}
+
+func (s *server) BindProjectGitLabRepositorySetupSource(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, setupParam api.Slug) error {
+	return s.runGitLabRepositorySetupStage(c, orgParam, projectParam, setupParam, s.bindProjectGitLabRepositorySetupSource)
+}
+
+func (s *server) runGitLabRepositorySetupStage(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, setupParam api.Slug, execute gitLabRepositorySetupStage) error {
 	if len(c.Body()) != 0 {
 		return apierror.InvalidRequestBody()
 	}
@@ -141,7 +155,7 @@ func (s *server) ProvisionProjectGitLabRepositorySetup(c fiber.Ctx, orgParam api
 	if err := s.authorizeOrgTarget(c, org, model.Update, model.ResourceProjects, target, true); err != nil {
 		return err
 	}
-	for _, check := range gitLabRepositoryProvisionChecks(project) {
+	for _, check := range gitLabRepositorySetupStageChecks(project) {
 		if err := s.authorizeOrgTargetFor(c, org, check.Action, check.Resource, check.Target, false, check.Purpose); err != nil {
 			return err
 		}
@@ -151,7 +165,7 @@ func (s *server) ProvisionProjectGitLabRepositorySetup(c fiber.Ctx, orgParam api
 	}
 	input := s.restRelatedReadAccess(c, org).input
 	input.Action, input.Resource, input.Target = model.Update, model.ResourceProjects, target
-	result, err := s.provisionProjectGitLabRepositorySetup(c.Context(), org, project, setup, input, s.eventActor(c))
+	result, err := execute(c.Context(), org, project, setup, input, s.eventActor(c))
 	if err != nil {
 		return mapServiceErrorContext(c.Context(), err)
 	}
@@ -169,7 +183,24 @@ func (s *server) provisionProjectGitLabRepositorySetup(ctx context.Context, org,
 	return projectRepositorySetupStatus(ctx, result), nil
 }
 
-func gitLabRepositoryProvisionChecks(project slug.Slug) []MCPAdditionalCheck {
+func (s *server) gitLabRepositorySetupSourceBindingAvailable() bool {
+	_, supported := s.repositorySetupService.(gitLabRepositorySourceBinder)
+	return supported && s.admissionService != nil &&
+		s.connectorRegistry.Availability(model.DataSourceTypeGitlab, "").Code == connector.Available
+}
+
+func (s *server) bindProjectGitLabRepositorySetupSource(ctx context.Context, org, project, setup slug.Slug, input authorization.Input, actor model.EventActor) (api.ProjectRepositorySetup, error) {
+	if !s.gitLabRepositorySetupSourceBindingAvailable() {
+		return api.ProjectRepositorySetup{}, connector.ErrConnectorUnavailable
+	}
+	result, err := s.repositorySetupService.(gitLabRepositorySourceBinder).BindGitLabSource(ctx, org, project, setup, actor, input, s.admissionService.CheckDataSourceAdmission)
+	if err != nil {
+		return api.ProjectRepositorySetup{}, err
+	}
+	return projectRepositorySetupStatus(ctx, result), nil
+}
+
+func gitLabRepositorySetupStageChecks(project slug.Slug) []MCPAdditionalCheck {
 	return []MCPAdditionalCheck{
 		{Action: model.Update, Resource: model.ResourceProjects, Purpose: "project", Target: model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project}},
 		{Action: model.Update, Resource: model.ResourceOrganizations},
