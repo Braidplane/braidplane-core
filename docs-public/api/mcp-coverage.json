@@ -6659,7 +6659,7 @@
     {
       "id": "selectDataSourceProviderRepository",
       "status": "tool",
-      "effects": "binds and verifies one saved provider repository selection after separate renewal when needed",
+      "effects": "binds and verifies one saved provider repository selection",
       "sensitiveChannel": "renew expired GitLab credentials through the applicable authorized refresh tool",
       "acceptance": "delegated datasources:read and datasources:update on the exact source with a guarded worker connection test",
       "tool": "select_data_source_provider_repository",
@@ -65012,7 +65012,7 @@
       "name": "select_data_source_provider_repository",
       "operation": "selectDataSourceProviderRepository",
       "successStatus": "200",
-      "effect": "binds and verifies one saved provider repository selection after separate renewal when needed",
+      "effect": "binds and verifies one saved provider repository selection",
       "acceptance": "delegated datasources:read and datasources:update on the exact source with a guarded worker connection test",
       "contract": {
         "method": "PUT",
