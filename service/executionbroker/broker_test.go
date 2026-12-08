@@ -1693,6 +1693,12 @@ func TestReadResponseRejectsUnreadableDurableResults(t *testing.T) {
 		_, done, readErr := broker.readResponse(t.Context(), uuid.New(), "acme", false)
 		require.True(t, done)
 		require.Error(t, readErr)
+
+		request.Kind = kindDelegatedProjectGitCleanup
+		broker.repo = &fakeRequestRepo{request: request}
+		_, done, readErr = broker.readResponse(t.Context(), uuid.New(), "acme", false)
+		require.True(t, done)
+		require.ErrorIs(t, readErr, writegate.ErrAcknowledgementUncertain)
 	}
 }
 

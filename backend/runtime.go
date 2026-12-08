@@ -984,9 +984,10 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 	queriesService = queriessvc.NewServiceWithLogging(queriesService, backendLogger)
 
 	projectOptions := make([]projectssvc.Option, 0, 1)
+	projectGitCleanup := executionRequestBroker.ProjectGitCleanupExecutor(datasourcesService)
 
 	projectOptions = append(projectOptions, projectssvc.WithRemotePipelineBackendExecution(
-		executionRequestBroker,
+		projectGitCleanup,
 		cfg.ExecutionLimits.MaxResponseBytes,
 	))
 	pipelineRepositoryManager, err := pipelinegit.NewRemoteRepositoryManager(
@@ -1325,6 +1326,14 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 			workerRegistrars := []queue.WorkerRegistrar{
 				workerService,
 				&backgroundworker.AccountDeletionWorker{Service: accountClosureService},
+			}
+			if projectGitCleanup.SupportsDelegatedProjectGitCleanup() {
+				runner, err := projectssvc.NewProjectGitCleanupRunner(txm, projectGitCleanup)
+				if err != nil {
+					return nil, xerror.Wrapf("initialize project Git cleanup runner: %w", err)
+				}
+				workerRegistrars = append(workerRegistrars, &backgroundworker.ProjectGitCleanupWorker{Runner: runner})
+				workerQueues[workerjobs.DelegatedProjectGitCleanupQueue] = river.QueueConfig{MaxWorkers: cfg.Worker.PipelineGitMaxWorkers}
 			}
 
 			proofMaintenanceRegistrar, err := backgroundworker.NewProofObservationMaintenanceRegistrar(proofMaintenance, backendLogger)

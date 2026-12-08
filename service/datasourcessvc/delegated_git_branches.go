@@ -288,24 +288,32 @@ func bindGitBranchRead(ctx context.Context, request GitBranchRequest) (context.C
 	default:
 		return ctx, auth, authorization.ErrQueuedAuthorityLost
 	}
-	if err != nil || !providercall.HasCheck(ctx) {
+	if err != nil {
 		return ctx, auth, authorization.ErrQueuedAuthorityLost
 	}
+	ctx, err = BindGuardedGitRemote(ctx, config, auth.CredentialsJSON)
+	if err != nil {
+		return ctx, auth, err
+	}
+	auth.ConfigJSON = config
+	return ctx, auth, nil
+}
+
+// BindGuardedGitRemote requires a live provider check on the saved SSH or HTTPS destination.
+func BindGuardedGitRemote(ctx context.Context, configJSON, credentialsJSON []byte) (context.Context, error) {
 	var destination gitconnector.Config
 	var credentials gitconnector.Credentials
-	if json.Unmarshal(config, &destination) != nil || json.Unmarshal(auth.CredentialsJSON, &credentials) != nil ||
+	if !providercall.HasCheck(ctx) || json.Unmarshal(configJSON, &destination) != nil || json.Unmarshal(credentialsJSON, &credentials) != nil ||
 		gitconnector.ValidateRemoteAuth(&destination, credentials) != nil {
-		return ctx, auth, authorization.ErrQueuedAuthorityLost
+		return ctx, authorization.ErrQueuedAuthorityLost
 	}
 	policy := hostguard.NewDestinationPolicy(destination.AllowPrivateHosts)
 	switch credentials.AuthType {
 	case gitconnector.AuthTypeHTTPS:
-		ctx = repostore.WithGuardedHTTPSRead(ctx, policy)
+		return repostore.WithGuardedHTTPSRead(ctx, policy), nil
 	case gitconnector.AuthTypeSSH:
-		ctx = repostore.WithGuardedSSHRead(ctx, policy)
+		return repostore.WithGuardedSSHRead(ctx, policy), nil
 	default:
-		return ctx, auth, authorization.ErrQueuedAuthorityLost
+		return ctx, authorization.ErrQueuedAuthorityLost
 	}
-	auth.ConfigJSON = config
-	return ctx, auth, nil
 }

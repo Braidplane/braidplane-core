@@ -1014,6 +1014,38 @@ WHERE
     AND o.slug = sqlc.arg ('org_slug')
     AND p.slug = sqlc.arg ('project_slug');
 
+-- name: LockProjectGitCleanupSource :one
+SELECT ds.id AS source_id, c.id AS credential_id, ds.slug AS source_slug,
+    ds.config, ds.connection_test_revision, c.slug AS credential_slug, c.updated_at AS credential_updated_at
+FROM projects p
+JOIN organizations org ON org.id = p.organization_id
+JOIN data_sources ds ON (ds.organization_id, ds.id) = (p.organization_id, p.pipeline_backend_data_source_id)
+JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
+WHERE org.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+    AND ds.type = 'git' AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+    AND c.kind = 'static_secret' AND c.credential_type = 'git' AND c.status = 'active' AND c.revoked_at IS NULL
+FOR SHARE OF ds, c;
+
+-- name: FindQueuedProjectGitCleanupSource :one
+SELECT ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
+FROM data_sources ds
+JOIN organizations org ON org.id = ds.organization_id
+JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
+WHERE org.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('source_slug') AND ds.id = sqlc.arg('source_id')
+    AND c.id = sqlc.arg('credential_id') AND ds.connection_test_revision = sqlc.arg('connection_revision')
+    AND ds.type = 'git' AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+    AND c.kind = 'static_secret' AND c.credential_type = 'git' AND c.status = 'active' AND c.revoked_at IS NULL;
+
+-- name: ListOwnedProjectGitCleanupFiles :many
+SELECT s.slug, s.source_path, s.source_ref, s.last_applied_commit
+FROM pipeline_specs s
+JOIN projects p ON p.id = s.project_id
+JOIN organizations org ON org.id = p.organization_id
+WHERE org.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+    AND s.deleted_at IS NULL AND NULLIF(btrim(s.source_path), '') IS NOT NULL
+ORDER BY s.source_path, s.slug
+FOR SHARE OF s;
+
 -- name: DeleteProject :execresult
 DELETE FROM projects p
 USING organizations o
@@ -15710,41 +15742,49 @@ FROM inserted j JOIN requested r ON j.args = r.args AND j.matching_jobs = r.matc
 SELECT * FROM queued_delegated_authorizations WHERE job_id = sqlc.arg('job_id');
 
 -- name: ResolveQueuedDeletedProjectCleanupFacts :one
-WITH admitted AS (
-    SELECT binding.organization_id, binding.principal_id, binding.target_id, binding.project_id,
-        authorization_facts(sqlc.arg('org_slug')::text, sqlc.arg('user_slug')::text,
-            sqlc.arg('key_slug')::text, '', '', '', '', '', '') AS facts
-    FROM river_job job
-    JOIN queued_delegated_authorizations binding ON binding.cleanup_job_id = job.id
-    JOIN organizations org ON org.slug = sqlc.arg('org_slug') AND org.id::text = binding.organization_id
-    WHERE job.id = sqlc.arg('job_id')::bigint AND job.kind = 'project_git_cleanup' AND job.queue = 'project_git_cleanup_delegated'
-        AND job.state = 'running' AND (job.attempt, job.attempted_at) = (sqlc.arg('attempt')::integer, sqlc.arg('attempted_at')::timestamptz)
-        AND job.args->>'organization_slug' = org.slug AND job.args->>'project_slug' = sqlc.arg('project_slug')::text
-        AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
-        AND binding.operation_scope_key = sqlc.arg('operation_scope_key')
-        AND binding.project_id <> '' AND binding.target_id = 'projects:' || binding.project_id AND binding.environment_id = ''
-        AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = org.id
-            AND (p.id::text = binding.project_id OR p.slug = sqlc.arg('project_slug')::text))
-), scoped_permissions AS (
-    SELECT grant_row.scope,
-        CASE grant_row.scope WHEN 'resource' THEN admitted.target_id ELSE admitted.project_id END AS scope_id,
-        jsonb_agg(DISTINCT perm.resource || ':' || perm.action ORDER BY perm.resource || ':' || perm.action) AS permissions
-    FROM admitted
-    JOIN authorization_scoped_grants grant_row ON grant_row.organization_id::text = admitted.organization_id
-        AND COALESCE('member:' || grant_row.member_id, 'api_key:' || grant_row.api_key_id) = admitted.principal_id
-        AND grant_row.target_id::text = admitted.project_id AND grant_row.target_kind = 'projects'
-        AND grant_row.scope IN ('project', 'resource')
-    JOIN roles role ON (role.organization_id, role.id) = (grant_row.organization_id, grant_row.role_id) AND role.deleted_at IS NULL
-    JOIN role_permissions role_perm ON role_perm.role_id = role.id
-    JOIN permissions perm ON perm.id = role_perm.permission_id
-    GROUP BY grant_row.scope, scope_id
-)
-SELECT COALESCE((
-    SELECT facts || jsonb_build_object('target_id', target_id, 'project_id', project_id, 'bindings',
-        (facts->'bindings') || COALESCE(
-            (SELECT jsonb_agg(to_jsonb(b) ORDER BY b.scope, b.scope_id) FROM scoped_permissions b), '[]'::jsonb))
-    FROM admitted WHERE facts->>'principal_id' = principal_id AND facts->>'organization_id' = organization_id
-), '{}'::jsonb)::jsonb AS facts;
+SELECT public.queued_deleted_project_git_cleanup_facts(sqlc.arg('job_id')::bigint,
+    sqlc.arg('attempt')::integer, sqlc.arg('attempted_at')::timestamptz, sqlc.arg('org_slug')::text,
+    sqlc.arg('project_slug')::text, sqlc.arg('user_slug')::text, sqlc.arg('key_slug')::text, sqlc.arg('operation_scope_key')::text)::jsonb AS facts;
+
+-- name: BindDelegatedProjectGitCleanup :execrows
+INSERT INTO execution_project_git_cleanup_targets (job_id, request_id, attempt, attempted_at, credential_updated_at)
+SELECT job.id, req.id, job.attempt, job.attempted_at, credential.updated_at
+FROM execution_requests req
+JOIN river_job job ON job.id = sqlc.arg('job_id')::bigint
+JOIN queued_delegated_authorizations binding ON binding.job_id = job.id AND binding.cleanup_job_id = job.id
+JOIN organizations org ON org.id = req.organization_id AND org.id::text = binding.organization_id
+JOIN data_sources source ON source.organization_id = org.id AND source.id::text = job.args->>'source_id'
+JOIN credentials credential ON (credential.organization_id, credential.id) = (source.organization_id, source.credential_id)
+WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_project_git_cleanup' AND req.state = 'pending'
+    AND job.args->>'organization_slug' = org.slug AND job.args = sqlc.arg('cleanup_args')::jsonb
+    AND job.kind = 'project_git_cleanup' AND job.queue = 'project_git_cleanup_delegated' AND job.args->>'delegated' = 'true'
+    AND job.state = 'running' AND NOT (job.metadata ? 'cancel_attempted_at')
+    AND (job.attempt, job.attempted_at) = (sqlc.arg('attempt')::integer, sqlc.arg('attempted_at')::timestamptz)
+    AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
+    AND binding.additional_targets_digest <> '' AND source.slug = job.args->>'data_source_slug'
+    AND source.type = 'git' AND job.args #>> '{provider,provider}' = 'git'
+    AND source.deleted_at IS NULL AND source.is_active AND NOT source.read_only
+    AND source.connection_test_revision::text = job.args->>'connection_revision'
+    AND encode(sha256(convert_to(source.config::text, 'UTF8')), 'hex') = job.args #>> '{provider,config_digest}'
+    AND credential.id::text = job.args->>'credential_id' AND credential.updated_at = sqlc.arg('credential_updated_at')::timestamptz
+    AND credential.slug = sqlc.arg('credential_slug')::text
+    AND credential.slug = split_part(job.args #>> '{provider,credential_version}', '/', 1)
+    AND credential.kind = 'static_secret' AND credential.credential_type = 'git' AND credential.status = 'active' AND credential.revoked_at IS NULL
+    AND binding.project_id <> '' AND binding.target_id = 'projects:' || binding.project_id AND binding.environment_id = ''
+    AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = org.id
+        AND (p.id::text = binding.project_id OR p.slug = job.args->>'project_slug'))
+ON CONFLICT (job_id) DO UPDATE SET
+    request_id = EXCLUDED.request_id,
+    attempt = EXCLUDED.attempt,
+    attempted_at = EXCLUDED.attempted_at,
+    credential_updated_at = EXCLUDED.credential_updated_at
+WHERE execution_project_git_cleanup_targets.attempt < EXCLUDED.attempt
+    AND execution_project_git_cleanup_targets.provider_access_started_at IS NULL;
+
+-- name: ClaimedProjectGitCleanupAuthorization :one
+SELECT public.claimed_project_git_cleanup_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
+    sqlc.arg('job_id')::bigint, sqlc.arg('attempt')::integer, sqlc.arg('attempted_at')::timestamptz,
+    sqlc.arg('cleanup_args')::jsonb, sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text)::jsonb AS facts;
 
 -- name: NormalizeQueuedDelegatedRequest :one
 SELECT sqlc.arg('queued_request')::jsonb::text AS normalized;

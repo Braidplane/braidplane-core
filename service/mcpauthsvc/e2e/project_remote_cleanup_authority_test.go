@@ -2,17 +2,36 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/clock"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/queue"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
+	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/postgres"
+	requestrepo "github.com/Braidplane/braidplane-core/postgres/executionrequests"
+	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/eventrecorder"
+	"github.com/Braidplane/braidplane-core/service/pipelinegit"
+	"github.com/Braidplane/braidplane-core/service/projectssvc"
+	"github.com/Braidplane/braidplane-core/service/worker"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
+	"github.com/Braidplane/braidplane-core/service/worker/producer"
 )
 
 func TestDeletedProjectCleanupRechecksExactClaimAndLiveAuthority(t *testing.T) {
@@ -65,6 +84,7 @@ VALUES (81250, 81250, NULL, 81251, 'resource', 'projects', 81250), (81250, NULL,
 		OrganizationSlug: org, ProjectSlug: "project", DataSourceSlug: source, SourceID: 81250, Delegated: true,
 		Files: []model.ProjectGitCleanupFile{{Path: "pipelines/example.yml"}},
 	}
+	var userContext context.Context
 	var jobs []struct {
 		claim authorization.DeletedProjectCleanupClaim
 		input authorization.Input
@@ -106,6 +126,9 @@ VALUES ('project_git_cleanup', 'project_git_cleanup_delegated', $1::jsonb, 'runn
 RETURNING id, attempted_at`, request).Scan(&claim.JobID, &claim.AttemptedAt))
 		delegated := authorization.WithDelegatedPrincipal(ctx, principal, []string{scope}, func(context.Context, postgres.DBTX) error { return nil })
 		delegated = authorization.WithDelegatedCredential(delegated, grantID, issuer, audience, hash)
+		if principal.User != "" {
+			userContext = delegated
+		}
 		changed := request
 		changed.ProjectSlug = "unrelated"
 		require.ErrorIs(t, authorization.SaveQueuedDelegation(delegated, tx, claim.JobID, input, changed, additional), authorization.ErrQueuedDelegationDenied)
@@ -161,4 +184,322 @@ RETURNING id, attempted_at`, request).Scan(&claim.JobID, &claim.AttemptedAt))
 	exec("UPDATE mcp_oauth_grants SET revoked_at=now() WHERE member_id=81250")
 	exec("UPDATE mcp_oauth_machine_clients SET revoked_at=now() WHERE client_id='cleanup-machine'")
 	checkDenied()
+
+	exec(`
+UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE member_id=81250;
+INSERT INTO credentials (id, organization_id, slug, kind, credential_type, status, encrypted_payload)
+VALUES (81251, 81250, 'cleanup-git-credential', 'static_secret', 'git', 'active', 'synthetic'::bytea);
+INSERT INTO data_sources (id, organization_id, credential_id, slug, name, type, config, is_active)
+VALUES (81251, 81250, 81251, 'cleanup-git-source', 'Git source', 'git', '{"repo_url":"https://git.example.test/fixture/pipelines.git","default_branch":"main"}', true);
+INSERT INTO projects (id, organization_id, name, slug, pipeline_backend_data_source_id, pipeline_backend_repo,
+    pipeline_backend_tracked_branch, pipeline_backend_pipeline_dir)
+VALUES (81252, 81250, 'Service project', 'service-project', 81251, 'https://git.example.test/fixture/pipelines.git', 'main', 'pipelines');
+INSERT INTO pipeline_specs (id, project_id, slug, spec_jsonb, source_path, source_ref, last_applied_commit, deleted_at)
+VALUES (81252, 81252, 'pipe', '{}', 'outside/pipe.yml', 'refs/heads/main', repeat('a',40), NULL),
+    (81253, 81252, 'archived', '{}', 'pipelines/archived.yml', 'refs/heads/main', repeat('a',40), now());
+INSERT INTO authorization_scoped_grants (organization_id, member_id, role_id, scope, target_kind, target_id)
+VALUES (81250, 81250, 81251, 'resource', 'projects', 81252), (81250, 81250, 81252, 'resource', 'datasources', 81251);
+`)
+	require.NoError(t, tx.Commit(ctx))
+	t.Run("deletion and its exact cleanup job commit together", func(t *testing.T) {
+		checkProjectGitCleanupAdmission(t, pool, userContext, org)
+	})
+}
+
+type availableProjectGitCleanupExecutor struct {
+	pipelinegit.RemoteSourceExecutor
+	execute func(context.Context, authorization.DeletedProjectCleanupClaim, model.ProjectGitCleanupArgs) error
+}
+
+func (availableProjectGitCleanupExecutor) SupportsDelegatedProjectGitCleanup() bool { return true }
+
+func (e *availableProjectGitCleanupExecutor) ExecuteDelegatedProjectGitCleanup(ctx context.Context, claim authorization.DeletedProjectCleanupClaim, args model.ProjectGitCleanupArgs) error {
+	if e.execute == nil {
+		return fmt.Errorf("unexpected fixture cleanup dispatch")
+	}
+	return e.execute(ctx, claim, args)
+}
+
+type failedCleanupAuditProducer struct {
+	producer.EventProducer
+	err error
+}
+
+func (p failedCleanupAuditProducer) EnqueueRequired(context.Context, postgres.DBTX, slug.Slug, model.EventActor, eventrecorder.Event) (producer.EventRecordJob, error) {
+	return producer.EventRecordJob{}, p.err
+}
+
+func checkProjectGitCleanupAdmission(t *testing.T, pool *pgxpool.Pool, ctx context.Context, org slug.Slug) {
+	t.Helper()
+	client, err := queue.NewEnqueueOnly(pool)
+	require.NoError(t, err)
+	enqueuer := queue.NewEnqueuer(client)
+	gitJobs, err := producer.NewPipelineGitProducer(enqueuer)
+	require.NoError(t, err)
+	audit, err := producer.NewEventProducer(enqueuer, clock.New())
+	require.NoError(t, err)
+	newService := func(audit producer.EventProducer, opts ...projectssvc.Option) projectssvc.Service {
+		return projectssvc.New(postgres.NewTransactionManager(pool), projects.NewRepository(), nil, nil, nil, nil, gitJobs, nil, audit, opts...)
+	}
+	const project = slug.Slug("service-project")
+	options := model.DeleteProjectOptions{CleanupRemote: true}
+	actor := authorization.DelegatedActor(ctx)
+	assertNoDeletion := func() {
+		t.Helper()
+		var projectExists bool
+		var jobCount int
+		require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM projects WHERE id=81252), count(*)
+FROM river_job WHERE kind='project_git_cleanup' AND args->>'project_slug'=$1`, project).Scan(&projectExists, &jobCount))
+		require.True(t, projectExists)
+		require.Zero(t, jobCount)
+	}
+	require.Error(t, newService(audit).DeleteProject(ctx, org, project, options, actor))
+	assertNoDeletion()
+	useExecutor := projectssvc.WithRemotePipelineBackendExecution(&availableProjectGitCleanupExecutor{}, 1024)
+	svc := newService(audit, useExecutor)
+	require.ErrorIs(t, svc.DeleteProject(ctx, org, project, options, actor), authorization.ErrQueuedDelegationDenied)
+	assertNoDeletion()
+	fixture := newProjectCleanupGitFixture(t, ctx, pool, org)
+	_, err = pool.Exec(ctx, "UPDATE pipeline_specs SET source_path='pipelines/pipe.yml', last_applied_commit=$1 WHERE id=81252", fixture.base)
+	require.NoError(t, err)
+	auditFailure := fmt.Errorf("synthetic required audit failure")
+	require.ErrorIs(t, newService(failedCleanupAuditProducer{err: auditFailure}, useExecutor).DeleteProject(ctx, org, project, options, actor), auditFailure)
+	assertNoDeletion()
+	require.NoError(t, svc.DeleteProject(ctx, org, project, options, actor))
+
+	var args jobs.ProjectGitCleanupArgs
+	var claim authorization.DeletedProjectCleanupClaim
+	claim.Attempt = 1
+	require.NoError(t, pool.QueryRow(ctx, `UPDATE river_job SET state='running', attempt=1, attempted_at=now()
+WHERE kind='project_git_cleanup' AND args->>'project_slug'=$1 RETURNING id, attempted_at, args`, project).Scan(&claim.JobID, &claim.AttemptedAt, &args))
+	require.Equal(t, jobs.ProjectGitCleanupArgs{
+		OrganizationSlug: org, ProjectSlug: project, DataSourceSlug: "cleanup-git-source", SourceID: 81251, CredentialID: fixture.credentialID,
+		ConnectionRevision: args.ConnectionRevision, Provider: args.Provider, Repository: fixture.remote,
+		Branch: "main", PipelineDir: "pipelines", Actor: actor, Delegated: true,
+		Files: []model.ProjectGitCleanupFile{{PipelineSlug: "pipe", Path: "pipelines/pipe.yml", Commit: fixture.base}},
+	}, args)
+	require.Equal(t, "git", args.Provider.Provider)
+	require.Len(t, args.Provider.ConfigDigest, 64)
+	require.True(t, strings.HasPrefix(args.Provider.CredentialVersion, fixture.credentialSlug.String()+"/"))
+	input := authorization.QueuedActorInput(authorization.Input{
+		OrgSlug: &org, Operation: authorization.OperationCleanupDeletedProjectRemoteFiles, Action: model.Delete, Resource: model.ResourceProjects,
+		Target: model.AuthorizationTarget{Kind: "projects", Slug: project, ProjectSlug: project},
+	}, actor)
+	require.NoError(t, authorization.CheckQueuedDeletedProjectCleanup(ctx, pool, claim, input, model.ProjectGitCleanupArgs(args)))
+	t.Run("isolated cleanup validates exact lease and live authority", func(t *testing.T) {
+		checkIsolatedProjectGitCleanup(t, ctx, pool, claim, args)
+	})
+	t.Run("isolated worker removes only the owned file", func(t *testing.T) {
+		fixture.run(t, ctx, pool, claim, args)
+	})
+	t.Run("worker rechecks saved authority at dispatch", func(t *testing.T) {
+		checkProjectGitCleanupWorker(t, ctx, pool, claim, args)
+	})
+}
+
+func checkIsolatedProjectGitCleanup(t *testing.T, ctx context.Context, pool *pgxpool.Pool, claim authorization.DeletedProjectCleanupClaim, args jobs.ProjectGitCleanupArgs) {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback(context.WithoutCancel(ctx)) })
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		_, err := tx.Exec(ctx, statement, args...)
+		require.NoError(t, err)
+	}
+	exec(`
+CREATE ROLE fixture_cleanup_executor NOLOGIN;
+GRANT USAGE ON SCHEMA public TO fixture_cleanup_executor;
+GRANT EXECUTE ON FUNCTION public.claimed_project_git_cleanup_authorization(uuid,uuid,bigint,integer,timestamptz,jsonb,text,text)
+TO fixture_cleanup_executor;
+`)
+	payload, err := json.Marshal(args)
+	require.NoError(t, err)
+	target := requestrepo.ProjectGitCleanupClaim{JobID: claim.JobID, Attempt: claim.Attempt, AttemptedAt: claim.AttemptedAt, Args: payload}
+	var credentialAt time.Time
+	var credentialSlug string
+	require.NoError(t, tx.QueryRow(ctx, "SELECT updated_at, slug FROM credentials WHERE id=$1", args.CredentialID).Scan(&credentialAt, &credentialSlug))
+	request, duplicate, lease := uuid.New(), uuid.New(), uuid.New()
+	exec(`INSERT INTO execution_requests (id, organization_id, kind, request_ciphertext, deadline_at, expires_at)
+VALUES ($1, 81250, 'delegated_project_git_cleanup', 'synthetic', now() + interval '1 hour', now() + interval '2 hours'),
+       ($2, 81250, 'delegated_project_git_cleanup', 'synthetic', now() + interval '1 hour', now() + interval '2 hours')`, request.UUID, duplicate.UUID)
+	repo := requestrepo.New()
+	bind := func(id uuid.UUID, want bool) {
+		t.Helper()
+		bound, err := repo.BindDelegatedProjectGitCleanup(ctx, tx, id, target, credentialSlug, credentialAt)
+		require.NoError(t, err)
+		require.Equal(t, want, bound)
+	}
+	bind(request, true)
+	bind(duplicate, false)
+	advanceAttempt := func() {
+		t.Helper()
+		require.NoError(t, tx.QueryRow(ctx, `UPDATE river_job SET attempt=attempt+1, attempted_at=attempted_at+interval '1 second'
+WHERE id=$1 RETURNING attempt, attempted_at`, target.JobID).Scan(&target.Attempt, &target.AttemptedAt))
+	}
+	exec("DELETE FROM execution_requests WHERE id=$1", request.UUID)
+	advanceAttempt()
+	bind(duplicate, true)
+	request, duplicate = duplicate, uuid.New()
+	exec(`INSERT INTO execution_requests (id, organization_id, kind, request_ciphertext, deadline_at, expires_at)
+VALUES ($1, 81250, 'delegated_project_git_cleanup', 'synthetic', now() + interval '1 hour', now() + interval '2 hours')`, duplicate.UUID)
+	exec(`UPDATE execution_requests SET state='running', claim_token=$2, started_at=now(),
+lease_expires_at=now()+interval '1 hour' WHERE id=$1`, request.UUID, lease.UUID)
+
+	lookup := func(token uuid.UUID, target requestrepo.ProjectGitCleanupClaim) requestrepo.ProjectGitCleanupAuthorization {
+		t.Helper()
+		exec("SET LOCAL ROLE fixture_cleanup_executor")
+		const operation = authorization.OperationCleanupDeletedProjectRemoteFiles
+		facts, err := repo.ClaimedProjectGitCleanupAuthorization(ctx, tx, request, token, target,
+			authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation),
+			authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation))
+		require.NoError(t, err)
+		exec("RESET ROLE")
+		return facts
+	}
+	facts := lookup(lease, target)
+	projectAllowed, err := authorization.CanWithResolvedFacts(ctx, model.Delete, model.ResourceProjects, facts.Project)
+	require.NoError(t, err)
+	require.True(t, projectAllowed)
+	sourceAllowed, err := authorization.CanWithResolvedFacts(ctx, model.Read, model.ResourceDataSources, facts.Source)
+	require.NoError(t, err)
+	require.True(t, sourceAllowed)
+	require.Empty(t, lookup(uuid.New(), target))
+	stale := target
+	stale.AttemptedAt = stale.AttemptedAt.Add(time.Second)
+	require.Empty(t, lookup(lease, stale))
+	stale = target
+	stale.Args = []byte("{}")
+	require.Empty(t, lookup(lease, stale))
+
+	exec("SAVEPOINT shared_backend")
+	exec(`INSERT INTO projects (id, organization_id, name, slug, pipeline_backend_data_source_id,
+    pipeline_backend_repo, pipeline_backend_tracked_branch, pipeline_backend_pipeline_dir)
+VALUES (81254, 81250, 'Shared', 'shared', $1, $2, $3, $4)`, args.SourceID, args.Repository, args.Branch, args.PipelineDir)
+	require.Empty(t, lookup(lease, target))
+	exec("ROLLBACK TO SAVEPOINT shared_backend")
+
+	exec("SAVEPOINT aliased_backend")
+	exec(`INSERT INTO data_sources (id, organization_id, credential_id, slug, name, type, config, is_active)
+VALUES (81254, 81250, $1, 'cleanup-alias', 'Shared Git source', 'git', jsonb_build_object('repo_url', $2::text), true)`,
+		args.CredentialID, args.Repository+"/")
+	exec(`INSERT INTO projects (id, organization_id, name, slug, pipeline_backend_data_source_id,
+    pipeline_backend_repo, pipeline_backend_tracked_branch, pipeline_backend_pipeline_dir)
+VALUES (81254, 81250, 'Aliased', 'aliased', 81254, $1, $2, $3)`,
+		args.Repository+"/", args.Branch, args.PipelineDir)
+	require.Empty(t, lookup(lease, target))
+	remote, err := url.Parse(args.Repository)
+	require.NoError(t, err)
+	sshAlias := fmt.Sprintf("ssh://git@%s.:22%s/", remote.Hostname(), remote.Path)
+	exec("UPDATE projects SET pipeline_backend_repo=$1 WHERE id=81254", sshAlias)
+	require.Empty(t, lookup(lease, target))
+	escapedAlias := remote.Scheme + "://" + remote.Host + "/%66ixture.git"
+	exec("UPDATE projects SET pipeline_backend_repo=$1 WHERE id=81254", escapedAlias)
+	require.Empty(t, lookup(lease, target))
+	unrelated := remote.ResolveReference(&url.URL{Path: "/unrelated.git"}).String()
+	exec("UPDATE projects SET pipeline_backend_repo=$1 WHERE id=81254", unrelated)
+	require.NotEmpty(t, lookup(lease, target))
+	exec("ROLLBACK TO SAVEPOINT aliased_backend")
+
+	exec("SAVEPOINT other_organization")
+	exec(`INSERT INTO organizations (id, name, slug) VALUES (81255, 'Other tenant', 'other-cleanup-tenant');
+INSERT INTO credentials (id, organization_id, slug, kind, credential_type, status, encrypted_payload)
+VALUES (81255, 81255, 'cleanup-remote', 'static_secret', 'git', 'active', 'synthetic'::bytea);
+INSERT INTO data_sources (id, organization_id, credential_id, slug, name, type, config, is_active)
+VALUES (81255, 81255, 81255, 'shared-remote', 'Shared remote', 'git', '{}', true);`)
+	exec(`INSERT INTO projects (id, organization_id, name, slug, pipeline_backend_data_source_id,
+    pipeline_backend_repo, pipeline_backend_tracked_branch, pipeline_backend_pipeline_dir)
+VALUES (81255, 81255, 'Other project', 'other-project', 81255, $1, $2, $3)`, args.Repository, args.Branch, args.PipelineDir)
+	require.Empty(t, lookup(lease, target))
+	for _, provider := range []struct{ https, ssh string }{
+		{"https://github.com/fixture-cleanup/saved.git", "ssh://git@ssh.github.com:443/fixture-cleanup/saved.git"},
+		{"https://gitlab.com/fixture-cleanup/saved.git", "ssh://git@altssh.gitlab.com:443/fixture-cleanup/saved.git"},
+	} {
+		aliased := args
+		aliased.Repository = provider.https
+		aliasTarget := target
+		aliasTarget.Args, err = json.Marshal(aliased)
+		require.NoError(t, err)
+		exec("UPDATE river_job SET args=$2::jsonb WHERE id=$1", target.JobID, aliasTarget.Args)
+		exec(`UPDATE queued_delegated_authorizations q SET request_digest=encode(sha256(convert_to(j.args::text,'UTF8')),'hex')
+FROM river_job j WHERE q.job_id=j.id AND j.id=$1`, target.JobID)
+		exec("UPDATE projects SET pipeline_backend_repo=$1 WHERE id=81255", "https://git.example.test/unrelated.git")
+		require.NotEmpty(t, lookup(lease, aliasTarget))
+		exec("UPDATE projects SET pipeline_backend_repo=$1 WHERE id=81255", provider.ssh)
+		require.Empty(t, lookup(lease, aliasTarget))
+	}
+	exec("ROLLBACK TO SAVEPOINT other_organization")
+	exec("SAVEPOINT rotated_credential")
+	exec("UPDATE credentials SET updated_at=updated_at+interval '1 second' WHERE id=$1", args.CredentialID)
+	require.Empty(t, lookup(lease, target))
+	exec("ROLLBACK TO SAVEPOINT rotated_credential")
+	exec("UPDATE mcp_oauth_grants SET revoked_at=now() WHERE member_id=81250")
+	require.Empty(t, lookup(lease, target))
+	exec("DELETE FROM execution_requests WHERE id=$1", request.UUID)
+	advanceAttempt()
+	bind(duplicate, false)
+}
+
+func checkProjectGitCleanupWorker(t *testing.T, ctx context.Context, pool *pgxpool.Pool, claim authorization.DeletedProjectCleanupClaim, args jobs.ProjectGitCleanupArgs) {
+	t.Helper()
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		_, err := pool.Exec(ctx, statement, args...)
+		require.NoError(t, err)
+	}
+	var dispatched int
+	remote := &availableProjectGitCleanupExecutor{execute: func(ctx context.Context, gotClaim authorization.DeletedProjectCleanupClaim, gotArgs model.ProjectGitCleanupArgs) error {
+		require.Equal(t, claim, gotClaim)
+		require.Equal(t, model.ProjectGitCleanupArgs(args), gotArgs)
+		require.True(t, providercall.HasCheck(ctx))
+		require.NoError(t, providercall.Check(ctx))
+		dispatched++
+		return nil
+	}}
+	runner, err := projectssvc.NewProjectGitCleanupRunner(postgres.NewTransactionManager(pool), remote)
+	require.NoError(t, err)
+	cleanupWorker := &worker.ProjectGitCleanupWorker{Runner: runner}
+	require.NoError(t, cleanupWorker.Register(river.NewWorkers()))
+	job := &river.Job[jobs.ProjectGitCleanupArgs]{JobRow: &rivertype.JobRow{
+		ID: claim.JobID, Kind: args.Kind(), Queue: jobs.DelegatedProjectGitCleanupQueue,
+		Attempt: int(claim.Attempt), AttemptedAt: &claim.AttemptedAt,
+	}, Args: args}
+
+	job.Queue = jobs.PipelineGitQueue
+	require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedDelegationDenied)
+	job.Queue = jobs.DelegatedProjectGitCleanupQueue
+	job.Attempt++
+	require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
+	job.Attempt--
+	exec("UPDATE river_job SET metadata=jsonb_build_object('cancel_attempted_at', now()) WHERE id=$1", claim.JobID)
+	require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
+	exec("UPDATE river_job SET metadata=metadata-'cancel_attempted_at' WHERE id=$1", claim.JobID)
+	exec("UPDATE data_sources SET connection_test_revision=connection_test_revision+1 WHERE id=$1", args.SourceID)
+	require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
+	exec("UPDATE data_sources SET connection_test_revision=$1 WHERE id=$2", args.ConnectionRevision, args.SourceID)
+	require.Zero(t, dispatched)
+	require.NoError(t, cleanupWorker.Work(ctx, job))
+	require.Equal(t, 1, dispatched)
+
+	remote.execute = func(ctx context.Context, _ authorization.DeletedProjectCleanupClaim, _ model.ProjectGitCleanupArgs) error {
+		require.NoError(t, providercall.Check(ctx))
+		return writegate.ErrAcknowledgementUncertain.WithPublicDetail("fixture provider detail")
+	}
+	err = cleanupWorker.Work(ctx, job)
+	var canceled *river.JobCancelError
+	require.ErrorAs(t, err, &canceled)
+	require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+	require.NotContains(t, err.Error(), "fixture provider detail")
+
+	remote.execute = func(ctx context.Context, _ authorization.DeletedProjectCleanupClaim, _ model.ProjectGitCleanupArgs) error {
+		require.NoError(t, providercall.Check(ctx))
+		exec("UPDATE mcp_oauth_grants SET revoked_at=now() WHERE member_id=81250 AND revoked_at IS NULL")
+		if err := providercall.CheckDispatch(ctx); err != nil {
+			return err
+		}
+		dispatched++
+		return nil
+	}
+	require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
+	require.Equal(t, 1, dispatched, "revocation before provider dispatch must prevent another effect")
 }
