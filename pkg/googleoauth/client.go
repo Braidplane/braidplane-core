@@ -245,15 +245,15 @@ func canonicalScope(scope string) string {
 }
 
 func providerError(status int, body io.Reader) error {
-	var response struct {
-		Error string `json:"error"`
-	}
-	_ = json.NewDecoder(io.LimitReader(body, maxResponseBytes)).Decode(&response)
-	if response.Error == "invalid_grant" {
-		return ErrInvalidGrant
-	}
 	switch status {
 	case http.StatusBadRequest:
+		var response struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(body, maxResponseBytes)).Decode(&response)
+		if response.Error == "invalid_grant" {
+			return ErrInvalidGrant
+		}
 		return xerror.InvalidInput(xerror.DataSource).Detail("Google OAuth provider rejected request")
 	case http.StatusUnauthorized:
 		return xerror.InvalidCredentials().Detail("Google OAuth provider rejected client credentials")

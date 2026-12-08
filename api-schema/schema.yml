@@ -5968,7 +5968,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED or HUBSPOT_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.
+          description: The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED or HUBSPOT_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core. For PROVIDER_REFRESH_UNAVAILABLE, retry later.
           content:
             application/json:
               schema:

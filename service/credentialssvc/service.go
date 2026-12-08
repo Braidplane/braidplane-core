@@ -1438,7 +1438,7 @@ func (s *service) refreshGrantUnlocked(
 			}
 			return CredentialGrant{}, ErrProviderGrantRevoked
 		}
-		if grant.Provider == model.DataSourceTypeHubSpot.String() {
+		if verifiedGoogle || grant.Provider == model.DataSourceTypeHubSpot.String() {
 			return CredentialGrant{}, ErrProviderRefreshUnavailable.With(err)
 		}
 		return CredentialGrant{}, ErrProviderUnavailable.With(err)

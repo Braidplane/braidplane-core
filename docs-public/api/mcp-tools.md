@@ -2128,7 +2128,7 @@ REST responses
 - `403` Not authorized to refresh this provider grant
 - `404` Data source or credential not found
 - `409` The OAuth grant is being refreshed or has been replaced
-- `422` The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED or HUBSPOT_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.
+- `422` The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED or HUBSPOT_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core. For PROVIDER_REFRESH_UNAVAILABLE, retry later.
 - `429` Credential refresh quota exceeded
 
 ## `prepare_stored_data_source_connection_test`

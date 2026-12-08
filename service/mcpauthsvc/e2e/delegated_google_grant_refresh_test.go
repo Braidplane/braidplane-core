@@ -105,11 +105,12 @@ CROSS JOIN(VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id
 		require.NoError(t, err)
 	})
 
-	var refreshCalls, identityCalls atomic.Int32
+	var refreshCalls, identityCalls, providerFailure atomic.Int32
 	var revokeWriter, differentAccount, broaderScope, narrowerScope atomic.Bool
 	previousTransport := http.DefaultTransport
 	http.DefaultTransport = googleGrantRefreshTransport(func(req *http.Request) (*http.Response, error) {
 		var body string
+		status := http.StatusOK
 		switch req.URL.String() {
 		case tokenURL:
 			defer func() { _ = req.Body.Close() }()
@@ -126,6 +127,11 @@ CROSS JOIN(VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id
 				body = fmt.Sprintf(`{"access_token":"synthetic-initial-access","refresh_token":"synthetic-initial-refresh","expires_in":3600,"token_type":"Bearer","scope":%q}`, "openid email "+baseScope)
 			case "refresh_token":
 				refreshCount := refreshCalls.Add(1)
+				if failure := providerFailure.Load(); failure != 0 {
+					status = int(failure)
+					body = `{"error":"invalid_grant","error_description":"synthetic-private-diagnostic"}`
+					break
+				}
 				if revokeWriter.Load() {
 					_, err := db.Exec(req.Context(), `UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$1)`, oauthflow.HashState(writer))
 					if err != nil {
@@ -157,7 +163,7 @@ CROSS JOIN(VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id
 		default:
 			return nil, fmt.Errorf("unexpected Google fixture destination %q", req.URL.Host)
 		}
-		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	t.Cleanup(func() { http.DefaultTransport = previousTransport })
 
@@ -226,9 +232,31 @@ WHERE ds.organization_id=10 AND ds.slug=$1`, source).Scan(&revision))
 			require.Equal(t, before, storedRevision())
 		})
 	}
+	storedStatus := func() string {
+		t.Helper()
+		var status string
+		require.NoError(t, db.QueryRow(ctx, `SELECT c.status FROM credentials c JOIN data_sources ds ON ds.credential_id=c.id
+WHERE ds.organization_id=10 AND ds.slug=$1`, source).Scan(&status))
+		return status
+	}
+	providerFailure.Store(http.StatusServiceUnavailable)
+	outage := request(t, http.MethodPost, path, writer, "", http.StatusUnprocessableEntity)
+	require.Contains(t, outage, "PROVIDER_REFRESH_UNAVAILABLE")
+	require.NotContains(t, outage, "synthetic-private-diagnostic")
+	requireMCPErrorCode(t, modern(writer, tool, args, http.StatusOK), "PROVIDER_REFRESH_UNAVAILABLE")
+	requireMCPErrorCode(t, legacy(machine, tool, args, http.StatusOK), "PROVIDER_REFRESH_UNAVAILABLE")
+	require.Equal(t, "active", storedStatus())
+	require.Equal(t, before, storedRevision())
+	providerFailure.Store(0)
+
 	identityBefore := identityCalls.Load()
 	revokeWriter.Store(true)
 	requireMCPErrorCode(t, modern(writer, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
 	require.Equal(t, identityBefore, identityCalls.Load(), "revocation at the token response must prevent userinfo dispatch")
 	require.Equal(t, before, storedRevision(), "a partially verified refresh must not replace the saved grant")
+
+	providerFailure.Store(http.StatusBadRequest)
+	requireMCPErrorCode(t, legacy(machine, tool, args, http.StatusOK), "PROVIDER_GRANT_REVOKED")
+	require.Equal(t, "revoked", storedStatus())
+	require.Equal(t, identityBefore, identityCalls.Load())
 }
