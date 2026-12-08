@@ -86,15 +86,25 @@ func checkDelegatedStripeGrantRefresh(t *testing.T, db *pgxpool.Pool, credential
 	role := source.String()
 	path := "/organizations/first/data-sources/" + source.String() + "/provider-grant/refresh"
 	args := fmt.Sprintf(`{"path":{"ds_slug":%q}}`, source)
-	var revokeWriter atomic.Bool
+	otherMode := "live"
+	if mode == "live" {
+		otherMode = "test"
+	}
+	otherProvider := "stripe_" + otherMode
+	otherAdapter := &stripeRefreshFixture{mode: otherMode, beforeDispatch: func(context.Context) error { return nil }}
+	var revokeWriter, switchMode atomic.Bool
 	adapter := &stripeRefreshFixture{mode: mode, beforeDispatch: func(ctx context.Context) error {
-		if !revokeWriter.Load() {
-			return nil
+		if revokeWriter.Load() {
+			_, err := db.Exec(ctx, `UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$1)`, oauthflow.HashState(writer))
+			return err
 		}
-		_, err := db.Exec(ctx, `UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$1)`, oauthflow.HashState(writer))
-		return err
+		if switchMode.Load() {
+			_, err := db.Exec(ctx, `UPDATE data_sources SET config=jsonb_build_object('mode',$2::text) WHERE organization_id=10 AND slug=$1`, source, otherMode)
+			return err
+		}
+		return nil
 	}}
-	providers[provider] = adapter
+	providers[provider], providers[otherProvider] = adapter, otherAdapter
 	registry, err := connector.NewRegistry([]string{"stripe"}, map[model.DataSourceType][]connector.ConnectionMethod{
 		model.DataSourceTypeStripe: {{ID: connector.MethodOAuth, Availability: connector.Availability{Code: connector.Available}}},
 	})
@@ -108,6 +118,7 @@ func checkDelegatedStripeGrantRefresh(t *testing.T, db *pgxpool.Pool, credential
 	placeholder := source.String() + "-placeholder"
 	t.Cleanup(func() {
 		delete(providers, provider)
+		delete(providers, otherProvider)
 		server.WithConnectorRegistry(nil)
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=(SELECT id FROM roles WHERE organization_id=10 AND slug=$1)`, role)
 		exec(`DELETE FROM roles WHERE organization_id=10 AND slug=$1`, role)
@@ -162,14 +173,14 @@ WHERE ds.organization_id=10 AND ds.slug=$1`, source).Scan(&revision))
 
 	revokeWriter.Store(true)
 	requireMCPErrorCode(t, modern(writer, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
-	otherMode := "live"
-	if mode == "live" {
-		otherMode = "test"
-	}
-	exec(`UPDATE data_sources SET config=jsonb_build_object('mode',$2::text) WHERE organization_id=10 AND slug=$1`, source, otherMode)
+	revokeWriter.Store(false)
+	switchMode.Store(true)
+	requireMCPErrorCode(t, legacy(machine, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+	switchMode.Store(false)
 	denied := request(t, http.MethodPost, path, machine, "", http.StatusBadRequest)
 	require.Contains(t, denied, "CONNECTOR_UNAVAILABLE")
 	requireMCPErrorCode(t, legacy(machine, tool, args, http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
 	require.EqualValues(t, 6, adapter.calls.Load())
+	require.Zero(t, otherAdapter.calls.Load())
 	require.Equal(t, before, storedRevision())
 }
