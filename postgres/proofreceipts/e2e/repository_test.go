@@ -9,12 +9,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 )
@@ -72,7 +75,20 @@ func TestRepositoryEnforcesTenantScopedIdempotentSupersession(t *testing.T) {
 	replayed, err := repo.Create(ctx, tx, target, proofreceipts.CreateReceiptParams{EvidenceID: evidence.ID, ReceiptKey: digest("receipt-1"), Receipt: first})
 	require.NoError(t, err)
 	require.Equal(t, created.Value.ID, replayed.Value.ID)
+	require.NoError(t, tx.Commit(ctx))
 
+	stale, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	require.NoError(t, err)
+	defer func() { _ = stale.Rollback(ctx) }()
+	seen, err := repo.FindBySlug(ctx, stale, orgA, "data", "staging", first.ID)
+	require.NoError(t, err)
+	require.False(t, seen.Superseded)
+	require.Positive(t, seen.SourceID)
+
+	tx, err = pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	require.NoError(t, repo.LockSource(ctx, tx, orgA, "github"))
 	latest, err := repo.FindLatest(ctx, tx, target, digest("receipt-2"), false)
 	require.NoError(t, err)
 	require.Equal(t, first.ID, latest.Slug)
@@ -86,7 +102,22 @@ func TestRepositoryEnforcesTenantScopedIdempotentSupersession(t *testing.T) {
 	require.NoError(t, err)
 	_, err = repo.Create(ctx, tx, target, proofreceipts.CreateReceiptParams{EvidenceID: evidence2.ID, ReceiptKey: digest("receipt-2"), Receipt: second, Supersedes: latest})
 	require.NoError(t, err)
+	require.NoError(t, tx.Commit(ctx))
 
+	seen, err = repo.FindBySlug(ctx, stale, orgA, "data", "staging", first.ID)
+	require.NoError(t, err)
+	require.False(t, seen.Superseded, "the older confirmation snapshot still sees the original receipt")
+	_, err = dbgen.New(stale).LockReviewedDeploymentProof(ctx, dbgen.LockReviewedDeploymentProofParams{
+		OrgSlug: orgA, ReceiptSlug: first.ID, SourceID: seen.SourceID,
+	})
+	var concurrent *pgconn.PgError
+	require.ErrorAs(t, err, &concurrent)
+	require.Equal(t, "40001", concurrent.Code, "confirmation must reject a receipt superseded since its snapshot")
+	require.NoError(t, stale.Rollback(ctx))
+
+	tx, err = pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
 	_, err = candidates.Create(ctx, tx, orgA, proofcandidates.CreateCandidateParams{
 		MappingID: mappingID, Slug: "candidate-2", CandidateKey: "candidate-key-2", ChangeRequestID: "7",
 		SourceRef: "refs/heads/feature", HeadSHA: strings.Repeat("b", 40), SourceSHA256: digest("source-2"),

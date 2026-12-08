@@ -202,6 +202,11 @@ VALUES (10,19,202,'resource','datasources',2151)`)
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM proof_lifecycle_links
 WHERE project_environment_id=2150 AND kind='deployment'`).Scan(&links))
 		require.Equal(t, 2, links)
+		exec(`UPDATE proof_receipts SET receipt=jsonb_set(receipt, '{candidate,head_sha}', to_jsonb(repeat('e',40)))
+WHERE project_environment_id=2150 AND slug='reviewed-deploy-proof'`)
+		requireMCPErrorCode(t, modern(writer, "preview_deployment_targets",
+			args(fmt.Sprintf(`{"spec_hash":%q,"proof_receipt_slug":%q}`, hash, first)), http.StatusOK), "PROOF_RECEIPT_LINK_MISMATCH")
+		checkRevision(5)
 	})
 	var runs int
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_runs WHERE project_environment_id=2150`).Scan(&runs))

@@ -2142,7 +2142,7 @@
       "status": "partial_tool",
       "effects": "deploys the reviewed flat pipeline version with its optional reviewed Proof receipt without running it",
       "acceptance": "exact target and input authorization, protected confirmation and stale preview rejection",
-      "pendingVariant": "Compiled plans and rollback and reference reconciliation still require separate delegated authorization",
+      "pendingVariant": "Compiled plans and rollback and reference reconciliation and deployed-compatibility Proof receipts require separate delegated authorization",
       "tool": "confirm_pipeline_deployment",
       "policy": {
         "method": "POST",
@@ -100137,7 +100137,7 @@
                       "$ref": "#/$defs/Slug"
                     }
                   ],
-                  "description": "For delegated callers, bind this retained Proof receipt to the reviewed flat deployment. The same receipt is required at confirmation."
+                  "description": "For delegated callers, bind a retained static Proof receipt to the reviewed flat deployment. The same receipt is required at confirmation."
                 },
                 "resolution_inputs": {
                   "additionalProperties": {

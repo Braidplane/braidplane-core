@@ -471,8 +471,13 @@ func (s *service) bindReviewedDeploymentProof(ctx context.Context, db postgres.D
 	}); err != nil {
 		return err
 	}
+	if receipt.Value.Operational != nil || receipt.Value.DeployedCompatibility != nil {
+		return ErrProofReceiptLinkMismatch
+	}
 	if req.PreviewDigest != nil {
-		if err := s.proofLinks.LockSource(ctx, db, scope.Org, receipt.SourceSlug); err != nil {
+		if _, err := dbgen.New(db).LockReviewedDeploymentProof(ctx, dbgen.LockReviewedDeploymentProofParams{
+			OrgSlug: scope.Org, ReceiptSlug: *req.ProofReceiptSlug, SourceID: receipt.SourceID,
+		}); err != nil {
 			return err
 		}
 	}
@@ -488,7 +493,7 @@ func (s *service) bindReviewedDeploymentProof(ctx context.Context, db postgres.D
 	if err != nil {
 		return err
 	}
-	if receipt.Value.Operational != nil || !proofReceiptMatchesDeployment(receipt, scope.Org, scope.Project, scope.Environment, version, spec, binding, capability) {
+	if !proofReceiptMatchesDeployment(receipt, scope.Org, scope.Project, scope.Environment, version, spec, binding, capability) {
 		return ErrProofReceiptLinkMismatch
 	}
 	candidate.proof = &deploymentPreviewProof{SourceID: receipt.SourceID, Receipt: receipt.Value}

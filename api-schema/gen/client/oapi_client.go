@@ -14345,7 +14345,7 @@ type PipelineDeploymentPreviewCurrentTargetsStatus string
 type PipelineDeploymentPreviewRequest struct {
 	CompiledPlanDigest *string `json:"compiled_plan_digest,omitempty"`
 
-	// ProofReceiptSlug For delegated callers, bind this retained Proof receipt to the reviewed flat deployment. The same receipt is required at confirmation.
+	// ProofReceiptSlug For delegated callers, bind a retained static Proof receipt to the reviewed flat deployment. The same receipt is required at confirmation.
 	ProofReceiptSlug *Slug                                 `json:"proof_receipt_slug,omitempty"`
 	ResolutionDigest *string                               `json:"resolution_digest,omitempty"`
 	ResolutionInputs *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
