@@ -129,7 +129,7 @@ func delegatedDataSourceUpdateToolSchema(raw json.RawMessage) (json.RawMessage, 
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		return nil, err
 	}
-	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{"properties":{"read_only":{"const":true}}}}}]`)
+	schema["allOf"] = json.RawMessage(`[{"properties":{"body":{"properties":{"read_only":{"const":true},"is_active":{"const":false}}}}}]`)
 	return json.Marshal(schema)
 }
 
@@ -137,6 +137,7 @@ type dataSourceUpdateReceipt struct {
 	DataSourceSlug slug.Slug `json:"data_source_slug"`
 	Name           string    `json:"name"`
 	ReadOnly       bool      `json:"read_only"`
+	IsActive       *bool     `json:"is_active,omitempty"`
 }
 
 func (s *server) prepareMCPUpdateDataSource(raw json.RawMessage) (MCPInvocation, error) {
@@ -158,7 +159,11 @@ func (s *server) prepareMCPUpdateDataSource(raw json.RawMessage) (MCPInvocation,
 			if err != nil {
 				return nil, err
 			}
-			return dataSourceUpdateReceipt{DataSourceSlug: updated.Slug, Name: updated.Name, ReadOnly: updated.ReadOnly}, nil
+			receipt := dataSourceUpdateReceipt{DataSourceSlug: updated.Slug, Name: updated.Name, ReadOnly: updated.ReadOnly}
+			if args.Body.IsActive != nil {
+				receipt.IsActive = &updated.IsActive
+			}
+			return receipt, nil
 		},
 	}, nil
 }

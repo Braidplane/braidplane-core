@@ -5075,7 +5075,7 @@ paths:
       summary: Update a data source
       description: >-
         Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source.
-        They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable.
+        They may rename it, make it read-only, or disable a Snowflake connection without retesting the connection. Disabling requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable.
         Operator-provided demo connections keep their configuration and read-only mode fixed.
       tags:
         - data-sources
@@ -17754,6 +17754,9 @@ components:
           $ref: '#/components/schemas/Name'
         read_only:
           type: boolean
+        is_active:
+          type: boolean
+          description: The connection state when the request disabled a Snowflake source.
       required:
         - data_source_slug
         - name

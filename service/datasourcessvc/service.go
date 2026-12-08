@@ -1447,10 +1447,10 @@ func (s *service) Update(
 }
 
 var ErrDelegatedDataSourceUpdateUnsupported = xerror.New(xerror.KindForbidden,
-	"DELEGATED_DATA_SOURCE_UPDATE_UNSUPPORTED", "Delegated updates can rename a data source or make an eligible source read-only")
+	"DELEGATED_DATA_SOURCE_UPDATE_UNSUPPORTED", "Delegated updates can rename a data source, make an eligible source read-only, or disable a Snowflake connection")
 
 func (s *service) updateDelegatedDataSource(ctx context.Context, org, source slug.Slug, actor model.EventActor, params *UpdateParams) (*DataSource, error) {
-	if len(params.ConfigJSON) != 0 || params.IsActive != nil || (params.ReadOnlySet && !params.ReadOnly) {
+	if len(params.ConfigJSON) != 0 || (params.IsActive != nil && *params.IsActive) || (params.ReadOnlySet && !params.ReadOnly) {
 		return nil, ErrDelegatedDataSourceUpdateUnsupported
 	}
 	return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*DataSource, error) {
@@ -1461,6 +1461,9 @@ func (s *service) updateDelegatedDataSource(ctx context.Context, org, source slu
 		if err != nil {
 			return nil, err
 		}
+		if params.IsActive != nil && current.Type != model.DataSourceTypeSnowflake {
+			return nil, ErrDelegatedDataSourceUpdateUnsupported
+		}
 		if params.ReadOnlySet {
 			if err := rejectProjectBackendOwnershipBreakingUpdate(ctx, tx, s.repo, org, source, current, params); err != nil {
 				return nil, err
@@ -1469,6 +1472,11 @@ func (s *service) updateDelegatedDataSource(ctx context.Context, org, source slu
 		updated, err := s.repo.Update(ctx, tx, org, source, toRepoUpdateParams(params, current))
 		if err != nil {
 			return nil, err
+		}
+		if params.IsActive != nil {
+			if err := s.syncSnowflakeWIF(ctx, tx, org, updated, nil, true); err != nil {
+				return nil, err
+			}
 		}
 		result, err := toDataSourceFromRepo(updated)
 		if err != nil {
