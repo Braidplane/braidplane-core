@@ -492,13 +492,18 @@ VALUES (81254, 81250, 'Shared', 'shared', $1, $2, $3, $4)`, args.SourceID, args.
 	if !managedGitHub {
 		exec("SAVEPOINT aliased_backend")
 		exec(`INSERT INTO data_sources (id, organization_id, credential_id, slug, name, type, config, is_active)
-VALUES (81254, 81250, $1, 'cleanup-alias', 'Shared Git source', 'git', jsonb_build_object('repo_url', $2::text), true)`,
+VALUES (81254, 81250, $1, 'cleanup-alias', 'Shared Git source', 'git', jsonb_build_object('repo_url', $2::text, 'base_path', 'connector-files'), true)`,
 			args.CredentialID, args.Repository+"/")
 		exec(`INSERT INTO projects (id, organization_id, name, slug, pipeline_backend_data_source_id,
     pipeline_backend_repo, pipeline_backend_tracked_branch, pipeline_backend_pipeline_dir)
 VALUES (81254, 81250, 'Aliased', 'aliased', 81254, $1, $2, $3)`,
 			args.Repository+"/", args.Branch, args.PipelineDir)
 		require.Empty(t, lookup(lease, target))
+		// Backend ownership follows the repository-root pipeline directory.
+		exec("UPDATE projects SET pipeline_backend_pipeline_dir=$1 WHERE id=81254", "connector-files/"+args.PipelineDir)
+		require.NotEmpty(t, lookup(lease, target))
+		exec("UPDATE projects SET pipeline_backend_pipeline_dir=$1 WHERE id=81254", args.PipelineDir)
+
 		remote, err := url.Parse(args.Repository)
 		require.NoError(t, err)
 		sshAlias := fmt.Sprintf("ssh://git@%s.:22%s/", remote.Hostname(), remote.Path)

@@ -1450,14 +1450,20 @@ remote with static credentials or from a saved GitHub App repository. The
 isolated worker checks the original grant or machine registration, project
 delete and source read permissions, the current source and credential revision,
 and the retained commit for every requested file before a guarded branch
-update. A GitHub App token grants contents write for one repository. The
-worker reserves the exact attempt before requesting the token. An attempt
-that has reached isolated provider authorization prevents a later attempt
-from requesting another token. The executor rechecks the installed
-repository and token expiry before provider calls. Stored connection tests, interactive provider setup and callback flows,
-managed GitLab cleanup, and credential
-administration retain their native or protocol authority. Signed ingress,
-schedules and committed-event fan-out use receiver or system authority.
+update. Project pipeline directories and their saved files are relative to the
+repository root. The Git connector's base path applies to connector file access.
+
+A GitHub App token grants contents write for one repository. The worker
+reserves the exact attempt before requesting the token. The executor rechecks
+the installed repository and token expiry before provider calls. An attempt
+that has reached isolated provider authorization prevents another automatic
+attempt. A failed or unacknowledged push can leave files in the remote
+repository. Inspect the branch before removing any remaining files through Git.
+
+Stored connection tests, interactive provider setup and callback flows, managed
+GitLab cleanup, and credential administration retain their native or protocol
+authority. Signed ingress, schedules and committed-event fan-out use receiver
+or system authority.
 
 ## Upgrade
 
