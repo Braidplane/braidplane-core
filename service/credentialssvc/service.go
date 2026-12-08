@@ -25,6 +25,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/proofevidence"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/stripeoauth"
 	"github.com/Braidplane/braidplane-core/pkg/validate"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -1389,6 +1390,7 @@ func (s *service) refreshGrantUnlocked(
 	verifiedGitLab := gitlaboauth.RequiresVerifiedRefresh(ctx)
 	verifiedHubSpot := hubspotoauth.RequiresVerifiedRefresh(ctx)
 	verifiedGoogle := ctx.Value(verifiedGoogleRefreshKey{}) != nil
+	verifiedStripe := ctx.Value(verifiedStripeRefreshKey{}) != nil
 	refreshed, err := provider.Refresh(
 		postgres.WithoutTransaction(ctx),
 		RefreshParams{RefreshToken: tokenSet.RefreshToken, Scopes: append([]string(nil), grant.Scopes...)},
@@ -1396,6 +1398,9 @@ func (s *service) refreshGrantUnlocked(
 	if err != nil {
 		if verifiedGoogle && xerror.Is(err, googleoauth.ErrScopeMismatch) {
 			return CredentialGrant{}, ErrGoogleGrantReconnectRequired
+		}
+		if verifiedStripe && xerror.Is(err, stripeoauth.ErrGrantMismatch) {
+			return CredentialGrant{}, ErrStripeGrantReconnectRequired
 		}
 		if verifiedGitLab && xerror.Is(err, gitlaboauth.ErrRefreshVerificationIncomplete) {
 			if blockErr := s.blockUnverifiedGrant(ctx, grant, now, actor, ErrGitLabGrantReconnectRequired); blockErr != nil {
@@ -1438,10 +1443,13 @@ func (s *service) refreshGrantUnlocked(
 			}
 			return CredentialGrant{}, ErrProviderGrantRevoked
 		}
-		if verifiedGoogle || grant.Provider == model.DataSourceTypeHubSpot.String() {
+		if verifiedGoogle || verifiedStripe || grant.Provider == model.DataSourceTypeHubSpot.String() {
 			return CredentialGrant{}, ErrProviderRefreshUnavailable.With(err)
 		}
 		return CredentialGrant{}, ErrProviderUnavailable.With(err)
+	}
+	if verifiedStripe && (refreshed.Account.ID != grant.Account.ID || !refreshed.ExpiresAt.After(s.now()) || !slices.Equal(grant.Scopes, refreshed.Scopes)) {
+		return CredentialGrant{}, ErrStripeGrantReconnectRequired
 	}
 	if stripeOAuthMode(grant.Provider) != "" && (refreshed.Account.ID == "" || refreshed.Account.ID != tokenSet.Account.ID) {
 		return CredentialGrant{}, ErrOAuthIntentConflict.Detail("Stripe refresh returned a different account")

@@ -104,7 +104,7 @@ func delegationScopeKey(source Source, id string, op operation) string {
 	}
 	// Changes to the supported issuer set require renewed consent.
 	if id == "refreshDataSourceProviderGrant" {
-		value.WriteString("\nprovider_effects=bigquery|gitlab|google_workspace|hubspot")
+		value.WriteString("\nprovider_effects=bigquery|gitlab|google_workspace|hubspot|stripe")
 	}
 	digest := sha256.Sum256([]byte(value.String()))
 	return id + ":" + hex.EncodeToString(digest[:])
@@ -307,7 +307,7 @@ func DelegationScopeDescriptions(keys []string) []string {
 		case "restoreDataSource":
 			operation = "Restore an archived data source"
 		case "refreshDataSourceProviderGrant":
-			operation = "Refresh an authorized data source’s saved BigQuery, GitLab, Google Workspace or HubSpot grant"
+			operation = "Refresh an authorized data source’s saved BigQuery, GitLab, Google Workspace, HubSpot or Stripe grant"
 		case "prepareDataSourceProviderGrantRevocation":
 			operation = "Open browser review for revoking an authorized data source's provider grant"
 		case "prepareStoredDataSourceConnectionTest":
