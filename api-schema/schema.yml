@@ -8639,10 +8639,10 @@ paths:
         uses latest_deployed or pins an authored version with a retained resolution in the selected environment.
         Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer
         version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query.
-        Delegated callers create webhooks disabled without a signing key. An independently authorized
-        operator can issue the key through the webhook secret rotation flow. A delegated update can enable the
-        webhook in an unprotected environment with a captured deployment resolution. Native webhook creation
-        delivers the one-time secret in the response.
+        Delegated callers create webhooks disabled without a signing key. Use prepare_pipeline_webhook_secret_rotation
+        to open the review. An independently authorized operator confirms the first key in the signed-in Core browser.
+        Use update_pipeline_trigger to enable the keyed webhook in an unprotected environment with a captured
+        deployment resolution. Native webhook creation delivers the one-time secret in the response.
       tags:
         - pipelines
       operationId: createPipelineTrigger
@@ -8976,7 +8976,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate:
     get:
       summary: Prepare pipeline webhook secret rotation
-      description: Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.
+      description: Returns a link to review and confirm first issuance or rotation of a webhook signing key in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions. After the operator issues the key for a new disabled webhook, use update_pipeline_trigger to enable it.
       tags: [pipelines]
       operationId: preparePipelineWebhookSecretRotation
       parameters:
