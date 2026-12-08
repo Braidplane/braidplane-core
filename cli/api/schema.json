@@ -8120,7 +8120,11 @@
           "applied": {
             "type": "boolean"
           },
+          "artifact_preview": {
+            "$ref": "#/components/schemas/ODCSArtifactPreview"
+          },
           "artifacts": {
+            "description": "",
             "items": {
               "$ref": "#/components/schemas/ODCSArtifact"
             },
@@ -8128,6 +8132,9 @@
           },
           "commit": {
             "type": "string"
+          },
+          "source_fingerprint": {
+            "$ref": "#/components/schemas/ODCSArtifactSourceFingerprint"
           }
         },
         "required": [
@@ -8136,6 +8143,127 @@
           "artifacts"
         ],
         "type": "object"
+      },
+      "ODCSArtifactImportMCPEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_digest": {
+            "type": "string"
+          },
+          "contract_slug": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "json",
+              "yaml"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "revision_slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "contract_slug",
+          "revision_slug",
+          "path",
+          "format",
+          "digest",
+          "artifact_digest"
+        ],
+        "type": "object"
+      },
+      "ODCSArtifactPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact": {
+            "$ref": "#/components/schemas/ODCSArtifactImportMCPEntry"
+          },
+          "artifact_count": {
+            "maximum": 128,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "byte_offset": {
+            "maximum": 1048575,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "index": {
+            "maximum": 127,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "next_byte_offset": {
+            "description": "",
+            "maximum": 1048575,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "original": {
+            "description": "",
+            "format": "byte",
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "original_size": {
+            "maximum": 1048576,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "source_repo": {
+            "description": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "artifact_count",
+          "source_repo",
+          "artifact",
+          "byte_offset",
+          "original_size",
+          "original"
+        ],
+        "type": "object"
+      },
+      "ODCSArtifactPreviewSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "byte_offset": {
+            "default": 0,
+            "description": "",
+            "maximum": 1048575,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "index": {
+            "description": "",
+            "maximum": 127,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source_fingerprint": {
+            "$ref": "#/components/schemas/ODCSArtifactSourceFingerprint"
+          }
+        },
+        "required": [
+          "index",
+          "source_fingerprint"
+        ],
+        "type": "object"
+      },
+      "ODCSArtifactSourceFingerprint": {
+        "description": "",
+        "pattern": "^sha256:[0-9a-f]{64}$",
+        "type": "string"
       },
       "ODCSConsumerImpact": {
         "properties": {
@@ -28114,6 +28242,11 @@
                 "additionalProperties": false,
                 "oneOf": [
                   {
+                    "not": {
+                      "required": [
+                        "artifact_preview"
+                      ]
+                    },
                     "properties": {
                       "apply": {
                         "enum": [
@@ -28123,6 +28256,27 @@
                     }
                   },
                   {
+                    "properties": {
+                      "apply": {
+                        "enum": [
+                          false
+                        ]
+                      },
+                      "expected_commit": {
+                        "pattern": "^[0-9a-f]{40}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "artifact_preview"
+                    ]
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "artifact_preview"
+                      ]
+                    },
                     "properties": {
                       "apply": {
                         "enum": [
@@ -28139,6 +28293,9 @@
                 "properties": {
                   "apply": {
                     "type": "boolean"
+                  },
+                  "artifact_preview": {
+                    "$ref": "#/components/schemas/ODCSArtifactPreviewSelection"
                   },
                   "expected_commit": {
                     "description": "",

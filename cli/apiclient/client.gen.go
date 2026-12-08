@@ -2254,6 +2254,24 @@ func (e ODCSArtifactFormat) Valid() bool {
 	}
 }
 
+// Defines values for ODCSArtifactImportMCPEntryFormat.
+const (
+	ODCSArtifactImportMCPEntryFormatJson ODCSArtifactImportMCPEntryFormat = "json"
+	ODCSArtifactImportMCPEntryFormatYaml ODCSArtifactImportMCPEntryFormat = "yaml"
+)
+
+// Valid indicates whether the value is a known member of the ODCSArtifactImportMCPEntryFormat enum.
+func (e ODCSArtifactImportMCPEntryFormat) Valid() bool {
+	switch e {
+	case ODCSArtifactImportMCPEntryFormatJson:
+		return true
+	case ODCSArtifactImportMCPEntryFormatYaml:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ODCSConsumerImpactComparison.
 const (
 	ODCSConsumerImpactComparisonOtherRevision ODCSConsumerImpactComparison = "other_revision"
@@ -10390,10 +10408,47 @@ type ODCSArtifactFormat string
 
 // ODCSArtifactImport defines model for ODCSArtifactImport.
 type ODCSArtifactImport struct {
-	Applied   bool           `json:"applied"`
-	Artifacts []ODCSArtifact `json:"artifacts"`
-	Commit    string         `json:"commit"`
+	Applied           bool                           `json:"applied"`
+	ArtifactPreview   *ODCSArtifactPreview           `json:"artifact_preview,omitempty"`
+	Artifacts         []ODCSArtifact                 `json:"artifacts"`
+	Commit            string                         `json:"commit"`
+	SourceFingerprint *ODCSArtifactSourceFingerprint `json:"source_fingerprint,omitempty"`
 }
+
+// ODCSArtifactImportMCPEntry defines model for ODCSArtifactImportMCPEntry.
+type ODCSArtifactImportMCPEntry struct {
+	ArtifactDigest string                           `json:"artifact_digest"`
+	ContractSlug   string                           `json:"contract_slug"`
+	Digest         string                           `json:"digest"`
+	Format         ODCSArtifactImportMCPEntryFormat `json:"format"`
+	Path           string                           `json:"path"`
+	RevisionSlug   string                           `json:"revision_slug"`
+}
+
+// ODCSArtifactImportMCPEntryFormat defines model for ODCSArtifactImportMCPEntry.Format.
+type ODCSArtifactImportMCPEntryFormat string
+
+// ODCSArtifactPreview defines model for ODCSArtifactPreview.
+type ODCSArtifactPreview struct {
+	Artifact       ODCSArtifactImportMCPEntry `json:"artifact"`
+	ArtifactCount  int                        `json:"artifact_count"`
+	ByteOffset     int                        `json:"byte_offset"`
+	Index          int                        `json:"index"`
+	NextByteOffset *int                       `json:"next_byte_offset,omitempty"`
+	Original       []byte                     `json:"original"`
+	OriginalSize   int                        `json:"original_size"`
+	SourceRepo     string                     `json:"source_repo"`
+}
+
+// ODCSArtifactPreviewSelection defines model for ODCSArtifactPreviewSelection.
+type ODCSArtifactPreviewSelection struct {
+	ByteOffset        *int                          `json:"byte_offset,omitempty"`
+	Index             int                           `json:"index"`
+	SourceFingerprint ODCSArtifactSourceFingerprint `json:"source_fingerprint"`
+}
+
+// ODCSArtifactSourceFingerprint defines model for ODCSArtifactSourceFingerprint.
+type ODCSArtifactSourceFingerprint = string
 
 // ODCSConsumerImpact defines model for ODCSConsumerImpact.
 type ODCSConsumerImpact struct {
@@ -14754,9 +14809,10 @@ type ListODCSContractsParamsDirection string
 
 // ImportODCSArtifactsJSONBody defines parameters for ImportODCSArtifacts.
 type ImportODCSArtifactsJSONBody struct {
-	Apply          bool   `json:"apply"`
-	ExpectedCommit string `json:"expected_commit"`
-	union          json.RawMessage
+	Apply           bool                          `json:"apply"`
+	ArtifactPreview *ODCSArtifactPreviewSelection `json:"artifact_preview,omitempty"`
+	ExpectedCommit  string                        `json:"expected_commit"`
+	union           json.RawMessage
 }
 
 // ImportODCSArtifactsJSONBody0 defines parameters for ImportODCSArtifacts.
@@ -14766,6 +14822,12 @@ type ImportODCSArtifactsJSONBody0 struct {
 
 // ImportODCSArtifactsJSONBody1 defines parameters for ImportODCSArtifacts.
 type ImportODCSArtifactsJSONBody1 struct {
+	Apply          interface{} `json:"apply,omitempty"`
+	ExpectedCommit *string     `json:"expected_commit,omitempty"`
+}
+
+// ImportODCSArtifactsJSONBody2 defines parameters for ImportODCSArtifacts.
+type ImportODCSArtifactsJSONBody2 struct {
 	Apply          interface{} `json:"apply,omitempty"`
 	ExpectedCommit *string     `json:"expected_commit,omitempty"`
 }
@@ -22839,6 +22901,32 @@ func (t *ImportODCSArtifactsJSONBody) MergeImportODCSArtifactsJSONBody1(v Import
 	return err
 }
 
+// AsImportODCSArtifactsJSONBody2 returns the union data inside the ImportODCSArtifactsJSONBody as a ImportODCSArtifactsJSONBody2
+func (t ImportODCSArtifactsJSONBody) AsImportODCSArtifactsJSONBody2() (ImportODCSArtifactsJSONBody2, error) {
+	var body ImportODCSArtifactsJSONBody2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromImportODCSArtifactsJSONBody2 overwrites any union data inside the ImportODCSArtifactsJSONBody as the provided ImportODCSArtifactsJSONBody2
+func (t *ImportODCSArtifactsJSONBody) FromImportODCSArtifactsJSONBody2(v ImportODCSArtifactsJSONBody2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeImportODCSArtifactsJSONBody2 performs a merge with any union data inside the ImportODCSArtifactsJSONBody, using the provided ImportODCSArtifactsJSONBody2
+func (t *ImportODCSArtifactsJSONBody) MergeImportODCSArtifactsJSONBody2(v ImportODCSArtifactsJSONBody2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t ImportODCSArtifactsJSONBody) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
 	if err != nil {
@@ -22855,6 +22943,13 @@ func (t ImportODCSArtifactsJSONBody) MarshalJSON() ([]byte, error) {
 	object["apply"], err = json.Marshal(t.Apply)
 	if err != nil {
 		return nil, fmt.Errorf("error marshaling 'apply': %w", err)
+	}
+
+	if t.ArtifactPreview != nil {
+		object["artifact_preview"], err = json.Marshal(t.ArtifactPreview)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'artifact_preview': %w", err)
+		}
 	}
 
 	object["expected_commit"], err = json.Marshal(t.ExpectedCommit)
@@ -22881,6 +22976,13 @@ func (t *ImportODCSArtifactsJSONBody) UnmarshalJSON(b []byte) error {
 		err = json.Unmarshal(raw, &t.Apply)
 		if err != nil {
 			return fmt.Errorf("error reading 'apply': %w", err)
+		}
+	}
+
+	if raw, found := object["artifact_preview"]; found {
+		err = json.Unmarshal(raw, &t.ArtifactPreview)
+		if err != nil {
+			return fmt.Errorf("error reading 'artifact_preview': %w", err)
 		}
 	}
 

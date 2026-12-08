@@ -11700,7 +11700,12 @@ paths:
       summary: importODCSArtifacts
       operationId: importODCSArtifacts
       tags: [contracts]
-      description: Preview or explicitly apply contracts/ YAML and JSON artifacts from the configured project Git backend. Apply requires the exact previewed commit. No pipeline references are upgraded.
+      description: |
+        Preview or explicitly apply contracts/ YAML and JSON artifacts from the configured project Git backend.
+        Apply requires the exact previewed commit. No pipeline references are upgraded.
+        Use the commit and source_fingerprint from an initial preview to inspect one artifact at a time
+        in repository path order. The fingerprint binds each selection to the saved repository, source and branch. Each result includes a bounded segment of the original bytes and
+        the next byte offset when more bytes remain. The same selection works through REST and MCP.
       parameters:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/ProjectSlugParam'
@@ -11713,10 +11718,21 @@ paths:
               additionalProperties: false
               required: [apply, expected_commit]
               oneOf:
-                - properties:
+                - not:
+                    required: [artifact_preview]
+                  properties:
                     apply:
                       enum: [false]
-                - properties:
+                - required: [artifact_preview]
+                  properties:
+                    apply:
+                      enum: [false]
+                    expected_commit:
+                      type: string
+                      pattern: '^[0-9a-f]{40}$'
+                - not:
+                    required: [artifact_preview]
+                  properties:
                     apply:
                       enum: [true]
                     expected_commit:
@@ -11728,10 +11744,12 @@ paths:
                 expected_commit:
                   type: string
                   pattern: '^$|^[0-9a-f]{40}$'
-                  description: Empty for initial preview; exact full commit SHA required for apply.
+                  description: Empty for initial preview; exact full commit SHA required for apply and artifact_preview.
+                artifact_preview:
+                  $ref: '#/components/schemas/ODCSArtifactPreviewSelection'
       responses:
         '200':
-          description: Complete immutable import manifest; original bytes are base64 encoded.
+          description: Complete immutable import manifest, or one selected artifact preview. Original bytes are base64 encoded.
           content:
             application/json:
               schema:
@@ -13192,6 +13210,64 @@ components:
             $ref: '#/components/schemas/ODCSImpactDiagnostic'
         impact:
           $ref: '#/components/schemas/DriftImpactReportPreview'
+    ODCSArtifactSourceFingerprint:
+      type: string
+      pattern: '^sha256:[0-9a-f]{64}$'
+      description: Opaque fingerprint of the project’s saved Git source, repository and branch.
+    ODCSArtifactPreviewSelection:
+      type: object
+      required: [index, source_fingerprint]
+      additionalProperties: false
+      properties:
+        source_fingerprint:
+          $ref: '#/components/schemas/ODCSArtifactSourceFingerprint'
+        index:
+          type: integer
+          minimum: 0
+          maximum: 127
+          description: Zero-based position in the manifest sorted by repository path.
+        byte_offset:
+          type: integer
+          minimum: 0
+          maximum: 1048575
+          default: 0
+          description: Offset in the original file bytes, before base64 encoding.
+    ODCSArtifactPreview:
+      type: object
+      required: [index, artifact_count, source_repo, artifact, byte_offset, original_size, original]
+      additionalProperties: false
+      properties:
+        index:
+          type: integer
+          minimum: 0
+          maximum: 127
+        artifact_count:
+          type: integer
+          minimum: 1
+          maximum: 128
+        source_repo:
+          type: string
+          description: Public Git repository identity for the preview.
+        artifact:
+          $ref: '#/components/schemas/ODCSArtifactImportMCPEntry'
+        byte_offset:
+          type: integer
+          minimum: 0
+          maximum: 1048575
+        original_size:
+          type: integer
+          minimum: 1
+          maximum: 1048576
+        original:
+          type: string
+          format: byte
+          maxLength: 65536
+          description: Up to 48 KiB of original bytes, base64 encoded.
+        next_byte_offset:
+          type: integer
+          minimum: 1
+          maximum: 1048575
+          description: Omitted when this segment ends at the end of the file.
     ODCSArtifactImportMCPReceipt:
       type: object
       required: [commit, applied, artifact_count, details_truncated]
@@ -13212,6 +13288,10 @@ components:
         source_repo:
           type: string
           description: Public Git repository identity for the manifest.
+        source_fingerprint:
+          $ref: '#/components/schemas/ODCSArtifactSourceFingerprint'
+        artifact_preview:
+          $ref: '#/components/schemas/ODCSArtifactPreview'
         artifacts:
           type: array
           maxItems: 128
@@ -13243,7 +13323,12 @@ components:
           type: string
         applied:
           type: boolean
+        source_fingerprint:
+          $ref: '#/components/schemas/ODCSArtifactSourceFingerprint'
+        artifact_preview:
+          $ref: '#/components/schemas/ODCSArtifactPreview'
         artifacts:
+          description: Empty when returning a selected artifact_preview.
           type: array
           items:
             $ref: '#/components/schemas/ODCSArtifact'

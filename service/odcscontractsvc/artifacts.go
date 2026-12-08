@@ -25,10 +25,11 @@ import (
 )
 
 var (
-	ErrArtifact       = xerror.New(xerror.KindInvalidInput, "ODCS_ARTIFACT_INVALID", "invalid ODCS artifact import")
-	ErrImportConflict = xerror.New(xerror.KindAlreadyExists, "ODCS_IMPORT_CONFLICT", "ODCS import conflicts with catalog or repository state")
-	fullCommit        = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	artifactRepoID    = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
+	ErrArtifact        = xerror.New(xerror.KindInvalidInput, "ODCS_ARTIFACT_INVALID", "invalid ODCS artifact import")
+	ErrImportConflict  = xerror.New(xerror.KindAlreadyExists, "ODCS_IMPORT_CONFLICT", "ODCS import conflicts with catalog or repository state")
+	fullCommit         = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	previewFingerprint = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	artifactRepoID     = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
 )
 
 // ArtifactImporter reads only the configured project Git backend; callers enforce project permissions.
@@ -83,8 +84,19 @@ func (s *ArtifactImporter) SupportsDelegatedProjectSource() bool {
 }
 
 func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, apply bool, expectedCommit string) (*model.ODCSArtifactImport, error) {
-	if apply && !fullCommit.MatchString(expectedCommit) {
-		return nil, ErrArtifact.WithPublicDetail("apply requires the exact full commit from preview")
+	return s.importArtifacts(ctx, org, project, apply, expectedCommit, "")
+}
+
+func (s *ArtifactImporter) PreviewAtSource(ctx context.Context, org, project slug.Slug, expectedCommit, expectedSourceFingerprint string) (*model.ODCSArtifactImport, error) {
+	if !fullCommit.MatchString(expectedCommit) || !previewFingerprint.MatchString(expectedSourceFingerprint) {
+		return nil, ErrArtifact.WithPublicDetail("artifact preview requires the commit and source fingerprint from the initial preview")
+	}
+	return s.importArtifacts(ctx, org, project, false, expectedCommit, expectedSourceFingerprint)
+}
+
+func (s *ArtifactImporter) importArtifacts(ctx context.Context, org, project slug.Slug, apply bool, expectedCommit, expectedSourceFingerprint string) (*model.ODCSArtifactImport, error) {
+	if (apply || expectedCommit != "") && !fullCommit.MatchString(expectedCommit) {
+		return nil, ErrArtifact.WithPublicDetail("provide the exact full commit from preview")
 	}
 	source, err := s.source.Resolve(ctx, org, pipelinegit.SourceRequest{ProjectSlug: project, Operation: datasourcessvc.ImportODCSArtifactsOperation})
 	if err != nil {
@@ -102,6 +114,14 @@ func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, a
 	commit := *source.LastAppliedCommit
 	if expectedCommit != "" && expectedCommit != commit {
 		return nil, ErrImportConflict.WithPublicDetail("Git commit changed; preview the current commit before applying")
+	}
+	var sourceFingerprint string
+	if !apply && source.SourceRef != nil {
+		fields := []string{org.String(), project.String(), source.DataSourceSlug.String(), *source.SourceRepo, *source.SourceRef}
+		sourceFingerprint = "sha256:" + digestBytes([]byte(strings.Join(fields, "\x00")))
+	}
+	if expectedSourceFingerprint != "" && expectedSourceFingerprint != sourceFingerprint {
+		return nil, ErrImportConflict.WithPublicDetail("project Git source changed; request a fresh preview")
 	}
 	entries, err := source.RepoStore.ListFiles(ctx, "contracts")
 	if err != nil {
@@ -166,7 +186,7 @@ func (s *ArtifactImporter) Import(ctx context.Context, org, project slug.Slug, a
 		artifact := model.ODCSArtifact{ContractSlug: slug.Slug("odcs-" + digestBytes([]byte(identity.ID))), RevisionSlug: slug.Slug("sha256-" + strings.TrimPrefix(revision.Digest, "sha256:")), Path: entry.Path, Format: format, Digest: revision.Digest, ArtifactDigest: "sha256:" + digestBytes(raw), Original: raw, SourceRepo: *source.SourceRepo, Commit: commit}
 		admitted = append(admitted, admittedArtifact{artifact: artifact, id: identity.ID, name: name, revision: revision})
 	}
-	result := &model.ODCSArtifactImport{Commit: commit, Applied: apply, Artifacts: make([]model.ODCSArtifact, 0, len(admitted))}
+	result := &model.ODCSArtifactImport{Commit: commit, Applied: apply, Artifacts: make([]model.ODCSArtifact, 0, len(admitted)), SourceFingerprint: sourceFingerprint}
 	run := s.txm.RunRead
 	if apply || source.VerifyTransaction != nil {
 		run = s.txm.RunInTx
