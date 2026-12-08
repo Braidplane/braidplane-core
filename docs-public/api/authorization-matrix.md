@@ -226,9 +226,13 @@ Deployment comparison and preview also require read access to the authored
 pipeline. Preview checks the selected environment, runtime variables, logical
 bindings, physical sources, saved operations, and compiled contract inputs.
 A compiled operation must match the live saved definition. Delegated preview
-omits retained resolution details. Rollback, artifact handoff, and compiled
-provider-scope previews use the native path. Use the deployment principal to
-obtain the preview digest for confirmation.
+omits retained resolution details. A retained resolution is eligible when its
+bindings are unchanged and it has no stored runtime or specialization values.
+Scoped S3 plans also require the saved source to match the pinned scope. FTP
+artifact plans require an enabled artifact capability and operator-qualified
+storage. A delegated FTP rollback additionally requires the same retained
+qualification. Use the native preview for other retained or provider-scoped
+plans. Obtain the preview digest with the deployment principal.
 
 Delegated callers can pause execution with read and update authority on the
 deployment target. Resuming held attempts uses the existing native authority.
