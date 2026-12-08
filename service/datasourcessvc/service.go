@@ -1447,7 +1447,7 @@ func (s *service) Update(
 }
 
 var ErrDelegatedDataSourceUpdateUnsupported = xerror.New(xerror.KindForbidden,
-	"DELEGATED_DATA_SOURCE_UPDATE_UNSUPPORTED", "Delegated updates can rename a data source or make a non-Git data source read-only")
+	"DELEGATED_DATA_SOURCE_UPDATE_UNSUPPORTED", "Delegated updates can rename a data source or make an eligible source read-only")
 
 func (s *service) updateDelegatedDataSource(ctx context.Context, org, source slug.Slug, actor model.EventActor, params *UpdateParams) (*DataSource, error) {
 	if len(params.ConfigJSON) != 0 || params.IsActive != nil || (params.ReadOnlySet && !params.ReadOnly) {
@@ -1462,10 +1462,8 @@ func (s *service) updateDelegatedDataSource(ctx context.Context, org, source slu
 			return nil, err
 		}
 		if params.ReadOnlySet {
-			switch current.Type {
-			case model.DataSourceTypeGit, model.DataSourceTypeGithub, model.DataSourceTypeGitlab:
-				// shortcut: Git write mode requires serialization with project backend attachment.
-				return nil, ErrDelegatedDataSourceUpdateUnsupported
+			if err := rejectProjectBackendOwnershipBreakingUpdate(ctx, tx, s.repo, org, source, current, params); err != nil {
+				return nil, err
 			}
 		}
 		updated, err := s.repo.Update(ctx, tx, org, source, toRepoUpdateParams(params, current))

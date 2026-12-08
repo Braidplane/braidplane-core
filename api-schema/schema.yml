@@ -4982,7 +4982,7 @@ paths:
       summary: Update a data source
       description: >-
         Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source.
-        They may rename it or make a non-Git source read-only without retesting the connection.
+        They may rename it or make it read-only without retesting the connection. A source used as a project pipeline backend must remain writable.
         Operator-provided demo connections keep their configuration and read-only mode fixed.
       tags:
         - data-sources

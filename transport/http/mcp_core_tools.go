@@ -375,7 +375,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"refresh_data_source_provider_grant", "refreshDataSourceProviderGrant", "200", "refreshes an authorized saved GitLab OAuth grant", "exact source update and live issuer and account checks at provider dispatch", nil},
 	{"prepare_stored_data_source_connection_test", "prepareStoredDataSourceConnectionTest", "200", "opens browser review to test the selected saved connection", "exact source update, no provider contact before independent browser confirmation", nil},
 	{
-		"update_data_source", "updateDataSource", "200", "renames a data source or makes a non-Git source read-only without a connection test", "exact source read and update permissions with durable audit",
+		"update_data_source", "updateDataSource", "200", "renames a data source or makes an eligible source read-only without a connection test", "exact source read and update permissions with durable audit",
 		[]apischema.MCPFieldOmission{
 			{Component: "UpdateDataSourceRequest", Property: "config", FromInput: true},
 			{Component: "UpdateDataSourceRequest", Property: "is_active", FromInput: true},

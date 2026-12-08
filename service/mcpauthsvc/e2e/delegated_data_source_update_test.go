@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/worker/producer"
 )
@@ -69,11 +71,13 @@ INSERT INTO role_permissions (role_id,permission_id) SELECT 3961,id FROM permiss
  UNION ALL SELECT 3962,id FROM permissions WHERE (resource,action)=('datasources','read');
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
  (10,19,NULL,3961,'resource','datasources',3961),(10,NULL,15,3961,'resource','datasources',3961),
- (10,19,NULL,3961,'resource','datasources',3964);`)
+ (10,19,NULL,3961,'resource','datasources',3964),(10,NULL,15,3961,'resource','datasources',3964);
+INSERT INTO projects (organization_id,slug,name) VALUES (10,'readonly-backend-fixture','Read-only fixture');`)
 	t.Cleanup(func() {
 		audit.unavailable = false
 		_, err := db.Exec(context.WithoutCancel(t.Context()), `DELETE FROM authorization_scoped_grants WHERE role_id IN (3961,3962);
 DELETE FROM roles WHERE id IN (3961,3962);
+DELETE FROM projects WHERE organization_id=10 AND slug='readonly-backend-fixture';
 DELETE FROM data_sources WHERE id BETWEEN 3961 AND 3964;
 DELETE FROM credentials WHERE id BETWEEN 3961 AND 3963;`)
 		require.NoError(t, err)
@@ -83,15 +87,50 @@ DELETE FROM credentials WHERE id BETWEEN 3961 AND 3963;`)
 	exec(`
 INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id) VALUES
  (10,19,NULL,3962,'resource','datasources',3961),(10,NULL,15,3962,'resource','datasources',3961),
- (10,19,NULL,3962,'resource','datasources',3964);`)
+ (10,19,NULL,3962,'resource','datasources',3964),(10,NULL,15,3962,'resource','datasources',3964);`)
 	request(t, http.MethodPatch, path, reader, rename, http.StatusForbidden)
 	requireMCPErrorCode(t, call(reader, tool, args("update-connection", rename), http.StatusOK), "AUTH_FORBIDDEN")
 	requireMCPErrorCode(t, call(writer, tool, args("update-sibling", rename), http.StatusOK), "AUTH_FORBIDDEN")
 	request(t, http.MethodPatch, strings.Replace(path, "/first/", "/second/", 1), writer, rename, http.StatusUnauthorized)
 	gitPath := strings.Replace(path, "update-connection", "update-git", 1)
 	require.Contains(t, request(t, http.MethodGet, gitPath, writer, "", http.StatusOK), "Original Git")
-	request(t, http.MethodPatch, gitPath, writer, readOnly, http.StatusForbidden)
-	requireMCPErrorCode(t, call(writer, tool, args("update-git", readOnly), http.StatusOK), "AUTH_FORBIDDEN")
+	projectRepo := projects.NewRepository()
+	backend := projects.SetPipelineBackendParams{
+		OrgSlug: "first", Slug: "readonly-backend-fixture", PipelineBackendDataSourceSlug: "update-git",
+		PipelineBackendRepo: "https://git.example.test/fixture", PipelineBackendTrackedBranch: "main", PipelineBackendPipelineDir: "pipelines",
+	}
+	require.NoError(t, projectRepo.SetPipelineBackend(t.Context(), db, &backend))
+	require.Contains(t, request(t, http.MethodPatch, gitPath, writer, readOnly, http.StatusBadRequest), "DATA_SOURCE_INVALID_INPUT")
+	requireMCPErrorCode(t, call(writer, tool, args("update-git", readOnly), http.StatusOK), "VALIDATION_FAILED")
+	require.NoError(t, projectRepo.ClearPipelineBackend(t.Context(), db, backend.OrgSlug, backend.Slug))
+	t.Run("a waiting attachment rechecks source writability", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		update, err := db.Begin(ctx)
+		require.NoError(t, err)
+		defer func() { _ = update.Rollback(ctx) }()
+		_, err = update.Exec(ctx, "UPDATE data_sources SET read_only=true WHERE id=3964")
+		require.NoError(t, err)
+		attacher, err := db.Acquire(ctx)
+		require.NoError(t, err)
+		pid := attacher.Conn().PgConn().PID()
+		done := make(chan error, 1)
+		go func() {
+			defer attacher.Release()
+			done <- projectRepo.SetPipelineBackend(ctx, attacher, &backend)
+		}()
+		require.Eventually(t, func() bool {
+			var waiting bool
+			err := db.QueryRow(ctx, "SELECT cardinality(pg_blocking_pids($1)) > 0", pid).Scan(&waiting)
+			return err == nil && waiting
+		}, 2*time.Second, 10*time.Millisecond)
+		require.NoError(t, update.Commit(ctx))
+		require.ErrorIs(t, <-done, projects.ErrPipelineBackendDataSourceUnavailable)
+	})
+	exec("UPDATE data_sources SET read_only=false WHERE id=3964")
+	gitReadOnly := mcpStructuredResult(t, legacy(machine, tool, args("update-git", readOnly), http.StatusOK))
+	require.JSONEq(t, `{"data_source_slug":"update-git","name":"Original Git","read_only":true}`, gitReadOnly)
+	require.ErrorIs(t, projectRepo.SetPipelineBackend(t.Context(), db, &backend), projects.ErrPipelineBackendDataSourceUnavailable)
 	for _, body := range []string{`{"config":{"host":"replacement.example.test","port":5432,"database":"fixture"}}`, `{"read_only":false}`, `{"is_active":false}`} {
 		request(t, http.MethodPatch, path, writer, body, http.StatusForbidden)
 		requireMCPErrorCode(t, call(writer, tool, args("update-connection", body), http.StatusOK), "VALIDATION_FAILED")
@@ -127,7 +166,7 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
  (id=3961 AND name='Updated through REST' AND connection_test_revision=12 AND is_active AND read_only
   AND last_tested_at='2026-01-02T03:04:05Z' AND test_error='synthetic-private-diagnostic' AND credential_id=3961
   AND config->>'password'='synthetic-private-config')
- OR (id=3962 AND name='Original foreign') OR (id=3963 AND name='Original sibling') OR (id=3964 AND NOT read_only)`).Scan(&preserved))
+ OR (id=3962 AND name='Original foreign') OR (id=3963 AND name='Original sibling') OR (id=3964 AND read_only AND last_tested_at IS NULL)`).Scan(&preserved))
 	require.Equal(t, 4, preserved)
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE actor_type='user' AND actor_slug='member'),
  count(*) FILTER (WHERE actor_type='api_key' AND actor_slug='worker') FROM events
