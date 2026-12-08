@@ -2372,11 +2372,9 @@ REST responses
 
 ## `attach_data_source_organization_gitlab_connection`
 
-Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
+Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor. If the grant expires, a caller with organization update permission can run refresh_organization_gitlab_connection before retrying attachment. The attachment itself requires permission to update the selected data source.
 
 OpenAPI operation `attachDataSourceOrganizationGitLabConnection` uses `POST /organizations/{slug}/data-sources/{ds_slug}/gitlab-connection`.
-
-**Not covered:** Renew expired shared GitLab credentials with refresh_organization_gitlab_connection before retrying.
 
 REST responses
 

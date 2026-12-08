@@ -31409,7 +31409,7 @@ type ClientInterface interface {
 
 	// AttachDataSourceOrganizationGitLabConnection Explicitly attach an existing GitLab source to its organization's shared connection
 	//
-	// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
+	// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor. If the grant expires, a caller with organization update permission can run refresh_organization_gitlab_connection before retrying attachment. The attachment itself requires permission to update the selected data source.
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/gitlab-connection (the `AttachDataSourceOrganizationGitLabConnection` operationId).
 	AttachDataSourceOrganizationGitLabConnection(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35163,7 +35163,7 @@ func (c *Client) UpdateDataSourceCredentials(ctx context.Context, slug SlugParam
 
 // AttachDataSourceOrganizationGitLabConnection Explicitly attach an existing GitLab source to its organization's shared connection
 //
-// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
+// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor. If the grant expires, a caller with organization update permission can run refresh_organization_gitlab_connection before retrying attachment. The attachment itself requires permission to update the selected data source.
 //
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/gitlab-connection (the `AttachDataSourceOrganizationGitLabConnection` operationId).
 func (c *Client) AttachDataSourceOrganizationGitLabConnection(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57848,7 +57848,7 @@ type ClientWithResponsesInterface interface {
 
 	// AttachDataSourceOrganizationGitLabConnectionWithResponse Explicitly attach an existing GitLab source to its organization's shared connection
 	//
-	// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
+	// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor. If the grant expires, a caller with organization update permission can run refresh_organization_gitlab_connection before retrying attachment. The attachment itself requires permission to update the selected data source.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -78538,7 +78538,7 @@ func (c *ClientWithResponses) UpdateDataSourceCredentialsWithResponse(ctx contex
 
 // AttachDataSourceOrganizationGitLabConnectionWithResponse Explicitly attach an existing GitLab source to its organization's shared connection
 //
-// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
+// Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor. If the grant expires, a caller with organization update permission can run refresh_organization_gitlab_connection before retrying attachment. The attachment itself requires permission to update the selected data source.
 //
 // Returns a wrapper object for the known response body format(s).
 //

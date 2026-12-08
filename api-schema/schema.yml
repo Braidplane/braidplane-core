@@ -1458,7 +1458,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/gitlab-connection:
     post:
       summary: Explicitly attach an existing GitLab source to its organization's shared connection
-      description: Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
+      description: Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor. If the grant expires, a caller with organization update permission can run refresh_organization_gitlab_connection before retrying attachment. The attachment itself requires permission to update the selected data source.
       operationId: attachDataSourceOrganizationGitLabConnection
       tags: [data-sources]
       parameters:
