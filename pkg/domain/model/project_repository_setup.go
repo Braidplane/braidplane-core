@@ -43,15 +43,16 @@ type GitLabRepositoryAuthorization struct {
 }
 
 type ProjectRepositorySetup struct {
-	AuthorizationURL string
-	Slug             slug.Slug
-	ProjectSlug      slug.Slug
-	Request          CreateProjectRepository
-	Status           ProjectRepositorySetupStatus
-	DataSourceSlug   slug.Slug
-	RepositoryID     string
-	RepositoryURL    string
-	FirstCommitSHA   string
-	FailureCode      string
-	AbandonedAt      *time.Time
+	AuthorizationURL   string
+	Slug               slug.Slug
+	ProjectSlug        slug.Slug
+	Request            CreateProjectRepository
+	Status             ProjectRepositorySetupStatus
+	DataSourceSlug     slug.Slug
+	RepositoryID       string
+	RepositoryInstance string
+	RepositoryURL      string
+	FirstCommitSHA     string
+	FailureCode        string
+	AbandonedAt        *time.Time
 }

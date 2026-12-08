@@ -69,6 +69,27 @@ SELECT id,'gitlab',decode('66616b65','hex'),ARRAY['read_repository'],'{}'::jsonb
 	completed, err := svc.CompleteOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "local-fake-code"})
 	require.NoError(t, err)
 	require.Equal(t, connection.Credential.Slug, completed.Credential.Slug)
+	runtimeBinding := credentialssvc.ResolveRuntimeCredentialParams{
+		Owner: owner, ExpectedGitLabInstance: "https://gitlab.example",
+		ExpectedVersion: credentialssvc.RuntimeCredentialVersion(completed.Credential.Slug, completed.Credential.UpdatedAt),
+	}
+	verified, err := svc.ResolveRuntimeCredential(t.Context(), runtimeBinding)
+	require.NoError(t, err)
+	assertAccessToken(t, verified.PlaintextJSON, "initial", []string{"read_repository"})
+	runtimeBinding.ExpectedGitLabInstance = "https://different-gitlab.example"
+	refused, err := svc.ResolveRuntimeCredential(t.Context(), runtimeBinding)
+	require.ErrorIs(t, err, credentialssvc.ErrGitLabRepositoryGrantUnverified)
+	require.Empty(t, refused.PlaintextJSON)
+	runtimeBinding.ExpectedGitLabInstance = "https://gitlab.example"
+	_, err = pool.Exec(t.Context(), `UPDATE credential_oauth_grants SET account=jsonb_set(account,'{ID}','"84"')
+WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1))`, org)
+	require.NoError(t, err)
+	refused, err = svc.ResolveRuntimeCredential(t.Context(), runtimeBinding)
+	require.ErrorIs(t, err, credentialssvc.ErrGitLabRepositoryGrantUnverified)
+	require.Empty(t, refused.PlaintextJSON)
+	_, err = pool.Exec(t.Context(), `UPDATE credential_oauth_grants SET account=jsonb_set(account,'{ID}','"42"')
+WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1))`, org)
+	require.NoError(t, err)
 	_, err = svc.CompleteOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: install.State, Code: "replay"})
 	require.ErrorIs(t, err, credentialssvc.ErrOAuthStateConsumed)
 	attach := credentialssvc.AttachOrganizationGitLabConnectionParams{OrganizationSlug: org, DataSourceSlug: source, ExpectedCredentialSlug: completed.Credential.Slug, ExpectedRepositoryID: "wrong-repository"}

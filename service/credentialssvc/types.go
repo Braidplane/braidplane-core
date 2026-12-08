@@ -299,6 +299,8 @@ type ResolveRuntimeCredentialParams struct {
 	Actor           model.EventActor
 	Owner           CredentialOwner `validate:"required"`
 	ExpectedVersion string
+	// ExpectedGitLabInstance requires a verified GitLab endpoint and account before token release.
+	ExpectedGitLabInstance string
 	// RequireUnexpired fails before renewing an OAuth grant.
 	RequireUnexpired bool
 	// RequiredStaticType bypasses OAuth resolution and refresh.

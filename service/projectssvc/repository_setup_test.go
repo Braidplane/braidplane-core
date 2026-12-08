@@ -308,7 +308,7 @@ func TestRepositorySetupRequiresSuccessfulRetestBeforeAttachingSavedSource(t *te
 			result, err := json.Marshal(setupResult{RepositoryID: "42", RepositoryURL: "https://gitlab.com/acme/platform/pipelines.git", FirstCommitSHA: "first"})
 			require.NoError(t, err)
 			fx.repo.row = &repositorysetups.Row{Slug: "repo-saved", Request: request, Result: result, Status: stage.String()}
-			config, err := json.Marshal(gitconnector.ProviderConfig{Repository: gitconnector.ProviderRepository{ID: "42"}})
+			config, err := json.Marshal(gitconnector.ProviderConfig{Repository: gitconnector.ProviderRepository{ID: "42", WebURL: "https://gitlab.com/acme/platform/pipelines"}})
 			require.NoError(t, err)
 			fx.sources.ds = &datasourcessvc.DataSource{Slug: "repo-saved", Type: model.DataSourceTypeGitlab, Config: config, IsActive: false}
 			pending, err := fx.service.Create(t.Context(), "acme", "project", setupRequest(), model.UserEventActor("alice"))
@@ -345,6 +345,81 @@ func TestRepositorySetupServiceResumesPartialProviderFailureWithSameID(t *testin
 	require.Equal(t, 2, fx.bootstrap.calls)
 	require.Empty(t, fx.bootstrap.requests[0].ExpectedRepositoryID)
 	require.Equal(t, "42", fx.bootstrap.requests[1].ExpectedRepositoryID)
+}
+
+func TestRepositorySetupResumesGitLabInstallationPathWithExactID(t *testing.T) {
+	t.Parallel()
+	fx := newRepositorySetupFixture(t)
+	first := bootstrapResult("42", "")
+	first.VerifiedInstance = "https://gitlab.example.test/scm"
+	fx.bootstrap.instance = first.VerifiedInstance
+	fx.sources.webURL = "https://gitlab.example.test/scm/acme/platform/pipelines"
+	first.RemoteURL = "https://other.example.test/scm/acme/platform/pipelines.git"
+	second := bootstrapResult("42", "first")
+	second.VerifiedInstance = first.VerifiedInstance
+	second.RemoteURL = "https://gitlab.example.test/scm/acme/platform/pipelines.git"
+	fx.bootstrap.results = []*gitprovider.RepositoryBootstrapResult{first, second}
+	fx.bootstrap.errs = []error{xerror.Unexpected().Detail("initialization stopped"), nil}
+	partial, err := fx.service.Create(t.Context(), "acme", "project", setupRequest(), model.SystemEventActor())
+	require.Error(t, err)
+	require.Equal(t, "42", partial.RepositoryID)
+	require.Empty(t, partial.RepositoryURL)
+	require.Equal(t, model.ProjectRepositorySetupStatusPending, partial.Status)
+	completed, err := fx.service.Create(t.Context(), "acme", "project", setupRequest(), model.SystemEventActor())
+	require.NoError(t, err)
+	require.Equal(t, model.ProjectRepositorySetupStatusAttached, completed.Status)
+	require.Equal(t, "42", fx.bootstrap.requests[1].ExpectedRepositoryID)
+	require.Equal(t, "https://gitlab.example.test/scm", fx.bootstrap.requests[1].ExpectedInstance)
+	require.Equal(t, "https://gitlab.example.test/scm/acme/platform/pipelines", completed.RepositoryURL)
+}
+
+func TestRepositorySetupResumesOnlyOnSavedGitLabInstance(t *testing.T) {
+	t.Parallel()
+	const instance = "https://gitlab.example.test/scm"
+	const repositoryURL = instance + "/acme/platform/pipelines"
+	fx := newRepositorySetupFixture(t)
+	actor := model.SystemEventActor()
+	setup, err := fx.service.Prepare(t.Context(), "acme", "project", setupRequest(), actor)
+	require.NoError(t, err)
+	fx.repo.row.Status = model.ProjectRepositorySetupStatusRepositoryCreated.String()
+	for _, retained := range []setupResult{
+		{RepositoryID: "42", RepositoryInstance: instance, RepositoryURL: repositoryURL, FirstCommitSHA: "head"},
+		{RepositoryID: "42", RepositoryURL: repositoryURL + ".git", FirstCommitSHA: "head"},
+		{RepositoryID: "42"},
+	} {
+		fx.repo.row.Result, err = json.Marshal(retained)
+		require.NoError(t, err)
+		for _, other := range []string{"https://other.example.test/scm", "https://gitlab.example.test/SCM"} {
+			fx.bootstrap.instance = other
+			_, err = fx.service.Create(t.Context(), "acme", "project", setupRequest(), actor)
+			require.True(t, xerror.Is(err, credentialssvc.ErrGitLabRepositoryGrantUnverified), "%v", err)
+			require.Zero(t, fx.sources.lookups)
+			require.Zero(t, fx.sources.creates)
+			require.Zero(t, fx.bootstrap.calls)
+		}
+	}
+
+	fx.repo.row.Result, err = json.Marshal(setupResult{RepositoryID: "42", RepositoryURL: repositoryURL + ".git", FirstCommitSHA: "head"})
+	require.NoError(t, err)
+	fx.bootstrap.instance = instance
+	fx.sources.ds = &datasourcessvc.DataSource{
+		Slug: setup.Slug, Type: model.DataSourceTypeGitlab, IsActive: true,
+		Config: []byte(`{"repository":{"id":"42","web_url":"https://other.example.test/scm/acme/platform/pipelines"}}`),
+	}
+	_, err = fx.service.Create(t.Context(), "acme", "project", setupRequest(), actor)
+	require.ErrorContains(t, err, "managed source URL does not match")
+	require.Zero(t, fx.sources.creates)
+	require.Zero(t, fx.projects.sets)
+
+	fx.sources.ds = nil
+	fx.sources.webURL = repositoryURL
+	completed, err := fx.service.Create(t.Context(), "acme", "project", setupRequest(), actor)
+	require.NoError(t, err)
+	require.Equal(t, model.ProjectRepositorySetupStatusAttached, completed.Status)
+	require.Equal(t, instance, completed.RepositoryInstance)
+	require.Equal(t, repositoryURL, completed.RepositoryURL)
+	require.Equal(t, 1, fx.sources.creates)
+	require.Zero(t, fx.bootstrap.calls)
 }
 
 func TestRepositorySetupAbandonPreservesPartialResourcesAndRequiresFreshIdentity(t *testing.T) {
@@ -656,7 +731,7 @@ func githubSetupRequest() model.CreateProjectRepository {
 }
 
 func bootstrapResult(id, sha string) *gitprovider.RepositoryBootstrapResult {
-	return &gitprovider.RepositoryBootstrapResult{Repository: gitprovider.RepositoryRef{Provider: "gitlab", Owner: "acme/platform", Name: "pipelines"}, RepositoryID: id, RemoteURL: "https://gitlab.com/acme/platform/pipelines.git", HeadSHA: sha}
+	return &gitprovider.RepositoryBootstrapResult{Repository: gitprovider.RepositoryRef{Provider: "gitlab", Owner: "acme/platform", Name: "pipelines"}, RepositoryID: id, RemoteURL: "https://gitlab.com/acme/platform/pipelines.git", VerifiedInstance: "https://gitlab.com", HeadSHA: sha}
 }
 
 func githubBootstrapResult(id, sha string) *gitprovider.RepositoryBootstrapResult {
@@ -822,10 +897,13 @@ func (p *fakeSetupProjects) SetProjectPipelineBackend(_ context.Context, _, _ sl
 type fakeSetupSources struct {
 	ds      *datasourcessvc.DataSource
 	creates int
+	lookups int
 	params  []*datasourcessvc.CreateParams
+	webURL  string
 }
 
 func (s *fakeSetupSources) FindBySlug(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.DataSource, error) {
+	s.lookups++
 	if s.ds == nil {
 		return nil, datasourcessvc.ErrDataSourceNotFound
 	}
@@ -845,7 +923,11 @@ func (s *fakeSetupSources) Create(_ context.Context, _ slug.Slug, _ model.EventA
 	if id == "" {
 		id = selection["repository_id"]
 	}
-	config, err := json.Marshal(gitconnector.ProviderConfig{Repository: gitconnector.ProviderRepository{ID: id, Name: p.Name, FullName: "acme/platform/" + p.Name, WebURL: "https://gitlab.com/acme/platform/" + p.Name}})
+	webURL := s.webURL
+	if webURL == "" {
+		webURL = "https://gitlab.com/acme/platform/" + p.Name
+	}
+	config, err := json.Marshal(gitconnector.ProviderConfig{Repository: gitconnector.ProviderRepository{ID: id, Name: p.Name, FullName: "acme/platform/" + p.Name, WebURL: webURL}})
 	if err != nil {
 		return nil, err
 	}
@@ -854,10 +936,18 @@ func (s *fakeSetupSources) Create(_ context.Context, _ slug.Slug, _ model.EventA
 }
 
 type fakeSetupBootstrap struct {
+	instance string
 	results  []*gitprovider.RepositoryBootstrapResult
 	errs     []error
 	calls    int
 	requests []gitprovider.RepositoryBootstrapRequest
+}
+
+func (b *fakeSetupBootstrap) GitLabRepositoryInstance() (string, error) {
+	if b.instance != "" {
+		return b.instance, nil
+	}
+	return "https://gitlab.com", nil
 }
 
 func (b *fakeSetupBootstrap) BootstrapGitLabRepository(_ context.Context, _ slug.Slug, request gitprovider.RepositoryBootstrapRequest) (*gitprovider.RepositoryBootstrapResult, error) {

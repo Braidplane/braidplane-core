@@ -20,31 +20,50 @@ import (
 
 func TestManagedPipelineBackendPreservesRuntimeCloneURL(t *testing.T) {
 	t.Parallel()
-	for _, provider := range []model.DataSourceType{model.DataSourceTypeGithub, model.DataSourceTypeGitlab} {
-		t.Run(provider.String(), func(t *testing.T) {
+	for _, tc := range []struct {
+		name, webURL, backendRepo string
+		provider                  model.DataSourceType
+	}{
+		{"github", "https://github.com/acme/pipelines", "github.com/acme/pipelines", model.DataSourceTypeGithub},
+		{"gitlab", "https://gitlab.com/acme/pipelines", "gitlab.com/acme/pipelines", model.DataSourceTypeGitlab},
+		{"self-hosted", "https://gitlab.example.test:8443/scm/acme/pipelines", "https://gitlab.example.test:8443/scm/acme/pipelines", model.DataSourceTypeGitlab},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			repoURL := "https://" + provider.String() + ".com/acme/pipelines.git"
+			cloneURL := tc.webURL + ".git"
+			repoURL := cloneURL
 			executor := &projectBackendSnapshotExecutor{snapshot: &pipelinegit.RemoteSourceSnapshot{SourceRepo: &repoURL}}
 			svc := &service{remoteGitExecutor: executor, remoteGitMaxBytes: 1024, dataSourcesService: &fakes.DataSourceService{
 				FindBySlugFn: func(_ context.Context, org, source slug.Slug) (*datasourcessvc.DataSource, error) {
 					require.Equal(t, slug.Slug("acme"), org)
 					require.Equal(t, slug.Slug("pipelines"), source)
 					return &datasourcessvc.DataSource{
-						Type: provider, IsActive: true,
-						Config: []byte(`{"repository":{"id":"42","web_url":"https://` + provider.String() + `.com/acme/pipelines"}}`),
+						Type: tc.provider, IsActive: true,
+						Config: []byte(`{"repository":{"id":"42","web_url":"` + tc.webURL + `"}}`),
 					}, nil
 				},
 				ResolveGitExecutionAuthFn: func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.GitExecutionAuth, error) {
-					return &datasourcessvc.GitExecutionAuth{DataSourceType: provider, ConfigJSON: []byte(`{"repo_url":"` + repoURL + `","allow_private_hosts":false}`), GitHubProposalAuthority: &datasourcessvc.GitHubProposalAuthority{Authority: model.PipelineProposalAuthority{ProviderAccountID: "2", ExecutingPrincipalDisplay: "app[bot]"}}}, nil
+					return &datasourcessvc.GitExecutionAuth{DataSourceType: tc.provider, ConfigJSON: []byte(`{"repo_url":"` + repoURL + `","allow_private_hosts":false}`), GitHubProposalAuthority: &datasourcessvc.GitHubProposalAuthority{Authority: model.PipelineProposalAuthority{ProviderAccountID: "2", ExecutingPrincipalDisplay: "app[bot]"}}}, nil
 				},
 			}}
 			backend, err := svc.resolvePipelineBackend(t.Context(), "acme", "pipelines", "main", "pipelines")
 			require.NoError(t, err)
-			require.Equal(t, provider.String()+".com/acme/pipelines", backend.repo)
+			require.Equal(t, tc.backendRepo, backend.repo)
 			_, _, cleanup, err := svc.openProjectBackendRepo(t.Context(), "acme", backend)
 			require.NoError(t, err)
 			t.Cleanup(cleanup)
-			require.JSONEq(t, `{"repo_url":"`+repoURL+`","allow_private_hosts":false}`, string(executor.request.Auth.ConfigJSON))
+			require.JSONEq(t, `{"repo_url":"`+cloneURL+`","allow_private_hosts":false}`, string(executor.request.Auth.ConfigJSON))
+
+			repoURL = "https://other.example.test/scm/acme/pipelines.git"
+			executor.request = pipelinegit.RemoteSourceRequest{}
+			_, _, _, err = svc.openProjectBackendRepo(t.Context(), "acme", backend)
+			require.ErrorContains(t, err, "repo changed during attach")
+			require.Empty(t, executor.request.DataSourceSlug)
+
+			repoURL = cloneURL
+			executor.snapshot.SourceRepo = pointerTo("https://other.example.test/scm/acme/pipelines.git")
+			_, _, _, err = svc.openProjectBackendRepo(t.Context(), "acme", backend)
+			require.ErrorContains(t, err, "snapshot source does not match")
 		})
 	}
 }

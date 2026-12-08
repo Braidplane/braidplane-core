@@ -55,6 +55,7 @@ type narrowDataSourceService interface {
 }
 
 type narrowGitLabBootstrapper interface {
+	GitLabRepositoryInstance() (string, error)
 	BootstrapGitLabRepository(context.Context, slug.Slug, gitprovider.RepositoryBootstrapRequest) (*gitprovider.RepositoryBootstrapResult, error)
 }
 
@@ -348,6 +349,9 @@ func (s *RepositorySetupService) runSetup(ctx context.Context, org, project slug
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkGitLabSetupInstance(stored); err != nil {
+		return stored, err
+	}
 	if stored.Status == model.ProjectRepositorySetupStatusAttached {
 		return s.verifyAttached(opCtx, org, project, stored)
 	}
@@ -385,7 +389,11 @@ func (s *RepositorySetupService) runSetup(ctx context.Context, org, project slug
 		return stored, s.persistProgress(opCtx, org, project, leaseOwner, stored, "")
 	}
 	if stored.Status < model.ProjectRepositorySetupStatusRepositoryCreated {
-		bootstrapRequest := gitprovider.RepositoryBootstrapRequest{Owner: request.Owner, Name: request.RepositoryName, DefaultBranch: request.TrackedBranch, Files: pipelinegit.RepositoryTemplate(request.PipelineDir), Marker: stored.Slug.String(), ExpectedRepositoryID: stored.RepositoryID}
+		bootstrapRequest := gitprovider.RepositoryBootstrapRequest{
+			Owner: request.Owner, Name: request.RepositoryName, DefaultBranch: request.TrackedBranch,
+			Files: pipelinegit.RepositoryTemplate(request.PipelineDir), Marker: stored.Slug.String(),
+			ExpectedRepositoryID: stored.RepositoryID, ExpectedInstance: stored.RepositoryInstance,
+		}
 		var result *gitprovider.RepositoryBootstrapResult
 		var bootstrapErr error
 		if request.Provider == model.DataSourceTypeGithub {
@@ -396,16 +404,22 @@ func (s *RepositorySetupService) runSetup(ctx context.Context, org, project slug
 		} else {
 			result, bootstrapErr = s.bootstrapper.BootstrapGitLabRepository(opCtx, org, bootstrapRequest)
 		}
-		if result != nil && validRepositoryIdentity(result, request) && (result.RemoteURL == "" || validSetupRepositoryURL(result.RemoteURL, request)) {
+		if validRepositoryIdentity(result, request) {
 			if stored.RepositoryID != "" && stored.RepositoryID != result.RepositoryID {
 				return stored, xerror.Unexpected().Detail("Provider returned a different repository ID")
 			}
-			stored.RepositoryID, stored.RepositoryURL, stored.FirstCommitSHA = result.RepositoryID, result.RemoteURL, result.HeadSHA
-			if completedRepositoryResult(result, request) {
-				stored.Status = model.ProjectRepositorySetupStatusRepositoryCreated
+			if stored.RepositoryInstance != "" && stored.RepositoryInstance != result.VerifiedInstance {
+				return stored, xerror.Unexpected().Detail("Provider returned a different GitLab repository instance")
+			}
+			stored.RepositoryID, stored.RepositoryInstance = result.RepositoryID, result.VerifiedInstance
+			if verifiedURL := setupRepositoryURL(result, request); verifiedURL != "" {
+				stored.RepositoryURL, stored.FirstCommitSHA = verifiedURL, result.HeadSHA
+				if strings.TrimSpace(result.HeadSHA) != "" {
+					stored.Status = model.ProjectRepositorySetupStatusRepositoryCreated
+				}
 			}
 		}
-		if bootstrapErr == nil && !completedRepositoryResult(result, request) {
+		if bootstrapErr == nil && stored.Status != model.ProjectRepositorySetupStatusRepositoryCreated {
 			bootstrapErr = xerror.Unexpected().Detail("Provider returned incomplete repository provenance")
 		}
 		stored.FailureCode = failureCode(bootstrapErr)
@@ -483,6 +497,9 @@ func (s *RepositorySetupService) CompleteGitLab(ctx context.Context, org, projec
 	if stored.Request.Provider != model.DataSourceTypeGitlab || stored.Status == model.ProjectRepositorySetupStatusAttached {
 		return nil, credentialssvc.ErrOAuthStateInvalid
 	}
+	if err := s.checkGitLabSetupInstance(stored); err != nil {
+		return stored, err
+	}
 	if _, err := s.credentials.CompleteOAuthCallback(opCtx, credentialssvc.CompleteOAuthCallbackParams{Provider: "gitlab", State: authorization.State, Code: authorization.Code, Issuer: authorization.Issuer, Actor: actor}); err != nil {
 		return stored, err
 	}
@@ -499,6 +516,31 @@ func (s *RepositorySetupService) releaseSetupLease(ctx context.Context, org, pro
 	return s.txm.RunInTx(cleanupCtx, func(ctx context.Context, tx postgres.DBTX) error {
 		return s.repo.Release(ctx, tx, org, project, leaseOwner)
 	})
+}
+
+func (s *RepositorySetupService) checkGitLabSetupInstance(setup *model.ProjectRepositorySetup) error {
+	if setup.Request.Provider != model.DataSourceTypeGitlab || setup.RepositoryID == "" {
+		return nil
+	}
+	instance, err := s.bootstrapper.GitLabRepositoryInstance()
+	if err != nil {
+		return err
+	}
+	if setup.RepositoryInstance != "" {
+		if setup.RepositoryInstance == instance {
+			return nil
+		}
+		return credentialssvc.ErrGitLabRepositoryGrantUnverified.Detail("the repository setup belongs to a different GitLab instance")
+	}
+	// Older setup receipts kept only the repository URL.
+	repositoryURL := setupRepositoryURL(&gitprovider.RepositoryBootstrapResult{
+		RemoteURL: setup.RepositoryURL, VerifiedInstance: instance,
+	}, setup.Request)
+	if repositoryURL == "" {
+		return credentialssvc.ErrGitLabRepositoryGrantUnverified.Detail("the saved repository URL does not establish a GitLab instance for this setup")
+	}
+	setup.RepositoryInstance, setup.RepositoryURL = instance, repositoryURL
+	return nil
 }
 
 func (s *RepositorySetupService) prepareGitLabAuthorization(ctx context.Context, org, project, setup slug.Slug, actor model.EventActor, moreTime bool) (string, error) {
@@ -533,7 +575,7 @@ func (s *RepositorySetupService) prepareGitLabAuthorization(ctx context.Context,
 func (s *RepositorySetupService) managedSource(ctx context.Context, org slug.Slug, setup *model.ProjectRepositorySetup, request model.CreateProjectRepository, actor model.EventActor) (*datasourcessvc.DataSource, error) {
 	ds, err := s.sources.FindBySlug(ctx, org, setup.Slug)
 	if err == nil {
-		return verifyManagedSource(ds, setup.RepositoryID, setup.Request.Provider)
+		return verifyManagedSource(ds, setup)
 	}
 	if !xerror.Is(err, datasourcessvc.ErrDataSourceNotFound) {
 		return nil, err
@@ -557,11 +599,14 @@ func (s *RepositorySetupService) managedSource(ctx context.Context, org slug.Slu
 			return nil, err
 		}
 	}
-	return verifyManagedSource(ds, setup.RepositoryID, setup.Request.Provider)
+	return verifyManagedSource(ds, setup)
 }
 
 func (s *RepositorySetupService) persist(ctx context.Context, org, project slug.Slug, leaseOwner string, setup *model.ProjectRepositorySetup, code string) error {
-	result, err := json.Marshal(setupResult{RepositoryID: setup.RepositoryID, RepositoryURL: setup.RepositoryURL, FirstCommitSHA: setup.FirstCommitSHA})
+	result, err := json.Marshal(setupResult{
+		RepositoryID: setup.RepositoryID, RepositoryInstance: setup.RepositoryInstance,
+		RepositoryURL: setup.RepositoryURL, FirstCommitSHA: setup.FirstCommitSHA,
+	})
 	if err != nil {
 		return xerror.Unexpected().With(err)
 	}
@@ -577,9 +622,10 @@ func (s *RepositorySetupService) persistProgress(ctx context.Context, org, proje
 }
 
 type setupResult struct {
-	RepositoryID   string `json:"repository_id"`
-	RepositoryURL  string `json:"repository_url"`
-	FirstCommitSHA string `json:"first_commit_sha"`
+	RepositoryID       string `json:"repository_id"`
+	RepositoryInstance string `json:"repository_instance,omitempty"`
+	RepositoryURL      string `json:"repository_url"`
+	FirstCommitSHA     string `json:"first_commit_sha"`
 }
 
 func setupFromRow(project slug.Slug, row *repositorysetups.Row) (*model.ProjectRepositorySetup, error) {
@@ -592,7 +638,7 @@ func setupFromRow(project slug.Slug, row *repositorysetups.Row) (*model.ProjectR
 	if err != nil || status == model.ProjectRepositorySetupStatusUnknown {
 		return nil, xerror.Unexpected().With(err).Detail("project repository setup status is invalid")
 	}
-	return &model.ProjectRepositorySetup{Slug: row.Slug, ProjectSlug: project, Request: request, Status: status, DataSourceSlug: row.Slug, RepositoryID: result.RepositoryID, RepositoryURL: result.RepositoryURL, FirstCommitSHA: result.FirstCommitSHA, FailureCode: row.FailureCode, AbandonedAt: row.AbandonedAt}, nil
+	return &model.ProjectRepositorySetup{Slug: row.Slug, ProjectSlug: project, Request: request, Status: status, DataSourceSlug: row.Slug, RepositoryID: result.RepositoryID, RepositoryInstance: result.RepositoryInstance, RepositoryURL: result.RepositoryURL, FirstCommitSHA: result.FirstCommitSHA, FailureCode: row.FailureCode, AbandonedAt: row.AbandonedAt}, nil
 }
 
 func normalizeRepositorySetupRequest(request model.CreateProjectRepository) (model.CreateProjectRepository, error) {
@@ -640,16 +686,37 @@ func validRepositoryIdentity(result *gitprovider.RepositoryBootstrapResult, requ
 	return err == nil && id > 0 && string(result.Repository.Provider) == request.Provider.String() && strings.EqualFold(result.Repository.Owner, request.Owner) && strings.EqualFold(result.Repository.Name, request.RepositoryName)
 }
 
-func completedRepositoryResult(result *gitprovider.RepositoryBootstrapResult, request model.CreateProjectRepository) bool {
-	if !validRepositoryIdentity(result, request) || strings.TrimSpace(result.HeadSHA) == "" {
-		return false
+func setupRepositoryURL(result *gitprovider.RepositoryBootstrapResult, request model.CreateProjectRepository) string {
+	u, err := url.Parse(result.RemoteURL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return ""
 	}
-	return validSetupRepositoryURL(result.RemoteURL, request)
-}
-
-func validSetupRepositoryURL(remote string, request model.CreateProjectRepository) bool {
-	u, err := url.Parse(remote)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && strings.EqualFold(strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git"), request.Owner+"/"+request.RepositoryName)
+	path := u.Path
+	if request.Provider == model.DataSourceTypeGitlab {
+		instance, err := url.Parse(result.VerifiedInstance)
+		if err != nil || instance.Scheme != u.Scheme || !strings.EqualFold(instance.Host, u.Host) ||
+			instance.User != nil || instance.RawQuery != "" || instance.ForceQuery || instance.Fragment != "" {
+			return ""
+		}
+		relative, ok := strings.CutPrefix(u.EscapedPath(), strings.TrimRight(instance.EscapedPath(), "/")+"/")
+		if !ok {
+			return ""
+		}
+		path, err = url.PathUnescape(relative)
+		if err != nil {
+			return ""
+		}
+	}
+	if !strings.EqualFold(strings.TrimSuffix(strings.Trim(path, "/"), ".git"), request.Owner+"/"+request.RepositoryName) {
+		return ""
+	}
+	if request.Provider == model.DataSourceTypeGitlab && !strings.EqualFold(u.Host, "gitlab.com") {
+		// Native backend configuration uses the selected repository's web URL.
+		u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), ".git")
+		u.RawPath = strings.TrimSuffix(strings.TrimRight(u.RawPath, "/"), ".git")
+		return u.String()
+	}
+	return result.RemoteURL
 }
 
 func failureCode(err error) string {
@@ -659,10 +726,15 @@ func failureCode(err error) string {
 	return "repository_bootstrap_failed"
 }
 
-func verifyManagedSource(ds *datasourcessvc.DataSource, repositoryID string, provider model.DataSourceType) (*datasourcessvc.DataSource, error) {
+func verifyManagedSource(ds *datasourcessvc.DataSource, setup *model.ProjectRepositorySetup) (*datasourcessvc.DataSource, error) {
 	var config gitconnector.ProviderConfig
-	if ds == nil || ds.Type != provider || ds.ReadOnly || json.Unmarshal(ds.Config, &config) != nil || config.Repository.ID != repositoryID {
+	if ds == nil || ds.Type != setup.Request.Provider || ds.ReadOnly ||
+		json.Unmarshal(ds.Config, &config) != nil || config.Repository.ID != setup.RepositoryID {
 		return nil, xerror.AlreadyExists(xerror.DataSource).Detail("managed source does not match the repository setup")
+	}
+	if ds.Type == model.DataSourceTypeGitlab && setup.RepositoryInstance != "" &&
+		repostore.NormalizeRemoteURL(config.Repository.WebURL) != repostore.NormalizeRemoteURL(setup.RepositoryURL) {
+		return nil, xerror.AlreadyExists(xerror.DataSource).Detail("managed source URL does not match the GitLab repository setup")
 	}
 	if !ds.IsActive {
 		return nil, ErrRepositorySetupSourceTestRequired
@@ -693,5 +765,5 @@ func (s *RepositorySetupService) findManagedSource(ctx context.Context, org slug
 	if err != nil {
 		return nil, err
 	}
-	return verifyManagedSource(ds, setup.RepositoryID, setup.Request.Provider)
+	return verifyManagedSource(ds, setup)
 }
