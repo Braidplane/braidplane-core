@@ -2129,7 +2129,7 @@ REST responses
 
 ## `update_data_source`
 
-Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, or disable a Snowflake connection without retesting the connection. Disabling requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state, plus the active state when disabling Snowflake. Use get_data_source to read the retained configuration or cached schema.
+Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, or disable a Snowflake connection without retesting the connection. Disabling requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state, plus the active state when disabling Snowflake. Use get_data_source to read the retained configuration or cached schema.
 
 OpenAPI operation `updateDataSource` uses `PATCH /organizations/{slug}/data-sources/{ds_slug}`.
 

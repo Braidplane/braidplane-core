@@ -60490,7 +60490,7 @@
       "contract": {
         "method": "PATCH",
         "path": "/organizations/{slug}/data-sources/{ds_slug}",
-        "description": "Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, or disable a Snowflake connection without retesting the connection. Disabling requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state, plus the active state when disabling Snowflake. Use get_data_source to read the retained configuration or cached schema.",
+        "description": "Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, or disable a Snowflake connection without retesting the connection. Disabling requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state, plus the active state when disabling Snowflake. Use get_data_source to read the retained configuration or cached schema.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -60518,7 +60518,7 @@
               "minProperties": 1,
               "properties": {
                 "is_active": {
-                  "description": "Snowflake only. False disables the connection and requests WIF revocation; true requests provisioning again but WIF remains inactive until explicit verification passes.",
+                  "description": "Snowflake only. False disables the connection and requests workload identity revocation. Delegated requests accept only false.",
                   "type": "boolean"
                 },
                 "name": {
