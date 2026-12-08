@@ -33000,6 +33000,8 @@ type ClientInterface interface {
 	// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
 	// project. A managed GitLab source needs a verified repository and current repository
 	// write scope. Provide the exact saved repository with expected_repository.
+	// When the repository, source, branch and directory match a saved GitLab setup,
+	// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 	// Requires project update, data source read, and read permission on any referenced saved
 	// ODCS contracts.
 	//
@@ -33014,6 +33016,8 @@ type ClientInterface interface {
 	// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
 	// project. A managed GitLab source needs a verified repository and current repository
 	// write scope. Provide the exact saved repository with expected_repository.
+	// When the repository, source, branch and directory match a saved GitLab setup,
+	// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 	// Requires project update, data source read, and read permission on any referenced saved
 	// ODCS contracts.
 	//
@@ -38645,6 +38649,8 @@ func (c *Client) RecoverPipelineRun(ctx context.Context, slug SlugParam, project
 // one existing writable plain Git or managed GitLab OAuth source for an unconfigured
 // project. A managed GitLab source needs a verified repository and current repository
 // write scope. Provide the exact saved repository with expected_repository.
+// When the repository, source, branch and directory match a saved GitLab setup,
+// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 // Requires project update, data source read, and read permission on any referenced saved
 // ODCS contracts.
 //
@@ -38669,6 +38675,8 @@ func (c *Client) SetProjectPipelineBackendWithBody(ctx context.Context, slug Slu
 // one existing writable plain Git or managed GitLab OAuth source for an unconfigured
 // project. A managed GitLab source needs a verified repository and current repository
 // write scope. Provide the exact saved repository with expected_repository.
+// When the repository, source, branch and directory match a saved GitLab setup,
+// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 // Requires project update, data source read, and read permission on any referenced saved
 // ODCS contracts.
 //
@@ -59727,6 +59735,8 @@ type ClientWithResponsesInterface interface {
 	// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
 	// project. A managed GitLab source needs a verified repository and current repository
 	// write scope. Provide the exact saved repository with expected_repository.
+	// When the repository, source, branch and directory match a saved GitLab setup,
+	// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 	// Requires project update, data source read, and read permission on any referenced saved
 	// ODCS contracts.
 	//
@@ -59741,6 +59751,8 @@ type ClientWithResponsesInterface interface {
 	// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
 	// project. A managed GitLab source needs a verified repository and current repository
 	// write scope. Provide the exact saved repository with expected_repository.
+	// When the repository, source, branch and directory match a saved GitLab setup,
+	// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 	// Requires project update, data source read, and read permission on any referenced saved
 	// ODCS contracts.
 	//
@@ -81641,6 +81653,8 @@ func (c *ClientWithResponses) RecoverPipelineRunWithResponse(ctx context.Context
 // one existing writable plain Git or managed GitLab OAuth source for an unconfigured
 // project. A managed GitLab source needs a verified repository and current repository
 // write scope. Provide the exact saved repository with expected_repository.
+// When the repository, source, branch and directory match a saved GitLab setup,
+// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 // Requires project update, data source read, and read permission on any referenced saved
 // ODCS contracts.
 //
@@ -81661,6 +81675,8 @@ func (c *ClientWithResponses) SetProjectPipelineBackendWithBodyWithResponse(ctx 
 // one existing writable plain Git or managed GitLab OAuth source for an unconfigured
 // project. A managed GitLab source needs a verified repository and current repository
 // write scope. Provide the exact saved repository with expected_repository.
+// When the repository, source, branch and directory match a saved GitLab setup,
+// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 // Requires project update, data source read, and read permission on any referenced saved
 // ODCS contracts.
 //

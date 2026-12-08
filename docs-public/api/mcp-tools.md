@@ -442,6 +442,8 @@ Configure the Git pipeline backend for a project. Delegated callers can adopt
 one existing writable plain Git or managed GitLab OAuth source for an unconfigured
 project. A managed GitLab source needs a verified repository and current repository
 write scope. Provide the exact saved repository with expected_repository.
+When the repository, source, branch and directory match a saved GitLab setup,
+adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 Requires project update, data source read, and read permission on any referenced saved
 ODCS contracts.
 
@@ -456,7 +458,8 @@ REST responses
 - `400` Invalid repository, branch, pipeline path, or onboarding mode
 - `403` Provider connection lacks permission to validate or create the repository
 - `404` Organization or project not found
-- `409` Backend identity conflict or migration conflict. A repository and tracked branch already attached to another project returns safe recovery guidance in error.detailed_error.
+- `409` Backend identity conflict, migration conflict, or a matching GitLab setup being updated by another request. A repository and tracked branch already attached to another project returns safe recovery guidance in error.detailed_error.
+
 - `422` Provider operation or repository cleanup could not be completed
 
 **Request body in tool arguments**
