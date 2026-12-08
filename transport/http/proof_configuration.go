@@ -99,6 +99,8 @@ func (s *server) SetDataSourceProofConfiguration(c fiber.Ctx, orgParam api.SlugP
 	return c.JSON(configuration)
 }
 
+var errProofActivationUnavailable = xerror.New(xerror.KindUnavailable, "PROOF_ACTIVATION_UNAVAILABLE", "Proof activation requires a configured GitHub App webhook")
+
 // WithGitHubProofActivation enables delegated activation when the App and webhook route are configured.
 func (s *server) WithGitHubProofActivation(configured bool) *Server {
 	s.githubProofActivationConfigured = configured
@@ -136,6 +138,9 @@ func (s *server) EnableDataSourceProof(c fiber.Ctx, orgParam api.SlugParam, dsPa
 		}
 	}
 	result, err := s.enableProofActivation(c.Context(), org, source, settings)
+	if xerror.Is(err, errProofActivationUnavailable) {
+		return apierror.New(fiber.StatusServiceUnavailable, errProofActivationUnavailable.Code(), errProofActivationUnavailable.Message())
+	}
 	if err != nil {
 		return mapServiceErrorContext(c.Context(), err)
 	}
@@ -193,7 +198,7 @@ func proofActivationChecks(source model.AuthorizationTarget, targets []proofconf
 
 func (s *server) enableProofActivation(ctx context.Context, org, source slug.Slug, settings proofconfigsvc.Settings) (api.ProofActivationReceipt, error) {
 	if !s.proofActivationAvailable() {
-		return api.ProofActivationReceipt{}, xerror.New(xerror.KindUnavailable, "PROOF_ACTIVATION_UNAVAILABLE", "Proof activation requires a configured GitHub App webhook")
+		return api.ProofActivationReceipt{}, errProofActivationUnavailable
 	}
 	if err := s.proofConfigurationService.EnableRetained(ctx, org, source, reqctx.AuditActor(ctx), settings); err != nil {
 		return api.ProofActivationReceipt{}, err

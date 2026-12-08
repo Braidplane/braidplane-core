@@ -258,12 +258,17 @@ func SaveQueuedDelegation(ctx context.Context, tx postgres.DBTX, jobID int64, in
 	if err != nil {
 		return err
 	}
-	binding.JobID = jobID
-	binding.RequestDigest, err = queuedStoredRequestDigest(ctx, tx, request)
+	binding.AdditionalTargetsDigest, err = queuedTargetsDigest(ctx, tx, input, binding.PrincipalID, additional)
 	if err != nil {
 		return err
 	}
-	binding.AdditionalTargetsDigest, err = queuedTargetsDigest(ctx, tx, input, binding.PrincipalID, additional)
+	return saveQueuedDelegationBinding(ctx, tx, binding, jobID, request)
+}
+
+func saveQueuedDelegationBinding(ctx context.Context, tx postgres.DBTX, binding mcpauth.QueuedAuthorization, jobID int64, request any) error {
+	binding.JobID = jobID
+	var err error
+	binding.RequestDigest, err = queuedStoredRequestDigest(ctx, tx, request)
 	if err != nil {
 		return err
 	}
@@ -349,7 +354,7 @@ func RunQueuedOperation(ctx context.Context, txm postgres.TransactionManager, jo
 		if delegated {
 			return ErrQueuedDelegationDenied
 		}
-		return run(ctx)
+		return run(context.WithValue(ctx, authorizedQueueParentKey{}, struct{}{}))
 	}
 	return txm.RunInTx(postgres.WithConsistentSnapshot(ctx), func(ctx context.Context, db postgres.DBTX) error {
 		binding, err := mcpauth.FindQueuedAuthorization(ctx, db, jobID)
@@ -357,7 +362,7 @@ func RunQueuedOperation(ctx context.Context, txm postgres.TransactionManager, jo
 			if delegated {
 				return ErrQueuedDelegationDenied
 			}
-			return run(ctx)
+			return run(context.WithValue(ctx, authorizedQueueParentKey{}, struct{}{}))
 		}
 		if err != nil {
 			return err
@@ -368,7 +373,7 @@ func RunQueuedOperation(ctx context.Context, txm postgres.TransactionManager, jo
 		if err := reauthorizeQueuedOperation(ctx, db, binding, input, request, additional); err != nil {
 			return err
 		}
-		return run(ctx)
+		return run(context.WithValue(ctx, authorizedQueueParentKey{}, QueuedChildAuthorization{binding: binding, tx: db}))
 	})
 }
 

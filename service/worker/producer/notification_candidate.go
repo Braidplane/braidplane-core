@@ -40,6 +40,7 @@ func (p *notificationCandidateProducer) EnqueueCandidate(ctx context.Context, tx
 		candidate.SourceAction == model.EventActionValidate {
 		actor := authorization.DelegatedActor(ctx)
 		args.Delegated, args.DelegatedActor = true, &actor
+		args.AllowSlack = authorization.DelegatedOperationInScope(ctx, authorization.OperationDeliverValidationSlackNotification)
 		var err error
 		input, reads, err = notificationsvc.ValidationCandidateAuthorization(args)
 		if err != nil {
@@ -50,8 +51,11 @@ func (p *notificationCandidateProducer) EnqueueCandidate(ctx context.Context, tx
 		_, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Queue: jobs.NotificationDeliveryQueue, Args: args})
 		return err
 	}
-	delegated := jobs.DelegatedNotificationCandidateArgs(args)
-	queued, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Queue: jobs.DelegatedNotificationCandidateQueue, Args: delegated})
+	var delegated queue.JobArgs = jobs.DelegatedNotificationCandidateArgs(args)
+	if args.AllowSlack {
+		delegated = jobs.SlackNotificationCandidateArgs(args)
+	}
+	queued, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Queue: delegated.InsertOpts().Queue, Args: delegated})
 	if err != nil {
 		return err
 	}

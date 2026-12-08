@@ -3,6 +3,7 @@ package notificationsvc
 import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
 type CreateAlertDestinationParams struct {
@@ -99,7 +100,8 @@ func (p AlertManagementPrincipal) EventActor() model.EventActor {
 type CreateCandidateParams = model.NotificationCandidate
 
 type CreateCandidateResult struct {
-	Record *model.NotificationRecord
+	Record  *model.NotificationRecord
+	created bool
 }
 
 type UpsertRecordParams struct {
@@ -118,11 +120,21 @@ type UpsertRecordParams struct {
 }
 
 type NotificationDeliveryJobParams struct {
+	ValidationSlack *jobs.ValidationSlackDelivery
 	Test            bool
 	OrgSlug         slug.Slug `validate:"required"`
 	RecordSlug      slug.Slug `validate:"required"`
 	DestinationSlug slug.Slug `validate:"required"`
 	AlertPolicySlug slug.Slug `validate:"required"`
+}
+
+// JobArgs returns the exact identity persisted in River and in delegated authority.
+func (params NotificationDeliveryJobParams) JobArgs() jobs.NotificationDeliveryArgs {
+	return jobs.NotificationDeliveryArgs{
+		Test: params.Test, OrganizationSlug: params.OrgSlug, RecordSlug: params.RecordSlug,
+		DestinationSlug: params.DestinationSlug, AlertPolicySlug: params.AlertPolicySlug,
+		Delegated: params.ValidationSlack != nil, ValidationSlack: params.ValidationSlack,
+	}
 }
 
 type DeliverNotificationParams struct {

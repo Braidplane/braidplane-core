@@ -373,7 +373,9 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	})
 	notificationBatchQueue, ok := enqueuer.(queue.BatchEnqueuer)
 	require.True(t, ok)
-	notificationService := newNotificationCatalog(txm, reversedNotificationQueue{notificationBatchQueue}, slackTest.adapter, notificationAudit)
+	notificationDeliveries, err := workerproducer.NewNotificationDeliveryProducer(enqueuer)
+	require.NoError(t, err)
+	notificationService := newNotificationCatalog(txm, reversedNotificationQueue{notificationBatchQueue}, slackTest.adapter, notificationAudit, notificationDeliveries)
 	gitJobs, err := workerproducer.NewPipelineGitProducer(enqueuer)
 	require.NoError(t, err)
 	runJobs, err := workerproducer.NewPipelineRunProducer(enqueuer, pipelineruns.New())
@@ -483,7 +485,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	t.Run("Proof activation uses exact targets and retains the initiating authority", func(t *testing.T) {
 		auditStart := len(audit.actors)
 		t.Cleanup(func() { audit.actors = audit.actors[:auditStart] })
-		checkDelegatedProofActivation(t, db, userToken, machineToken, nativeKey, request,
+		checkDelegatedProofActivation(t, db, policy, githubApps, enqueuer, userToken, machineToken, nativeKey, request,
 			func(enabled bool) { server.WithGitHubProofActivation(enabled) }, newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 		require.Equal(t, []model.EventActor{
 			model.UserEventActor("member"), model.UserEventActor("member"), model.UserEventActor("member"), model.APIKeyEventActor("worker"),
@@ -1598,7 +1600,7 @@ AND (entity_slug,actor_type,actor_slug) IN (
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkPipelineCatalog(t, db, bindingService, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens, admission, notificationService)
+		checkPipelineCatalog(t, db, bindingService, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens, admission, notificationService, slackTest)
 	})
 	t.Run("readiness requires each bound source, environment and operation", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken

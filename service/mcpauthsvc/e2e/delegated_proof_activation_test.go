@@ -8,11 +8,24 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
+	"github.com/Braidplane/braidplane-core/pkg/queue"
+	"github.com/Braidplane/braidplane-core/pkg/repostore"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
+	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/githubappsvc"
+	"github.com/Braidplane/braidplane-core/service/proofcandidatesvc"
+	"github.com/Braidplane/braidplane-core/service/proofwebhooksvc"
+	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 )
 
-func checkDelegatedProofActivation(t *testing.T, db *pgxpool.Pool, user, machine, native string,
+func checkDelegatedProofActivation(t *testing.T, db *pgxpool.Pool, policy authorization.Service, github *githubappsvc.Service, enqueuer queue.Enqueuer, user, machine, native string,
 	request func(*testing.T, string, string, string, string, int) string, setAvailable func(bool), calls ...mcpFixtureCall,
 ) {
 	t.Helper()
@@ -48,7 +61,8 @@ INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,rol
     (10,19,NULL,9572,'organization','organizations',10), (10,NULL,15,9572,'organization','organizations',10),
     (10,19,NULL,9573,'resource','projects',9571), (10,NULL,15,9573,'resource','projects',9571);`)
 	t.Cleanup(func() {
-		_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM proof_change_candidate_mappings WHERE data_source_id=9571;
+		_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM proof_change_candidates WHERE mapping_id IN (SELECT id FROM proof_change_candidate_mappings WHERE data_source_id=9571);
+DELETE FROM proof_change_candidate_mappings WHERE data_source_id=9571;
 DELETE FROM authorization_scoped_grants WHERE role_id BETWEEN 9571 AND 9574;
 DELETE FROM role_permissions WHERE role_id BETWEEN 9571 AND 9574;
 DELETE FROM roles WHERE id BETWEEN 9571 AND 9574;
@@ -93,11 +107,30 @@ FROM proof_change_candidate_mappings mapping JOIN proof_change_mapping_delegatio
 WHERE mapping.data_source_id=9571 AND mapping.disabled_at IS NULL`).Scan(&mappingID, &owner, &client))
 	require.Equal(t, "api_key:15", owner)
 	require.NotEmpty(t, client)
-	_, err := authorization.CheckStandingProofMapping(ctx, db, "first", mappingID)
+	fixture := &proofActivationWebhookFixture{t: t, mappingID: mappingID}
+	txm := postgres.NewTransactionManager(db)
+	repo := proofcandidates.New()
+	audit := &projectAudit{}
+	candidates, err := proofcandidatesvc.New(txm, repo, fixture, audit)
 	require.NoError(t, err)
+	producer, err := workerproducer.NewProofWebhookProducer(enqueuer)
+	require.NoError(t, err)
+	webhooks, err := proofwebhooksvc.New(txm, repo, proofcandidates.NewDeliveryClaimer(), candidates, fixture, producer, github, fixture, true, policy)
+	require.NoError(t, err)
+	event := gitprovider.VerifiedChangeEvent{
+		DeliveryID: "proof-activation-fixture", BodySHA256: "15093e6be2726d567f5d01b37b86eeb6377d5cd209657311ff369855a16d0c28",
+		Provider: repostore.ProviderGitHub, ProviderConnectionID: "9571", RepositoryID: "9573",
+		ChangeRequestID: "1", TargetRef: "refs/heads/main", SourceRef: "refs/heads/topic",
+		HeadSHA: "0123456789abcdef0123456789abcdef01234567", Action: gitprovider.ChangeActionUpsert,
+	}
+	require.NoError(t, webhooks.Process(ctx, event))
+	require.Equal(t, []model.EventActor{model.APIKeyEventActor("worker")}, audit.actors)
+	require.Equal(t, 1, fixture.reads)
+	require.Equal(t, 1, fixture.compiles)
 	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=9574 AND api_key_id=15`)
-	_, err = authorization.CheckStandingProofMapping(ctx, db, "first", mappingID)
-	require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+	require.ErrorIs(t, webhooks.Process(ctx, event), proofwebhooksvc.ErrDeliveryRejected)
+	require.Equal(t, 1, fixture.reads)
+	require.Equal(t, 1, fixture.compiles)
 
 	setAvailable(false)
 	t.Cleanup(func() { setAvailable(true) })
@@ -105,4 +138,50 @@ WHERE mapping.data_source_id=9571 AND mapping.disabled_at IS NULL`).Scan(&mappin
 	for _, call := range calls {
 		requireMCPErrorCode(t, call(user, tool, args, http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
 	}
+}
+
+type proofActivationWebhookFixture struct {
+	t               *testing.T
+	mappingID       int64
+	reads, compiles int
+}
+
+func (f *proofActivationWebhookFixture) VerifySource(ctx context.Context, mapping proofcandidates.Mapping, _ gitprovider.VerifiedChange) ([]byte, error) {
+	require.True(f.t, providercall.HasCheck(ctx))
+	require.NoError(f.t, providercall.CheckDispatch(ctx))
+	require.Equal(f.t, f.mappingID, mapping.ID)
+	f.reads++
+	return []byte(`metadata:
+  slug: proof-activation-fixture
+  name: Proof activation fixture
+steps:
+  - kind: query
+    slug: fetch-orders
+    query:
+      data_source_ref: local-orders
+      operation_type: sql
+      operation_ref: read-orders
+      output_contract:
+        representation: rows
+        fields:
+          - name: id
+            type: string
+            required: true
+`), nil
+}
+
+func (f *proofActivationWebhookFixture) Compile(ctx context.Context, org, _ slug.Slug) (*proofreceipts.Receipt, error) {
+	require.Equal(f.t, f.mappingID, proofcandidates.AdmittedMappingID(ctx, org))
+	require.Equal(f.t, authorization.SourceDelegatedMachine, authorization.DelegatedSource(ctx))
+	require.NoError(f.t, authorization.CheckPipelineInputRead(ctx, org, authorization.Input{
+		Resource: model.ResourceEnvironments,
+		Target:   model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: "proof-activation", EnvironmentSlug: "catalog-qa"},
+	}))
+	f.compiles++
+	return &proofreceipts.Receipt{}, nil
+}
+
+func (f *proofActivationWebhookFixture) Publish(context.Context, model.ProofReceipt) error {
+	f.t.Fatal("delegated assessment triggered native publication")
+	return nil
 }

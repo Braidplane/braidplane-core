@@ -110,6 +110,8 @@ func TestService_QueuesIncludesWorkerQueues(t *testing.T) {
 	require.Equal(t, 1, queues[jobs.EmailQueue].MaxWorkers)
 	require.Contains(t, queues, jobs.NotificationDeliveryQueue)
 	require.Equal(t, 1, queues[jobs.NotificationDeliveryQueue].MaxWorkers)
+	require.Contains(t, queues, jobs.SlackNotificationCandidateQueue)
+	require.Equal(t, 1, queues[jobs.SlackNotificationCandidateQueue].MaxWorkers)
 	require.Contains(t, queues, jobs.EventsQueue)
 	require.Equal(t, 1, queues[jobs.EventsQueue].MaxWorkers)
 	require.Contains(t, queues, jobs.EventMaintenanceQueue)
@@ -738,10 +740,7 @@ func (*recordingNotificationDeliveryService) CreateCandidate(context.Context, no
 	return &notificationsvc.CreateCandidateResult{}, nil
 }
 
-func (*recordingNotificationDeliveryService) DeliverNotification(
-	context.Context,
-	notificationsvc.DeliverNotificationParams,
-) error {
+func (*recordingNotificationDeliveryService) ProcessQueuedDelivery(context.Context, int64, jobs.NotificationDeliveryArgs) error {
 	return nil
 }
 
