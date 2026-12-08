@@ -29,9 +29,10 @@ func TestRepairInputsAreDurableBeforeSinkDispatch(t *testing.T) {
 		require.Equal(t, "running", store.timelines[req.RunSlug].Status)
 		return nil
 	}})
-	_, err := runner.Run(t.Context(), req)
+	run, err := runner.Run(t.Context(), req)
 	require.NoError(t, err)
 	require.Equal(t, 1, sinkCalls)
+	require.Equal(t, "safe", run.Metadata.Incremental.ReplaySafetyStatus)
 }
 
 func TestCheckpointFailurePreventsSinkDispatch(t *testing.T) {
@@ -50,6 +51,90 @@ func TestCheckpointFailurePreventsSinkDispatch(t *testing.T) {
 	require.Equal(t, "Sink repair inputs could not be retained before dispatch.", timeline.Failure.Error)
 	for _, event := range timeline.Events {
 		require.False(t, event.Type == "step_started" && event.Step == "deliver")
+	}
+}
+
+func TestFullRunReportsUnresolvedSinkRecovery(t *testing.T) {
+	store := &fakeRunStore{}
+	req := progressTestRequest(t)
+	runner := progressTestRunner(t, store, &fakeSinkRuntime{executeFn: func(_ context.Context, input *SinkRuntimeInput) error {
+		if input.RunSlug != req.RunSlug {
+			input.ReplayDecision = sinkReplayDecisionUnresolvedEffect
+			return errSinkReplayBlocked
+		}
+		input.EffectState = pipelinerun.SinkEffectStateInProgress
+		return xerror.ConnectionFailed(xerror.DataSource)
+	}})
+	assertBlocked := func(run *pipelinerun.RunResult) {
+		t.Helper()
+		require.NotNil(t, run)
+		require.Equal(t, "full", run.Metadata.Incremental.Mode)
+		require.Equal(t, "not_applicable", run.Metadata.Incremental.CheckpointStatus)
+		require.Equal(t, "blocked", run.Metadata.Incremental.ReplaySafetyStatus)
+		require.Empty(t, run.IncrementalDiagnostics.Sources)
+		safety := run.IncrementalDiagnostics.ReplaySafety
+		require.Equal(t, "blocked", safety.Status)
+		require.Equal(t, "deliver", safety.BlockedSink)
+		require.Contains(t, safety.BlockedReason, "still unconfirmed")
+		require.Equal(t, safety.BlockedReason, run.Metadata.Incremental.ReplayBlockedReason)
+	}
+
+	run, err := runner.Run(t.Context(), req)
+	require.Error(t, err)
+	assertBlocked(run)
+
+	recovery, err := runner.Replay(t.Context(), ReplayRequest{
+		OrgSlug: req.OrgSlug, ProjectSlug: req.ProjectSlug, EnvironmentSlug: req.EnvironmentSlug,
+		SourceRunSlug: req.RunSlug, ReplayRunSlug: "recover-uncertain-write", InputMode: ReplayInputModePinned,
+	})
+	require.ErrorIs(t, err, ErrReplayUnsafe)
+	assertBlocked(recovery)
+}
+
+func TestFullRunUsesRecoveryRulesForUnsafeSibling(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		noOpSibling bool
+		failedClaim bool
+		wantBlocker string
+		wantReason  string
+	}{
+		{name: "successful unsafe sibling", wantBlocker: "append-audit", wantReason: "successful sibling sink"},
+		{name: "skipped unsafe sibling", noOpSibling: true, failedClaim: true, wantBlocker: "deliver", wantReason: "still unconfirmed"},
+		{name: "refused before writing", noOpSibling: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := progressTestRequest(t)
+			audit := req.Pipeline.Steps[1]
+			auditSink := *audit.Sink
+			auditSink.IdempotencyClass = pipelinespec.SinkIdempotencyClassUnsafe
+			audit.Slug, audit.Sink = "append-audit", &auditSink
+			req.Pipeline.Steps = []pipelinespec.Step{req.Pipeline.Steps[0], audit, req.Pipeline.Steps[1]}
+			runner := progressTestRunner(t, &fakeRunStore{}, &fakeSinkRuntime{executeFn: func(_ context.Context, input *SinkRuntimeInput) error {
+				if input.SinkStepSlug == audit.Slug {
+					if tc.noOpSibling {
+						input.DeliveryOutcome = "no_op"
+					}
+					return nil
+				}
+				if tc.failedClaim {
+					input.EffectState = pipelinerun.SinkEffectStateInProgress
+				}
+				return xerror.ConnectionFailed(xerror.DataSource)
+			}})
+
+			run, err := runner.Run(t.Context(), req)
+			require.Error(t, err)
+			require.NotNil(t, run)
+			safety := run.IncrementalDiagnostics.ReplaySafety
+			if tc.wantBlocker == "" {
+				require.Equal(t, "safe", safety.Status)
+				return
+			}
+			require.Equal(t, "blocked", safety.Status)
+			require.Equal(t, tc.wantBlocker, safety.BlockedSink)
+			require.Contains(t, safety.BlockedReason, tc.wantReason)
+		})
 	}
 }
 

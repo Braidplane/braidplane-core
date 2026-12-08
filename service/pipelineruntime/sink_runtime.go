@@ -37,7 +37,10 @@ var errSinkReadOnly = xerror.DataSourceReadOnly()
 
 var errSinkReplayBlocked = xerror.ReplayUnsafe()
 
-const sinkReplayDecisionDiagnosticCode = "SINK_REPLAY_DECISION"
+const (
+	sinkReplayDecisionDiagnosticCode   = "SINK_REPLAY_DECISION"
+	sinkReplayDecisionUnresolvedEffect = "blocked_active_or_unknown_effect"
+)
 
 type sinkQueryExecutor interface {
 	Execute(
@@ -282,7 +285,7 @@ func (s *sinkRuntime) beginEffect(ctx context.Context, input *SinkRuntimeInput) 
 	}
 
 	if input.ExclusiveEffectClaim {
-		input.ReplayDecision = "blocked_active_or_unknown_effect"
+		input.ReplayDecision = sinkReplayDecisionUnresolvedEffect
 		if input.SinkBackend == model.SinkBackendS3 && input.IdempotencyClass == pipelinespec.SinkIdempotencyClassNaturallyIdempotent && input.SinkConfig["overwrite"] == true {
 			return false, writegate.ErrReconcileOnly
 		}

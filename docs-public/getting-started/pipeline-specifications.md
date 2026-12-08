@@ -520,6 +520,9 @@ keeps recovery blocked. No declaration of idempotency overrides an unresolved
 writer. An accepted request may still settle later at the provider; recovery does
 not promise general exactly-once delivery.
 
+A failed sink with an unresolved claim shows blocked replay in the run summary,
+including for a full run without an incremental checkpoint.
+
 After worker loss, monitor the run until native rescue records a terminal
 worker-ownership failure. Use the existing recovery action below; no stopped-worker
 confirmation is required. Recovery uses the retained version and source/transform
