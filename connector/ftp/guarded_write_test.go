@@ -45,7 +45,7 @@ func TestGuardedFTPSStoreRequiresFinalReply(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { require.NoError(t, conn.Close()) }()
 			result, err := (ftpProvider{connector: conn}).WriteFile(guard, remotefile.WriteRequest{
-				Target: "/exports/target.csv", Content: []byte("fixture upload"),
+				Target: "/exports/target.csv", Content: []byte("fixture upload"), Overwrite: true,
 			})
 			if finalReply {
 				require.NoError(t, err)
@@ -100,18 +100,8 @@ func serveGuardedFTPSStore(t *testing.T, ctx context.Context, control, passive n
 			reply("211 no features")
 		case "PBSZ", "PROT", "TYPE":
 			reply("200 ready")
-		case "SIZE":
-			reply("502 SIZE unavailable")
 		case "EPSV":
 			reply(fmt.Sprintf("229 passive (|||%d|)", passive.Addr().(*net.TCPAddr).Port))
-		case "RETR":
-			data, err := passive.Accept()
-			if err != nil {
-				t.Errorf("accept inspection socket: %v", err)
-				return
-			}
-			_ = data.Close()
-			reply("550 File not found")
 		case "STOR":
 			if arg != "/exports/target.csv" {
 				t.Errorf("unexpected FTPS target %q", arg)

@@ -491,7 +491,9 @@ func (provider ftpProvider) WriteFile(
 	req remotefile.WriteRequest,
 ) (writeResult *remotefile.WriteResult, err error) {
 	c := provider.connector
-	if req.Overwrite {
+	guarded := providercall.HasCheck(ctx)
+	// A buffered write under delegated authority covers the authorized target path.
+	if req.Overwrite && !guarded {
 		if err := c.writeStagedFile(ctx, req.Target, bytes.NewReader(req.Content)); err != nil {
 			return nil, err
 		}
@@ -502,7 +504,6 @@ func (provider ftpProvider) WriteFile(
 	if err != nil {
 		return nil, err
 	}
-	guarded := providercall.HasCheck(ctx)
 	var attempted bool
 	defer func() {
 		checkErr := finish()
@@ -520,12 +521,14 @@ func (provider ftpProvider) WriteFile(
 			writeResult, err = nil, xerror.Unexpected().With(xerror.Join(err, checkErr))
 		}
 	}()
-	exists, err := c.fileExists(req.Target)
-	if err != nil {
-		return nil, err
-	}
-	if exists {
-		return nil, xerror.Unexpected().Detailf("target FTP file %q already exists", req.Target)
+	if !req.Overwrite {
+		exists, err := c.fileExists(req.Target)
+		if err != nil {
+			return nil, err
+		}
+		if exists {
+			return nil, xerror.Unexpected().Detailf("target FTP file %q already exists", req.Target)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

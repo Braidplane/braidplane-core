@@ -145,8 +145,9 @@ checkpoints. Results expose row counts and fields for structured reads, write
 counts where available, and safe file metadata. Raw bytes are not retained in
 historical run diagnostics for later download.
 
-With `overwrite: true`, Core uploads a temporary file in the destination
-directory, then renames it to the target after the server confirms the upload.
+For raw writes and ordinary buffered writes with `overwrite: true`, Core
+uploads a temporary file in the destination directory. It renames the file to
+the target after the server confirms the upload.
 The account needs permission to create, rename, and delete temporary files in
 that directory. The server must allow rename to replace the target.
 If Core loses the rename reply, compare the destination with the source before
@@ -186,8 +187,9 @@ metadata and does not evaluate formulas. OpenDocument workbooks are unsupported.
 - Missing files: check the base path, exact name, and FTP account permissions.
 - Connection success but transfer failure: verify passive data connectivity
   and server permissions, not just the control port.
-- Failed upload with `overwrite: false`: inspect the destination before retrying.
-  The new file can contain partial bytes.
+- A buffered write uploads directly to the target when it uses delegated
+  authority or sets `overwrite: false`. After a failure, inspect the target
+  for partial bytes before retrying.
 
 See [operation and pipeline basics](connect-a-system.md#use-the-examples) for
 where to use these statements, parameters, environment bindings, and replay
