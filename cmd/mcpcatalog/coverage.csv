@@ -294,7 +294,7 @@ updateOrganization,tool,,,,
 updateOrganizationRetentionPolicy,tool,,updates retained policy for scheduled maintenance,,
 updatePersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updatePipeline,tool,,,,
-updatePipelineTrigger,partial_tool,,replaces the exact trigger revision and binds enabled schedules and completion triggers and existing keyed webhooks to originating authorization,,Delegated schedules and webhooks pinned to a different authored version require native activation.
+updatePipelineTrigger,partial_tool,,replaces the exact trigger revision and binds enabled schedules and completion triggers and existing keyed webhooks to originating authorization,,Delegated schedule and webhook pins require a captured deployment revision for the selected authored version.
 updateProject,tool,,,exact project metadata update,
 updateQuery,tool,,,,
 updateRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
