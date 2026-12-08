@@ -7021,7 +7021,6 @@
       "id": "updateDataSource",
       "status": "partial_tool",
       "effects": "renames a data source, makes an eligible source read-only, or disables Snowflake without a connection test",
-      "sensitiveChannel": "renames a source, makes an eligible source read-only, or disables Snowflake and requests workload identity revocation without a provider call",
       "acceptance": "exact source read and update permissions with durable audit",
       "pendingVariant": "Delegated configuration changes and activation or restoration of write access require live provider authorization.",
       "tool": "update_data_source",
