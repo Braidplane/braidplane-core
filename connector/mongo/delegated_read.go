@@ -50,7 +50,7 @@ func WithDelegatedSavedRead(ctx context.Context, collection string) context.Cont
 }
 
 func (q mongoQueryData) delegatedRead() (mongo.Pipeline, bool) {
-	if !validDelegatedCollection(q.Collection) || q.Limit < 0 {
+	if !validDelegatedCollection(q.Collection) || q.Limit < 0 || q.LimitValue != nil || q.SortFields != nil {
 		return nil, false
 	}
 	switch q.Operation {

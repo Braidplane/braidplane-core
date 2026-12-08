@@ -112,7 +112,7 @@ type QueryEditorFormData struct {
 	MongoCollection string
 	MongoOperation  string
 	MongoFilter     string // JSON object or empty
-	MongoSort       string // JSON object or empty
+	MongoSort       string // JSON object, ordered array, or empty
 	MongoProjection string // JSON object or empty
 	MongoLimitValue string // integer as string or empty
 	MongoDocument   string // JSON object or empty
@@ -649,7 +649,11 @@ func QueryEditorFormDataFromQuery(query api.Query) QueryEditorFormData {
 						result.MongoFilter = string(raw)
 					}
 				}
-				if stmt.Sort != nil {
+				if stmt.SortFields != nil {
+					if raw, marshalErr := json.MarshalIndent(stmt.SortFields, "", "  "); marshalErr == nil {
+						result.MongoSort = string(raw)
+					}
+				} else if stmt.Sort != nil {
 					if raw, marshalErr := json.MarshalIndent(
 						stmt.Sort,
 						"",

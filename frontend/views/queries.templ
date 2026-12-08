@@ -252,7 +252,7 @@ templ QueriesPageContent(dataSources []api.DataSource, selectedDataSource string
 							<div class="grid gap-3 md:grid-cols-2">
 								<label class="form-control w-full">
 									<div class="label py-1"><span class="label-text text-xs">Sort (JSON)</span></div>
-									<textarea class="textarea textarea-bordered min-h-24 w-full font-mono text-sm" name="mongo_sort" placeholder="JSON object sort, values 1 or -1" data-param-source-input>{ createFormData.MongoSort }</textarea>
+								<textarea class="textarea textarea-bordered min-h-24 w-full font-mono text-sm" name="mongo_sort" placeholder="Single-field object or ordered array" data-param-source-input>{ createFormData.MongoSort }</textarea>
 								</label>
 								<label class="form-control w-full">
 									<div class="label py-1"><span class="label-text text-xs">Projection (JSON)</span></div>

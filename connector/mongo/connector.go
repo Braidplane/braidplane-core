@@ -215,10 +215,17 @@ type mongoQueryData struct {
 	Pipeline   []any            `json:"pipeline,omitempty"`
 	Projection map[string]any   `json:"projection,omitempty"`
 	Sort       map[string]any   `json:"sort,omitempty"`
+	SortFields []mongoSortField `json:"sort_fields,omitempty"`
 	Limit      int64            `json:"limit,omitempty"`
+	LimitValue *int64           `json:"limit_value,omitempty"`
 	Document   map[string]any   `json:"document,omitempty"`  // For insertOne
 	Documents  []map[string]any `json:"documents,omitempty"` // For insertMany
 	Update     map[string]any   `json:"update,omitempty"`    // For updateOne/updateMany
+}
+
+type mongoSortField struct {
+	Field     string `json:"field"`
+	Direction int    `json:"direction"`
 }
 
 // Execute executes a MongoDB operation described by queryData with the provided parameters.
@@ -341,6 +348,10 @@ func (c *Connector) Execute(
 			return nil, xerror.SourceQueryInvalid().Detail("Delegated MongoDB execution requires a bounded read on the saved collection")
 		}
 	}
+	sortDocument, err := qd.findSort()
+	if err != nil {
+		return result.NewMongoDBResult(nil, time.Since(start).Milliseconds(), err), nil
+	}
 
 	db := c.client.Database(c.database)
 	coll := db.Collection(qd.Collection)
@@ -364,7 +375,7 @@ func (c *Connector) Execute(
 	case savedCollection != "":
 		resultData, execErr = c.executeDelegatedRead(ctx, qd, savedPipeline, execLimits)
 	case qd.Operation == OperationFind:
-		resultData, execErr = c.executeFind(ctx, coll, filter, qd, execLimits)
+		resultData, execErr = c.executeFind(ctx, coll, filter, sortDocument, qd, execLimits)
 	case qd.Operation == OperationAggregate:
 		resultData, execErr = c.executeAggregate(ctx, coll, qd.Pipeline, execLimits)
 	case qd.Operation == OperationCountDocuments:
@@ -486,6 +497,9 @@ func validateResolvedStructuredFields(statement []byte) error {
 		return err
 	}
 	for field, value := range statementMap {
+		if strings.EqualFold(field, "sort_fields") && bytes.Equal(value, []byte("null")) {
+			return xerror.InvalidInput(xerror.Query).WithPublicDetail("MongoDB sort_fields must be an array of ordered fields.")
+		}
 		if isMongoStructuredField(strings.ToLower(field)) && bytes.Equal(value, []byte("null")) {
 			return xerror.Unexpected().Detailf(
 				"MongoDB field %q must not resolve to null",
@@ -594,10 +608,44 @@ func readCollectionSchema(ctx context.Context, db *mongo.Database, name string, 
 	return count, fields, err
 }
 
+func (qd mongoQueryData) findSort() (bson.D, error) {
+	invalid := func(message string) error {
+		return xerror.InvalidInput(xerror.Query).WithPublicDetail(message)
+	}
+	if qd.SortFields == nil {
+		if qd.Operation != OperationFind {
+			return nil, nil
+		}
+		if len(qd.Sort) > 1 {
+			return nil, invalid("Use sort_fields to sort by more than one MongoDB field.")
+		}
+		for key, value := range qd.Sort {
+			return bson.D{{Key: key, Value: value}}, nil
+		}
+		return nil, nil
+	}
+	if qd.Operation != OperationFind || qd.Sort != nil || len(qd.SortFields) < 1 || len(qd.SortFields) > 32 {
+		return nil, invalid("For MongoDB find, use either sort or sort_fields with one to 32 ordered fields.")
+	}
+
+	sortDocument := make(bson.D, 0, len(qd.SortFields))
+	seen := make(map[string]bool, len(qd.SortFields))
+	for _, entry := range qd.SortFields {
+		if strings.TrimSpace(entry.Field) == "" || strings.ContainsRune(entry.Field, 0) || seen[entry.Field] ||
+			(entry.Direction != 1 && entry.Direction != -1) {
+			return nil, invalid("Each MongoDB sort field must be unique and have direction 1 or -1.")
+		}
+		seen[entry.Field] = true
+		sortDocument = append(sortDocument, bson.E{Key: entry.Field, Value: entry.Direction})
+	}
+	return sortDocument, nil
+}
+
 func (c *Connector) executeFind(
 	ctx context.Context,
 	coll *mongo.Collection,
 	filter map[string]any,
+	sortDocument bson.D,
 	qd mongoQueryData,
 	limits types.ExecutionLimits,
 ) (*result.MongoDBResult, error) {
@@ -607,16 +655,23 @@ func (c *Connector) executeFind(
 		opts.SetProjection(qd.Projection)
 	}
 
-	if qd.Sort != nil {
-		opts.SetSort(qd.Sort)
+	if sortDocument != nil {
+		opts.SetSort(sortDocument)
 	}
 
-	if qd.Limit > 0 {
-		opts.SetLimit(qd.Limit)
+	queryLimit := qd.Limit
+	if queryLimit == 0 && qd.LimitValue != nil {
+		queryLimit = *qd.LimitValue
+		if queryLimit < 1 {
+			return nil, xerror.InvalidInput(xerror.Query).WithPublicDetail("MongoDB limit_value must be a positive integer.")
+		}
+	}
+	if queryLimit > 0 {
+		opts.SetLimit(queryLimit)
 	}
 	if limits.MaxResultRows > 0 {
 		limit := int64(limits.MaxResultRows + 1)
-		if qd.Limit <= 0 || qd.Limit > limit {
+		if queryLimit <= 0 || queryLimit > limit {
 			opts.SetLimit(limit)
 		}
 	}

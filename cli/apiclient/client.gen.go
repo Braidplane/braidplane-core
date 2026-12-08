@@ -1954,6 +1954,24 @@ func (e MongoDBExecutionResultResultType) Valid() bool {
 	}
 }
 
+// Defines values for MongoDBSortFieldDirection.
+const (
+	MongoDBSortFieldDirectionMinus1 MongoDBSortFieldDirection = -1
+	MongoDBSortFieldDirectionN1     MongoDBSortFieldDirection = 1
+)
+
+// Valid indicates whether the value is a known member of the MongoDBSortFieldDirection enum.
+func (e MongoDBSortFieldDirection) Valid() bool {
+	switch e {
+	case MongoDBSortFieldDirectionMinus1:
+		return true
+	case MongoDBSortFieldDirectionN1:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MongoDBStatementOperation.
 const (
 	MongoDBStatementOperationAggregate      MongoDBStatementOperation = "aggregate"
@@ -10042,6 +10060,15 @@ type MongoDBExecutionResultPayloadOperationType string
 // MongoDBExecutionResultResultType defines model for MongoDBExecutionResult.ResultType.
 type MongoDBExecutionResultResultType string
 
+// MongoDBSortField defines model for MongoDBSortField.
+type MongoDBSortField struct {
+	Direction MongoDBSortFieldDirection `json:"direction"`
+	Field     string                    `json:"field"`
+}
+
+// MongoDBSortFieldDirection defines model for MongoDBSortField.Direction.
+type MongoDBSortFieldDirection int
+
 // MongoDBStatement defines model for MongoDBStatement.
 type MongoDBStatement struct {
 	Collection string                                 `json:"collection"`
@@ -10051,6 +10078,7 @@ type MongoDBStatement struct {
 	Operation  MongoDBStatementOperation              `json:"operation"`
 	Projection *map[string]MongoDBStatementProjection `json:"projection,omitempty"`
 	Sort       *map[string]MongoDBStatementSort       `json:"sort,omitempty"`
+	SortFields *[]MongoDBSortField                    `json:"sort_fields,omitempty"`
 	Type       MongoDBStatementType                   `json:"type"`
 }
 

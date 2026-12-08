@@ -31,6 +31,32 @@ func TestMongoAuthRequiresSCRAMSHA256(t *testing.T) {
 	}
 }
 
+func TestMongoFindSortRejectsInvalidInput(t *testing.T) {
+	t.Parallel()
+	valid := mongoSortField{Field: "rank", Direction: 1}
+	for _, query := range []mongoQueryData{
+		{Operation: OperationFind, Sort: map[string]any{"rank": 1, "_id": -1}},
+		{Operation: OperationFind, SortFields: []mongoSortField{}},
+		{Operation: OperationFind, SortFields: []mongoSortField{valid, valid}},
+		{Operation: OperationFind, SortFields: []mongoSortField{{Field: "rank", Direction: 2}}},
+		{Operation: OperationFind, SortFields: []mongoSortField{{Field: "", Direction: 1}}},
+		{Operation: OperationFind, SortFields: []mongoSortField{valid}, Sort: map[string]any{"rank": 1}},
+		{Operation: OperationAggregate, SortFields: []mongoSortField{valid}},
+	} {
+		_, err := query.findSort()
+		require.ErrorIs(t, err, xerror.InvalidInput(xerror.Query), "%+v", query)
+	}
+}
+
+func TestMongoFindRejectsNullOrderedSort(t *testing.T) {
+	t.Parallel()
+	statement := []byte(`{"operation":"find","collection":"orders","sort_fields":null}`)
+	result, err := (&Connector{}).Execute(t.Context(), statement, nil)
+	require.NoError(t, err)
+	require.ErrorIs(t, result.Error(), xerror.InvalidInput(xerror.Query))
+	require.Contains(t, xerror.PublicDetail(result.Error()), "sort_fields must be an array")
+}
+
 func TestMapConnectionErrorClassifiesMongoFailuresAndPreservesCause(t *testing.T) {
 	t.Parallel()
 

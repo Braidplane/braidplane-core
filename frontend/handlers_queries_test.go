@@ -2017,12 +2017,17 @@ func TestBuildQueryStatementFromRequest_MongoDB(t *testing.T) {
 	t.Parallel()
 
 	app := fiber.New()
+	form := url.Values{
+		"mongo_collection":  {"users"},
+		"mongo_operation":   {"find"},
+		"mongo_filter":      {`{"org_id":"{{org_id}}"}`},
+		"mongo_sort":        {`[{"field":"rank","direction":1},{"field":"_id","direction":-1}]`},
+		"mongo_limit_value": {"2"},
+	}
 	req := httptest.NewRequestWithContext(context.Background(),
 		http.MethodPost,
 		"/",
-		strings.NewReader(
-			"mongo_collection=users&mongo_operation=find&mongo_filter=%7B%22org_id%22%3A%22%7B%7Borg_id%7D%7D%22%7D",
-		))
+		strings.NewReader(form.Encode()))
 
 	req.Header.Set("Content-Type", fiber.MIMEApplicationForm)
 
@@ -2048,6 +2053,10 @@ func TestBuildQueryStatementFromRequest_MongoDB(t *testing.T) {
 	require.Equal(t, "users", mongoStatement.Collection)
 	require.NotNil(t, mongoStatement.Filter)
 	require.Equal(t, "{{org_id}}", (*mongoStatement.Filter)["org_id"])
+	require.NotNil(t, mongoStatement.SortFields)
+	require.Equal(t, []api.MongoDBSortField{{Field: "rank", Direction: 1}, {Field: "_id", Direction: -1}}, *mongoStatement.SortFields)
+	require.NotNil(t, mongoStatement.LimitValue)
+	require.Equal(t, 2, *mongoStatement.LimitValue)
 }
 
 func TestBuildQueryStatementFromRequest_FTP(t *testing.T) {

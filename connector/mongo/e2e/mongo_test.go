@@ -296,6 +296,52 @@ func TestMongoDBConnector(t *testing.T) {
 	}
 }
 
+func TestMongoDBFindWithOrderedSortAndKeyset(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires an isolated MongoDB provider")
+	}
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(transportsecurity.WithPlaintext(t.Context()), 20*time.Second)
+	defer cancel()
+	conn, err := mongoconnector.New(ctx, testMongoConfig(), testMongoCredentials())
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	collection := fmt.Sprintf("ordered_sort_%d", time.Now().UnixNano())
+
+	insert := func(records ...map[string]any) {
+		_, err := executeMongo(ctx, conn, map[string]any{"collection": collection, "operation": "insert_many", "documents": records}, nil)
+		require.NoError(t, err)
+	}
+	find := func(filter map[string]any) []map[string]any {
+		payload, err := executeMongo(ctx, conn, map[string]any{
+			"collection": collection, "operation": "find", "limit_value": 2, "filter": filter,
+			"sort_fields": []map[string]any{{"field": "rank", "direction": 1}, {"field": "_id", "direction": -1}},
+		}, nil)
+		require.NoError(t, err)
+		return as.Must[[]map[string]any](t, as.Must[map[string]any](t, payload)["documents"])
+	}
+	insert(map[string]any{"_id": "a", "rank": 2}, map[string]any{"_id": "b", "rank": 1},
+		map[string]any{"_id": "c", "rank": 1}, map[string]any{"_id": "z", "rank": 3})
+	defer func() {
+		_, err := executeMongo(ctx, conn, map[string]any{
+			"collection": collection, "operation": "delete_many", "filter": map[string]any{"rank": map[string]any{"$gte": 1}},
+		}, nil)
+		assert.NoError(t, err)
+	}()
+	first := find(map[string]any{})
+	require.Len(t, first, 2)
+	require.Equal(t, "c", first[0]["_id"])
+	require.Equal(t, "b", first[1]["_id"])
+	insert(map[string]any{"_id": "d", "rank": 1}, map[string]any{"_id": "aa", "rank": 2})
+	second := find(map[string]any{"$or": []map[string]any{
+		{"rank": map[string]any{"$gt": first[1]["rank"]}},
+		{"rank": first[1]["rank"], "_id": map[string]any{"$lt": first[1]["_id"]}},
+	}})
+	require.Len(t, second, 2)
+	require.Equal(t, "aa", second[0]["_id"])
+	require.Equal(t, "a", second[1]["_id"])
+}
+
 func TestMongoDBConnectorExecuteLifecycle(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping E2E test in short mode")

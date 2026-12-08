@@ -96,7 +96,9 @@ duplicates; it is not an upsert.
 | `collection` | Target collection |
 | `operation` | `find`, `aggregate`, `count_documents`, `insert_one`, `update_one`, `update_many`, `delete_one`, or `delete_many` in the public statement contract |
 | `filter` | Document filter; use a bounded filter for updates/deletes |
-| `sort` | Field names mapped to `1` (ascending) or `-1` (descending) |
+| `sort` | A single field mapped to `1` (ascending) or `-1` (descending) |
+| `sort_fields` | One to 32 ordered fields for `find`, each with `field` and `direction`. Use this field or `sort`. |
+| `limit_value` | Maximum documents to return from `find` |
 | `projection` | Field names mapped to inclusion/exclusion flags |
 | `document` | Write document; ignored by reads |
 
@@ -109,6 +111,29 @@ See the [API schema](../api/index.md) for aggregation and bulk-write forms.
 Use native MongoDB query and aggregation operators. Core rejects server-side
 JavaScript and MongoDB internal operators in query expressions, including
 expressions supplied through parameters.
+
+### Sort by more than one field
+
+Use `sort_fields` for a regular `find` query. MongoDB applies the fields in
+array order. For paging, end with a unique string or numeric field. This
+example uses a unique string `order_key`. Delegated and standing-grant
+reads use a single-field `sort`.
+[MongoDB sort documentation](https://www.mongodb.com/docs/manual/reference/method/cursor.sort/)
+
+```json
+{
+  "type": "mongodb",
+  "collection": "orders",
+  "operation": "find",
+  "sort_fields": [{"field": "rank", "direction": 1}, {"field": "order_key", "direction": 1}],
+  "limit_value": 100
+}
+```
+
+For the next page, filter for a higher `rank` or the same `rank` and a higher
+`order_key` than the last document. Keep the sort and page limit fixed. Each query
+reads current data. An insert before the boundary can be missed, and a document
+whose sort values change can move across the boundary.
 
 ## Pipeline behavior
 
@@ -126,9 +151,7 @@ as `{{runtime.incremental.lower_bound.value}}` and
 ## Limitations and troubleshooting
 
 - No public pagination or automatic change stream/CDC.
-- Do not rely on the API’s `limit_value` field to bound current MongoDB reads;
-  the connector does not apply that field. Use selective filters and the
-  deployment’s execution limits.
+- Use a selective filter and the deployment's execution limits to bound aggregation reads.
 - JSON-native transform execution is not generally available. Validate the
   source representation and downstream row contract before using SQL transforms.
 - Empty discovery: check collection permissions and sample contents.

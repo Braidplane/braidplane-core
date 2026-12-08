@@ -533,6 +533,7 @@ func TestQueryEditorFormDataFromQuery_MongoStatement(t *testing.T) {
 		Filter: &map[string]any{
 			"status": "{{status}}",
 		},
+		SortFields: &[]api.MongoDBSortField{{Field: "rank", Direction: 1}, {Field: "_id", Direction: -1}},
 	})
 	require.NoError(t, err)
 
@@ -548,6 +549,7 @@ func TestQueryEditorFormDataFromQuery_MongoStatement(t *testing.T) {
 	require.Equal(t, "orders", formData.MongoCollection)
 	require.Equal(t, "find", formData.MongoOperation)
 	require.Contains(t, formData.MongoFilter, `"status": "{{status}}"`)
+	require.JSONEq(t, `[{"field":"rank","direction":1},{"field":"_id","direction":-1}]`, formData.MongoSort)
 }
 
 func TestQueryEditorFormDataFromQuery_HubSpotStatement(t *testing.T) {

@@ -18522,8 +18522,15 @@ components:
           additionalProperties:
             type: integer
             enum: [1, -1]
-          description: MongoDB sort specification
+          description: Single-field MongoDB sort. Use sort_fields for an ordered compound sort.
           example: {"created_at": -1}
+        sort_fields:
+          type: array
+          minItems: 1
+          maxItems: 32
+          description: Sort fields in priority order for a regular find query. Use a single-field sort for delegated and standing-grant reads.
+          items:
+            $ref: '#/components/schemas/MongoDBSortField'
         projection:
           type: object
           additionalProperties:
@@ -18534,7 +18541,7 @@ components:
         limit_value:
           type: integer
           minimum: 1
-          description: Maximum documents to return
+          description: Maximum documents to return from find.
           example: 100
         document:
           type: object
@@ -18548,6 +18555,17 @@ components:
         - type
         - collection
         - operation
+    MongoDBSortField:
+      type: object
+      additionalProperties: false
+      required: [field, direction]
+      properties:
+        field:
+          type: string
+          minLength: 1
+        direction:
+          type: integer
+          enum: [1, -1]
     HTTPStatement:
       type: object
       description: HTTP API request statement with {{paramName}} placeholders

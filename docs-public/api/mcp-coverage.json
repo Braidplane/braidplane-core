@@ -73320,6 +73320,27 @@
               ],
               "type": "object"
             },
+            "MongoDBSortField": {
+              "additionalProperties": false,
+              "properties": {
+                "direction": {
+                  "enum": [
+                    1,
+                    -1
+                  ],
+                  "type": "integer"
+                },
+                "field": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field",
+                "direction"
+              ],
+              "type": "object"
+            },
             "MongoDBStatement": {
               "description": "MongoDB query statement with native structure and {{paramName}} placeholders",
               "properties": {
@@ -73354,7 +73375,7 @@
                   "type": "object"
                 },
                 "limit_value": {
-                  "description": "Maximum documents to return",
+                  "description": "Maximum documents to return from find.",
                   "examples": [
                     100
                   ],
@@ -73403,13 +73424,22 @@
                     ],
                     "type": "integer"
                   },
-                  "description": "MongoDB sort specification",
+                  "description": "Single-field MongoDB sort. Use sort_fields for an ordered compound sort.",
                   "examples": [
                     {
                       "created_at": -1
                     }
                   ],
                   "type": "object"
+                },
+                "sort_fields": {
+                  "description": "Sort fields in priority order for a regular find query. Use a single-field sort for delegated and standing-grant reads.",
+                  "items": {
+                    "$ref": "#/$defs/MongoDBSortField"
+                  },
+                  "maxItems": 32,
+                  "minItems": 1,
+                  "type": "array"
                 },
                 "type": {
                   "description": "Data source type discriminator",
@@ -81895,6 +81925,27 @@
               ],
               "type": "object"
             },
+            "MongoDBSortField": {
+              "additionalProperties": false,
+              "properties": {
+                "direction": {
+                  "enum": [
+                    1,
+                    -1
+                  ],
+                  "type": "integer"
+                },
+                "field": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field",
+                "direction"
+              ],
+              "type": "object"
+            },
             "MongoDBStatement": {
               "description": "MongoDB query statement with native structure and {{paramName}} placeholders",
               "properties": {
@@ -81929,7 +81980,7 @@
                   "type": "object"
                 },
                 "limit_value": {
-                  "description": "Maximum documents to return",
+                  "description": "Maximum documents to return from find.",
                   "examples": [
                     100
                   ],
@@ -81978,13 +82029,22 @@
                     ],
                     "type": "integer"
                   },
-                  "description": "MongoDB sort specification",
+                  "description": "Single-field MongoDB sort. Use sort_fields for an ordered compound sort.",
                   "examples": [
                     {
                       "created_at": -1
                     }
                   ],
                   "type": "object"
+                },
+                "sort_fields": {
+                  "description": "Sort fields in priority order for a regular find query. Use a single-field sort for delegated and standing-grant reads.",
+                  "items": {
+                    "$ref": "#/$defs/MongoDBSortField"
+                  },
+                  "maxItems": 32,
+                  "minItems": 1,
+                  "type": "array"
                 },
                 "type": {
                   "description": "Data source type discriminator",
@@ -85017,6 +85077,27 @@
               ],
               "type": "object"
             },
+            "MongoDBSortField": {
+              "additionalProperties": false,
+              "properties": {
+                "direction": {
+                  "enum": [
+                    1,
+                    -1
+                  ],
+                  "type": "integer"
+                },
+                "field": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field",
+                "direction"
+              ],
+              "type": "object"
+            },
             "MongoDBStatement": {
               "description": "MongoDB query statement with native structure and {{paramName}} placeholders",
               "properties": {
@@ -85051,7 +85132,7 @@
                   "type": "object"
                 },
                 "limit_value": {
-                  "description": "Maximum documents to return",
+                  "description": "Maximum documents to return from find.",
                   "examples": [
                     100
                   ],
@@ -85100,13 +85181,22 @@
                     ],
                     "type": "integer"
                   },
-                  "description": "MongoDB sort specification",
+                  "description": "Single-field MongoDB sort. Use sort_fields for an ordered compound sort.",
                   "examples": [
                     {
                       "created_at": -1
                     }
                   ],
                   "type": "object"
+                },
+                "sort_fields": {
+                  "description": "Sort fields in priority order for a regular find query. Use a single-field sort for delegated and standing-grant reads.",
+                  "items": {
+                    "$ref": "#/$defs/MongoDBSortField"
+                  },
+                  "maxItems": 32,
+                  "minItems": 1,
+                  "type": "array"
                 },
                 "type": {
                   "description": "Data source type discriminator",
@@ -101439,6 +101529,27 @@
               ],
               "type": "object"
             },
+            "MongoDBSortField": {
+              "additionalProperties": false,
+              "properties": {
+                "direction": {
+                  "enum": [
+                    1,
+                    -1
+                  ],
+                  "type": "integer"
+                },
+                "field": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field",
+                "direction"
+              ],
+              "type": "object"
+            },
             "MongoDBStatement": {
               "description": "MongoDB query statement with native structure and {{paramName}} placeholders",
               "properties": {
@@ -101473,7 +101584,7 @@
                   "type": "object"
                 },
                 "limit_value": {
-                  "description": "Maximum documents to return",
+                  "description": "Maximum documents to return from find.",
                   "examples": [
                     100
                   ],
@@ -101522,13 +101633,22 @@
                     ],
                     "type": "integer"
                   },
-                  "description": "MongoDB sort specification",
+                  "description": "Single-field MongoDB sort. Use sort_fields for an ordered compound sort.",
                   "examples": [
                     {
                       "created_at": -1
                     }
                   ],
                   "type": "object"
+                },
+                "sort_fields": {
+                  "description": "Sort fields in priority order for a regular find query. Use a single-field sort for delegated and standing-grant reads.",
+                  "items": {
+                    "$ref": "#/$defs/MongoDBSortField"
+                  },
+                  "maxItems": 32,
+                  "minItems": 1,
+                  "type": "array"
                 },
                 "type": {
                   "description": "Data source type discriminator",
