@@ -1158,11 +1158,11 @@ REST responses
 
 ## `prepare_project_repository_setup`
 
-Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, provision the saved setup with provision_project_gitlab_repository_setup, then bind its data source with bind_project_gitlab_repository_setup_source. Both stages require their own delegated consent. The review URL opens the separately authorized Core browser flow.
+Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, call provision_project_gitlab_repository_setup, bind_project_gitlab_repository_setup_source, attach_data_source_organization_gitlab_connection, then adopt_project_pipeline_backend with the exact repository and saved branch and directory. Provisioning and source binding require separate delegated consent. GitHub setup uses the separately authorized browser review URL.
 
 OpenAPI operation `createProjectRepository` uses `POST /organizations/{slug}/projects/{project_slug}/repository-setup`.
 
-**Not covered:** Use provision_project_gitlab_repository_setup with dedicated consent to initialize a saved GitLab target. Bind an inactive source with bind_project_gitlab_repository_setup_source before testing the connection and attaching the backend. GitHub connection uses first-party provider consent.
+**Not covered:** GitHub repository creation and attachment use the independently authorized Core browser flow.
 
 REST responses
 
