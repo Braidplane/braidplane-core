@@ -14,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
@@ -2554,6 +2555,29 @@ func TestExecute_AppliesConfiguredTimeoutCap(t *testing.T) {
 	require.Error(t, err)
 	require.True(t, xerror.Is(err, queriessvc.ErrQueryTimeout), "got %v", err)
 	require.Contains(t, xerror.PublicDetail(err), "execution_limits.query_timeout")
+}
+
+func TestExecute_PreservesUncertainWriteAtTimeout(t *testing.T) {
+	t.Parallel()
+	queryRepo, dsService := safetyLimitQueryFixtures(t, []byte(`{"statement":"SELECT 1"}`))
+	const detail = "Compare the destination with the source before retrying."
+	connectorFactory := func(context.Context, model.DataSourceType, []byte, []byte) (connector.Connector, error) {
+		mockConnector := testutil.NewFakeSQLConnector()
+		mockConnector.ExecuteFn = func(ctx context.Context, _ json.RawMessage, _ map[string]types.TypedParam) (*result.ExecutionResult, error) {
+			<-ctx.Done()
+			return result.NewSQLResult("postgres", nil, 0, writegate.ErrAcknowledgementUncertain.With(ctx.Err()).WithPublicDetail(detail)), nil
+		}
+		return mockConnector, nil
+	}
+	limits := testExecutionLimits()
+	limits.QueryTimeout = 25 * time.Millisecond
+	svc, err := newTestServiceWithLimits(queryRepo, dsService, nil, connectorFactory, limits)
+	require.NoError(t, err)
+
+	_, err = svc.Execute(t.Context(), must.Slug("org-1"), must.Slug("postgres-main"), must.Slug("limited-query"),
+		model.UserEventActor(must.Slug("member-1")), nil)
+	require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+	require.Equal(t, detail, xerror.PublicDetail(err))
 }
 
 func TestExecute_CancelsConnectorWhenRequestContextIsCancelled(t *testing.T) {

@@ -145,6 +145,11 @@ checkpoints. Results expose row counts and fields for structured reads, write
 counts where available, and safe file metadata. Raw bytes are not retained in
 historical run diagnostics for later download.
 
+For raw writes, Core uploads a temporary file before renaming it to the target.
+If Core loses the rename reply, the server may already have published the file.
+Compare the destination with the source before retrying. Check for a temporary
+file if you need to reconcile the transfer.
+
 ### Spreadsheet example
 
 Given an Excel workbook with a sheet named `Customers` and header cells
