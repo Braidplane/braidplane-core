@@ -131,7 +131,8 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		return nil, err
 	}
 
-	if err := authorizeDeploymentPreviewContractPins(ctx, db, org, project, compiled, req.PreviewDigest != nil); err != nil {
+	allowS3Scope := revalidateOnly || req.CompiledPlanDigest != nil && req.PreviewAccess != nil
+	if err := authorizeDeploymentPreviewContractPins(ctx, db, org, project, compiled, req.PreviewDigest != nil, allowS3Scope); err != nil {
 		return nil, err
 	}
 	portable, err := compiled.RuntimePipeline()
@@ -160,6 +161,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		return nil, deploymentplan.ErrInvalid
 	}
 	plan := deploymentplan.Plan{TemplateDigest: *compiledID, ResolutionInputs: inputs, Inputs: resolved.Inputs, Organization: org, Project: project, Environment: environment, CompiledDigest: executableID, CompiledPlan: raw, Pipeline: resolved.Pipeline}
+	revalidateScopedSource := revalidateOnly && authorization.DelegatedSource(ctx) != ""
 	for i, step := range resolved.Pipeline.Steps {
 		for _, role := range []string{"query", "sink"} {
 			var target deploymentplan.Target
@@ -188,8 +190,18 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 				return nil, deploymentplan.ErrInvalid.With(err)
 			}
 			for _, operation := range compiled.Operations {
-				if operation.Step == step.Slug && operation.Role == role && operation.DataSourceType != model.DataSourceTypeUnknown && operation.DataSourceType != ds.Type {
+				if operation.Step != step.Slug || operation.Role != role {
+					continue
+				}
+				if operation.DataSourceType != model.DataSourceTypeUnknown && operation.DataSourceType != ds.Type {
 					return nil, deploymentplan.ErrInvalid
+				}
+				if revalidateScopedSource {
+					var content contractplan.OperationContent
+					if err := json.Unmarshal(operation.Content, &content); err != nil ||
+						content.ResourceScope != nil && !matchesPinnedS3Source(ds.Config, *content.ResourceScope) {
+						return nil, ErrDeploymentPreviewDenied
+					}
 				}
 			}
 			target.ConfigDigest, err = connector.PublicConfigDigest(ds.Type, ds.Config)
@@ -217,7 +229,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 	return &plan, nil
 }
 
-func authorizeDeploymentPreviewContractPins(ctx context.Context, db postgres.DBTX, org, project slug.Slug, plan *contractplan.Plan, confirming bool) error {
+func authorizeDeploymentPreviewContractPins(ctx context.Context, db postgres.DBTX, org, project slug.Slug, plan *contractplan.Plan, confirming, allowS3Scope bool) error {
 	if authorization.DelegatedSource(ctx) == "" {
 		return nil
 	}
@@ -258,7 +270,8 @@ func authorizeDeploymentPreviewContractPins(ctx context.Context, db postgres.DBT
 	}
 	for _, operation := range plan.Operations {
 		var content contractplan.OperationContent
-		if err := json.Unmarshal(operation.Content, &content); err != nil || content.ResourceScope != nil {
+		if err := json.Unmarshal(operation.Content, &content); err != nil ||
+			content.ResourceScope != nil && (!allowS3Scope || operation.DataSourceType != model.DataSourceTypeS3) {
 			return ErrDeploymentPreviewDenied
 		}
 		for _, pin := range content.ContractPins {

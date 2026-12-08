@@ -91,7 +91,7 @@ func (c *Connector) ExecuteScoped(ctx context.Context, queryData json.RawMessage
 func (c *Connector) execute(ctx context.Context, queryData json.RawMessage, params map[string]types.TypedParam, scope *resourcescope.Scope, limits ...types.ExecutionLimits) (*result.ExecutionResult, error) {
 	start := time.Now()
 	execLimits := types.ResolveExecutionLimits(limits...)
-	if scope != nil && (scope.ValidateStatement(queryData) != nil || !c.matchesScope(*scope)) {
+	if scope != nil && (scope.ValidateStatement(queryData) != nil || !MatchesResourceScope(c.config, *scope)) {
 		return nil, resourcescope.ErrInvalid
 	}
 

@@ -9360,8 +9360,10 @@ paths:
         definition to match the compiled snapshot. Delegated callers can
         review a retained resolution with unchanged bindings and no stored
         runtime or specialization values. For other retained resolutions,
-        artifact handoff, or compiled provider scopes, use a native preview.
-        Obtain the confirmation digest with the principal that will authorize deployment.
+        artifact handoff, or rollback of a scoped S3 plan, use a native preview.
+        Delegated callers can review a new compiled S3 deployment when its
+        saved source matches the pinned object scope. Obtain the confirmation
+        digest with the principal that will authorize deployment.
       tags: [pipelines]
       operationId: previewPipelineDeployment
       parameters:
@@ -9415,7 +9417,8 @@ paths:
         MCP tool, require the digest and matching revision from deployment
         preview. They can confirm a flat deployment with existing bindings or a
         compiled plan whose contract revisions and saved operations are still
-        current and readable. Send the same compiled plan digest and resolution
+        current and readable. For a scoped S3 plan, the saved source must still
+        match the pinned scope. Send the same compiled plan digest and resolution
         inputs used for preview. To reselect a retained resolution, send the
         resolution digest used for preview. The same delegated eligibility
         checks apply at confirmation. Use preview_deployment_targets in MCP.

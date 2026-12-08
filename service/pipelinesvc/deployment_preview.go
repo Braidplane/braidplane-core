@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/connector/s3"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -20,6 +21,7 @@ import (
 	pipelinevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
+	"github.com/Braidplane/braidplane-core/pkg/resourcescope"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -325,7 +327,7 @@ func (s *service) deploymentPreviewTarget(ctx context.Context, db postgres.DBTX,
 		if err != nil {
 			return deploymentPreviewState{}, err
 		}
-		if !previewOperationMatchesSnapshot(pin, saved) {
+		if !previewOperationMatchesSnapshot(pin, saved, ds.Config) {
 			return deploymentPreviewState{}, ErrDeploymentPreviewDenied
 		}
 	}
@@ -366,17 +368,18 @@ func (s *service) deploymentPreviewTarget(ctx context.Context, db postgres.DBTX,
 }
 
 // A pin contains a logical reference and no saved query row identity.
-func previewOperationMatchesSnapshot(pin contractplan.Operation, saved *queries.OperationSnapshot) bool {
+func previewOperationMatchesSnapshot(pin contractplan.Operation, saved *queries.OperationSnapshot, config json.RawMessage) bool {
 	if saved.DataSourceType != pin.DataSourceType || saved.UpdatedAt.UTC().Format(time.RFC3339Nano) != pin.Revision {
 		return false
 	}
 	var snapshot struct {
-		Data                  json.RawMessage `json:"data"`
-		Parameters            json.RawMessage `json:"parameters"`
-		ExpectedInputContract json.RawMessage `json:"expected_input_contract"`
-		ExpectedInputRef      json.RawMessage `json:"expected_input_contract_ref"`
-		OutputContract        json.RawMessage `json:"output_contract"`
-		OutputRef             json.RawMessage `json:"output_contract_ref"`
+		Data                  json.RawMessage      `json:"data"`
+		Parameters            json.RawMessage      `json:"parameters"`
+		ExpectedInputContract json.RawMessage      `json:"expected_input_contract"`
+		ExpectedInputRef      json.RawMessage      `json:"expected_input_contract_ref"`
+		OutputContract        json.RawMessage      `json:"output_contract"`
+		OutputRef             json.RawMessage      `json:"output_contract_ref"`
+		ResourceScope         *resourcescope.Scope `json:"resource_scope"`
 	}
 	if err := json.Unmarshal(pin.Content, &snapshot); err != nil {
 		return false
@@ -395,7 +398,13 @@ func previewOperationMatchesSnapshot(pin contractplan.Operation, saved *queries.
 			return false
 		}
 	}
-	return true
+	return snapshot.ResourceScope == nil ||
+		pin.DataSourceType == model.DataSourceTypeS3 && matchesPinnedS3Source(config, *snapshot.ResourceScope)
+}
+
+func matchesPinnedS3Source(config json.RawMessage, scope resourcescope.Scope) bool {
+	var source s3.Config
+	return json.Unmarshal(config, &source) == nil && s3.MatchesResourceScope(source, scope)
 }
 
 func (s *service) deploymentPreviewBaseline(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline slug.Slug, current *pipelinesrepo.PipelineDeployment, review DeployPipelineRequest) (deploymentPreviewComparison, error) {
