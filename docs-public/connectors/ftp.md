@@ -84,9 +84,12 @@ the branch to your connection.
 ## Write example
 
 This direct write example stores one synthetic record as JSON. With
-`overwrite: false`, Core checks for an existing file before uploading. Give
-the writer permission to inspect the destination file. Use a dedicated path
-or a single writer per target because the check and upload run separately.
+`overwrite: false`, Core uploads only after the inspection reply explicitly
+reports a missing target. Use a dedicated destination directory where the
+writer can inspect every target and the server distinguishes missing files
+from hidden files and denied access. A generic file-unavailable reply stops
+the upload. Use a single writer per target because the check and upload run
+separately.
 A pipeline sink gets its content from the upstream step. For both ways to
 configure the destination, see
 [Generic Git and FTP file sinks](../getting-started/pipeline-specifications.md#generic-git-and-ftp-file-sinks).
