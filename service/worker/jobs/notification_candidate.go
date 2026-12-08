@@ -40,3 +40,17 @@ func (a DelegatedNotificationCandidateArgs) InsertOpts() river.InsertOpts {
 	opts.Queue = DelegatedNotificationCandidateQueue
 	return opts
 }
+
+// SlackNotificationCandidateQueue isolates Slack-enabled candidates from workers
+// that cannot verify the additional field in the retained payload.
+const SlackNotificationCandidateQueue = "notification_candidate_slack_delegated"
+
+type SlackNotificationCandidateArgs NotificationCandidateArgs
+
+func (SlackNotificationCandidateArgs) Kind() string { return SlackNotificationCandidateQueue }
+
+func (a SlackNotificationCandidateArgs) InsertOpts() river.InsertOpts {
+	opts := NotificationCandidateArgs(a).InsertOpts()
+	opts.Queue = SlackNotificationCandidateQueue
+	return opts
+}

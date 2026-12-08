@@ -83,14 +83,15 @@ DELETE FROM role_permissions rp USING permissions p WHERE rp.permission_id=p.id
 		require.Contains(t, string(diagnostics), "ODCS_REFERENCE_UNAVAILABLE")
 		return result.ValidationSlug
 	}
-	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET operation_scope_keys=array_remove(operation_scope_keys,$2) WHERE grant_id=$1", grantID, key)
+	slackKey := authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationDeliverValidationSlackNotification)
+	inAppScopes := slices.DeleteFunc(slices.Clone(originalScopes), func(scope string) bool { return scope == slackKey })
+	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET operation_scope_keys=array_remove($2::text[],$3) WHERE grant_id=$1", grantID, inAppScopes, key)
 	require.NoError(t, err)
 	withoutConsent := validation(request(t, http.MethodPost, path, writer, "", http.StatusOK))
 	var count int
-	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind='notification_candidate_delegated' AND queue='notification_candidate_delegated'
-    AND args#>>'{candidate,SourceRefs,validation_result_slug}'=$1`, withoutConsent).Scan(&count))
+	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE args#>>'{candidate,SourceRefs,validation_result_slug}'=$1`, withoutConsent).Scan(&count))
 	require.Zero(t, count)
-	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET operation_scope_keys=$2 WHERE grant_id=$1", grantID, originalScopes)
+	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET operation_scope_keys=$2 WHERE grant_id=$1", grantID, inAppScopes)
 	require.NoError(t, err)
 
 	loadJob := func(slug string) *river.Job[jobs.DelegatedNotificationCandidateArgs] {
@@ -102,6 +103,7 @@ DELETE FROM role_permissions rp USING permissions p WHERE rp.permission_id=p.id
 		require.NoError(t, json.Unmarshal(payload, &job.Args))
 		require.True(t, job.Args.Delegated)
 		require.NotNil(t, job.Args.DelegatedActor)
+		require.NotContains(t, string(payload), `"allow_slack"`, "older workers must be able to verify in-app-only jobs")
 		legacy := jobs.NotificationCandidateArgs(job.Args)
 		require.NotEqual(t, legacy.Kind(), job.Args.Kind())
 		require.NotEqual(t, legacy.InsertOpts().Queue, job.Args.InsertOpts().Queue)
@@ -130,7 +132,7 @@ DELETE FROM role_permissions rp USING permissions p WHERE rp.permission_id=p.id
 	require.ErrorIs(t, worker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
 	_, err = notifications.New().FindRecordBySlug(ctx, db, "first", job.Args.ObservationSlug)
 	require.ErrorIs(t, err, notificationsvc.ErrRecordNotFound)
-	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", grantID)
+	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL, operation_scope_keys=$2 WHERE grant_id=$1", grantID, originalScopes)
 	require.NoError(t, err)
 	checkDelegatedValidationSlack(t, db, writer, path, deploymentArgs, request, calls, notificationService, slack, grantID, originalScopes, validation, loadJob)
 }

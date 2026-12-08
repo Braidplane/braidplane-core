@@ -71,18 +71,30 @@ DELETE FROM role_permissions rp USING permissions p WHERE rp.role_id=129 AND rp.
 		require.NotContains(t, string(body), "synthetic-alert-secret")
 		return alertFixtureResponse(http.StatusOK, "ok"), nil
 	}
-	candidateWorker := consumer.NewDelegatedNotificationCandidateWorker(service)
+	inAppWorker := consumer.NewDelegatedNotificationCandidateWorker(service)
+	candidateWorker := consumer.NewSlackNotificationCandidateWorker(service)
 	deliveryWorker := consumer.NewDelegatedNotificationDeliveryWorker(service, slog.New(slog.DiscardHandler))
-	enqueue := func(raw string) *river.Job[jobs.DelegatedNotificationCandidateArgs] {
-		candidate := loadCandidate(validation(raw))
-		require.NoError(t, candidateWorker.Work(ctx, candidate))
+	enqueue := func(raw string) *river.Job[jobs.SlackNotificationCandidateArgs] {
+		t.Helper()
+		validationSlug := validation(raw)
+		job := &river.Job[jobs.SlackNotificationCandidateArgs]{JobRow: &rivertype.JobRow{}}
+		var payload []byte
+		require.NoError(t, db.QueryRow(ctx, `SELECT id,kind,queue,args FROM river_job
+WHERE args#>>'{candidate,SourceRefs,validation_result_slug}'=$1`, validationSlug).Scan(&job.ID, &job.Kind, &job.Queue, &payload))
+		require.Equal(t, job.Args.Kind(), job.Kind)
+		require.Equal(t, jobs.SlackNotificationCandidateQueue, job.Queue)
+		require.NoError(t, json.Unmarshal(payload, &job.Args))
+		require.True(t, job.Args.AllowSlack)
+		legacy := &river.Job[jobs.DelegatedNotificationCandidateArgs]{JobRow: job.JobRow, Args: jobs.DelegatedNotificationCandidateArgs(job.Args)}
+		require.ErrorIs(t, inAppWorker.Work(ctx, legacy), authorization.ErrQueuedDelegationDenied)
+		require.NoError(t, candidateWorker.Work(ctx, job))
 		var emails int
 		require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind='notification_delivery_delegated' AND queue='notification_delivery_delegated'
- AND args->>'record_slug'=$1 AND args->>'destination_slug'='fixture-validation-alert'`, candidate.Args.ObservationSlug).Scan(&emails))
+ AND args->>'record_slug'=$1 AND args->>'destination_slug'='fixture-validation-alert'`, job.Args.ObservationSlug).Scan(&emails))
 		require.Zero(t, emails)
-		return candidate
+		return job
 	}
-	loadDelivery := func(candidate *river.Job[jobs.DelegatedNotificationCandidateArgs]) *river.Job[jobs.DelegatedNotificationDeliveryArgs] {
+	loadDelivery := func(candidate *river.Job[jobs.SlackNotificationCandidateArgs]) *river.Job[jobs.DelegatedNotificationDeliveryArgs] {
 		t.Helper()
 		job := &river.Job[jobs.DelegatedNotificationDeliveryArgs]{JobRow: &rivertype.JobRow{}}
 		var payload []byte
@@ -104,7 +116,8 @@ WHERE job.kind='notification_delivery_delegated' AND job.queue='notification_del
 	require.Contains(t, scopes, slackScope)
 	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET operation_scope_keys=array_remove(operation_scope_keys,$2) WHERE grant_id=$1", grantID, slackScope)
 	require.NoError(t, err)
-	withoutConsent := enqueue(request(t, http.MethodPost, path, writer, "", http.StatusOK))
+	withoutConsent := loadCandidate(validation(request(t, http.MethodPost, path, writer, "", http.StatusOK)))
+	require.NoError(t, inAppWorker.Work(ctx, withoutConsent))
 	var count int
 	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind='notification_delivery_delegated' AND queue='notification_delivery_delegated' AND args->>'record_slug'=$1`,
 		withoutConsent.Args.ObservationSlug).Scan(&count))

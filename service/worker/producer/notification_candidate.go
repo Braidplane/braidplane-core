@@ -51,8 +51,11 @@ func (p *notificationCandidateProducer) EnqueueCandidate(ctx context.Context, tx
 		_, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Queue: jobs.NotificationDeliveryQueue, Args: args})
 		return err
 	}
-	delegated := jobs.DelegatedNotificationCandidateArgs(args)
-	queued, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Queue: jobs.DelegatedNotificationCandidateQueue, Args: delegated})
+	var delegated queue.JobArgs = jobs.DelegatedNotificationCandidateArgs(args)
+	if args.AllowSlack {
+		delegated = jobs.SlackNotificationCandidateArgs(args)
+	}
+	queued, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Queue: delegated.InsertOpts().Queue, Args: delegated})
 	if err != nil {
 		return err
 	}
