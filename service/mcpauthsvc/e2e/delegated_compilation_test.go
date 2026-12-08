@@ -235,7 +235,10 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 			checkReviewedDeployment(t, db, bindingService, readOnly, writer, machine, flatHash, request, modern, legacy, admission)
 		})
 		t.Run("confirms a compiled deployment with current authority", func(t *testing.T) {
-			checkReviewedCompiledDeployment(t, db, writer, machine, hash, digest, request, modern, legacy)
+			specialized, err := catalog.CreateRevision(t.Context(), "first", "visible", "compile-contract", "specialized", json.RawMessage(
+				`{"apiVersion":"v3.2.0","kind":"DataContract","id":"compile-contract","version":"2","schema":[{"id":"row","name":"Orders","properties":[{"id":"id","name":"id","logicalType":"${KIND:-integer}","required":true}]}]}`))
+			require.NoError(t, err)
+			checkReviewedCompiledDeployment(t, db, writer, machine, hash, digest, specialized.Digest, request, modern, legacy)
 		})
 		var revision int
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT revision FROM pipeline_deployments WHERE id=71`).Scan(&revision))

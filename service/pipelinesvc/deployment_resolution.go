@@ -107,9 +107,8 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		if err != nil || !old.Matches(org, project, environment, version.PipelineSlug) {
 			return nil, deploymentplan.ErrInvalid.With(err)
 		}
-		// Specialized values and historical runtime inputs lack retained authority.
-		if delegatedRollback && (len(old.ResolutionInputs) != 0 || old.CompiledDigest != old.TemplateDigest ||
-			slices.ContainsFunc(old.Inputs, func(input deploymentplan.Input) bool { return input.AuthorityDigest == "" })) {
+		// Historical runtime inputs lack retained authority.
+		if delegatedRollback && slices.ContainsFunc(old.Inputs, func(input deploymentplan.Input) bool { return input.AuthorityDigest == "" }) {
 			return nil, ErrDeploymentPreviewDenied
 		}
 		compiledID = &old.TemplateDigest
@@ -121,11 +120,17 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 	var executableID string
 	inputs := req.ResolutionInputs
 	if old != nil {
-		raw, executableID, inputs = old.CompiledPlan, old.CompiledDigest, old.ResolutionInputs
+		inputs = old.ResolutionInputs
+	}
+	if old != nil && !delegatedRollback {
+		raw, executableID = old.CompiledPlan, old.CompiledDigest
 	} else {
 		raw, executableID, err = contractplan.Specialize(raw, *compiledID, inputs)
 		if err != nil {
 			return nil, err
+		}
+		if delegatedRollback && (executableID != old.CompiledDigest || !bytes.Equal(raw, old.CompiledPlan)) {
+			return nil, ErrDeploymentPreviewDenied
 		}
 	}
 	compiled, err := contractplan.Read(raw, executableID)
