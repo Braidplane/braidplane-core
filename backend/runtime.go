@@ -1457,6 +1457,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				WithSnowflakeWorkloadIdentity(datasourceConfig.SnowflakeWIFIssuer != "").
 				WithGitHubProofActivation(githubProofActivationConfigured).
 				WithGitLabProofActivation(providerRegistry["gitlab"] != nil).
+				WithProjectGitCleanupExecution(projectGitCleanup.SupportsDelegatedProjectGitCleanup()).
 				WithStandingProofChecksActivation(cfg.Proof.GitChecksEnabled && cfg.MCPOAuth.Enabled).
 				WithReconciliationReportService(reconciliationReports)
 

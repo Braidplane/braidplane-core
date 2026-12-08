@@ -1,0 +1,105 @@
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/mcpauthsvc"
+	transport "github.com/Braidplane/braidplane-core/transport/http"
+)
+
+func checkDelegatedProjectGitCleanupTransport(t *testing.T, db *pgxpool.Pool, server *transport.Server, tokens *mcpauthsvc.TokenService,
+	user, machine, withoutCleanup string, request func(*testing.T, string, string, string, string, int) string, audit *projectAudit,
+) {
+	t.Helper()
+	ctx := t.Context()
+	_, err := db.Exec(ctx, `
+INSERT INTO roles (id,organization_id,name,slug) VALUES
+    (81260,10,'Remote fixture deleter','remote-fixture-deleter'), (81261,10,'Remote fixture source reader','remote-fixture-source-reader');
+INSERT INTO permissions (resource,action) VALUES ('projects','delete'), ('datasources','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 81260,id FROM permissions WHERE (resource,action)=('projects','delete');
+INSERT INTO role_permissions (role_id,permission_id) SELECT 81261,id FROM permissions WHERE (resource,action)=('datasources','read');
+INSERT INTO credentials (id, organization_id, slug, kind, credential_type, status, encrypted_payload)
+VALUES (81260,10,'remote-fixture-static','static_secret','git','active','synthetic');
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active)
+VALUES (81260,10,81260,'remote-fixture-source','Remote fixture source','git',
+    '{"repo_url":"https://git.example.test/fixtures/cleanup.git","default_branch":"main"}',true);
+INSERT INTO projects (id,organization_id,name,slug,pipeline_backend_data_source_id,pipeline_backend_repo,pipeline_backend_tracked_branch,pipeline_backend_pipeline_dir)
+SELECT id,10,slug,slug,81260,'https://git.example.test/fixtures/cleanup.git',slug,slug
+FROM (VALUES (81261,'remote-fixture-rest'),(81262,'remote-fixture-modern'),(81263,'remote-fixture-legacy'),
+    (81264,'remote-fixture-no-scope'),(81265,'remote-fixture-no-source-access')) AS fixture(id,slug);
+INSERT INTO pipeline_specs (id,project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit)
+SELECT id,id,'pipe','{}',slug || '/pipe.yml','refs/heads/' || slug,repeat('a',40) FROM projects WHERE id BETWEEN 81261 AND 81265;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,81260,'resource','projects',81261),(10,19,NULL,81260,'resource','projects',81262),
+       (10,NULL,15,81260,'resource','projects',81263),(10,19,NULL,81260,'resource','projects',81264),
+       (10,19,NULL,81260,'resource','projects',81265),(10,19,NULL,81261,'resource','datasources',81260),
+       (10,NULL,15,81261,'resource','datasources',81260);
+`)
+	require.NoError(t, err)
+	baseActors, baseRecords := len(audit.actors), len(audit.records)
+	t.Cleanup(func() {
+		audit.actors = audit.actors[:baseActors]
+		audit.records = audit.records[:baseRecords]
+		_, err := db.Exec(context.WithoutCancel(ctx), `
+DELETE FROM river_job WHERE kind='project_git_cleanup' AND args->>'project_slug' IN ('remote-fixture-rest','remote-fixture-modern','remote-fixture-legacy');
+DELETE FROM authorization_scoped_grants WHERE role_id IN (81260,81261);
+DELETE FROM projects WHERE id BETWEEN 81261 AND 81265;
+DELETE FROM data_sources WHERE id=81260;
+DELETE FROM credentials WHERE id=81260;
+DELETE FROM roles WHERE id IN (81260,81261);
+`)
+		require.NoError(t, err)
+	})
+	updated, err := db.Exec(ctx, `
+UPDATE mcp_oauth_grants SET operation_scope_keys = array_remove(operation_scope_keys, $2::text)
+WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$1)`,
+		oauthflow.HashState(withoutCleanup),
+		authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationCleanupDeletedProjectRemoteFiles))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, updated.RowsAffected())
+	server.WithProjectGitCleanupExecution(true)
+	t.Cleanup(func() { server.WithProjectGitCleanupExecution(false) })
+	modern := newMCPFixtureCallForVersion(t, server, tokens, "2026-07-28")
+	legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+	args := func(project string) string {
+		return fmt.Sprintf(`{"path":{"project_slug":%q},"query":{"cleanup_remote":true}}`, project)
+	}
+	const projects = "/organizations/first/projects/"
+	const remoteQuery = "?cleanup_remote=true"
+
+	request(t, http.MethodDelete, projects+"remote-fixture-no-scope"+remoteQuery, withoutCleanup, "", http.StatusForbidden)
+	requireMCPErrorCode(t, modern(withoutCleanup, "delete_project", args("remote-fixture-no-scope"), http.StatusOK), "AUTH_FORBIDDEN")
+	require.Empty(t, audit.actors[baseActors:])
+
+	request(t, http.MethodDelete, projects+"remote-fixture-rest"+remoteQuery, user, "", http.StatusNoContent)
+	require.JSONEq(t, "{}", mcpStructuredResult(t, modern(user, "delete_project", args("remote-fixture-modern"), http.StatusOK)))
+	require.JSONEq(t, "{}", mcpStructuredResult(t, legacy(machine, "delete_project", args("remote-fixture-legacy"), http.StatusOK)))
+	require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.UserEventActor("member"), model.APIKeyEventActor("worker")}, audit.actors[baseActors:])
+
+	_, err = db.Exec(ctx, "DELETE FROM authorization_scoped_grants WHERE role_id=81261 AND member_id=19")
+	require.NoError(t, err)
+	requireMCPErrorCode(t, modern(user, "delete_project", args("remote-fixture-no-source-access"), http.StatusOK), "AUTH_FORBIDDEN")
+	request(t, http.MethodDelete, projects+"remote-fixture-no-source-access"+remoteQuery, user, "", http.StatusForbidden)
+
+	var remaining []string
+	require.NoError(t, db.QueryRow(ctx, "SELECT array_agg(slug ORDER BY slug) FROM projects WHERE id BETWEEN 81261 AND 81265").Scan(&remaining))
+	require.Equal(t, []string{"remote-fixture-no-scope", "remote-fixture-no-source-access"}, remaining)
+	var exact int
+	require.NoError(t, db.QueryRow(ctx, `
+SELECT count(*) FROM river_job job JOIN queued_delegated_authorizations binding ON binding.cleanup_job_id=job.id
+WHERE job.kind='project_git_cleanup' AND job.queue='project_git_cleanup_delegated'
+  AND job.args->>'project_slug' IN ('remote-fixture-rest','remote-fixture-modern','remote-fixture-legacy')
+  AND job.args->>'data_source_slug'='remote-fixture-source'
+  AND job.args #>> '{files,0,path}'=(job.args->>'project_slug') || '/pipe.yml'
+  AND binding.target_id='projects:' || binding.project_id AND binding.additional_targets_digest <> ''`).Scan(&exact))
+	require.Equal(t, 3, exact)
+}

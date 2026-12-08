@@ -171,6 +171,7 @@ func NewServer(
 
 type server struct {
 	connectorRegistry              *connector.Registry
+	projectGitCleanupConfigured    bool
 	snowflakeWIFConfigured         bool
 	githubProofConfigured          bool
 	standingProofChecksConfigured  bool

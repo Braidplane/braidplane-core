@@ -44,7 +44,7 @@ func (s *server) prepareMCPUpdateProject(raw json.RawMessage) (MCPInvocation, er
 }
 
 func (s *server) prepareMCPDeleteProject(raw json.RawMessage) (MCPInvocation, error) {
-	args, err := parseMCPPipelineArgs[struct{}, struct{}](raw)
+	args, err := parseMCPPipelineArgs[struct{}, api.DeleteProjectParams](raw)
 	if err != nil {
 		return MCPInvocation{}, err
 	}
@@ -53,7 +53,18 @@ func (s *server) prepareMCPDeleteProject(raw json.RawMessage) (MCPInvocation, er
 		Action: model.Delete, Resource: model.ResourceProjects,
 		Target: model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project},
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			return struct{}{}, s.projectsService.DeleteProject(ctx, org, project, model.DeleteProjectOptions{}, reqctx.AuditActor(ctx))
+			options := model.DeleteProjectOptions{CleanupRemote: args.Query.CleanupRemote != nil && *args.Query.CleanupRemote}
+			if options.CleanupRemote {
+				var err error
+				ctx, err = s.authorizeDelegatedProjectGitCleanup(ctx, org, project)
+				if err != nil {
+					return nil, err
+				}
+				if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "pipeline.git"); err != nil {
+					return nil, err
+				}
+			}
+			return struct{}{}, s.projectsService.DeleteProject(ctx, org, project, options, reqctx.AuditActor(ctx))
 		},
 	}, nil
 }

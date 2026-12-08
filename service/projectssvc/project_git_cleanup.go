@@ -23,6 +23,10 @@ import (
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
+var ErrDelegatedProjectGitCleanupUnavailable = xerror.New(
+	xerror.KindUnavailable, "PROJECT_REMOTE_CLEANUP_UNAVAILABLE", "Delegated project Git cleanup is unavailable",
+)
+
 type delegatedProjectGitCleanupQueue interface {
 	EnqueueProjectGitCleanup(context.Context, postgres.DBTX, jobs.ProjectGitCleanupArgs) (queue.QueuedJob, error)
 }
@@ -35,7 +39,7 @@ func (s *service) enqueueDelegatedProjectGitCleanup(ctx context.Context, tx post
 	executor, enabled := s.remoteGitExecutor.(RemoteProjectGitCleanupExecutor)
 	producer, available := s.pipelineGitProducer.(delegatedProjectGitCleanupQueue)
 	if !enabled || !executor.SupportsDelegatedProjectGitCleanup() || !available {
-		return xerror.ExecutionUnavailable().Detail("delegated project Git cleanup is unavailable")
+		return ErrDelegatedProjectGitCleanupUnavailable
 	}
 	saved, err := s.projectsRepo.FindBySlugForUpdate(ctx, tx, org, project)
 	if err != nil {
@@ -63,7 +67,7 @@ func (s *service) enqueueDelegatedProjectGitCleanup(ctx context.Context, tx post
 	}
 	source, err := queries.LockProjectGitCleanupSource(ctx, dbgen.LockProjectGitCleanupSourceParams{OrgSlug: org, ProjectSlug: project})
 	if xerror.Is(err, pgx.ErrNoRows) {
-		return xerror.ExecutionUnavailable().Detail("the saved Git source is unavailable for delegated cleanup")
+		return ErrDelegatedProjectGitCleanupUnavailable.WithPublicDetail("The saved writable static Git source is unavailable for delegated cleanup")
 	}
 	if err != nil {
 		return xerror.Unexpected().With(err)

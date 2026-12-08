@@ -134,7 +134,7 @@ getPipelineOperationalCapabilities,GET,/organizations/:slug/pipeline-operational
 formatPipelineSpec,POST,/organizations/:slug/pipeline-spec\:format,tenant,"session, PAT, API key, delegated user, delegated machine",pipelines:read,,pipelines:read=organization
 listProjects,GET,/organizations/:slug/projects,tenant,"session, PAT, API key, delegated user, delegated machine",projects:read,,projects:read=organization
 createProject,POST,/organizations/:slug/projects,tenant,"session, PAT, API key, delegated user, delegated machine",projects:create,,projects:create=organization
-deleteProject,DELETE,/organizations/:slug/projects/:project_slug,tenant,"session, PAT, API key, delegated user, delegated machine",projects:delete,Delegated project deletion is local to Core,projects:delete=projects
+deleteProject,DELETE,/organizations/:slug/projects/:project_slug,tenant,"session, PAT, API key, delegated user, delegated machine",projects:delete,Delegated Git cleanup requires separate consent and current read permission on the saved Git source,projects:delete=projects
 getProject,GET,/organizations/:slug/projects/:project_slug,tenant,"session, PAT, API key, delegated user, delegated machine",projects:read,,projects:read=projects
 updateProject,PUT,/organizations/:slug/projects/:project_slug,tenant,"session, PAT, API key, delegated user, delegated machine",projects:update,,projects:update=projects
 listODCSContracts,GET,/organizations/:slug/projects/:project_slug/contracts,tenant,"session, PAT, API key, delegated user, delegated machine",projects:read,,projects:read=projects
