@@ -112,6 +112,13 @@ func (s *service) ProcessQueuedValidationEmail(ctx context.Context, jobID int64,
 		}
 		return err
 	})
+	if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+		if recordErr := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			return reponotifications.CancelUnclaimedValidationEmail(ctx, tx, jobID)
+		}); recordErr != nil {
+			return recordErr
+		}
+	}
 	if err != nil {
 		return err
 	}

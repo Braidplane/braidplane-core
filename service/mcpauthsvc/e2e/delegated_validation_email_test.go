@@ -142,5 +142,11 @@ ORDER BY j.args#>>'{validation_email,recipient_index}'`, candidate.Args.Observat
 	exec(`UPDATE alert_destinations SET non_secret_config='{"recipients":["different@example.test"]}'
 WHERE organization_id=10 AND slug='fixture-validation-alert'`)
 	require.ErrorIs(t, worker.Work(ctx, denied[1]), authorization.ErrQueuedAuthorityLost)
+	var status, jobState, category string
+	require.NoError(t, db.QueryRow(ctx, `SELECT status,job_state,error_category FROM alert_delivery_attempts
+WHERE organization_id=10 AND slug=$1`, denied[1].Args.AlertDeliveryAttemptSlug).Scan(&status, &jobState, &category))
+	require.Equal(t, "failed", status)
+	require.Equal(t, "cancelled", jobState)
+	require.Equal(t, "authorization_lost", category)
 	require.Len(t, sent, 5)
 }

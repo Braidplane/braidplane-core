@@ -2653,6 +2653,23 @@ func (q *Queries) CancelProofObservationJob(ctx context.Context, arg CancelProof
 	return result.RowsAffected(), nil
 }
 
+const cancelUnclaimedValidationEmail = `-- name: CancelUnclaimedValidationEmail :exec
+UPDATE alert_delivery_attempts attempt
+SET status='failed', job_state='cancelled', retry_after_at=NULL, delivery_lease_until=NULL,
+    error_category='authorization_lost', error_message='Delegated email delivery was refused before dispatch',
+    failed_at=NOW(), updated_at=NOW()
+FROM organizations o JOIN river_job job ON job.args->>'organization_slug'=o.slug
+WHERE attempt.organization_id=o.id AND attempt.slug=job.args->>'alert_delivery_attempt_slug'
+    AND job.id=$1::bigint AND job.kind='validation_email_delegated' AND job.queue='validation_email_delegated'
+    AND attempt.job_kind=job.kind AND attempt.job_queue=job.queue AND attempt.destination_type='email'
+    AND ((attempt.status='queued' AND attempt.job_state='queued') OR (attempt.status='failed' AND attempt.job_state='retryable'))
+`
+
+func (q *Queries) CancelUnclaimedValidationEmail(ctx context.Context, jobID int64) error {
+	_, err := q.db.Exec(ctx, cancelUnclaimedValidationEmail, jobID)
+	return err
+}
+
 const checkActiveMCPOAuthGrant = `-- name: CheckActiveMCPOAuthGrant :one
 SELECT g.grant_id FROM mcp_oauth_grants g
 WHERE g.grant_id = $1 AND (

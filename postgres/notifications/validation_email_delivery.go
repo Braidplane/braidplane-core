@@ -34,3 +34,11 @@ func ClaimValidationEmailDelivery(ctx context.Context, db postgres.DBTX, params 
 		LeaseUntil: postgres.FromNullableTimestamptz(row.DeliveryLeaseUntil), RetryAfterAt: postgres.FromNullableTimestamptz(row.RetryAfterAt),
 	}, nil
 }
+
+// CancelUnclaimedValidationEmail records a refused send on the job's original attempt.
+func CancelUnclaimedValidationEmail(ctx context.Context, db postgres.DBTX, jobID int64) error {
+	if err := dbgen.New(db).CancelUnclaimedValidationEmail(ctx, jobID); err != nil {
+		return xerror.Wrapf("record delegated email refusal: %w", err)
+	}
+	return nil
+}
