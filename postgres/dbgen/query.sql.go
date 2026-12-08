@@ -3265,6 +3265,81 @@ func (q *Queries) ClaimSchedulePreflight(ctx context.Context, arg ClaimScheduleP
 	return result.RowsAffected(), nil
 }
 
+const claimValidationEmailDelivery = `-- name: ClaimValidationEmailDelivery :one
+WITH eligible AS MATERIALIZED (
+    SELECT attempt.id, attempt.slug, attempt.provider_attempt, attempt.status, attempt.job_state,
+        attempt.delivery_lease_until, attempt.retry_after_at
+    FROM alert_delivery_attempts attempt
+    JOIN organizations o ON o.id=attempt.organization_id
+    JOIN notification_records record ON (record.organization_id, record.id)=(o.id,attempt.notification_record_id)
+    JOIN alert_policies policy ON (policy.organization_id,policy.id)=(o.id,attempt.alert_policy_id)
+    JOIN alert_destinations destination ON (destination.organization_id,destination.id)=(o.id,attempt.destination_id)
+    JOIN alert_policy_destinations binding ON (binding.organization_id,binding.alert_policy_id,binding.destination_id)=(o.id,policy.id,destination.id)
+    WHERE o.slug=$1 AND attempt.slug=$2
+        AND record.slug=$3 AND policy.slug=$4 AND destination.slug=$5
+        AND attempt.destination_type='email' AND destination.type='email' AND destination.enabled AND policy.enabled
+        AND attempt.job_kind='email_send'
+    FOR UPDATE OF attempt
+), claimed AS (
+    UPDATE alert_delivery_attempts attempt SET
+        status='queued', job_state='running', delivery_lease_until=$6::timestamptz,
+        provider_attempt=CASE WHEN eligible.status='failed' THEN eligible.provider_attempt+1 ELSE eligible.provider_attempt END,
+        updated_at=$7::timestamptz
+    FROM eligible WHERE attempt.id=eligible.id
+        AND ((eligible.status='queued' AND eligible.job_state IN ('available', 'scheduled', 'pending'))
+             OR (eligible.status='failed' AND eligible.job_state='retryable' AND eligible.retry_after_at<=$7::timestamptz))
+    RETURNING attempt.slug, attempt.provider_attempt, attempt.status, attempt.job_state, attempt.delivery_lease_until, attempt.retry_after_at
+)
+SELECT claimed.slug, claimed.provider_attempt, claimed.status, claimed.job_state, claimed.delivery_lease_until, claimed.retry_after_at, true AS acquired FROM claimed
+UNION ALL
+SELECT eligible.slug, eligible.provider_attempt, eligible.status, eligible.job_state, eligible.delivery_lease_until, eligible.retry_after_at,
+    false AS acquired FROM eligible WHERE NOT EXISTS (SELECT 1 FROM claimed)
+LIMIT 1
+`
+
+type ClaimValidationEmailDeliveryParams struct {
+	OrgSlug         slug.Slug
+	AttemptSlug     slug.Slug
+	RecordSlug      slug.Slug
+	PolicySlug      slug.Slug
+	DestinationSlug slug.Slug
+	LeaseUntil      pgtype.Timestamptz
+	Now             pgtype.Timestamptz
+}
+
+type ClaimValidationEmailDeliveryRow struct {
+	Slug               slug.Slug
+	ProviderAttempt    int32
+	Status             string
+	JobState           string
+	DeliveryLeaseUntil pgtype.Timestamptz
+	RetryAfterAt       pgtype.Timestamptz
+	Acquired           bool
+}
+
+func (q *Queries) ClaimValidationEmailDelivery(ctx context.Context, arg ClaimValidationEmailDeliveryParams) (ClaimValidationEmailDeliveryRow, error) {
+	row := q.db.QueryRow(ctx, claimValidationEmailDelivery,
+		arg.OrgSlug,
+		arg.AttemptSlug,
+		arg.RecordSlug,
+		arg.PolicySlug,
+		arg.DestinationSlug,
+		arg.LeaseUntil,
+		arg.Now,
+	)
+	var i ClaimValidationEmailDeliveryRow
+	err := row.Scan(
+		&i.Slug,
+		&i.ProviderAttempt,
+		&i.Status,
+		&i.JobState,
+		&i.DeliveryLeaseUntil,
+		&i.RetryAfterAt,
+		&i.Acquired,
+	)
+	return i, err
+}
+
 const claimedGitBranchAuthorization = `-- name: ClaimedGitBranchAuthorization :one
 SELECT claimed_git_branch_authorization($1::uuid, $2::uuid,
     $3::text, $4::text, $5::text)::jsonb AS facts
@@ -18512,8 +18587,8 @@ SET status=$1::text, job_state=$2::text,
     updated_at=NOW()
 FROM organizations o
 WHERE o.id=attempt.organization_id AND o.slug=$8
-    AND attempt.slug=$9 AND attempt.destination_type='slack'
-    AND attempt.status='queued' AND attempt.provider_attempt=$10::integer
+    AND attempt.slug=$9 AND attempt.destination_type=COALESCE($10::text,'slack')
+    AND attempt.status='queued' AND attempt.provider_attempt=$11::integer
 `
 
 type FinishConnectionDeliveryParams struct {
@@ -18526,6 +18601,7 @@ type FinishConnectionDeliveryParams struct {
 	Now                      pgtype.Timestamptz
 	OrgSlug                  slug.Slug
 	AttemptSlug              slug.Slug
+	DestinationType          pgtype.Text
 	ProviderAttempt          int32
 }
 
@@ -18540,6 +18616,7 @@ func (q *Queries) FinishConnectionDelivery(ctx context.Context, arg FinishConnec
 		arg.Now,
 		arg.OrgSlug,
 		arg.AttemptSlug,
+		arg.DestinationType,
 		arg.ProviderAttempt,
 	)
 	if err != nil {

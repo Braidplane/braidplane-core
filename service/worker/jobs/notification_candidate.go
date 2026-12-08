@@ -13,6 +13,7 @@ import (
 type NotificationCandidateArgs struct {
 	Delegated        bool                        `json:"delegated,omitempty"`
 	AllowSlack       bool                        `json:"allow_slack,omitempty"`
+	AllowEmail       bool                        `json:"allow_email,omitempty"`
 	OrganizationSlug slug.Slug                   `json:"organization_slug" river:"unique"`
 	ObservationSlug  slug.Slug                   `json:"observation_slug" river:"unique"`
 	Candidate        model.NotificationCandidate `json:"candidate"`

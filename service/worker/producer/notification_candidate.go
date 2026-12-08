@@ -41,6 +41,7 @@ func (p *notificationCandidateProducer) EnqueueCandidate(ctx context.Context, tx
 		actor := authorization.DelegatedActor(ctx)
 		args.Delegated, args.DelegatedActor = true, &actor
 		args.AllowSlack = authorization.DelegatedOperationInScope(ctx, authorization.OperationDeliverValidationSlackNotification)
+		args.AllowEmail = authorization.DelegatedOperationInScope(ctx, authorization.OperationDeliverValidationEmailNotification)
 		var err error
 		input, reads, err = notificationsvc.ValidationCandidateAuthorization(args)
 		if err != nil {

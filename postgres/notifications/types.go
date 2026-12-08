@@ -287,6 +287,7 @@ type ConnectionDeliveryClaim struct {
 }
 
 type FinishConnectionDeliveryParams struct {
+	DestinationType             model.AlertDestinationType
 	OrgSlug, AttemptSlug        slug.Slug
 	ProviderAttempt             int
 	Status                      model.AlertDeliveryAttemptStatus

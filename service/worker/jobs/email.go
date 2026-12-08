@@ -66,6 +66,8 @@ func (r EmailRecipient) ToUser() model.User {
 
 // EmailSendArgs is the durable River payload for sending outbound email.
 type EmailSendArgs struct {
+	Delegated                bool                             `json:"delegated,omitempty"`
+	ValidationEmail          *ValidationEmailDelivery         `json:"validation_email,omitempty"`
 	Type                     EmailType                        `json:"type"`
 	User                     EmailRecipient                   `json:"user"`
 	Invitation               model.MemberInvitationEmail      `json:"invitation,omitempty"`
@@ -80,6 +82,15 @@ type EmailSendArgs struct {
 	VerificationDocument     string                           `json:"verification_document,omitempty"`
 	Subject                  string                           `json:"subject,omitempty"`
 	Body                     string                           `json:"body,omitempty"`
+}
+
+// ValidationEmailDelivery identifies a pinned recipient without putting its address in River.
+type ValidationEmailDelivery struct {
+	ValidationAlertDelivery
+	RecordSlug      slug.Slug `json:"record_slug"`
+	DestinationSlug slug.Slug `json:"destination_slug"`
+	AlertPolicySlug slug.Slug `json:"alert_policy_slug"`
+	RecipientIndex  int       `json:"recipient_index"`
 }
 
 func (EmailSendArgs) Kind() string {

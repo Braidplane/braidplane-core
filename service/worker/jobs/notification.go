@@ -25,18 +25,23 @@ type NotificationDeliveryArgs struct {
 	AlertPolicySlug  slug.Slug                `json:"alert_policy_slug"`
 }
 
-// ValidationSlackDelivery pins a delegated validation alert to the selected Slack target.
+// ValidationAlertDelivery pins a delegated validation alert to its original target.
+type ValidationAlertDelivery struct {
+	Actor             model.EventActor `json:"actor"`
+	ProjectSlug       slug.Slug        `json:"project_slug"`
+	EnvironmentSlug   slug.Slug        `json:"environment_slug"`
+	PipelineSlug      slug.Slug        `json:"pipeline_slug"`
+	ValidationSlug    slug.Slug        `json:"validation_slug"`
+	ObservedAt        time.Time        `json:"observed_at"`
+	DestinationDigest string           `json:"destination_digest"`
+	PolicyRevision    int64            `json:"policy_revision"`
+	ObservationDigest string           `json:"observation_digest"`
+}
+
+// ValidationSlackDelivery also pins the Slack connection credential version.
 type ValidationSlackDelivery struct {
-	Actor              model.EventActor `json:"actor"`
-	ProjectSlug        slug.Slug        `json:"project_slug"`
-	EnvironmentSlug    slug.Slug        `json:"environment_slug"`
-	PipelineSlug       slug.Slug        `json:"pipeline_slug"`
-	ValidationSlug     slug.Slug        `json:"validation_slug"`
-	ObservedAt         time.Time        `json:"observed_at"`
-	DestinationDigest  string           `json:"destination_digest"`
-	PolicyRevision     int64            `json:"policy_revision"`
-	CredentialRevision string           `json:"credential_revision"`
-	ObservationDigest  string           `json:"observation_digest"`
+	ValidationAlertDelivery
+	CredentialRevision string `json:"credential_revision"`
 }
 
 // Kind returns the stable River job kind for notification delivery.

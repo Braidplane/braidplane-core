@@ -13781,6 +13781,37 @@ WHERE o.slug=sqlc.arg('org_slug') AND nr.slug=sqlc.arg('record_slug') AND ad.slu
     AND attempt.destination_type='slack' AND NOT EXISTS (SELECT 1 FROM claimed)
 LIMIT 1;
 
+-- name: ClaimValidationEmailDelivery :one
+WITH eligible AS MATERIALIZED (
+    SELECT attempt.id, attempt.slug, attempt.provider_attempt, attempt.status, attempt.job_state,
+        attempt.delivery_lease_until, attempt.retry_after_at
+    FROM alert_delivery_attempts attempt
+    JOIN organizations o ON o.id=attempt.organization_id
+    JOIN notification_records record ON (record.organization_id, record.id)=(o.id,attempt.notification_record_id)
+    JOIN alert_policies policy ON (policy.organization_id,policy.id)=(o.id,attempt.alert_policy_id)
+    JOIN alert_destinations destination ON (destination.organization_id,destination.id)=(o.id,attempt.destination_id)
+    JOIN alert_policy_destinations binding ON (binding.organization_id,binding.alert_policy_id,binding.destination_id)=(o.id,policy.id,destination.id)
+    WHERE o.slug=sqlc.arg('org_slug') AND attempt.slug=sqlc.arg('attempt_slug')
+        AND record.slug=sqlc.arg('record_slug') AND policy.slug=sqlc.arg('policy_slug') AND destination.slug=sqlc.arg('destination_slug')
+        AND attempt.destination_type='email' AND destination.type='email' AND destination.enabled AND policy.enabled
+        AND attempt.job_kind='email_send'
+    FOR UPDATE OF attempt
+), claimed AS (
+    UPDATE alert_delivery_attempts attempt SET
+        status='queued', job_state='running', delivery_lease_until=sqlc.arg('lease_until')::timestamptz,
+        provider_attempt=CASE WHEN eligible.status='failed' THEN eligible.provider_attempt+1 ELSE eligible.provider_attempt END,
+        updated_at=sqlc.arg('now')::timestamptz
+    FROM eligible WHERE attempt.id=eligible.id
+        AND ((eligible.status='queued' AND eligible.job_state IN ('available', 'scheduled', 'pending'))
+             OR (eligible.status='failed' AND eligible.job_state='retryable' AND eligible.retry_after_at<=sqlc.arg('now')::timestamptz))
+    RETURNING attempt.slug, attempt.provider_attempt, attempt.status, attempt.job_state, attempt.delivery_lease_until, attempt.retry_after_at
+)
+SELECT claimed.*, true AS acquired FROM claimed
+UNION ALL
+SELECT eligible.slug, eligible.provider_attempt, eligible.status, eligible.job_state, eligible.delivery_lease_until, eligible.retry_after_at,
+    false AS acquired FROM eligible WHERE NOT EXISTS (SELECT 1 FROM claimed)
+LIMIT 1;
+
 -- name: FinishConnectionDelivery :execrows
 UPDATE alert_delivery_attempts attempt
 SET status=sqlc.arg('status')::text, job_state=sqlc.arg('job_state')::text,
@@ -13792,7 +13823,7 @@ SET status=sqlc.arg('status')::text, job_state=sqlc.arg('job_state')::text,
     updated_at=NOW()
 FROM organizations o
 WHERE o.id=attempt.organization_id AND o.slug=sqlc.arg('org_slug')
-    AND attempt.slug=sqlc.arg('attempt_slug') AND attempt.destination_type='slack'
+    AND attempt.slug=sqlc.arg('attempt_slug') AND attempt.destination_type=COALESCE(sqlc.narg('destination_type')::text,'slack')
     AND attempt.status='queued' AND attempt.provider_attempt=sqlc.arg('provider_attempt')::integer;
 
 -- name: ListDelayedScheduleFiresForSystem :many
