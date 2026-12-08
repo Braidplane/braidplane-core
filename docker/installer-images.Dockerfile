@@ -17,7 +17,7 @@ RUN go run github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.7 \
 
 FROM ${EDGE_BASE} AS edge
 # Alpine's package log contains wall-clock timestamps.
-RUN apk add --no-cache --upgrade 'libcrypto3=3.5.9-r2' 'libssl3=3.5.9-r2' 'zlib=1.4-r0' \
+RUN apk add --no-cache --upgrade 'libcrypto3=3.5.10-r0' 'libssl3=3.5.10-r0' 'zlib=1.4-r0' \
     && rm -f /var/log/apk.log
 COPY --from=caddy-build /out/caddy /usr/bin/caddy
 COPY --from=caddy-build /out/caddy.buildinfo /usr/share/licenses/braidplane/caddy.buildinfo
@@ -26,5 +26,5 @@ COPY --from=caddy-build /go/pkg/mod/github.com/klauspost/compress@v1.20.3/LICENS
 COPY --from=caddy-build /go/pkg/mod/golang.org/x/net@v0.62.0/LICENSE /usr/share/licenses/braidplane/golang-x-net.LICENSE
 
 FROM ${POSTGRES_BASE} AS postgres
-RUN apk add --no-cache --upgrade 'libcrypto3=3.5.9-r2' 'libssl3=3.5.9-r2' 'libxml2=2.13.9-r5' \
+RUN apk add --no-cache --upgrade 'libcrypto3=3.5.10-r0' 'libssl3=3.5.10-r0' 'libxml2=2.13.9-r5' \
     && rm -f /var/log/apk.log
