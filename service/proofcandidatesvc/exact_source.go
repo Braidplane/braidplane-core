@@ -7,6 +7,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider/providerclient"
+	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -85,6 +86,12 @@ func (v *exactSourceVerifier) VerifySource(
 		return nil, gitprovider.ErrChangeStale
 	}
 
+	if providercall.HasCheck(ctx) {
+		if err := providercall.Check(ctx); err != nil {
+			return nil, gitprovider.ErrChangePermissionLost.With(err)
+		}
+		ctx = repostore.WithGuardedHTTPSRead(ctx, hostguard.NewDestinationPolicy(auth.AllowPrivateHosts))
+	}
 	store, root, cleanup, err := v.remote.CloneRemote(
 		ctx, auth.RepoURL, gitprovider.NormalizeBranchName(change.SourceRef), auth.Env,
 	)
@@ -112,6 +119,10 @@ func (v *exactSourceVerifier) VerifySource(
 }
 
 func changeCloneError(err error) error {
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return gitprovider.ErrChangePermissionLost.With(err)
+	}
 	if xerror.Is(err, repostore.ErrRemoteRefNotFound) {
 		return gitprovider.ErrChangeRefDeleted.With(err)
 	}

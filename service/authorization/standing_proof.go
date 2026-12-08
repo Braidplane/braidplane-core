@@ -62,7 +62,7 @@ func SameStandingProofMappings(ctx context.Context, tx postgres.DBTX, org, sourc
 		OperationScopeKey: owner.OperationScopeKey, UserGrantID: owner.UserGrantID, MachineClientID: owner.MachineClientID,
 	})
 	if err != nil {
-		return nil, xerror.Wrapf("find retained Proof mappings: %w", err)
+		return nil, xerror.Unexpected().Detail("find retained Proof mappings").With(err)
 	}
 	var ids []int64
 	for _, mapping := range mappings {
@@ -83,7 +83,7 @@ func SaveStandingProofMapping(ctx context.Context, tx postgres.DBTX, org, source
 	params.MappingID = mappingID
 	count, err := dbgen.New(tx).SaveStandingProofMappingAuthority(ctx, params)
 	if err != nil {
-		return xerror.Wrapf("save Proof mapping authority: %w", err)
+		return xerror.Unexpected().Detail("save Proof mapping authority").With(err)
 	}
 	if count != 1 {
 		return ErrQueuedDelegationDenied
@@ -98,7 +98,7 @@ func CheckStandingProofMapping(ctx context.Context, tx postgres.DBTX, org slug.S
 		return DelegatedPrincipal{}, ErrQueuedAuthorityLost
 	}
 	if err != nil {
-		return DelegatedPrincipal{}, xerror.Wrapf("find Proof mapping authority: %w", err)
+		return DelegatedPrincipal{}, xerror.Unexpected().Detail("find Proof mapping authority").With(err)
 	}
 	principal := DelegatedPrincipal{Organization: org, User: slug.Slug(origin.UserSlug), APIKey: slug.Slug(origin.ApiKeySlug), PrincipalID: origin.PrincipalID}
 	if scope := DelegationScopeKey(principal.Source(), OperationEnableDataSourceProof); scope == "" || scope != origin.OperationScopeKey {

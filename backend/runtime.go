@@ -1195,7 +1195,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		return xerror.Wrapf("failed to initialize proof status service: %w", err)
 	}
 	var proofInputPolicy authorization.Service
-	if githubProofActivationConfigured {
+	if cfg.MCPOAuth.Enabled {
 		proofInputPolicy = authorizationService
 	}
 	proofWebhookService, err = proofwebhooksvc.New(
