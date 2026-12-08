@@ -1433,7 +1433,15 @@ WHERE req.id = $17::uuid AND req.kind = 'delegated_odcs_source_snapshot'
     AND 'projects:' || p.id::text = $19::text
     AND 'datasources:' || ds.id::text = $20::text
     AND (($14::text = 'setProjectPipelineBackend' AND $3::text <> ''
-            AND p.pipeline_backend_data_source_id IS NULL AND ds.type = 'git' AND NOT ds.read_only)
+            AND p.pipeline_backend_data_source_id IS NULL AND NOT ds.read_only
+            AND (ds.type = 'git' OR (ds.type = 'gitlab' AND c.kind = 'oauth2_grant'
+                AND COALESCE(btrim(ds.config #>> '{repository,id}'), '') <> ''
+                AND EXISTS (SELECT 1 FROM credential_oauth_grants oauth
+                    WHERE oauth.credential_id = c.id AND oauth.provider = 'gitlab'
+                        AND oauth.account->>'ID' = $13::text
+                        AND oauth.access_token_expires_at > clock_timestamp()
+                        AND oauth.scopes && ARRAY['read_api','api']::text[]
+                        AND 'write_repository' = ANY(oauth.scopes)))))
         OR ($14::text IN ('importODCSArtifacts', 'reconcilePipelines')
             AND p.pipeline_backend_data_source_id = ds.id
             AND p.pipeline_backend_repo = $1::text

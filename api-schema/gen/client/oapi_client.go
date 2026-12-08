@@ -32951,9 +32951,11 @@ type ClientInterface interface {
 	// SetProjectPipelineBackendWithBody Set a project pipeline backend
 	//
 	// Configure the Git pipeline backend for a project. Delegated callers can adopt
-	// one existing writable plain Git source for an unconfigured project. Provide
-	// the exact saved repository with expected_repository. Saved ODCS references
-	// require read permission on the referenced contract.
+	// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
+	// project. A managed GitLab source needs a verified repository and current repository
+	// write scope. Provide the exact saved repository with expected_repository.
+	// Requires project update, data source read, and read permission on any referenced saved
+	// ODCS contracts.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32963,9 +32965,11 @@ type ClientInterface interface {
 	// SetProjectPipelineBackend Set a project pipeline backend
 	//
 	// Configure the Git pipeline backend for a project. Delegated callers can adopt
-	// one existing writable plain Git source for an unconfigured project. Provide
-	// the exact saved repository with expected_repository. Saved ODCS references
-	// require read permission on the referenced contract.
+	// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
+	// project. A managed GitLab source needs a verified repository and current repository
+	// write scope. Provide the exact saved repository with expected_repository.
+	// Requires project update, data source read, and read permission on any referenced saved
+	// ODCS contracts.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -38585,9 +38589,11 @@ func (c *Client) RecoverPipelineRun(ctx context.Context, slug SlugParam, project
 // SetProjectPipelineBackendWithBody Set a project pipeline backend
 //
 // Configure the Git pipeline backend for a project. Delegated callers can adopt
-// one existing writable plain Git source for an unconfigured project. Provide
-// the exact saved repository with expected_repository. Saved ODCS references
-// require read permission on the referenced contract.
+// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
+// project. A managed GitLab source needs a verified repository and current repository
+// write scope. Provide the exact saved repository with expected_repository.
+// Requires project update, data source read, and read permission on any referenced saved
+// ODCS contracts.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38607,9 +38613,11 @@ func (c *Client) SetProjectPipelineBackendWithBody(ctx context.Context, slug Slu
 // SetProjectPipelineBackend Set a project pipeline backend
 //
 // Configure the Git pipeline backend for a project. Delegated callers can adopt
-// one existing writable plain Git source for an unconfigured project. Provide
-// the exact saved repository with expected_repository. Saved ODCS references
-// require read permission on the referenced contract.
+// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
+// project. A managed GitLab source needs a verified repository and current repository
+// write scope. Provide the exact saved repository with expected_repository.
+// Requires project update, data source read, and read permission on any referenced saved
+// ODCS contracts.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -59598,9 +59606,11 @@ type ClientWithResponsesInterface interface {
 	// SetProjectPipelineBackendWithBodyWithResponse Set a project pipeline backend
 	//
 	// Configure the Git pipeline backend for a project. Delegated callers can adopt
-	// one existing writable plain Git source for an unconfigured project. Provide
-	// the exact saved repository with expected_repository. Saved ODCS references
-	// require read permission on the referenced contract.
+	// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
+	// project. A managed GitLab source needs a verified repository and current repository
+	// write scope. Provide the exact saved repository with expected_repository.
+	// Requires project update, data source read, and read permission on any referenced saved
+	// ODCS contracts.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -59610,9 +59620,11 @@ type ClientWithResponsesInterface interface {
 	// SetProjectPipelineBackendWithResponse Set a project pipeline backend
 	//
 	// Configure the Git pipeline backend for a project. Delegated callers can adopt
-	// one existing writable plain Git source for an unconfigured project. Provide
-	// the exact saved repository with expected_repository. Saved ODCS references
-	// require read permission on the referenced contract.
+	// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
+	// project. A managed GitLab source needs a verified repository and current repository
+	// write scope. Provide the exact saved repository with expected_repository.
+	// Requires project update, data source read, and read permission on any referenced saved
+	// ODCS contracts.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -81416,9 +81428,11 @@ func (c *ClientWithResponses) RecoverPipelineRunWithResponse(ctx context.Context
 // SetProjectPipelineBackendWithBodyWithResponse Set a project pipeline backend
 //
 // Configure the Git pipeline backend for a project. Delegated callers can adopt
-// one existing writable plain Git source for an unconfigured project. Provide
-// the exact saved repository with expected_repository. Saved ODCS references
-// require read permission on the referenced contract.
+// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
+// project. A managed GitLab source needs a verified repository and current repository
+// write scope. Provide the exact saved repository with expected_repository.
+// Requires project update, data source read, and read permission on any referenced saved
+// ODCS contracts.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -81434,9 +81448,11 @@ func (c *ClientWithResponses) SetProjectPipelineBackendWithBodyWithResponse(ctx 
 // SetProjectPipelineBackendWithResponse Set a project pipeline backend
 //
 // Configure the Git pipeline backend for a project. Delegated callers can adopt
-// one existing writable plain Git source for an unconfigured project. Provide
-// the exact saved repository with expected_repository. Saved ODCS references
-// require read permission on the referenced contract.
+// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
+// project. A managed GitLab source needs a verified repository and current repository
+// write scope. Provide the exact saved repository with expected_repository.
+// Requires project update, data source read, and read permission on any referenced saved
+// ODCS contracts.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

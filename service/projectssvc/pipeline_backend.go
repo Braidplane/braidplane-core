@@ -452,7 +452,7 @@ func (s *service) resolvePipelineBackend(
 	if ds == nil || !ds.IsActive {
 		return resolvedProjectPipelineBackend{}, ErrPipelineBackendDataSourceUnavailable
 	}
-	if authorization.DelegatedSource(ctx) != "" && ds.Type != model.DataSourceTypeGit {
+	if authorization.DelegatedSource(ctx) != "" && ds.Type != model.DataSourceTypeGit && ds.Type != model.DataSourceTypeGitlab {
 		return resolvedProjectPipelineBackend{}, authorization.ErrQueuedDelegationDenied
 	}
 	if ds.ReadOnly {

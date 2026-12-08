@@ -3,6 +3,7 @@ package datasourcessvc
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/connector"
@@ -91,15 +92,18 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 	}
 	operation := request.Git.GitOperation()
 	adopting := operation == AdoptPipelineBackendOperation
-	if adopting && (source.Type != model.DataSourceTypeGit || source.ReadOnly) {
-		return ctx, empty, nil, authorization.ErrQueuedDelegationDenied
-	}
 	if !source.IsActive || source.Credential == nil {
 		return ctx, empty, nil, authorization.ErrQueuedAuthorityLost
 	}
-	var repoURL string
+	if adopting && !supportsDelegatedBackendSource(source) {
+		return ctx, empty, nil, authorization.ErrQueuedDelegationDenied
+	}
+	var repoURL, providerWebURL string
 	if managed, ok := managedProviderGitConfig(source); ok {
 		repoURL = managed.Repository.WebURL + ".git"
+		if source.Type == model.DataSourceTypeGitlab {
+			providerWebURL = managed.Repository.WebURL
+		}
 	} else {
 		var config gitconnector.Config
 		if err := json.Unmarshal(source.Config, &config); err != nil {
@@ -107,7 +111,7 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		}
 		repoURL = config.RepoURL
 	}
-	if repostore.NormalizeRemoteURL(repoURL) != request.Repository {
+	if repostore.NormalizeRemoteURL(repoURL) != request.Repository && repostore.NormalizeRemoteURL(providerWebURL) != request.Repository {
 		return ctx, empty, nil, authorization.ErrQueuedAuthorityLost
 	}
 	if err := s.connectorRegistry.Require(source.Type, storedConnectorMethod(source.Type, source.Credential)); err != nil {
@@ -164,7 +168,7 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 			revision++
 		}
 		if !sameGitBranchSource(source, current, expectedVersion, digest) || current.ConnectionTestRevision != revision ||
-			(adopting && current.ReadOnly) {
+			(adopting && !supportsDelegatedBackendSource(current)) {
 			return authorization.ErrQueuedAuthorityLost
 		}
 		bound.ProjectGrant = projectGrant
@@ -241,6 +245,15 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		return nil
 	}
 	return ctx, *auth, bound, nil
+}
+
+func supportsDelegatedBackendSource(source *datasources.DataSource) bool {
+	if source.ReadOnly {
+		return false
+	}
+	return source.Type == model.DataSourceTypeGit ||
+		(source.Type == model.DataSourceTypeGitlab && gitLabFileReadCredentialVersion(source) != "" &&
+			slices.Contains(source.Credential.Scopes, "write_repository"))
 }
 
 // BindDelegatedProjectSourceRead installs the same guarded Git transport used by saved branch reads.

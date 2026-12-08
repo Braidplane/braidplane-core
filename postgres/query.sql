@@ -16581,7 +16581,15 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_odcs_sourc
     AND 'projects:' || p.id::text = sqlc.arg('project_target_id')::text
     AND 'datasources:' || ds.id::text = sqlc.arg('source_target_id')::text
     AND ((sqlc.arg('operation')::text = 'setProjectPipelineBackend' AND sqlc.arg('pipeline_directory')::text <> ''
-            AND p.pipeline_backend_data_source_id IS NULL AND ds.type = 'git' AND NOT ds.read_only)
+            AND p.pipeline_backend_data_source_id IS NULL AND NOT ds.read_only
+            AND (ds.type = 'git' OR (ds.type = 'gitlab' AND c.kind = 'oauth2_grant'
+                AND COALESCE(btrim(ds.config #>> '{repository,id}'), '') <> ''
+                AND EXISTS (SELECT 1 FROM credential_oauth_grants oauth
+                    WHERE oauth.credential_id = c.id AND oauth.provider = 'gitlab'
+                        AND oauth.account->>'ID' = sqlc.narg('gitlab_account_id')::text
+                        AND oauth.access_token_expires_at > clock_timestamp()
+                        AND oauth.scopes && ARRAY['read_api','api']::text[]
+                        AND 'write_repository' = ANY(oauth.scopes)))))
         OR (sqlc.arg('operation')::text IN ('importODCSArtifacts', 'reconcilePipelines')
             AND p.pipeline_backend_data_source_id = ds.id
             AND p.pipeline_backend_repo = sqlc.arg('repository')::text
