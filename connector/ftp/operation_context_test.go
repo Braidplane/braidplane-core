@@ -358,6 +358,23 @@ func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*
 			case "NOOP":
 				wait("NOOP")
 				_, _ = io.WriteString(control, "200 alive\r\n")
+			case "RNFR":
+				_, _ = io.WriteString(control, "350 ready to rename\r\n")
+			case "RNTO":
+				switch stall {
+				case "RNTO-disconnect", "RNTO-revoked":
+					close(reached)
+					_ = listener.Close()
+					return
+				case "RNTO-timeout":
+					wait(stall)
+					return
+				case "RNTO-reject":
+					_, _ = io.WriteString(control, "502 rename not implemented\r\n")
+					serveFTPTemporaryCleanup(t, listener, reached)
+					return
+				}
+				_, _ = io.WriteString(control, "250 renamed\r\n")
 			case "QUIT":
 				return
 			default:
@@ -372,4 +389,41 @@ func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*
 	connector, err := New(transportsecurity.WithPlaintext(setupCtx), Config{Host: host, Port: number, AllowPrivateHosts: true}, Credentials{Username: "synthetic", Password: "synthetic"})
 	require.NoError(t, err)
 	return connector, reached, release
+}
+
+func serveFTPTemporaryCleanup(t *testing.T, listener net.Listener, deleted chan<- struct{}) {
+	t.Helper()
+	control, err := listener.Accept()
+	if err != nil {
+		return
+	}
+	defer func() { _ = control.Close() }()
+	_ = control.SetDeadline(time.Now().Add(5 * time.Second))
+	_, _ = io.WriteString(control, "220 synthetic FTP\r\n")
+	reader := bufio.NewReader(control)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return
+		}
+		command, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
+		switch command {
+		case "USER":
+			_, _ = io.WriteString(control, "230 logged in\r\n")
+		case "FEAT":
+			_, _ = io.WriteString(control, "211 no features\r\n")
+		case "DELE":
+			if !strings.HasPrefix(arg, "/.braidplane-stream-") {
+				t.Errorf("unexpected FTP cleanup target %q", arg)
+				return
+			}
+			close(deleted)
+			_, _ = io.WriteString(control, "250 deleted temporary file\r\n")
+		case "QUIT":
+			_, _ = io.WriteString(control, "221 goodbye\r\n")
+			return
+		default:
+			_, _ = io.WriteString(control, "200 ok\r\n")
+		}
+	}
 }

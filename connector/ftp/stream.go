@@ -3,8 +3,11 @@ package ftp
 import (
 	"context"
 	"io"
+	"net/textproto"
 	"path"
 	"time"
+
+	ftpclient "github.com/jlaffaye/ftp"
 
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
@@ -53,6 +56,11 @@ func (p ftpProvider) WriteFileFrom(ctx context.Context, req remotefile.StreamWri
 	var staged, published, renameUncertain bool
 	defer func() {
 		if err := xerror.Join(finish(), providercall.Check(ctx)); err != nil {
+			if renameUncertain {
+				retErr = writegate.ErrAcknowledgementUncertain.With(xerror.Join(retErr, err)).
+					WithPublicDetail(xerror.PublicDetail(retErr))
+				return
+			}
 			if guarded && published {
 				err = xerror.Join(writegate.ErrAcknowledgementUncertain, err)
 			}
@@ -88,16 +96,33 @@ func (p ftpProvider) WriteFileFrom(ctx context.Context, req remotefile.StreamWri
 		return 0, xerror.ExecutionFailed().With(err)
 	}
 	if err := c.conn.Rename(temporary, req.Target); err != nil {
-		if guarded && !ftpActionNotTaken(err) {
+		if !ftpRenameRejected(err) {
 			// A failed exchange can follow a completed rename. Deleting the temporary name cannot resolve it.
 			renameUncertain = true
 			_ = c.closeSockets()
-			return 0, writegate.ErrAcknowledgementUncertain.With(err)
+			return 0, writegate.ErrAcknowledgementUncertain.With(err).
+				WithPublicDetail("FTP server did not acknowledge the rename. Compare the destination with the source before retrying.")
 		}
-		return 0, xerror.ExecutionFailed().With(err).WithPublicDetail("FTP rename acknowledgement failed; inspect the destination before recovery.")
+		return 0, xerror.ExecutionFailed().With(err).WithPublicDetail("FTP server rejected the rename. Check destination permissions and server settings before retrying.")
 	}
 	published = true
 	return req.Reference.SizeBytes, nil
+}
+
+func ftpRenameRejected(err error) bool {
+	var reply *textproto.Error
+	if !xerror.As(err, &reply) {
+		return false
+	}
+	switch reply.Code {
+	case ftpclient.StatusFileActionIgnored, ftpclient.StatusFileUnavailable, ftpclient.StatusBadFileName,
+		ftpclient.StatusBadCommand, ftpclient.StatusBadArguments, ftpclient.StatusNotImplemented,
+		ftpclient.StatusBadSequence, ftpclient.StatusNotImplementedParameter, ftpclient.StatusNotLoggedIn,
+		ftpclient.StatusStorNeedAccount:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *Connector) deleteTemporaryFile(ctx context.Context, temporary string) error {
