@@ -240,14 +240,18 @@ func gitReadRelayEnv() []string {
 	}, config...)
 }
 
-func fetchSavedGitBranch(ctx context.Context, dir, remote, branch string, materialize bool, env []string) (string, error) {
+func fetchSavedGitBranch(ctx context.Context, dir, remote, branch string, materialize, retainedHistory bool, env []string) (string, error) {
 	stderr, err := runGitCommand(ctx, dir, env, "init", "--template=", "--initial-branch="+branch)
 	if err != nil {
 		return stderr, err
 	}
 	ref := "refs/heads/" + branch
-	stderr, err = runGitCommand(ctx, dir, env, "fetch", "--depth=1", "--no-tags", "--no-recurse-submodules",
-		"--update-head-ok", "--", remote, ref+":"+ref)
+	args := []string{"fetch", "--no-tags", "--no-recurse-submodules", "--update-head-ok"}
+	if !retainedHistory {
+		args = append(args, "--depth=1")
+	}
+	args = append(args, "--", remote, ref+":"+ref)
+	stderr, err = runGitCommand(ctx, dir, env, args...)
 	if err != nil || !materialize {
 		return stderr, err
 	}

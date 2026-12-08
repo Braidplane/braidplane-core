@@ -249,10 +249,10 @@ func (gitRemoteAdapter) CloneRemote(
 	repoURL, branch string,
 	env []string,
 ) (RepoStore, string, func(), error) {
-	return cloneRemote(ctx, repoURL, branch, env, nil)
+	return cloneRemote(ctx, repoURL, branch, env, nil, false)
 }
 
-func cloneRemote(ctx context.Context, repoURL, branch string, env []string, checkout *fileCheckout) (RepoStore, string, func(), error) {
+func cloneRemote(ctx context.Context, repoURL, branch string, env []string, checkout *fileCheckout, retainedHistory bool) (RepoStore, string, func(), error) {
 	if err := validateRemoteRepoURLScheme(repoURL); err != nil {
 		return nil, "", nil, err
 	}
@@ -298,7 +298,7 @@ func cloneRemote(ctx context.Context, repoURL, branch string, env []string, chec
 
 	var stderrMsg string
 	if relay != nil {
-		stderrMsg, err = fetchSavedGitBranch(ctx, targetDir, repoURL, branch, checkout == nil, env)
+		stderrMsg, err = fetchSavedGitBranch(ctx, targetDir, repoURL, branch, checkout == nil && !retainedHistory, retainedHistory, env)
 		if dispatchErr := relay.err(); dispatchErr != nil {
 			cleanup()
 			return nil, "", nil, dispatchErr

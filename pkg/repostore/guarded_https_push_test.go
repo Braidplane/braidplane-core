@@ -64,8 +64,19 @@ func TestGuardedGitHTTPSPush(t *testing.T) {
 	seed := t.TempDir()
 	require.NoError(t, runGit(t.Context(), seed, "init", "--initial-branch=main"))
 	require.NoError(t, os.WriteFile(filepath.Join(seed, "file.csv"), []byte("name\ninitial\n"), 0o600))
-	require.NoError(t, runGit(t.Context(), seed, "add", "--", "file.csv"))
+	require.NoError(t, os.Mkdir(filepath.Join(seed, "pipelines"), 0o700))
+	for _, file := range []string{"first.yaml", "second.yaml", "changed.yaml", "absent.yaml"} {
+		require.NoError(t, os.WriteFile(filepath.Join(seed, "pipelines", file), []byte("saved pipeline fixture"), 0o600))
+	}
+	require.NoError(t, os.Symlink("../file.csv", filepath.Join(seed, "pipelines", "linked.yaml")))
+	require.NoError(t, runGit(t.Context(), seed, "add", "--", "file.csv", "pipelines"))
 	require.NoError(t, runGit(t.Context(), seed, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--no-gpg-sign", "-m", "seed"))
+	retained, _, err := runGitCommandOutput(t.Context(), seed, nil, "rev-parse", "HEAD")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(seed, "pipelines", "changed.yaml"), []byte("new pipeline fixture"), 0o600))
+	require.NoError(t, os.Remove(filepath.Join(seed, "pipelines", "absent.yaml")))
+	require.NoError(t, runGit(t.Context(), seed, "add", "-A", "--", "pipelines"))
+	require.NoError(t, runGit(t.Context(), seed, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--no-gpg-sign", "-m", "new branch tip"))
 	old, _, err := runGitCommandOutput(t.Context(), seed, nil, "rev-parse", "HEAD")
 	require.NoError(t, err)
 	denied := xerror.ExecutionUnavailable().Detail("fixture grant was revoked")
@@ -73,9 +84,17 @@ func TestGuardedGitHTTPSPush(t *testing.T) {
 		name                            string
 		revokeBefore, revokeAfter, lost bool
 		rejected, removed, large        bool
+		cleanup, cleanupConflict        bool
+		cleanupBranchMoved              bool
+		conflictingPath                 string
 		want                            error
 	}{
 		{name: "allowed"},
+		{name: "remove exact files from retained ancestors", cleanup: true},
+		{name: "refuse all removals when one file changed", cleanup: true, cleanupConflict: true, conflictingPath: "pipelines/changed.yaml"},
+		{name: "refuse a tracked symlink", cleanup: true, cleanupConflict: true, conflictingPath: "pipelines/linked.yaml"},
+		{name: "refuse cleanup push after revocation", cleanup: true, revokeBefore: true, want: denied},
+		{name: "refuse cleanup push after branch move", cleanup: true, cleanupBranchMoved: true, want: ErrRepositorySetup},
 		{name: "pack exceeds the Git post buffer", large: true},
 		{name: "revoked before push", revokeBefore: true, want: denied},
 		{name: "provider rejection", rejected: true, want: ErrRepositorySetup},
@@ -146,18 +165,48 @@ func TestGuardedGitHTTPSPush(t *testing.T) {
 			ctx = context.WithValue(ctx, guardedHTTPSReadKey{}, server.Client().Transport)
 			url := server.URL + "/fixture.git"
 			env := HTTPSAuthEnv(nil, "fixture", "fixture-token")
-			store, checkout, cleanup, err := CloneRemote(ctx, url, "main", env)
-			require.NoError(t, err)
-			t.Cleanup(cleanup)
-			content := []byte("name\nupdated\n")
-			if tc.large {
-				content = make([]byte, (1<<20)+(128<<10))
-				_, err := rand.Read(content)
+			var checkout string
+			if tc.cleanup {
+				root, cleanup, err := CloneGuardedCleanupBranch(ctx, url, "main", env)
 				require.NoError(t, err)
+				t.Cleanup(cleanup)
+				checkout = root
+				require.NoFileExists(t, filepath.Join(checkout, "file.csv"))
+				files := []GitCleanupFile{{"pipelines/first.yaml", retained}, {"pipelines/second.yaml", retained}, {"pipelines/absent.yaml", retained}}
+				if tc.cleanupConflict {
+					files = append(files, GitCleanupFile{Path: tc.conflictingPath, Commit: retained})
+				}
+				changed, err := CommitGuardedCleanup(ctx, checkout, files)
+				if tc.cleanupConflict {
+					require.ErrorIs(t, err, ErrGitCleanupConflict)
+					require.False(t, changed)
+					status, _, readErr := runGitCommandOutput(t.Context(), checkout, nil, "diff", "--cached", "--name-status")
+					require.NoError(t, readErr)
+					require.Empty(t, status)
+					require.Zero(t, discovery.Load())
+					require.Zero(t, pushes.Load())
+					return
+				}
+				require.NoError(t, err)
+				require.True(t, changed)
+			} else {
+				store, root, cleanup, err := CloneRemote(ctx, url, "main", env)
+				require.NoError(t, err)
+				t.Cleanup(cleanup)
+				checkout = root
+				content := []byte("name\nupdated\n")
+				if tc.large {
+					content = make([]byte, (1<<20)+(128<<10))
+					_, err := rand.Read(content)
+					require.NoError(t, err)
+				}
+				require.NoError(t, store.WriteFile(ctx, "file.csv", content, "fixture write"))
 			}
-			require.NoError(t, store.WriteFile(ctx, "file.csv", content, "fixture write"))
 			if tc.removed {
 				require.NoError(t, runGit(t.Context(), repo, "update-ref", "-d", "refs/heads/main", old))
+			}
+			if tc.cleanupBranchMoved {
+				require.NoError(t, runGit(t.Context(), repo, "update-ref", "refs/heads/main", retained, old))
 			}
 			err = PushGuardedFile(ctx, checkout, url, "main", env)
 			if tc.want == nil {
@@ -166,7 +215,7 @@ func TestGuardedGitHTTPSPush(t *testing.T) {
 				require.ErrorIs(t, err, tc.want)
 			}
 			require.EqualValues(t, 1, discovery.Load())
-			if tc.revokeBefore || tc.removed {
+			if tc.revokeBefore || tc.removed || tc.cleanupBranchMoved {
 				require.Zero(t, pushes.Load())
 			} else {
 				require.EqualValues(t, 1, pushes.Load())
@@ -180,6 +229,21 @@ func TestGuardedGitHTTPSPush(t *testing.T) {
 				remoteBlob, _, err := runGitCommandOutput(t.Context(), repo, nil, "rev-parse", "refs/heads/main:file.csv")
 				require.NoError(t, err)
 				require.Equal(t, localBlob, remoteBlob)
+				return
+			}
+			if tc.cleanupBranchMoved {
+				main, _, err := runGitCommandOutput(t.Context(), repo, nil, "rev-parse", "refs/heads/main")
+				require.NoError(t, err)
+				require.Equal(t, retained, main)
+				return
+			}
+			if tc.cleanup && !tc.revokeBefore {
+				parent, _, err := runGitCommandOutput(t.Context(), repo, nil, "rev-parse", "refs/heads/main^")
+				require.NoError(t, err)
+				require.Equal(t, old, parent)
+				changes, _, err := runGitCommandOutput(t.Context(), repo, nil, "diff", "--name-status", old, "refs/heads/main")
+				require.NoError(t, err)
+				require.Equal(t, "D\tpipelines/first.yaml\nD\tpipelines/second.yaml", changes)
 				return
 			}
 			main, _, err := runGitCommandOutput(t.Context(), repo, nil, "show", "refs/heads/main:file.csv")
