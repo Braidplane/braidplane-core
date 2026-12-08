@@ -5814,7 +5814,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh:
     post:
       summary: Refresh data source provider grant
-      description: Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.
+      description: Refreshes an existing OAuth grant. Delegated callers can refresh a saved GitLab or HubSpot grant owned by the authorized data source when its issuer, account and scopes can be verified. Existing OAuth clients must renew consent and machines must re-register to use this broadened operation. Reconnect in Core if the existing provider grant has no verified issuer or its renewal cannot be verified.
       tags:
         - data-sources
       operationId: refreshDataSourceProviderGrant
@@ -5859,7 +5859,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.
+          description: The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED or HUBSPOT_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.
           content:
             application/json:
               schema:

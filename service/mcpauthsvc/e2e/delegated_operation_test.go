@@ -2947,7 +2947,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 				return grant.AccessToken
 			}
 			return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
-		})
+		}, server, newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"), issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken)
 	})
 	t.Run("Workspace file tools reuse REST authority at every provider request", func(t *testing.T) {
 		checkWorkspaceDiscovery(t, db, sourceStack, providerFixtures, schemaJobs, server, tokens, resource, nativeKey, issueBrowserToken, request)

@@ -737,7 +737,7 @@ func (s *service) Refresh(ctx context.Context, params RefreshGrantParams) (Crede
 		return CredentialMetadata{}, ErrInvalidInput.Detail("Manage the shared GitLab connection in organization settings.")
 	}
 	if authorization.DelegatedSource(ctx) != "" {
-		return s.refreshDelegatedGitLabGrant(ctx, grant, params)
+		return s.refreshDelegatedGrant(ctx, grant, params)
 	}
 	if grant.Owner.Kind == CredentialOwnerKindOrganizationGitLab && grant.Provider == "gitlab" {
 		ctx = gitlaboauth.WithVerifiedRefresh(ctx)
@@ -1379,17 +1379,21 @@ func (s *service) refreshGrantUnlocked(
 			ctx = gitlaboauth.WithExpectedRefreshAccount(ctx, grant.Account.ID)
 		}
 	}
+	if grant.Provider == model.DataSourceTypeHubSpot.String() && tokenSet.HubSpotBaseURL != "" {
+		ctx = hubspotoauth.WithExpectedBaseURL(ctx, tokenSet.HubSpotBaseURL)
+	}
 	if err := providercall.Check(ctx); err != nil {
 		return CredentialGrant{}, err
 	}
 	verifiedGitLab := gitlaboauth.RequiresVerifiedRefresh(ctx)
+	verifiedHubSpot := hubspotoauth.RequiresVerifiedRefresh(ctx)
 	refreshed, err := provider.Refresh(
 		postgres.WithoutTransaction(ctx),
 		RefreshParams{RefreshToken: tokenSet.RefreshToken, Scopes: append([]string(nil), grant.Scopes...)},
 	)
 	if err != nil {
 		if verifiedGitLab && xerror.Is(err, gitlaboauth.ErrRefreshVerificationIncomplete) {
-			if blockErr := s.blockUnverifiedGitLabGrant(ctx, grant, now, actor); blockErr != nil {
+			if blockErr := s.blockUnverifiedGrant(ctx, grant, now, actor, ErrGitLabGrantReconnectRequired); blockErr != nil {
 				return CredentialGrant{}, blockErr
 			}
 			var denied providercall.DispatchDeniedError
@@ -1397,6 +1401,12 @@ func (s *service) refreshGrantUnlocked(
 				return CredentialGrant{}, denied
 			}
 			return CredentialGrant{}, ErrGitLabGrantReconnectRequired.With(err)
+		}
+		if verifiedHubSpot && xerror.Is(err, hubspotoauth.ErrRefreshVerificationIncomplete) {
+			if blockErr := s.blockUnverifiedGrant(ctx, grant, now, actor, ErrHubSpotGrantReconnectRequired); blockErr != nil {
+				return CredentialGrant{}, blockErr
+			}
+			return CredentialGrant{}, ErrHubSpotGrantReconnectRequired.With(err)
 		}
 		var denied providercall.DispatchDeniedError
 		if xerror.As(err, &denied) {
@@ -1431,6 +1441,13 @@ func (s *service) refreshGrantUnlocked(
 	if stripeOAuthMode(grant.Provider) != "" && (refreshed.Account.ID == "" || refreshed.Account.ID != tokenSet.Account.ID) {
 		return CredentialGrant{}, ErrOAuthIntentConflict.Detail("Stripe refresh returned a different account")
 	}
+	if verifiedHubSpot && (refreshed.HubSpotBaseURL != tokenSet.HubSpotBaseURL || refreshed.Account.ID != grant.Account.ID ||
+		!refreshed.ExpiresAt.After(s.now()) || !sameHubSpotGrantScopes(grant.Scopes, refreshed.Scopes)) {
+		if err := s.blockUnverifiedGrant(ctx, grant, now, actor, ErrHubSpotGrantReconnectRequired); err != nil {
+			return CredentialGrant{}, err
+		}
+		return CredentialGrant{}, ErrHubSpotGrantReconnectRequired
+	}
 	if grant.Provider == model.DataSourceTypeHubSpot.String() && providercall.HasCheck(ctx) &&
 		(!hubspotoauth.ValidAccountID(refreshed.Account.ID) || refreshed.Account.ID != grant.Account.ID || !refreshed.ExpiresAt.After(now)) {
 		return CredentialGrant{}, ErrOAuthIntentConflict.Detail("HubSpot refresh returned a different account or an expired credential")
@@ -1444,7 +1461,7 @@ func (s *service) refreshGrantUnlocked(
 			if !verifiedGitLab {
 				return CredentialGrant{}, err
 			}
-			if blockErr := s.blockUnverifiedGitLabGrant(ctx, grant, now, actor); blockErr != nil {
+			if blockErr := s.blockUnverifiedGrant(ctx, grant, now, actor, ErrGitLabGrantReconnectRequired); blockErr != nil {
 				return CredentialGrant{}, blockErr
 			}
 			return CredentialGrant{}, ErrGitLabGrantReconnectRequired.With(err)
@@ -1460,12 +1477,15 @@ func (s *service) refreshGrantUnlocked(
 		received := slices.Compact(slices.Sorted(slices.Values(refreshed.Scopes)))
 		scopesChanged := refreshed.Scopes != nil && (len(received) == 0 || !slices.Equal(expected, received))
 		if !refreshed.ExpiresAt.After(s.now()) || scopesChanged {
-			if err := s.blockUnverifiedGitLabGrant(ctx, grant, now, actor); err != nil {
+			if err := s.blockUnverifiedGrant(ctx, grant, now, actor, ErrGitLabGrantReconnectRequired); err != nil {
 				return CredentialGrant{}, err
 			}
 			return CredentialGrant{}, ErrGitLabGrantReconnectRequired
 		}
 		refreshed.Scopes = grant.Scopes
+	}
+	if grant.Provider == model.DataSourceTypeHubSpot.String() {
+		refreshed.HubSpotBaseURL = tokenSet.HubSpotBaseURL
 	}
 	if refreshed.RefreshToken == "" {
 		refreshed.RefreshToken = tokenSet.RefreshToken
@@ -1496,11 +1516,11 @@ func (s *service) refreshGrantUnlocked(
 	return fromRepoCredentialGrant(repoUpdated), nil
 }
 
-func (s *service) blockUnverifiedGitLabGrant(ctx context.Context, grant CredentialGrant, now time.Time, actor model.EventActor) error {
+func (s *service) blockUnverifiedGrant(ctx context.Context, grant CredentialGrant, now time.Time, actor model.EventActor, reconnect *xerror.Error) error {
 	grant.Status = CredentialStatusRevoked
 	grant.RevokedAt = &now
-	grant.FailureCode = ErrGitLabGrantReconnectRequired.Code()
-	grant.FailureMessage = ErrGitLabGrantReconnectRequired.Message()
+	grant.FailureCode = reconnect.Code()
+	grant.FailureMessage = reconnect.Message()
 	finalizeCtx, cancel := credentialRefreshFinalizeContext(ctx)
 	defer cancel()
 	return s.txm.RunInTx(finalizeCtx, func(ctx context.Context, tx postgres.DBTX) error {
@@ -1584,6 +1604,9 @@ func marshalOAuthTokenSet(tokenSet OAuthTokenSet) ([]byte, error) {
 	}
 	if tokenSet.GitLabBaseURL != "" {
 		payload["gitlab_base_url"] = tokenSet.GitLabBaseURL
+	}
+	if tokenSet.HubSpotBaseURL != "" {
+		payload["hubspot_base_url"] = tokenSet.HubSpotBaseURL
 	}
 	return json.Marshal(payload)
 }

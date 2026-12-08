@@ -31429,7 +31429,7 @@ type ClientInterface interface {
 
 	// RefreshDataSourceProviderGrant Refresh data source provider grant
 	//
-	// Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.
+	// Refreshes an existing OAuth grant. Delegated callers can refresh a saved GitLab or HubSpot grant owned by the authorized data source when its issuer, account and scopes can be verified. Existing OAuth clients must renew consent and machines must re-register to use this broadened operation. Reconnect in Core if the existing provider grant has no verified issuer or its renewal cannot be verified.
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh (the `RefreshDataSourceProviderGrant` operationId).
 	RefreshDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -35239,7 +35239,7 @@ func (c *Client) SetDataSourceProofConfiguration(ctx context.Context, slug SlugP
 
 // RefreshDataSourceProviderGrant Refresh data source provider grant
 //
-// Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.
+// Refreshes an existing OAuth grant. Delegated callers can refresh a saved GitLab or HubSpot grant owned by the authorized data source when its issuer, account and scopes can be verified. Existing OAuth clients must renew consent and machines must re-register to use this broadened operation. Reconnect in Core if the existing provider grant has no verified issuer or its renewal cannot be verified.
 //
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh (the `RefreshDataSourceProviderGrant` operationId).
 func (c *Client) RefreshDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -57510,7 +57510,7 @@ type ClientWithResponsesInterface interface {
 
 	// RefreshDataSourceProviderGrantWithResponse Refresh data source provider grant
 	//
-	// Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.
+	// Refreshes an existing OAuth grant. Delegated callers can refresh a saved GitLab or HubSpot grant owned by the authorized data source when its issuer, account and scopes can be verified. Existing OAuth clients must renew consent and machines must re-register to use this broadened operation. Reconnect in Core if the existing provider grant has no verified issuer or its renewal cannot be verified.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -77960,7 +77960,7 @@ func (c *ClientWithResponses) SetDataSourceProofConfigurationWithResponse(ctx co
 
 // RefreshDataSourceProviderGrantWithResponse Refresh data source provider grant
 //
-// Refreshes an existing OAuth grant. Delegated callers can refresh an authorized data-source-owned GitLab grant bound to its verified issuer and account.
+// Refreshes an existing OAuth grant. Delegated callers can refresh a saved GitLab or HubSpot grant owned by the authorized data source when its issuer, account and scopes can be verified. Existing OAuth clients must renew consent and machines must re-register to use this broadened operation. Reconnect in Core if the existing provider grant has no verified issuer or its renewal cannot be verified.
 //
 // Returns a wrapper object for the known response body format(s).
 //
