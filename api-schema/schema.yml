@@ -2541,8 +2541,10 @@ paths:
       summary: Delete a project
       description: >
         Permanently deletes a project and its owned project-scoped resources.
-        Delegated calls, including the MCP tool, delete Core's project records.
-        Remote Git file cleanup requires a native REST caller.
+        Set cleanup_remote to queue removal of the project's tracked Git pipeline files.
+        Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git
+        source, and an installation with isolated Git cleanup. It supports saved writable Git
+        sources with static credentials.
       tags:
         - projects
       operationId: deleteProject
@@ -2559,6 +2561,12 @@ paths:
       responses:
         '204':
           description: Project deleted
+        '400':
+          description: The project identifier or saved Git cleanup settings are invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Authentication is missing or invalid for the selected organization
           content:
@@ -2566,13 +2574,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
-          description: Project deletion is forbidden or delegated access requested remote Git cleanup
+          description: Project deletion or the requested Git cleanup is forbidden
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Isolated Git cleanup or the project's supported saved Git source is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: The organization reached its project Git operation limit
           content:
             application/json:
               schema:

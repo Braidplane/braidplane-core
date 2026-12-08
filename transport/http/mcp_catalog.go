@@ -518,6 +518,9 @@ func mcpNumbersWithinBounds(value any) bool {
 }
 
 func safeMCPToolError(err error) *mcp.CallToolResult {
+	if xerror.Is(err, projectssvc.ErrDelegatedProjectGitCleanupUnavailable) {
+		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", projectssvc.ErrDelegatedProjectGitCleanupUnavailable.Message())
+	}
 	if xerror.Is(err, errProofActivationUnavailable) {
 		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", errProofActivationUnavailable.Message())
 	}

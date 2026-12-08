@@ -2130,9 +2130,9 @@
     {
       "id": "deleteProject",
       "status": "partial_tool",
-      "effects": "permanently deletes a project and its owned Core records",
-      "acceptance": "exact project scope, change consent and required audit without provider calls",
-      "pendingVariant": "Delegated remote Git cleanup needs retained provider authority for the queued deletion",
+      "effects": "permanently deletes a project and optionally queues removal of its tracked pipeline files from a saved static Git source",
+      "acceptance": "exact project scope and audit. Optional remote cleanup requires separate consent, saved source read permission, and live authorization at worker dispatch",
+      "pendingVariant": "Native REST remains available for managed GitHub and GitLab cleanup. Delegated cleanup requires separate consent and source read permission.",
       "tool": "delete_project",
       "policy": {
         "method": "DELETE",
@@ -2151,7 +2151,7 @@
         "selectors": [
           "projects:delete=projects"
         ],
-        "conditions": "Delegated project deletion is local to Core"
+        "conditions": "Delegated Git cleanup requires separate consent and current read permission on the saved Git source"
       }
     },
     {
@@ -70071,12 +70071,12 @@
       "name": "delete_project",
       "operation": "deleteProject",
       "successStatus": "204",
-      "effect": "permanently deletes a project and its owned Core records",
-      "acceptance": "exact project scope, change consent and required audit without provider calls",
+      "effect": "permanently deletes a project and optionally queues removal of its tracked pipeline files from a saved static Git source",
+      "acceptance": "exact project scope and audit. Optional remote cleanup requires separate consent, saved source read permission, and live authorization at worker dispatch",
       "contract": {
         "method": "DELETE",
         "path": "/organizations/{slug}/projects/{project_slug}",
-        "description": "Permanently deletes a project and its owned project-scoped resources. Delegated calls, including the MCP tool, delete Core's project records. Remote Git file cleanup requires a native REST caller.\n",
+        "description": "Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git sources with static credentials.\n",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -70109,6 +70109,21 @@
                 "project_slug"
               ],
               "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "cleanup_remote": {
+                  "allOf": [
+                    {
+                      "default": false,
+                      "type": "boolean"
+                    }
+                  ],
+                  "description": "When true, queues cleanup of tracked remote Git pipeline files for a worker after project deletion."
+                }
+              },
+              "type": "object"
             }
           },
           "required": [
@@ -70128,6 +70143,13 @@
             "description": "Project deleted"
           },
           {
+            "status": "400",
+            "description": "The project identifier or saved Git cleanup settings are invalid",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
             "status": "401",
             "description": "Authentication is missing or invalid for the selected organization",
             "mediaTypes": [
@@ -70136,7 +70158,7 @@
           },
           {
             "status": "403",
-            "description": "Project deletion is forbidden or delegated access requested remote Git cleanup",
+            "description": "Project deletion or the requested Git cleanup is forbidden",
             "mediaTypes": [
               "application/json"
             ]
@@ -70144,6 +70166,20 @@
           {
             "status": "404",
             "description": "Organization or project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "Isolated Git cleanup or the project's supported saved Git source is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "The organization reached its project Git operation limit",
             "mediaTypes": [
               "application/json"
             ]

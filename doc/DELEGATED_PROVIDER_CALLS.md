@@ -1445,10 +1445,14 @@ transfers still need separate acceptance. The queued retained-file path
 serializes the bounded inline response inside Core.
 [Snowflake client](../connector/sql/snowflake/client/client.go).
 
-Stored connection tests, interactive provider setup and callback flows, Git
-cleanup, and credential administration retain their native or protocol
-authority. Signed ingress, schedules and committed-event fan-out use receiver
-or system authority.
+Project deletion can queue cleanup of tracked files from a saved writable
+static Git source. The isolated worker checks the original grant or machine
+registration, project delete and source read permissions, the current source
+and credential revision, and the retained commit for every requested file
+before a guarded branch update. Stored connection tests, interactive provider
+setup and callback flows, managed GitHub and GitLab cleanup, and credential
+administration retain their native or protocol authority. Signed ingress,
+schedules and committed-event fan-out use receiver or system authority.
 
 ## Upgrade
 

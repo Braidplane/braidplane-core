@@ -292,10 +292,13 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	environmentRepo := environments.NewRepository()
 	admission := &observedAdmission{Service: admissionsvc.New(txm, orgRepo)}
 	audit := &projectAudit{}
-	projectService := &projectBackendAdoptionFixture{Service: projectssvc.New(txm, projectRepo, orgRepo, environmentRepo, nil, nil, nil, nil, audit)}
 	queueClient, err := queue.NewEnqueueOnly(db)
 	require.NoError(t, err)
 	enqueuer := queue.NewEnqueuer(queueClient)
+	projectCleanupJobs, err := workerproducer.NewPipelineGitProducer(enqueuer)
+	require.NoError(t, err)
+	projectService := &projectBackendAdoptionFixture{Service: projectssvc.New(txm, projectRepo, orgRepo, environmentRepo, nil, nil, projectCleanupJobs, nil, audit,
+		projectssvc.WithRemotePipelineBackendExecution(&availableProjectGitCleanupExecutor{}, 1024))}
 	schemaJobs, err := workerproducer.NewDataSourceSchemaImportProducer(enqueuer)
 	require.NoError(t, err)
 	providerFixtures := credentialssvc.ProviderRegistry{}
@@ -687,7 +690,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 		require.ErrorIs(t, err, mcpauthsvc.ErrInvalidGrant)
 	})
 
-	t.Run("project deletion uses exact authority and leaves remote cleanup to native REST", func(t *testing.T) {
+	t.Run("project deletion uses exact authority when remote cleanup is unavailable", func(t *testing.T) {
 		_, err := db.Exec(t.Context(), `
 INSERT INTO projects (id,organization_id,name,slug)
 VALUES (6021,10,'Delete test user project','delete-user-project'),
@@ -716,8 +719,8 @@ DELETE FROM projects WHERE id IN (6021,6022,6023); DELETE FROM roles WHERE id=60
 		requireMCPErrorCode(t, modern(readOnly, tool, userArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		requireMCPErrorCode(t, modern(userToken, tool, machineArgs, http.StatusOK), "AUTH_FORBIDDEN")
 		requireMCPErrorCode(t, legacy(machineToken, tool, userArgs, http.StatusOK), "AUTH_FORBIDDEN")
-		requireMCPErrorCode(t, modern(userToken, tool, `{"path":{"project_slug":"delete-user-project"},"query":{"cleanup_remote":true}}`, http.StatusOK), "VALIDATION_FAILED")
-		require.Contains(t, request(t, http.MethodDelete, first+"/projects/delete-user-project?cleanup_remote=true", userToken, "", http.StatusForbidden), "PROJECT_REMOTE_CLEANUP_NOT_DELEGATED")
+		requireMCPErrorCode(t, modern(userToken, tool, `{"path":{"project_slug":"delete-user-project"},"query":{"cleanup_remote":true}}`, http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+		require.Contains(t, request(t, http.MethodDelete, first+"/projects/delete-user-project?cleanup_remote=true", userToken, "", http.StatusUnprocessableEntity), "PROJECT_REMOTE_CLEANUP_UNAVAILABLE")
 		request(t, http.MethodDelete, second+"/projects/delete-user-project", userToken, "", http.StatusUnauthorized)
 		require.Empty(t, audit.actors[auditStart:])
 		require.JSONEq(t, "{}", mcpStructuredResult(t, modern(userToken, tool, userArgs, http.StatusOK)))
@@ -726,6 +729,10 @@ DELETE FROM projects WHERE id IN (6021,6022,6023); DELETE FROM roles WHERE id=60
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT array_agg(id ORDER BY id) FROM projects WHERE id IN (6021,6022,6023)`).Scan(&remaining))
 		require.Equal(t, []int32{6023}, remaining)
 		require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker")}, audit.actors[auditStart:])
+	})
+	t.Run("delegated remote cleanup queues only the saved project Git files", func(t *testing.T) {
+		withoutCleanup := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkDelegatedProjectGitCleanupTransport(t, db, server, tokens, userToken, machineToken, withoutCleanup, request, audit)
 	})
 	for _, subject := range []struct{ label, token string }{{"user", userToken}, {"machine", machineToken}} {
 		t.Run(subject.label+" scoped permissions", func(t *testing.T) {
@@ -3421,7 +3428,7 @@ DELETE FROM roles WHERE id BETWEEN 8201 AND 8204;
 	t.Run("queued alert destination tests", func(t *testing.T) {
 		checkQueuedAlertTests(t, db, notificationService, slackTest, request, issueUserToken, machineToken, server, tokens)
 	})
-	t.Run("invitations and remote cleanup require native authority", func(t *testing.T) {
+	t.Run("invitations require native authority and remote cleanup requires project deletion authority", func(t *testing.T) {
 		token := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 		for _, path := range []string{
 			"/member-invitations",

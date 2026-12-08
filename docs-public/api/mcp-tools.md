@@ -2643,19 +2643,22 @@ REST responses
 
 ## `delete_project`
 
-Permanently deletes a project and its owned project-scoped resources. Delegated calls, including the MCP tool, delete Core's project records. Remote Git file cleanup requires a native REST caller.
+Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git sources with static credentials.
 
 
 OpenAPI operation `deleteProject` uses `DELETE /organizations/{slug}/projects/{project_slug}`.
 
-**Not covered:** Delegated remote Git cleanup needs retained provider authority for the queued deletion
+**Not covered:** Native REST remains available for managed GitHub and GitLab cleanup. Delegated cleanup requires separate consent and source read permission.
 
 REST responses
 
 - `204` Project deleted
+- `400` The project identifier or saved Git cleanup settings are invalid
 - `401` Authentication is missing or invalid for the selected organization
-- `403` Project deletion is forbidden or delegated access requested remote Git cleanup
+- `403` Project deletion or the requested Git cleanup is forbidden
 - `404` Organization or project not found
+- `422` Isolated Git cleanup or the project's supported saved Git source is unavailable
+- `429` The organization reached its project Git operation limit
 
 **MCP structured result**
 

@@ -51660,6 +51660,15 @@ func (response DeleteProject204Response) VisitDeleteProjectResponse(ctx fiber.Ct
 	return nil
 }
 
+type DeleteProject400JSONResponse ErrorResponse
+
+func (response DeleteProject400JSONResponse) VisitDeleteProjectResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
 type DeleteProject401JSONResponse ErrorResponse
 
 func (response DeleteProject401JSONResponse) VisitDeleteProjectResponse(ctx fiber.Ctx) error {
@@ -51683,6 +51692,24 @@ type DeleteProject404JSONResponse ErrorResponse
 func (response DeleteProject404JSONResponse) VisitDeleteProjectResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteProject422JSONResponse ErrorResponse
+
+func (response DeleteProject422JSONResponse) VisitDeleteProjectResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
+type DeleteProject429JSONResponse ErrorResponse
+
+func (response DeleteProject429JSONResponse) VisitDeleteProjectResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
 
 	return ctx.JSON(&response)
 }

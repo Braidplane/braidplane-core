@@ -94,7 +94,7 @@ deleteOrganization,tool,,,,
 deletePersonalAccessToken,tool,,,,
 deletePipelineDraft,tool,,,,
 deletePipelineTrigger,tool,,deletes the selected trigger and revokes its webhook credentials,,
-deleteProject,partial_tool,,product state change,,Delegated remote Git cleanup needs retained provider authority for the queued deletion
+deleteProject,partial_tool,,deletes the project and optionally queues tracked file cleanup on its saved writable static Git source,,Native REST remains available for managed GitHub and GitLab cleanup. Delegated cleanup requires separate consent and source read permission.
 deleteQuery,tool,,,,
 deleteRevokedAPIKey,credential_boundary,API key security,deletes an already revoked API key record,authenticated Core session,Verify a delegated credential cannot delete the retained key record
 deleteRevokedPersonalAccessToken,credential_boundary,Account security,deletes an already revoked personal access token record,authenticated Core session,Verify a delegated credential cannot delete the retained token record

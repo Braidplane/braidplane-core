@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
@@ -16,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/projectssvc"
 )
 
 func (s *server) ListProjects(
@@ -210,7 +212,14 @@ func (s *server) DeleteProject(
 	options := model.DeleteProjectOptions{CleanupRemote: params.CleanupRemote != nil && *params.CleanupRemote}
 	if options.CleanupRemote {
 		if authorization.DelegatedSource(c.Context()) != "" {
-			return mapServiceError(xerror.New(xerror.KindForbidden, "PROJECT_REMOTE_CLEANUP_NOT_DELEGATED", "Delegated project deletion cannot clean up remote Git files"))
+			ctx, err := s.authorizeDelegatedProjectGitCleanup(c.Context(), orgSlug, projectSlug)
+			if err != nil {
+				if xerror.Is(err, projectssvc.ErrDelegatedProjectGitCleanupUnavailable) {
+					return mapServiceError(err)
+				}
+				return err
+			}
+			c.SetContext(ctx)
 		}
 		if err := chargeAuthorizedOrganizationAbuseControl(c, orgSlug.String(), "pipeline.git", false); err != nil {
 			return err
@@ -221,6 +230,28 @@ func (s *server) DeleteProject(
 		return mapServiceError(err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+// WithProjectGitCleanupExecution enables delegated cleanup with an isolated worker.
+func (s *server) WithProjectGitCleanupExecution(configured bool) *Server {
+	s.projectGitCleanupConfigured = configured
+	return s
+}
+
+func (s *server) authorizeDelegatedProjectGitCleanup(ctx context.Context, org, project slug.Slug) (context.Context, error) {
+	input := authorization.QueuedActorInput(authorization.Input{
+		Operation: authorization.OperationCleanupDeletedProjectRemoteFiles,
+		OrgSlug:   &org, Action: model.Delete, Resource: model.ResourceProjects,
+		Target: model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project},
+	}, authorization.DelegatedActor(ctx))
+	ctx, err := s.authorizeRequest(ctx, input, false)
+	if err != nil {
+		return ctx, err
+	}
+	if !s.projectGitCleanupConfigured || s.connectorRegistry.Availability(model.DataSourceTypeGit, "").Code != connector.Available {
+		return ctx, projectssvc.ErrDelegatedProjectGitCleanupUnavailable
+	}
+	return ctx, nil
 }
 
 func (s *server) SetProjectPipelineBackend(
