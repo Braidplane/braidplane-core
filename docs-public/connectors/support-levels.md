@@ -103,9 +103,8 @@ must remain within the execution deadline; they never imply unlimited retry.
 
 ## Evidence record
 
-The source review above used existing test records without running live provider
-tests. The table below lists those records and their scope. Exact provider
-versions are not recorded here except for HubSpot's pinned API.
+The table lists recorded checks and their scope. A provider version appears
+where the evidence identifies it.
 
 | Scope | Available evidence | Last provider verification: date / environment / exact version |
 |---|---|---|
@@ -114,7 +113,7 @@ versions are not recorded here except for HubSpot's pinned API.
 | HTTP | Owned fake-server request, OAuth, next-link, throttling and retry tests | Unverified for each customer's API and authored operation. |
 | Stripe | Synthetic list, pagination, failure and redaction fixtures | Tagged test-account acceptance is pending. Live-mode provider qualification is unverified. [#245](https://github.com/Braidplane/braidplane-core/issues/245) |
 | HubSpot | Owned fake-provider discovery, list/search/upsert, auth and throttling tests | Unverified here for live CRM reads/upserts. Metadata-only Proof is narrower evidence. |
-| FTP | Explicit FTPS coverage and a synthetic loopback setup, edit, credential rotation and recheck | Provider read and write acceptance is pending. [#474](https://github.com/Braidplane/braidplane-core/issues/474), [#246](https://github.com/Braidplane/braidplane-core/issues/246) |
+| FTP | Explicit FTPS saved-operation checks for buffered CSV reads and JSON writes | 8 December 2026 UTC, Core v0.5.0 ARM64, disposable pyftpdlib 2.1.0, password authentication. Destination readback covered an interrupted buffered write and recovery. A repeat with `overwrite: false` preserved the existing bytes and returned `QUERY_TIMEOUT`. Tagged retesting of the fix, XLSX, raw streaming and authored pipeline replay remain pending. [#246 evidence](https://github.com/Braidplane/braidplane-core/issues/246#issuecomment-7518523986), [#573](https://github.com/Braidplane/braidplane-core/issues/573) |
 | Git/GitHub/GitLab, S3 | Local/fake repository/object-store suites, payload and safety tests | Unverified here for exact provider, auth and workflow. Repository authorization or object metadata alone cannot qualify writes. |
 | Google Workspace Sheets/Drive | Recorded synthetic selected-file Alpha acceptance and cleanup | Historical scope: selected-file reads/writes, scheduling, read-only enforcement, revocation/recovery and metadata-only Proof. Exact last run date, candidate, environment and provider version are unverified in this matrix. |
 | Google Workspace Docs/Slides | Deterministic native-operation coverage and recorded selected-file acceptance for both native types | Historical acceptance completed 17 October 2026 UTC: structured reads, blank creation, exact text replacement and PDF export under selected-file `drive.file` OAuth. Exact candidate, environment and provider versions are unverified in this matrix. Current-release acceptance remains unverified. |

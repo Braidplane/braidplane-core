@@ -408,6 +408,15 @@ func (c *Connector) executeWrite(targetPath string, qd ftpQueryData) (*result.Fi
 }
 
 func (c *Connector) fileExists(path string) (bool, error) {
+	_, err := c.conn.FileSize(path)
+	if err == nil {
+		return true, nil
+	}
+	var reply *textproto.Error
+	if !xerror.As(err, &reply) || reply.Code < 500 {
+		return false, xerror.Unexpected().With(err)
+	}
+
 	reader, err := c.conn.Retr(path)
 	if err != nil {
 		errMessage := strings.ToLower(err.Error())
@@ -418,10 +427,9 @@ func (c *Connector) fileExists(path string) (bool, error) {
 		}
 		return false, xerror.Unexpected().With(err)
 	}
-	if err := reader.Close(); err != nil {
-		// RETR already proved existence; retire a session with an incomplete final reply.
-		_ = c.closeSockets()
-	}
+	// RETR proved existence. Close the session before Close waits for a transfer reply.
+	_ = c.closeSockets()
+	_ = reader.Close()
 	return true, nil
 }
 

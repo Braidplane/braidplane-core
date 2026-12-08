@@ -84,9 +84,12 @@ the branch to your connection.
 ## Write example
 
 This direct write example stores one synthetic record as JSON. With
-`overwrite: false`, an existing target causes the write to fail. A pipeline
-sink gets its content from the upstream step. For both ways to configure the
-destination, see [Generic Git and FTP file sinks](../getting-started/pipeline-specifications.md#generic-git-and-ftp-file-sinks).
+`overwrite: false`, Core checks for an existing file before uploading. Give
+the writer permission to inspect the destination file. Use a dedicated path
+or a single writer per target because the check and upload run separately.
+A pipeline sink gets its content from the upstream step. For both ways to
+configure the destination, see
+[Generic Git and FTP file sinks](../getting-started/pipeline-specifications.md#generic-git-and-ftp-file-sinks).
 
 ```json
 {
@@ -173,7 +176,8 @@ metadata and does not evaluate formulas. OpenDocument workbooks are unsupported.
 - Missing files: check the base path, exact name, and FTP account permissions.
 - Connection success but transfer failure: verify passive data connectivity
   and server permissions, not just the control port.
-- Existing target: review overwrite behavior before repeating the write.
+- Failed buffered upload: inspect the final path before retrying. It can contain
+  partial bytes. Read the [tagged FTPS evidence](https://github.com/Braidplane/braidplane-core/issues/246#issuecomment-7518523986).
 
 See [operation and pipeline basics](connect-a-system.md#use-the-examples) for
 where to use these statements, parameters, environment bindings, and replay
