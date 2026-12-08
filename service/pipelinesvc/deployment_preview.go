@@ -267,6 +267,13 @@ func (s *service) deploymentPreviewTargets(ctx context.Context, db postgres.DBTX
 		if !exists || binding.DataSource != operation.source {
 			return nil, errDeploymentPreviewUnavailable
 		}
+		if plan != nil && req.PreviewDigest != nil && authorization.DelegatedSource(ctx) != "" {
+			if _, err := dbgen.New(db).LockReviewedCompiledDeploymentCredential(ctx, dbgen.LockReviewedCompiledDeploymentCredentialParams{
+				OrgSlug: org, DataSourceSlug: binding.DataSource,
+			}); err != nil {
+				return nil, err
+			}
+		}
 		pin, pinned := operations[stepKey]
 		state, err := s.deploymentPreviewTarget(ctx, db, org, project, environment, pipeline.Metadata.Slug, binding, operation, pin, pinned, req)
 		if err != nil {
@@ -290,15 +297,6 @@ func (s *service) deploymentPreviewTarget(ctx context.Context, db postgres.DBTX,
 			return deploymentPreviewState{}, err
 		}
 	}
-	if delegatedPin {
-		saved, err := queries.New().FindSnapshot(ctx, db, org, binding.DataSource, operation.operation)
-		if err != nil {
-			return deploymentPreviewState{}, err
-		}
-		if !previewOperationMatchesSnapshot(pin, saved) {
-			return deploymentPreviewState{}, ErrDeploymentPreviewDenied
-		}
-	}
 	if req.PreviewDigest != nil {
 		locked, err := dbgen.New(db).LockDeploymentPreviewBinding(ctx, dbgen.LockDeploymentPreviewBindingParams{
 			OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment,
@@ -316,17 +314,26 @@ func (s *service) deploymentPreviewTarget(ctx context.Context, db postgres.DBTX,
 		return deploymentPreviewState{}, err
 	}
 	var operationRevision string
+	if req.PreviewDigest != nil && operation.operation != "" && (!pinned || delegatedPin) {
+		_, err := dbgen.New(db).LockDeploymentPreviewOperation(ctx, dbgen.LockDeploymentPreviewOperationParams{
+			OrgSlug: org, DataSourceSlug: binding.DataSource, OperationSlug: operation.operation,
+		})
+		if err != nil {
+			return deploymentPreviewState{}, err
+		}
+	}
+	if delegatedPin {
+		saved, err := queries.New().FindSnapshot(ctx, db, org, binding.DataSource, operation.operation)
+		if err != nil {
+			return deploymentPreviewState{}, err
+		}
+		if !previewOperationMatchesSnapshot(pin, saved) {
+			return deploymentPreviewState{}, ErrDeploymentPreviewDenied
+		}
+	}
 	if pinned {
 		operationRevision = pin.Revision
 	} else if operation.operation != "" {
-		if req.PreviewDigest != nil {
-			_, err := dbgen.New(db).LockDeploymentPreviewOperation(ctx, dbgen.LockDeploymentPreviewOperationParams{
-				OrgSlug: org, DataSourceSlug: binding.DataSource, OperationSlug: operation.operation,
-			})
-			if err != nil {
-				return deploymentPreviewState{}, err
-			}
-		}
 		saved, err := s.queryExecutor.FindBySlug(ctx, org, binding.DataSource, operation.operation)
 		if err != nil {
 			return deploymentPreviewState{}, err

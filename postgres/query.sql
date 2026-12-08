@@ -13324,6 +13324,15 @@ JOIN organizations o ON o.id = c.organization_id
 WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
 AND c.slug = sqlc.arg('contract_slug') AND r.slug = sqlc.arg('revision_slug');
 
+-- name: LockReviewedODCSRevision :one
+SELECT r.digest FROM odcs_contract_revisions r
+JOIN odcs_contracts c ON c.id = r.contract_id AND c.project_id = r.project_id AND c.organization_id = r.organization_id
+JOIN projects p ON p.id = c.project_id AND p.organization_id = c.organization_id
+JOIN organizations o ON o.id = c.organization_id
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
+    AND c.slug = sqlc.arg('contract_slug') AND r.slug = sqlc.arg('revision_slug')
+FOR SHARE OF c, r NOWAIT;
+
 -- name: ListODCSContracts :many
 SELECT c.* FROM odcs_contracts c
 JOIN projects p ON p.id = c.project_id AND p.organization_id = c.organization_id
@@ -15989,6 +15998,15 @@ JOIN organizations o ON o.id = ds.organization_id
 WHERE o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('data_source_slug')
     AND q.slug = sqlc.arg('operation_slug') AND q.deleted_at IS NULL
 FOR SHARE OF q;
+
+-- name: LockReviewedCompiledDeploymentCredential :one
+SELECT c.id
+FROM credentials c
+JOIN data_sources ds ON ds.credential_id = c.id AND ds.organization_id = c.organization_id
+JOIN organizations o ON o.id = ds.organization_id
+WHERE o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('data_source_slug')
+    AND ds.deleted_at IS NULL AND c.status = 'active'
+FOR SHARE OF c NOWAIT;
 
 -- name: LockDeploymentPreviewRuntimeVariables :one
 SELECT o.slug FROM organizations o WHERE o.slug = sqlc.arg('org_slug') FOR SHARE;
