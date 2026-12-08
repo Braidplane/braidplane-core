@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/cgi" //nolint:gosec // Synthetic Git HTTP backend on the pinned Go toolchain.
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,6 +27,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector"
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
@@ -32,15 +35,20 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
+	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
+	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/githubappsvc"
+	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinewebhooksvc"
+	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/Braidplane/braidplane-core/service/worker/consumer"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
@@ -64,6 +72,7 @@ func checkDelegatedGitHubFileReads(t *testing.T, db *pgxpool.Pool, stack *dataso
 	queries queriessvc.Service, queryExecutor *queriessvc.ConnectorExecutor,
 	pipelines pipelinesvc.Service, queuedExecutor *queriessvc.ConnectorExecutor,
 	branchExecutor *datasourcessvc.GitBranchExecutor, modern, compatibility mcpFixtureCall,
+	projectService *projectBackendAdoptionFixture, pipelineStore pipelinesvc.PipelineStore,
 	webhooks *pipelinewebhooksvc.Service, webhookCipher crypto.CredentialCipher,
 	request func(*testing.T, string, string, string, string, int) string, issueToken func(*testing.T, bool) string,
 ) {
@@ -176,7 +185,8 @@ func checkDelegatedGitHubFileReads(t *testing.T, db *pgxpool.Pool, stack *dataso
 		eventtest.NewProducer(nil), schemaJobs, datasourcessvc.ServiceConfig{SchemaIntrospectionExecutor: broker})
 	require.NoError(t, err)
 	worker := consumer.NewDataSourceSchemaImportWorker(service, logger)
-	executorDB := postgres.NewTransactionManager(proposalExecutorPool(t, db))
+	executorPool := proposalExecutorPool(t, db)
+	executorDB := postgres.NewTransactionManager(executorPool)
 	seedQueuedReadPipeline(t, db, 9721, model.DataSourceTypeGithub, "github", "github-schema-fixture", "git", queuedGitReadStatement)
 	pipelineWorker := consumer.NewPipelineRunExecutionWorker(pipelines, logger)
 	replay := newQueuedReadReplayFixture(t, db, webhooks, webhookCipher, 9721, "github", "git", replayGitReadStatement)
@@ -653,4 +663,168 @@ WHERE run.worker_job_id=j.id AND run.project_environment_id=9721 AND run.run_slu
 		require.EqualValues(t, 2, mints.Load())
 		require.GreaterOrEqual(t, requests.Load(), int32(2))
 	})
+
+	t.Run("managed GitHub backend adoption", func(t *testing.T) {
+		const source = "github-schema-fixture"
+		const botID = int64(24100)
+		const commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		ctx := t.Context()
+		projectSlugs := []string{"github-adopt-rest", "github-adopt-modern", "github-adopt-legacy"}
+		_, err := db.Exec(ctx, "INSERT INTO projects(organization_id,name,slug) SELECT 10,slug,slug FROM unnest($1::text[]) slug", projectSlugs)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), "DELETE FROM projects WHERE organization_id=10 AND slug=ANY($1)", projectSlugs)
+			require.NoError(t, err)
+		})
+		_, err = db.Exec(ctx, `
+INSERT INTO permissions(resource,action) VALUES ('projects','update'),('datasources','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE (r.organization_id,r.slug)=(10,'github-schema-fixture')
+AND (p.resource,p.action) IN (('projects','update'),('datasources','read')) ON CONFLICT DO NOTHING;
+UPDATE data_sources SET is_active=true, read_only=false WHERE organization_id=10 AND slug='github-schema-fixture';`)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, `
+INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10,actor.member_id,actor.api_key_id,r.id,'resource','projects',p.id FROM projects p
+JOIN roles r ON (r.organization_id,r.slug)=(10,'github-schema-fixture')
+CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id)
+WHERE p.organization_id=10 AND p.slug=ANY($1);`, projectSlugs)
+		require.NoError(t, err)
+
+		var validWriter, removeDuringSnapshot bool
+		var mints, snapshots int
+		var rejectedRequest pipelinegit.RemoteSourceRequest
+		provider.mint = func(id int64, repos []int64) (githubappsvc.InstallationToken, error) {
+			mints++
+			assert.Equal(t, installationID, id)
+			assert.Equal(t, []int64{repositoryID}, repos)
+			token := githubappsvc.InstallationToken{
+				Token: accessToken, ExpiresAt: time.Now().Add(time.Hour), ContentsPermission: "read",
+				AppID: 1, InstallationID: installationID, AccountID: accountID,
+				RepositoryID: repositoryID, RepositoryName: repository, RepositoryDefaultBranch: "provider-default",
+			}
+			if validWriter {
+				token.PrincipalID, token.PrincipalLogin = botID, "fixture[bot]"
+			}
+			return token, nil
+		}
+		t.Cleanup(func() { provider.mint = nil })
+		normalized := "github.com/" + repository
+		setRemoved := func(removed bool) error {
+			_, err := db.Exec(ctx, `UPDATE github_app_repositories
+SET removed_at=CASE WHEN $1::bool THEN clock_timestamp() ELSE NULL END WHERE organization_id=10 AND repository_id=$2`, removed, repositoryID)
+			return err
+		}
+		executor := projectBackendSnapshotFunc(func(checkCtx context.Context, req pipelinegit.RemoteSourceRequest) (*pipelinegit.RemoteSourceSnapshot, error) {
+			if err := providercall.Check(checkCtx); err != nil {
+				return nil, err
+			}
+			snapshots++
+			assert.Equal(t, datasourcessvc.AdoptPipelineBackendOperation, req.Delegated.Git.GitOperation())
+			assert.NotNil(t, req.Auth.GitHubFileRead)
+			assert.Nil(t, req.Auth.GitHubProposalAuthority)
+			if removeDuringSnapshot {
+				removeDuringSnapshot = false
+				rejectedRequest = req
+				if err := setRemoved(true); err != nil {
+					return nil, err
+				}
+			}
+			ref := "refs/heads/" + req.Branch
+			lastCommit := commit
+			return &pipelinegit.RemoteSourceSnapshot{SourceRepo: &normalized, SourceRef: &ref, LastAppliedCommit: &lastCommit}, nil
+		})
+		projectService.adopt = projectssvc.New(stack.Txm, projects.NewRepository(), nil, nil, service,
+			pipelineStore, nil, nil, nil, projectssvc.WithRemotePipelineBackendExecution(executor, 8<<20))
+		t.Cleanup(func() { projectService.adopt = nil })
+		user, machine := issueToken(t, false), issueToken(t, true)
+		payload := func(branch string) string {
+			return fmt.Sprintf(`{"mode":"adopt_existing","data_source_slug":%q,"tracked_branch":%q,"pipeline_dir":"pipelines","expected_repository":%q}`, source, branch, normalized)
+		}
+		mcp := func(call mcpFixtureCall, token, project string) string {
+			return call(token, "adopt_project_pipeline_backend", mcpODCSArguments(t, project, "", "", payload(project), nil), http.StatusOK)
+		}
+
+		requireMCPErrorCode(t, mcp(modern, user, projectSlugs[1]), "AUTH_FORBIDDEN")
+		require.Equal(t, 1, mints)
+		require.Zero(t, snapshots)
+		validWriter, removeDuringSnapshot = true, true
+		requireMCPErrorCode(t, mcp(modern, user, projectSlugs[1]), "AUTH_FORBIDDEN")
+		require.Equal(t, 2, mints)
+		require.Equal(t, 1, snapshots)
+		var untouched bool
+		require.NoError(t, db.QueryRow(ctx, "SELECT pipeline_backend_data_source_id IS NULL FROM projects WHERE organization_id=10 AND slug=$1", projectSlugs[1]).Scan(&untouched))
+		require.True(t, untouched)
+
+		binding := rejectedRequest.Delegated
+		require.NotNil(t, binding)
+		credentialSlug, revision, valid := strings.Cut(rejectedRequest.Auth.CredentialReference, "/")
+		require.True(t, valid)
+		updatedAt, err := time.Parse(time.RFC3339Nano, revision)
+		require.NoError(t, err)
+		id := uuid.New()
+		deadline := time.Now().Add(time.Minute)
+		executions := executionrequests.New()
+		require.NoError(t, executions.Create(ctx, db, executionrequests.Request{
+			ID: id, OrganizationSlug: "first", Kind: "delegated_odcs_source_snapshot",
+			RequestCiphertext: []byte("synthetic"), DeadlineAt: deadline,
+		}, deadline))
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), "DELETE FROM execution_requests WHERE id=$1", id)
+			require.NoError(t, err)
+		})
+		target := executionrequests.ProjectGitSourceTarget{
+			Project: binding.Project, ProjectTarget: binding.ProjectGrant.TargetID,
+			Repository: binding.Repository, Branch: binding.Branch, PipelineDir: binding.PipelineDir,
+			GitBranchTarget: executionrequests.GitBranchTarget{
+				RequestID: id, Operation: binding.Git.GitOperation(), Source: binding.Source, SourceType: model.DataSourceTypeGithub,
+				Config: binding.Git.Config, ConnectionRevision: binding.Git.Revision, Authority: binding.Git.Authorization,
+				Credential: credentialSlug, CredentialUpdatedAt: updatedAt, GitHubBinding: rejectedRequest.Auth.GitHubFileRead.Binding,
+				GitHubTokenExpiresAt: rejectedRequest.Auth.GitHubFileRead.Token.ExpiresAt,
+			},
+		}
+		bound, err := executions.BindDelegatedProjectGitSource(ctx, db, target)
+		require.NoError(t, err)
+		require.False(t, bound)
+		require.NoError(t, setRemoved(false))
+		bound, err = executions.BindDelegatedProjectGitSource(ctx, db, target)
+		require.NoError(t, err)
+		require.True(t, bound)
+		claim, claimed, err := executions.Claim(ctx, executorPool, id)
+		require.NoError(t, err)
+		require.True(t, claimed)
+		checkClaim := func() executionrequests.ProjectGitSourceAuthorization {
+			t.Helper()
+			operation := datasourcessvc.AdoptPipelineBackendOperation
+			facts, err := executions.ClaimedProjectGitSourceAuthorization(ctx, executorPool, id, claim.ClaimToken,
+				authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation),
+				authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation),
+				binding.PipelineDir, "projects:update")
+			require.NoError(t, err)
+			return facts
+		}
+		require.Equal(t, binding.ProjectGrant.TargetID, checkClaim().Project.TargetID)
+		require.NoError(t, setRemoved(true))
+		require.Empty(t, checkClaim().Project.TargetID)
+		require.NoError(t, setRemoved(false))
+
+		for _, raw := range []string{
+			request(t, http.MethodPut, "/organizations/first/projects/"+projectSlugs[0]+"/pipeline-backend", user, payload(projectSlugs[0]), http.StatusOK),
+			mcpStructuredResult(t, mcp(modern, user, projectSlugs[1])),
+			mcpStructuredResult(t, mcp(compatibility, machine, projectSlugs[2])),
+		} {
+			require.Contains(t, raw, commit)
+			require.NotContains(t, raw, accessToken)
+		}
+		var authorities int
+		require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM pipeline_proposal_authorities a
+JOIN projects p ON p.id=a.project_id AND p.organization_id=a.organization_id
+WHERE p.organization_id=10 AND p.slug=ANY($1) AND a.provider_repository_id=$2 AND a.executing_principal_id=$3
+AND a.authority_source='github_app_installation' AND a.revoked_at IS NULL`,
+			projectSlugs, strconv.FormatInt(repositoryID, 10), strconv.FormatInt(botID, 10)).Scan(&authorities))
+		require.Equal(t, 3, authorities)
+		require.Equal(t, 4, snapshots)
+		require.Equal(t, 5, mints)
+	})
+
 }

@@ -427,9 +427,10 @@ type ProposalTokenScope struct {
 type RepositoryTokenPurpose string
 
 const (
-	RepositoryTokenProposalRead RepositoryTokenPurpose = "proposal_read"
-	RepositoryTokenProofChecks  RepositoryTokenPurpose = "proof_checks"
-	repositoryTokenContentsRead RepositoryTokenPurpose = "contents_read"
+	RepositoryTokenProposalRead    RepositoryTokenPurpose = "proposal_read"
+	RepositoryTokenProofChecks     RepositoryTokenPurpose = "proof_checks"
+	repositoryTokenContentsRead    RepositoryTokenPurpose = "contents_read"
+	repositoryTokenBackendAdoption RepositoryTokenPurpose = "backend_adoption"
 )
 
 type (
@@ -447,6 +448,12 @@ func (s *Service) TokenForProposal(ctx context.Context, org slug.Slug, scope Pro
 // TokenForRepositoryRead issues contents-read access for a single saved repository.
 func (s *Service) TokenForRepositoryRead(ctx context.Context, org slug.Slug, scope ProposalTokenScope) (InstallationToken, error) {
 	scope.Purpose = repositoryTokenContentsRead
+	return s.scopedToken(ctx, org, scope)
+}
+
+// TokenForBackendAdoption proves the saved installation can publish proposals while issuing only a repository read token.
+func (s *Service) TokenForBackendAdoption(ctx context.Context, org slug.Slug, scope ProposalTokenScope) (InstallationToken, error) {
+	scope.Purpose = repositoryTokenBackendAdoption
 	return s.scopedToken(ctx, org, scope)
 }
 
@@ -529,9 +536,14 @@ func matchesScopedToken(token InstallationToken, scope ProposalTokenScope) bool 
 	if token.Token == "" || !token.ExpiresAt.After(time.Now()) {
 		return false
 	}
-	if scope.Purpose == repositoryTokenContentsRead {
-		return token.ContentsPermission == "read" && token.PullRequestsPermission == "" && token.ChecksPermission == "" &&
+	if scope.Purpose == repositoryTokenContentsRead || scope.Purpose == repositoryTokenBackendAdoption {
+		exactRead := token.ContentsPermission == "read" && token.PullRequestsPermission == "" && token.ChecksPermission == "" &&
 			token.RepositoryID == scope.RepositoryID && token.RepositoryName == scope.RepositoryName
+		if scope.Purpose == repositoryTokenBackendAdoption {
+			return exactRead && token.InstallationID == scope.InstallationID && token.AccountID == scope.AccountID &&
+				token.AppID > 0 && token.PrincipalID > 0 && token.PrincipalLogin != ""
+		}
+		return exactRead
 	}
 	if token.ContentsPermission != "" || token.PullRequestsPermission != "read" {
 		return false

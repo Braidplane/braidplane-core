@@ -95,15 +95,16 @@ type gitHubFileReadScope struct {
 	version       string
 	verify        func(context.Context) error
 	allowInactive bool
+	verifyBackend bool
 }
 
 // WithGitHubFileRead pins the saved source and keeps checking the selected App installation after token mint.
 func WithGitHubFileRead(ctx context.Context, config []byte, version string, authorize func(context.Context) error) context.Context {
-	return withGitHubFileRead(ctx, config, version, authorize, false)
+	return withGitHubFileRead(ctx, config, version, authorize, false, false)
 }
 
-func withGitHubFileRead(ctx context.Context, config []byte, version string, authorize func(context.Context) error, allowInactive bool) context.Context {
-	scope := &gitHubFileReadScope{configDigest: model.GitConfigurationHash(config), version: version, allowInactive: allowInactive}
+func withGitHubFileRead(ctx context.Context, config []byte, version string, authorize func(context.Context) error, allowInactive, verifyBackend bool) context.Context {
+	scope := &gitHubFileReadScope{configDigest: model.GitConfigurationHash(config), version: version, allowInactive: allowInactive, verifyBackend: verifyBackend}
 	ctx = context.WithValue(ctx, gitHubFileReadScopeKey{}, scope)
 	return providercall.WithCheck(ctx, func(ctx context.Context) error {
 		if authorize == nil {
@@ -148,51 +149,89 @@ func (s *service) resolveScopedGitHubFileRead(ctx context.Context, org slug.Slug
 		}
 		return nil
 	}
-	credentials, token, err := s.resolveGitHubFileRead(ctx, org, ds.Config, binding)
+	credentials, token, err := s.resolveGitHubReadToken(ctx, org, ds.Config, binding, scope.verifyBackend)
 	if err != nil {
 		return nil, err
 	}
 	expires = token.ExpiresAt
-	return &GitExecutionAuth{
+	auth := &GitExecutionAuth{
 		DataSourceType: ds.Type, GitConfigurationHash: scope.configDigest, CredentialReference: scope.version,
-		CredentialsJSON: credentials, GitHubFileRead: &GitHubFileReadAccess{Binding: binding, Token: *token},
-	}, nil
+		CredentialsJSON: credentials, GitHubFileRead: &GitHubFileReadAccess{Binding: binding, Token: gitHubReadMetadata(token)},
+	}
+	if scope.verifyBackend {
+		auth.GitHubProposalAuthority = verifiedGitHubProposalIdentity(ds, &token)
+		if auth.GitHubProposalAuthority == nil {
+			clear(credentials)
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+	}
+	return auth, nil
+}
+
+func gitHubReadMetadata(token githubappsvc.InstallationToken) GitHubFileReadToken {
+	return GitHubFileReadToken{ExpiresAt: token.ExpiresAt, DefaultBranch: token.RepositoryDefaultBranch}
 }
 
 func (s *service) resolveGitHubFileRead(ctx context.Context, org slug.Slug, configJSON []byte, binding model.GitHubFileReadBinding) ([]byte, *GitHubFileReadToken, error) {
-	config, repositoryID, ok := savedGitHubFileRepository(configJSON)
-	manager, supported := s.githubApps.(interface {
-		TokenForRepositoryRead(context.Context, slug.Slug, githubappsvc.ProposalTokenScope) (githubappsvc.InstallationToken, error)
-	})
-	if !ok || !supported || !providercall.HasCheck(ctx) {
-		return nil, nil, authorization.ErrQueuedAuthorityLost
-	}
-	if err := providercall.Check(ctx); err != nil {
-		return nil, nil, err
-	}
-	token, err := manager.TokenForRepositoryRead(ctx, org, githubappsvc.ProposalTokenScope{
-		InstallationID: binding.InstallationID, AccountID: binding.AccountID, RepositoryID: repositoryID,
-		RepositoryName: config.Repository.FullName, Authorize: providercall.Check,
-	})
-	if xerror.Is(err, githubappsvc.ErrInvalidInstall) {
-		return nil, nil, authorization.ErrQueuedAuthorityLost
-	}
+	credentials, token, err := s.resolveGitHubReadToken(ctx, org, configJSON, binding, false)
 	if err != nil {
 		return nil, nil, err
+	}
+	return credentials, new(gitHubReadMetadata(token)), nil
+}
+
+func (s *service) resolveGitHubReadToken(ctx context.Context, org slug.Slug, configJSON []byte, binding model.GitHubFileReadBinding, verifyBackend bool) ([]byte, githubappsvc.InstallationToken, error) {
+	config, repositoryID, ok := savedGitHubFileRepository(configJSON)
+	if !ok || !providercall.HasCheck(ctx) {
+		return nil, githubappsvc.InstallationToken{}, authorization.ErrQueuedAuthorityLost
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return nil, githubappsvc.InstallationToken{}, err
+	}
+	scope := githubappsvc.ProposalTokenScope{
+		InstallationID: binding.InstallationID, AccountID: binding.AccountID, RepositoryID: repositoryID,
+		RepositoryName: config.Repository.FullName, Authorize: providercall.Check,
+	}
+	token, err := s.mintGitHubReadToken(ctx, org, scope, verifyBackend)
+	if xerror.Is(err, githubappsvc.ErrInvalidInstall) {
+		return nil, githubappsvc.InstallationToken{}, authorization.ErrQueuedAuthorityLost
+	}
+	if err != nil {
+		return nil, githubappsvc.InstallationToken{}, err
 	}
 	if token.InstallationID != binding.InstallationID || token.AccountID != binding.AccountID ||
 		token.RepositoryID != repositoryID || token.RepositoryName != config.Repository.FullName ||
-		token.Token == "" || token.ContentsPermission != "read" || !token.ExpiresAt.After(time.Now()) {
-		return nil, nil, authorization.ErrQueuedAuthorityLost
+		token.Token == "" || token.ContentsPermission != "read" || token.PullRequestsPermission != "" ||
+		token.ChecksPermission != "" || !token.ExpiresAt.After(time.Now()) || (verifyBackend && token.AppID <= 0) {
+		return nil, githubappsvc.InstallationToken{}, authorization.ErrQueuedAuthorityLost
 	}
 	if err := providercall.Check(ctx); err != nil {
-		return nil, nil, err
+		return nil, githubappsvc.InstallationToken{}, err
 	}
 	credentials, err := json.Marshal(gitconnector.Credentials{AuthType: gitconnector.AuthTypeHTTPS, Username: "x-access-token", Token: token.Token})
 	if err != nil {
-		return nil, nil, xerror.Unexpected().With(err)
+		return nil, githubappsvc.InstallationToken{}, xerror.Unexpected().With(err)
 	}
-	return credentials, &GitHubFileReadToken{ExpiresAt: token.ExpiresAt, DefaultBranch: token.RepositoryDefaultBranch}, nil
+	return credentials, token, nil
+}
+
+func (s *service) mintGitHubReadToken(ctx context.Context, org slug.Slug, scope githubappsvc.ProposalTokenScope, verifyBackend bool) (githubappsvc.InstallationToken, error) {
+	if verifyBackend {
+		manager, supported := s.githubApps.(interface {
+			TokenForBackendAdoption(context.Context, slug.Slug, githubappsvc.ProposalTokenScope) (githubappsvc.InstallationToken, error)
+		})
+		if !supported {
+			return githubappsvc.InstallationToken{}, authorization.ErrQueuedAuthorityLost
+		}
+		return manager.TokenForBackendAdoption(ctx, org, scope)
+	}
+	manager, supported := s.githubApps.(interface {
+		TokenForRepositoryRead(context.Context, slug.Slug, githubappsvc.ProposalTokenScope) (githubappsvc.InstallationToken, error)
+	})
+	if !supported {
+		return githubappsvc.InstallationToken{}, authorization.ErrQueuedAuthorityLost
+	}
+	return manager.TokenForRepositoryRead(ctx, org, scope)
 }
 
 // GitHubFileReadConfig derives a runtime destination from the exact saved GitHub repository.

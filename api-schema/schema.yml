@@ -2799,9 +2799,10 @@ paths:
       summary: Set a project pipeline backend
       description: |
         Configure the Git pipeline backend for a project. Delegated callers can adopt
-        one existing writable plain Git or managed GitLab OAuth source for an unconfigured
-        project. A managed GitLab source needs a verified repository and current repository
-        write scope. Provide the exact saved repository with expected_repository.
+        one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
+        unconfigured project. A managed source needs a verified repository and current write
+        authority. A GitHub App also needs pull request write permission. Provide the exact
+        saved repository with expected_repository.
         Requires project update, data source read, and read permission on any referenced saved
         ODCS contracts.
       tags:

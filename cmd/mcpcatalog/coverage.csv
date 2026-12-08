@@ -273,7 +273,7 @@ savePipelineDraft,tool,,,,
 selectDataSourceProviderRepository,tool,,selects a verified GitHub App or GitLab OAuth repository and tests that exact binding,,Verify exact source read and update permissions and resume selection after separately authorized renewal.
 setDataSourceProofConfiguration,tool,Repository Proof settings,disables assessments and check publication without changing saved targets,enable_data_source_proof applies enabled settings under retained authority,Verify configure and disable preserve the applicable permissions and leave the last saved targets intact.
 setPipelineExecutionControl,tool,,,,
-setProjectPipelineBackend,partial_tool,,adopts an existing writable plain Git or managed GitLab OAuth source for an unconfigured project,existing Git source with exact repository identity,Managed GitHub sources and replacement or creation of a repository use native setup.
+setProjectPipelineBackend,partial_tool,,adopts an existing writable plain Git or managed Git source for an unconfigured project,existing Git source with exact repository identity,Replacement and creation of a repository through backend settings still use native setup.
 setProofObservationPolicy,tool,,,audited replacement of observation limits in one project environment,
 startOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startOrganizationGitLabAuthorization,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries

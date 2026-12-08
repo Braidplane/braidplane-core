@@ -3319,7 +3319,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
 		checkDelegatedGitHubFileReads(t, db, sourceStack, githubApps, githubReadProvider, schemaJobs, queryService, &delegatedQueryExecutor, pipelineService, &queuedConnectorExecutor,
 			&delegatedBranchExecutor, newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"),
-			webhookService, webhookCipher, request, func(t *testing.T, machineActor bool) string {
+			projectService, pipelineStore, webhookService, webhookCipher, request, func(t *testing.T, machineActor bool) string {
 				if machineActor {
 					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
 					require.NoError(t, err)

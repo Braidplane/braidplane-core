@@ -16582,7 +16582,17 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_odcs_sourc
     AND 'datasources:' || ds.id::text = sqlc.arg('source_target_id')::text
     AND ((sqlc.arg('operation')::text = 'setProjectPipelineBackend' AND sqlc.arg('pipeline_directory')::text <> ''
             AND p.pipeline_backend_data_source_id IS NULL AND NOT ds.read_only
-            AND (ds.type = 'git' OR (ds.type = 'gitlab' AND c.kind = 'oauth2_grant'
+            AND (ds.type = 'git' OR (ds.type = 'github' AND c.kind = 'static_secret' AND c.credential_type = 'git'
+                AND sqlc.narg('github_token_expires_at')::timestamptz > clock_timestamp()
+                AND EXISTS (SELECT 1 FROM github_app_installations i JOIN github_app_repositories r ON
+                    (r.organization_id, r.installation_id) = (i.organization_id, i.id)
+                    WHERE i.organization_id = p.organization_id AND i.deleted_at IS NULL AND i.suspended_at IS NULL
+                        AND i.installation_id = sqlc.narg('github_installation_id')::bigint
+                        AND i.account_id = sqlc.narg('github_account_id')::bigint
+                        AND r.removed_at IS NULL AND r.repository_id::text = ds.config #>> '{repository,id}'
+                        AND r.full_name = ds.config #>> '{repository,full_name}'
+                        AND 'https://github.com/' || r.full_name = ds.config #>> '{repository,web_url}'))
+                OR (ds.type = 'gitlab' AND c.kind = 'oauth2_grant'
                 AND COALESCE(btrim(ds.config #>> '{repository,id}'), '') <> ''
                 AND EXISTS (SELECT 1 FROM credential_oauth_grants oauth
                     WHERE oauth.credential_id = c.id AND oauth.provider = 'gitlab'

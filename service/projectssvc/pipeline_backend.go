@@ -148,6 +148,13 @@ func (s *service) adoptDelegatedPipelineBackend(ctx context.Context, org, projec
 	if source == nil || !providercall.HasCheck(ctx) {
 		return nil, authorization.ErrQueuedDelegationDenied
 	}
+	if backend.provider == model.DataSourceTypeGithub {
+		if auth.GitHubProposalAuthority == nil || auth.GitHubProposalAuthority.Authority.ValidateForPersistence() != nil {
+			return nil, pipelinesvc.ErrPipelineProposalAuthorityDenied
+		}
+		backend.proposalAuthority = auth.GitHubProposalAuthority
+		auth.GitHubProposalAuthority = nil
+	}
 	snapshot, err := s.remoteGitExecutor.ExecuteGitSourceSnapshot(ctx, pipelinegit.RemoteSourceRequest{
 		OrganizationSlug: org, DataSourceSlug: backend.dataSourceSlug, Branch: backend.trackedBranch, Delegated: source,
 		Auth: auth, MaxBytes: s.remoteGitMaxBytes, MaxFiles: pipelinegit.MaxRemoteSourceSnapshotFiles,
@@ -452,9 +459,6 @@ func (s *service) resolvePipelineBackend(
 	if ds == nil || !ds.IsActive {
 		return resolvedProjectPipelineBackend{}, ErrPipelineBackendDataSourceUnavailable
 	}
-	if authorization.DelegatedSource(ctx) != "" && ds.Type != model.DataSourceTypeGit && ds.Type != model.DataSourceTypeGitlab {
-		return resolvedProjectPipelineBackend{}, authorization.ErrQueuedDelegationDenied
-	}
 	if ds.ReadOnly {
 		return resolvedProjectPipelineBackend{}, ErrPipelineBackendReadOnly.Detail(
 			"project pipeline backend data source must be write-capable",
@@ -487,7 +491,7 @@ func (s *service) resolvePipelineBackend(
 	}
 
 	var proposalAuthority *datasourcessvc.GitHubProposalAuthority
-	if ds.Type == model.DataSourceTypeGithub {
+	if ds.Type == model.DataSourceTypeGithub && authorization.DelegatedSource(ctx) == "" {
 		if providerConfig.Repository.ID != "" {
 			auth, err := s.dataSourcesService.ResolveGitExecutionAuth(ctx, orgSlug, dataSourceSlug)
 			if err != nil {

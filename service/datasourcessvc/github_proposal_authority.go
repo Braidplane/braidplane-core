@@ -117,11 +117,17 @@ func gitHubContentsPermission(token *githubappsvc.InstallationToken) *string {
 }
 
 func gitHubProposalAuthority(ds *repods.DataSource, token *githubappsvc.InstallationToken) *GitHubProposalAuthority {
+	if token == nil || token.ContentsPermission != "write" || token.PullRequestsPermission != "write" {
+		return nil
+	}
+	return verifiedGitHubProposalIdentity(ds, token)
+}
+
+func verifiedGitHubProposalIdentity(ds *repods.DataSource, token *githubappsvc.InstallationToken) *GitHubProposalAuthority {
 	config, managed := managedProviderGitConfig(ds)
 	if !managed || ds.Type != model.DataSourceTypeGithub || !ds.IsActive || ds.ReadOnly ||
 		ds.Credential == nil || ds.Credential.Status != "active" || ds.Credential.RevokedAt != nil ||
 		token == nil || token.Token == "" || !token.ExpiresAt.After(time.Now()) ||
-		token.ContentsPermission != "write" || token.PullRequestsPermission != "write" ||
 		token.InstallationID <= 0 || token.AccountID <= 0 || token.PrincipalID <= 0 || token.PrincipalLogin == "" {
 		return nil
 	}

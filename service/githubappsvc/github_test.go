@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -235,6 +236,71 @@ func TestInstallationTokenForProofRequestsOnlyPullRequestAndCheckPermissions(t *
 	require.Equal(t, "write", token.ChecksPermission)
 	require.EqualValues(t, 3, token.AppID)
 	require.Empty(t, token.PrincipalID)
+}
+
+func TestBackendAdoptionVerifiesWriterWithoutIssuingWriteToken(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, contents, pullRequests string
+		mint                         bool
+	}{
+		{name: "verified writer", contents: "write", pullRequests: "write", mint: true},
+		{name: "contents read only", contents: "read", pullRequests: "write"},
+		{name: "pull requests read only", contents: "write", pullRequests: "read"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var mints atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + r.URL.Path {
+				case "GET /app/installations/9":
+					assert.Equal(t, "Bearer app-jwt", r.Header.Get("Authorization"))
+					assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+						"id": 9, "app_id": 3, "account": map[string]int{"id": 29},
+						"permissions": map[string]string{"contents": tc.contents, "pull_requests": tc.pullRequests},
+					}))
+				case "POST /app/installations/9/access_tokens":
+					mints.Add(1)
+					var options gogithub.InstallationTokenOptions
+					assert.NoError(t, json.NewDecoder(r.Body).Decode(&options))
+					assert.Equal(t, []int64{42}, options.RepositoryIDs)
+					assert.Equal(t, &gogithub.InstallationPermissions{Contents: gogithub.Ptr("read")}, options.Permissions)
+					assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+						"token": "synthetic-read", "expires_at": time.Now().Add(time.Hour), "permissions": map[string]string{"contents": "read"},
+						"repositories": []map[string]any{{"id": 42, "full_name": "fixture/selected", "default_branch": "main"}},
+					}))
+				case "GET /app":
+					assert.Equal(t, "Bearer app-jwt", r.Header.Get("Authorization"))
+					_, _ = io.WriteString(w, `{"id":3,"slug":"fixture-app"}`)
+				case "GET /users/fixture-app[bot]":
+					assert.Equal(t, "Bearer synthetic-read", r.Header.Get("Authorization"))
+					_, _ = io.WriteString(w, `{"id":51,"login":"fixture-app[bot]","type":"Bot"}`)
+				default:
+					t.Errorf("unexpected GitHub request %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
+			client := gogithub.NewClient(server.Client()).WithAuthToken("app-jwt")
+			client.BaseURL, _ = url.Parse(server.URL + "/")
+			ctx := context.WithValue(t.Context(), repositoryTokenPurposeKey{}, repositoryTokenBackendAdoption)
+			ctx = context.WithValue(ctx, proposalTokenAuthorizeKey{}, func(context.Context) error { return nil })
+			token, err := (&GitHubProvider{appID: 3}).installationToken(ctx, client, 9, []int64{42})
+			if !tc.mint {
+				require.ErrorIs(t, err, ErrInvalidInstall)
+				require.Zero(t, mints.Load())
+				return
+			}
+			require.NoError(t, err)
+			require.EqualValues(t, 1, mints.Load())
+			require.Equal(t, "read", token.ContentsPermission)
+			require.Empty(t, token.PullRequestsPermission)
+			require.Equal(t, "fixture-app[bot]", token.PrincipalLogin)
+			require.EqualValues(t, 51, token.PrincipalID)
+			require.EqualValues(t, 29, token.AccountID)
+		})
+	}
 }
 
 func TestInstallationTokenForRepositoryReadChecksExactScope(t *testing.T) {
