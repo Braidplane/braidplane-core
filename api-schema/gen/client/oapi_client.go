@@ -31534,7 +31534,7 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
+	// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Inspect saved configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31547,7 +31547,7 @@ type ClientInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
+	// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Inspect saved configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -35378,7 +35378,7 @@ func (c *Client) GetDataSourceProofConfiguration(ctx context.Context, slug SlugP
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
+// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Inspect saved configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read.
 //
 // Takes any type of body and a specified content type.
 //
@@ -35401,7 +35401,7 @@ func (c *Client) SetDataSourceProofConfigurationWithBody(ctx context.Context, sl
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
+// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Inspect saved configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -57987,7 +57987,7 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
+	// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Inspect saved configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58000,7 +58000,7 @@ type ClientWithResponsesInterface interface {
 	// Enabling requires explicit project, environment, ref and pipeline paths.
 	// Disabling preserves targets and immutable history without disabling Git operations.
 	// Check publication is separate from assessment and environment observation policy.
-	// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
+	// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Inspect saved configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -78731,7 +78731,7 @@ func (c *ClientWithResponses) GetDataSourceProofConfigurationWithResponse(ctx co
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
+// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Inspect saved configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78750,7 +78750,7 @@ func (c *ClientWithResponses) SetDataSourceProofConfigurationWithBodyWithRespons
 // Enabling requires explicit project, environment, ref and pipeline paths.
 // Disabling preserves targets and immutable history without disabling Git operations.
 // Check publication is separate from assessment and environment observation policy.
-// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
+// Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Inspect saved configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

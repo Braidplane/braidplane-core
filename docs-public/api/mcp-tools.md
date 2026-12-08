@@ -325,7 +325,7 @@ REST responses
 
 ## `disable_data_source_proof`
 
-Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use enable_data_source_proof to apply enabled settings. Use get_data_source_proof_configuration to inspect the retained configuration with read permission.
+Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use enable_data_source_proof to apply enabled settings. Inspect retained configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read.
 
 OpenAPI operation `setDataSourceProofConfiguration` uses `PUT /organizations/{slug}/data-sources/{ds_slug}/proof`.
 

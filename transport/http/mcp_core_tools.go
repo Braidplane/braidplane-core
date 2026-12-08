@@ -152,7 +152,7 @@ func coreMCPOperationSchema(tool mcpCoreTool) (apischema.MCPOperationContract, e
 		}
 		contract.InputSchema, contract.BodyExample = source.InputSchema, nil
 		contract.OutputSchema, err = apischema.MCPObjectSchema("ProofDisableMCPReceipt")
-		contract.Description = "Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use enable_data_source_proof to apply enabled settings. Use get_data_source_proof_configuration to inspect the retained configuration with read permission."
+		contract.Description = "Disable Proof assessments and check publication for one repository data source. Existing targets and history are retained. Requires update permission on the data source and organization-wide pipeline update permission. Use enable_data_source_proof to apply enabled settings. Inspect retained configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read."
 		for i := range contract.Responses {
 			if contract.Responses[i].Status == tool.SuccessStatus {
 				contract.Responses[i].Example = mcpProofDisableReceipt{DataSourceSlug: "orders-repo"}

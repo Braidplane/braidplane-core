@@ -1571,7 +1571,7 @@ paths:
         Enabling requires explicit project, environment, ref and pipeline paths.
         Disabling preserves targets and immutable history without disabling Git operations.
         Check publication is separate from assessment and environment observation policy.
-        Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Use get_data_source_proof_configuration with read permission to inspect the saved configuration.
+        Delegated clients use the Proof activation endpoint or enable_data_source_proof to enable or update exact targets and optional provider checks for a saved GitHub or GitLab repository. Use disable_data_source_proof to disable both controls while retaining targets. Inspect saved configuration with get_data_source_proof_configuration, which requires datasources:read on the selected source and organization-wide pipelines:read.
       operationId: setDataSourceProofConfiguration
       tags: [proof]
       requestBody:
