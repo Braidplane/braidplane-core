@@ -421,8 +421,12 @@ func (s *sinkRuntime) executeMongoSink(
 	if input.SinkDataSourceSlug == "" {
 		return errSinkNotConfigured.Detail("sink data_source_slug is required for mongo backend")
 	}
-	if input.SinkOperationRef == "" {
+	usesInline := len(input.SinkOperationInline) > 0
+	if input.SinkOperationRef == "" && !usesInline {
 		return errSinkNotConfigured.Detail("sink.operation_ref is required for mongo backend")
+	}
+	if input.SinkOperationRef != "" && usesInline {
+		return errSinkNotConfigured.Detail("MongoDB sink must select exactly one saved or inline operation")
 	}
 
 	binding, err := buildSinkPayloadBinding(input)
@@ -437,6 +441,23 @@ func (s *sinkRuntime) executeMongoSink(
 	params[binding.name] = binding.value
 	addSinkPayloadBindingMetadataParams(params, binding)
 	addSinkRuntimeMetadataParams(params, input)
+
+	if usesInline {
+		executor, ok := s.queryExecutor.(interface {
+			ExecuteInline(context.Context, slug.Slug, slug.Slug, map[string]any, map[string]any) (*result.ExecutionResult, error)
+		})
+		if !ok {
+			return errSinkNotConfigured.Detail("MongoDB inline sink executor is required")
+		}
+		executed, err := executor.ExecuteInline(ctx, input.OrgSlug, input.SinkDataSourceSlug, input.SinkOperationInline, params)
+		if err != nil {
+			return xerror.Wrapf("execute inline MongoDB sink: %w", err)
+		}
+		if executed == nil {
+			return xerror.Unexpected().Detail("execute inline MongoDB sink: empty execution result")
+		}
+		return executed.Error()
+	}
 
 	_, err = s.queryExecutor.Execute(
 		ctx,

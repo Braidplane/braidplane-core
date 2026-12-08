@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/model"
 	pipelinegraph "github.com/Braidplane/braidplane-core/pkg/pipeline/graph"
@@ -548,6 +550,13 @@ func validateSinkOperationContract(sink *pipelinespec.SinkSpec) error {
 		return xerror.Unexpected().Detail(
 			"sink target must set exactly one of operation_ref or operation_inline",
 		)
+	}
+	if hasInline && sink.OperationType == pipelinespec.OperationTypeMongoDB {
+		descriptor, _ := catalog.DescriptorFor(model.DataSourceTypeMongoDB)
+		operation, _ := sink.OperationInline["operation"].(string)
+		if !slices.Contains(descriptor.Capabilities.WriteOperations, operation) {
+			return xerror.InvalidInput(xerror.Pipeline).Detail("sink.operation_inline.operation must be a MongoDB write operation")
+		}
 	}
 	if hasInline && (sink.OperationType == pipelinespec.OperationTypeFTP || sink.OperationType == pipelinespec.OperationTypeGit) {
 		if err := InlineFileSink(sink.OperationType, sink.OperationInline, sink.Config); err != nil {

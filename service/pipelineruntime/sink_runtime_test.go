@@ -1392,6 +1392,46 @@ func TestSinkRuntime_ExecuteMongoSinkBindsPayloadAndConfig(t *testing.T) {
 	require.Equal(t, []any{map[string]any{"id": 1}}, captured[sinkbinding.Input])
 }
 
+func TestSinkRuntime_InlineMongoDBSinkUsesBindingsAndRetainsFailedEffect(t *testing.T) {
+	t.Parallel()
+	operation := map[string]any{
+		"type": "mongodb", "collection": "orders", "operation": "update_one",
+		"filter": map[string]any{"_id": "first"},
+		"update": map[string]any{"$set": map[string]any{"last_batch": "{{input}}"}},
+	}
+	rows := []map[string]any{{"id": 1}}
+	for _, fail := range []bool{false, true} {
+		ledger := &fakeSinkEffectLedger{effect: pipelinerun.SinkEffect{Claimed: true, State: pipelinerun.SinkEffectStateInProgress}}
+		input := &SinkRuntimeInput{
+			OrgSlug: "acme", SinkBackend: model.SinkBackendMongo, SinkDataSourceSlug: "mongo",
+			SinkOperationInline: operation, SourceResult: pipelinerun.NewTransformStepResult(&pipepayload.Output{
+				OutputKind: model.TransformOutputKindRows, Rows: rows, ColumnNames: []string{"id"}, RowCount: 1,
+			}, 0, nil),
+		}
+		executor := &inlineSinkExecutor{inline: func(ctx context.Context, org, source slug.Slug, statement, params map[string]any) (*result.ExecutionResult, error) {
+			require.True(t, sinkbinding.IsSinkExecution(ctx))
+			require.Equal(t, slug.Slug("acme"), org)
+			require.Equal(t, slug.Slug("mongo"), source)
+			require.Equal(t, operation, statement)
+			require.Equal(t, []any{rows[0]}, params[sinkbinding.Input])
+			if fail {
+				return result.NewMongoDBResult(nil, 0, writegate.ErrAcknowledgementUncertain), nil
+			}
+			return result.NewMongoDBResult(&result.MongoDBResult{OperationType: "update_one"}, 0, nil), nil
+		}}
+		err := NewSinkRuntime(executor, ledger).Execute(t.Context(), input)
+		if fail {
+			require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+			require.Zero(t, ledger.markCalls)
+			require.Equal(t, pipelinerun.SinkEffectStateInProgress, input.EffectState)
+		} else {
+			require.NoError(t, err)
+			require.Equal(t, 1, ledger.markCalls)
+			require.Equal(t, pipelinerun.SinkEffectStateSucceeded, input.EffectState)
+		}
+	}
+}
+
 func TestSinkRuntime_BuildPayloadBindingRejectsMissingAndInvalidPayloads(t *testing.T) {
 	t.Parallel()
 

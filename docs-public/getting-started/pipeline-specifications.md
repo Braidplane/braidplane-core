@@ -314,6 +314,10 @@ Define exactly one operation target:
 
 Connector guides define the accepted statement fields.
 
+A MongoDB sink accepts a saved or inline write operation. An inline statement
+uses the same saved connection and `input` binding as a saved operation. Use
+an explicit filter for updates and deletes.
+
 ### Generic Git and FTP file sinks
 
 Bind `file-output` to a writable [Generic Git](../connectors/git.md) or
