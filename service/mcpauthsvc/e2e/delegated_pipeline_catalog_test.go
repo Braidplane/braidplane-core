@@ -59,7 +59,8 @@ func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.Transaction
 	require.NoError(t, err)
 	service, err := pipelinesvc.New(compiledplans.NewRepository(), deploymentresolutions.NewRepository(),
 		store, db, txm, runs, incrementalcheckpoints.New(), runStore, driftimpact.New(), queries, policy, admission,
-		dataSources, projects, source, nil, runJobs, gitJobs, audit, deps, ledger, proofreceipts.New(), notifier)
+		dataSources, projects, source, nil, runJobs, gitJobs, audit, deps, ledger, proofreceipts.New(), notifier,
+		pipelinesvc.WithFTPArtifactExecution(queries, unexpectedArtifactDispatch{t: t}))
 	require.NoError(t, err)
 	return service, store
 }

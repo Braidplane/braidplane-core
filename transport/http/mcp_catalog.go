@@ -527,6 +527,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 		pipelinesvc.ErrPipelineDraftConflict, runrecencysvc.ErrRevisionConflict,
 		pipelinesvc.ErrPipelineReconcileSourceChanged,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale, pipelinesvc.ErrProofReceiptLinkMismatch,
+		pipelinesvc.ErrDeploymentArtifactUnavailable,
 		pipelinetriggersvc.ErrDelegatedTriggerActivation, pipelinetriggersvc.ErrDelegatedWebhookIssuance,
 		pipelinetriggersvc.ErrWebhookTriggerRetainedRun, pipelinewebhooksvc.ErrReplayUnavailable,
 		memberssvc.ErrCannotRemoveLastAdmin, memberssvc.ErrInvitationNotPending,

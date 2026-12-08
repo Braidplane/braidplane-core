@@ -50658,6 +50658,8 @@ type PreviewPipelineDeploymentResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -50678,6 +50680,11 @@ func (r PreviewPipelineDeploymentResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r PreviewPipelineDeploymentResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r PreviewPipelineDeploymentResponse) GetJSON422() *ErrorResponse {
+	return r.JSON422
 }
 
 // GetBody returns the raw response body bytes
@@ -51060,6 +51067,8 @@ type DeployPipelineResponse struct {
 	JSON404 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -51085,6 +51094,11 @@ func (r DeployPipelineResponse) GetJSON404() *ErrorResponse {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r DeployPipelineResponse) GetJSON409() *ErrorResponse {
 	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r DeployPipelineResponse) GetJSON422() *ErrorResponse {
+	return r.JSON422
 }
 
 // GetBody returns the raw response body bytes
@@ -64461,6 +64475,13 @@ func ParsePreviewPipelineDeploymentResponse(rsp *http.Response) (*PreviewPipelin
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
 	}
 
 	return response, nil
@@ -64780,6 +64801,13 @@ func ParseDeployPipelineResponse(rsp *http.Response) (*DeployPipelineResponse, e
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 

@@ -32459,7 +32459,7 @@ type ClientInterface interface {
 
 	// PreviewPipelineDeploymentWithBody Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, artifact handoff, or rollback of a scoped S3 plan, use a native preview. Delegated callers can review a new compiled S3 deployment when its saved source matches the pinned object scope. Obtain the confirmation digest with the principal that will authorize deployment.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, including rollback of scoped S3 or FTP artifact plans, use a native preview. Delegated callers can review a new compiled S3 deployment when the saved source matches the pinned object scope. A new FTP artifact deployment requires an enabled artifact capability and operator-qualified storage. Obtain the confirmation digest with the principal that will authorize deployment.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32468,7 +32468,7 @@ type ClientInterface interface {
 
 	// PreviewPipelineDeployment Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, artifact handoff, or rollback of a scoped S3 plan, use a native preview. Delegated callers can review a new compiled S3 deployment when its saved source matches the pinned object scope. Obtain the confirmation digest with the principal that will authorize deployment.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, including rollback of scoped S3 or FTP artifact plans, use a native preview. Delegated callers can review a new compiled S3 deployment when the saved source matches the pinned object scope. A new FTP artifact deployment requires an enabled artifact capability and operator-qualified storage. Obtain the confirmation digest with the principal that will authorize deployment.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32545,7 +32545,7 @@ type ClientInterface interface {
 
 	// DeployPipelineWithBody Deploy pipeline version
 	//
-	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
+	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. For a new FTP artifact deployment, the storage qualification must still match. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32554,7 +32554,7 @@ type ClientInterface interface {
 
 	// DeployPipeline Deploy pipeline version
 	//
-	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
+	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. For a new FTP artifact deployment, the storage qualification must still match. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -32563,7 +32563,7 @@ type ClientInterface interface {
 
 	// ExecutePipelineWithBody Start pipeline run
 	//
-	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated runs cannot produce or consume FTP handoff artifacts. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32572,7 +32572,7 @@ type ClientInterface interface {
 
 	// ExecutePipeline Start pipeline run
 	//
-	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated runs cannot produce or consume FTP handoff artifacts. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -37592,7 +37592,7 @@ func (c *Client) ComparePipelineDeployment(ctx context.Context, slug SlugParam, 
 
 // PreviewPipelineDeploymentWithBody Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, artifact handoff, or rollback of a scoped S3 plan, use a native preview. Delegated callers can review a new compiled S3 deployment when its saved source matches the pinned object scope. Obtain the confirmation digest with the principal that will authorize deployment.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, including rollback of scoped S3 or FTP artifact plans, use a native preview. Delegated callers can review a new compiled S3 deployment when the saved source matches the pinned object scope. A new FTP artifact deployment requires an enabled artifact capability and operator-qualified storage. Obtain the confirmation digest with the principal that will authorize deployment.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37611,7 +37611,7 @@ func (c *Client) PreviewPipelineDeploymentWithBody(ctx context.Context, slug Slu
 
 // PreviewPipelineDeployment Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, artifact handoff, or rollback of a scoped S3 plan, use a native preview. Delegated callers can review a new compiled S3 deployment when its saved source matches the pinned object scope. Obtain the confirmation digest with the principal that will authorize deployment.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, including rollback of scoped S3 or FTP artifact plans, use a native preview. Delegated callers can review a new compiled S3 deployment when the saved source matches the pinned object scope. A new FTP artifact deployment requires an enabled artifact capability and operator-qualified storage. Obtain the confirmation digest with the principal that will authorize deployment.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -37778,7 +37778,7 @@ func (c *Client) BootstrapPipelineCheckpoints(ctx context.Context, slug SlugPara
 
 // DeployPipelineWithBody Deploy pipeline version
 //
-// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
+// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. For a new FTP artifact deployment, the storage qualification must still match. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37797,7 +37797,7 @@ func (c *Client) DeployPipelineWithBody(ctx context.Context, slug SlugParam, pro
 
 // DeployPipeline Deploy pipeline version
 //
-// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
+// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. For a new FTP artifact deployment, the storage qualification must still match. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -37816,7 +37816,7 @@ func (c *Client) DeployPipeline(ctx context.Context, slug SlugParam, projectSlug
 
 // ExecutePipelineWithBody Start pipeline run
 //
-// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated runs cannot produce or consume FTP handoff artifacts. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37835,7 +37835,7 @@ func (c *Client) ExecutePipelineWithBody(ctx context.Context, slug SlugParam, pr
 
 // ExecutePipeline Start pipeline run
 //
-// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated runs cannot produce or consume FTP handoff artifacts. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58640,7 +58640,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewPipelineDeploymentWithBodyWithResponse Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, artifact handoff, or rollback of a scoped S3 plan, use a native preview. Delegated callers can review a new compiled S3 deployment when its saved source matches the pinned object scope. Obtain the confirmation digest with the principal that will authorize deployment.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, including rollback of scoped S3 or FTP artifact plans, use a native preview. Delegated callers can review a new compiled S3 deployment when the saved source matches the pinned object scope. A new FTP artifact deployment requires an enabled artifact capability and operator-qualified storage. Obtain the confirmation digest with the principal that will authorize deployment.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58649,7 +58649,7 @@ type ClientWithResponsesInterface interface {
 
 	// PreviewPipelineDeploymentWithResponse Preview resolved pipeline deployment targets
 	//
-	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, artifact handoff, or rollback of a scoped S3 plan, use a native preview. Delegated callers can review a new compiled S3 deployment when its saved source matches the pinned object scope. Obtain the confirmation digest with the principal that will authorize deployment.
+	// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, including rollback of scoped S3 or FTP artifact plans, use a native preview. Delegated callers can review a new compiled S3 deployment when the saved source matches the pinned object scope. A new FTP artifact deployment requires an enabled artifact capability and operator-qualified storage. Obtain the confirmation digest with the principal that will authorize deployment.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58730,7 +58730,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeployPipelineWithBodyWithResponse Deploy pipeline version
 	//
-	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
+	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. For a new FTP artifact deployment, the storage qualification must still match. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58739,7 +58739,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeployPipelineWithResponse Deploy pipeline version
 	//
-	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
+	// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. For a new FTP artifact deployment, the storage qualification must still match. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58748,7 +58748,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExecutePipelineWithBodyWithResponse Start pipeline run
 	//
-	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated runs cannot produce or consume FTP handoff artifacts. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58757,7 +58757,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExecutePipelineWithResponse Start pipeline run
 	//
-	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated runs cannot produce or consume FTP handoff artifacts. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -70550,6 +70550,8 @@ type PreviewPipelineDeploymentResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -70570,6 +70572,11 @@ func (r PreviewPipelineDeploymentResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r PreviewPipelineDeploymentResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r PreviewPipelineDeploymentResponse) GetJSON422() *ErrorResponse {
+	return r.JSON422
 }
 
 // GetBody returns the raw response body bytes
@@ -70952,6 +70959,8 @@ type DeployPipelineResponse struct {
 	JSON404 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -70977,6 +70986,11 @@ func (r DeployPipelineResponse) GetJSON404() *ErrorResponse {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r DeployPipelineResponse) GetJSON409() *ErrorResponse {
 	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r DeployPipelineResponse) GetJSON422() *ErrorResponse {
+	return r.JSON422
 }
 
 // GetBody returns the raw response body bytes
@@ -79803,7 +79817,7 @@ func (c *ClientWithResponses) ComparePipelineDeploymentWithResponse(ctx context.
 
 // PreviewPipelineDeploymentWithBodyWithResponse Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, artifact handoff, or rollback of a scoped S3 plan, use a native preview. Delegated callers can review a new compiled S3 deployment when its saved source matches the pinned object scope. Obtain the confirmation digest with the principal that will authorize deployment.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, including rollback of scoped S3 or FTP artifact plans, use a native preview. Delegated callers can review a new compiled S3 deployment when the saved source matches the pinned object scope. A new FTP artifact deployment requires an enabled artifact capability and operator-qualified storage. Obtain the confirmation digest with the principal that will authorize deployment.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79818,7 +79832,7 @@ func (c *ClientWithResponses) PreviewPipelineDeploymentWithBodyWithResponse(ctx 
 
 // PreviewPipelineDeploymentWithResponse Preview resolved pipeline deployment targets
 //
-// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, artifact handoff, or rollback of a scoped S3 plan, use a native preview. Delegated callers can review a new compiled S3 deployment when its saved source matches the pinned object scope. Obtain the confirmation digest with the principal that will authorize deployment.
+// Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, including rollback of scoped S3 or FTP artifact plans, use a native preview. Delegated callers can review a new compiled S3 deployment when the saved source matches the pinned object scope. A new FTP artifact deployment requires an enabled artifact capability and operator-qualified storage. Obtain the confirmation digest with the principal that will authorize deployment.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79953,7 +79967,7 @@ func (c *ClientWithResponses) BootstrapPipelineCheckpointsWithResponse(ctx conte
 
 // DeployPipelineWithBodyWithResponse Deploy pipeline version
 //
-// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
+// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. For a new FTP artifact deployment, the storage qualification must still match. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79968,7 +79982,7 @@ func (c *ClientWithResponses) DeployPipelineWithBodyWithResponse(ctx context.Con
 
 // DeployPipelineWithResponse Deploy pipeline version
 //
-// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
+// Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. For a new FTP artifact deployment, the storage qualification must still match. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79983,7 +79997,7 @@ func (c *ClientWithResponses) DeployPipelineWithResponse(ctx context.Context, sl
 
 // ExecutePipelineWithBodyWithResponse Start pipeline run
 //
-// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated runs cannot produce or consume FTP handoff artifacts. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79998,7 +80012,7 @@ func (c *ClientWithResponses) ExecutePipelineWithBodyWithResponse(ctx context.Co
 
 // ExecutePipelineWithResponse Start pipeline run
 //
-// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated runs cannot produce or consume FTP handoff artifacts. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -90036,6 +90050,13 @@ func ParsePreviewPipelineDeploymentResponse(rsp *http.Response) (*PreviewPipelin
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
 	}
 
 	return response, nil
@@ -90355,6 +90376,13 @@ func ParseDeployPipelineResponse(rsp *http.Response) (*DeployPipelineResponse, e
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 

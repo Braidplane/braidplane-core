@@ -37,7 +37,8 @@ func TestArtifactTargetRefusesUnsupportedStorageAndFormatBeforeQualification(t *
 			compiled := &contractplan.Plan{Operations: []contractplan.Operation{
 				{Step: "input", Role: "query", DataSourceType: tc.kind, Content: pin},
 			}}
-			require.ErrorIs(t, svc.validateArtifactTargets(t.Context(), plan, compiled), errArtifactBinding)
+			_, err = svc.artifactTargetQualifications(t.Context(), plan, compiled)
+			require.ErrorIs(t, err, errArtifactBinding)
 		})
 	}
 }
