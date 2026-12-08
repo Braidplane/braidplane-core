@@ -67,7 +67,7 @@ createPersonalAccessToken,credential_boundary,Core authority management,product 
 createPipelineProposal,tool,,,,
 createPipelineTrigger,partial_tool,,creates a schedule or ordinary completion trigger; enabled revisions and subsequent runs retain their originating authorization,,Webhook creation needs first-party delivery of its one-time secret. Artifact handoff completion needs its own authorized execution path.
 createProject,tool,,,project admission and actor attribution,
-createProjectRepository,pending_policy,,provider contact,,Map delegated principals and targets and verify REST parity
+createProjectRepository,partial_tool,,saves the private repository target for first-party review,first-party Core browser,Provider setup continues through independently authorized native access. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.
 createQuery,tool,,,,
 createRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createRoleGrant,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate

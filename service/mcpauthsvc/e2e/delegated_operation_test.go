@@ -1523,13 +1523,22 @@ AND (entity_slug,actor_type,actor_slug) IN (
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		modern := newMCPFixtureCall(t, server, tokens)
 		legacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+		registry, err := connector.NewRegistry([]string{"github", "gitlab"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(registry)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
+		checkRepositorySetupPreparation(t, db, userToken, machineToken, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 		checkRepositorySetup(t, db, readOnly.AccessToken, userToken, machineToken, nativeKey, request, func(token, name, args string, status int) string {
 			if token == machineToken {
 				return legacy(token, name, args, status)
 			}
 			return modern(token, name, args, status)
 		})
-		require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker")}, setupAudit.actors)
+		require.Equal(t, []model.EventActor{
+			model.UserEventActor("member"), model.APIKeyEventActor("worker"),
+			model.UserEventActor("member"), model.APIKeyEventActor("worker"),
+		}, setupAudit.actors)
 	})
 	t.Run("role reductions preserve exact authority and audit", func(t *testing.T) {
 		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken

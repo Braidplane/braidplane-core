@@ -17881,6 +17881,9 @@ type ProjectRepositorySetup struct {
 	RepositoryUrl *string                        `json:"repository_url,omitempty"`
 	Request       CreateProjectRepositoryRequest `json:"request"`
 
+	// ReviewUrl First-party Core URL for an authorized browser to review and resume a delegated setup.
+	ReviewUrl *string `json:"review_url,omitempty"`
+
 	// Slug URL-friendly identifier
 	//
 	// Example: acme-corp
@@ -33077,6 +33080,8 @@ type ClientInterface interface {
 	// Repeating the same request resumes the same setup and preserves created resources.
 	// Requires organization update, project update and data source create permissions.
 	// A different target or an existing unrelated backend is never replaced.
+	// Delegated callers only save the target and receive a Core review URL. A separately
+	// authorized native caller can resume setup. Browser users can review and resume from the URL.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -33093,6 +33098,8 @@ type ClientInterface interface {
 	// Repeating the same request resumes the same setup and preserves created resources.
 	// Requires organization update, project update and data source create permissions.
 	// A different target or an existing unrelated backend is never replaced.
+	// Delegated callers only save the target and receive a Core review URL. A separately
+	// authorized native caller can resume setup. Browser users can review and resume from the URL.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -38960,6 +38967,8 @@ func (c *Client) GetProjectRepositorySetup(ctx context.Context, slug SlugParam, 
 // Repeating the same request resumes the same setup and preserves created resources.
 // Requires organization update, project update and data source create permissions.
 // A different target or an existing unrelated backend is never replaced.
+// Delegated callers only save the target and receive a Core review URL. A separately
+// authorized native caller can resume setup. Browser users can review and resume from the URL.
 //
 // Takes any type of body and a specified content type.
 //
@@ -38986,6 +38995,8 @@ func (c *Client) CreateProjectRepositoryWithBody(ctx context.Context, slug SlugP
 // Repeating the same request resumes the same setup and preserves created resources.
 // Requires organization update, project update and data source create permissions.
 // A different target or an existing unrelated backend is never replaced.
+// Delegated callers only save the target and receive a Core review URL. A separately
+// authorized native caller can resume setup. Browser users can review and resume from the URL.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -59302,6 +59313,8 @@ type ClientWithResponsesInterface interface {
 	// Repeating the same request resumes the same setup and preserves created resources.
 	// Requires organization update, project update and data source create permissions.
 	// A different target or an existing unrelated backend is never replaced.
+	// Delegated callers only save the target and receive a Core review URL. A separately
+	// authorized native caller can resume setup. Browser users can review and resume from the URL.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -59318,6 +59331,8 @@ type ClientWithResponsesInterface interface {
 	// Repeating the same request resumes the same setup and preserves created resources.
 	// Requires organization update, project update and data source create permissions.
 	// A different target or an existing unrelated backend is never replaced.
+	// Delegated callers only save the target and receive a Core review URL. A separately
+	// authorized native caller can resume setup. Browser users can review and resume from the URL.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -80897,6 +80912,8 @@ func (c *ClientWithResponses) GetProjectRepositorySetupWithResponse(ctx context.
 // Repeating the same request resumes the same setup and preserves created resources.
 // Requires organization update, project update and data source create permissions.
 // A different target or an existing unrelated backend is never replaced.
+// Delegated callers only save the target and receive a Core review URL. A separately
+// authorized native caller can resume setup. Browser users can review and resume from the URL.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -80919,6 +80936,8 @@ func (c *ClientWithResponses) CreateProjectRepositoryWithBodyWithResponse(ctx co
 // Repeating the same request resumes the same setup and preserves created resources.
 // Requires organization update, project update and data source create permissions.
 // A different target or an existing unrelated backend is never replaced.
+// Delegated callers only save the target and receive a Core review URL. A separately
+// authorized native caller can resume setup. Browser users can review and resume from the URL.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

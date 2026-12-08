@@ -1052,6 +1052,22 @@ REST responses
 - `204` No repository setup has started
 - `404` Project not found
 
+## `prepare_project_repository_setup`
+
+Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. Open the URL to review and resume in an independently authorized Core session.
+
+OpenAPI operation `createProjectRepository` uses `POST /organizations/{slug}/projects/{project_slug}/repository-setup`.
+
+**Not covered:** Provider setup continues through independently authorized native access. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.
+
+REST responses
+
+- `200` Durable setup progress, with a GitHub authorization URL when user consent is needed
+- `400` Invalid target or missing explicit creation consent
+- `403` Missing Braidplane or provider creation permission
+- `404` Project not found
+- `409` Another setup is running, the target differs, or a repository already exists
+
 ## `get_project_repository_setup_attempt`
 
 Inspect an exact current or abandoned repository setup attempt

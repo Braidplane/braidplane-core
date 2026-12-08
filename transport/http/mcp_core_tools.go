@@ -79,6 +79,9 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 				}
 			}
 		}
+		if tool.Operation == "createProjectRepository" {
+			contract.Description = "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. Open the URL to review and resume in an independently authorized Core session."
+		}
 		if tool.Operation == "deployPipeline" {
 			contract.InputSchema, err = reviewedDeploymentToolSchema(contract.InputSchema)
 			if err != nil {
@@ -299,6 +302,11 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{
 		"get_project_repository_setup", "getProjectRepositorySetup", "200", "reads the current stored repository setup status or returns an empty object when inactive", "project scope and empty result when no setup is active",
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
+	},
+	{
+		"prepare_project_repository_setup", "createProjectRepository", "200", "saves one private repository target for first-party review without contacting the provider", "organization update, exact project update, and data source create", []apischema.MCPFieldOmission{
+			{Component: "ProjectRepositorySetup", Property: "authorization_url"}, {QueryParameter: "more_time"},
+		},
 	},
 	{
 		"get_project_repository_setup_attempt", "getProjectRepositorySetupAttempt", "200", "reads one retained repository setup attempt", "exact setup scope and redacted provider URLs",
@@ -611,7 +619,11 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listQueryExecutions":                 {s.prepareMCPListQueryExecutions, queriesAvailable},
 		"listQueries":                         {s.prepareMCPListQueries, queriesAvailable},
 
-		"getProjectRepositorySetup":          {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
+		"getProjectRepositorySetup": {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
+		"createProjectRepository": {s.prepareMCPRepositorySetupCreate, func() bool {
+			_, ok := s.repositorySetupReviewAuthority()
+			return ok
+		}},
 		"getProjectRepositorySetupAttempt":   {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
 		"abandonProjectRepositorySetup":      {s.prepareMCPRepositorySetupAbandon, func() bool { return repositorySetupAvailable() && s.admissionService != nil }},
 		"listDriftImpactReports":             {s.prepareMCPListDriftImpactReports, pipelinesAvailable},

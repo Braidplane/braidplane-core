@@ -227,6 +227,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Revoke a pending member invitation"
 		case "removeMember":
 			operation = "Remove an organization member"
+		case "createProjectRepository":
+			operation = "Save a private project repository target for browser review"
 		case "listProjects":
 			operation = "List projects"
 		case "getProject":

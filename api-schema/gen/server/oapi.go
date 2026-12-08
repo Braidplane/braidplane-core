@@ -17880,6 +17880,9 @@ type ProjectRepositorySetup struct {
 	RepositoryUrl *string                        `json:"repository_url,omitempty"`
 	Request       CreateProjectRepositoryRequest `json:"request"`
 
+	// ReviewUrl First-party Core URL for an authorized browser to review and resume a delegated setup.
+	ReviewUrl *string `json:"review_url,omitempty"`
+
 	// Slug URL-friendly identifier
 	//
 	// Example: acme-corp

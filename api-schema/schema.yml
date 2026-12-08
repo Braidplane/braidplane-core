@@ -2461,6 +2461,8 @@ paths:
         Repeating the same request resumes the same setup and preserves created resources.
         Requires organization update, project update and data source create permissions.
         A different target or an existing unrelated backend is never replaced.
+        Delegated callers only save the target and receive a Core review URL. A separately
+        authorized native caller can resume setup. Browser users can review and resume from the URL.
       tags: [projects]
       operationId: createProjectRepository
       parameters:
@@ -13839,6 +13841,10 @@ components:
         first_commit_sha:
           type: string
           description: Initial complete template head, which may follow multiple provider bootstrap commits.
+        review_url:
+          type: string
+          format: uri
+          description: First-party Core URL for an authorized browser to review and resume a delegated setup.
         authorization_url:
           type: string
           description: Temporary provider authorization link returned only when starting consent.

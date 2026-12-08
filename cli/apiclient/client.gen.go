@@ -12816,6 +12816,7 @@ type ProjectRepositorySetup struct {
 	RepositoryId     *string                        `json:"repository_id,omitempty"`
 	RepositoryUrl    *string                        `json:"repository_url,omitempty"`
 	Request          CreateProjectRepositoryRequest `json:"request"`
+	ReviewUrl        *string                        `json:"review_url,omitempty"`
 	Slug             Slug                           `json:"slug"`
 	Status           ProjectRepositorySetupStatus   `json:"status"`
 }
