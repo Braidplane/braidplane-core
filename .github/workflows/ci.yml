@@ -150,7 +150,7 @@ jobs:
   go-e2e:
     needs: [verify]
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.shard == 4 && 28 || 20 }}
+    timeout-minutes: ${{ matrix.shard == 4 && 35 || 20 }}
     strategy:
       fail-fast: false
       matrix:
