@@ -3,6 +3,8 @@ package ftpartifact
 import (
 	"context"
 	"encoding/json"
+	"path"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,6 +96,15 @@ func testStandingArtifactRead(t *testing.T, ctx context.Context, pool *pgxpool.P
 	    JOIN pipeline_specs upstream ON upstream.project_id=tr.project_id AND upstream.slug='orders'
 	    WHERE s.id=$1 RETURNING id`, req.CompletionSnapshotID, req.ConsumerAttempt).Scan(&standingSnapshotID))
 	req.CompletionSnapshotID = standingSnapshotID
+	directory := strings.TrimPrefix(path.Dir(req.FinalPath), "/")
+	exec(`INSERT INTO braidplane_admin.ftp_artifact_qualifications
+	    (project_environment_id,data_source_id,binding_revision,config_digest,credential_reference,directory)
+	    SELECT snapshot.project_environment_id,receipt.data_source_id,target->>'binding_revision',
+	        receipt.source_config_digest,$2,$3
+	    FROM pipeline_completion_snapshots snapshot JOIN pipeline_artifact_deliveries receipt ON receipt.id=snapshot.artifact_delivery_id
+	    CROSS JOIN LATERAL jsonb_array_elements(convert_from(snapshot.selected_materialization,'UTF8')::jsonb->'targets') target
+	    WHERE snapshot.id=$1 AND target->>'role'='query' AND target->>'step'='verify-file'`,
+		req.CompletionSnapshotID, req.CredentialReference, directory)
 	rawArgs, err := json.Marshal(jobs.PipelineRunExecutionArgs{
 		OrganizationSlug: org, ProjectSlug: "orders", EnvironmentSlug: "test", PipelineSlug: "consumer",
 		RunSlug: req.ConsumerAttempt, StandingCompletion: true, CompletionSnapshotID: req.CompletionSnapshotID,
@@ -169,6 +180,9 @@ func testStandingArtifactRead(t *testing.T, ctx context.Context, pool *pgxpool.P
 		}
 		require.Equal(t, retrievals, proxy.retrievals.Load())
 	}
+	const qualify = "UPDATE braidplane_admin.ftp_artifact_qualifications SET directory=$2 WHERE project_environment_id=$1"
+	stopBeforeTransfer(qualify, environment, "superseded-directory")
+	exec(qualify, environment, directory)
 	stopBeforeTransfer("UPDATE river_job SET attempted_at=attempted_at+interval '1 second' WHERE id=$1", jobID)
 	exec("UPDATE river_job SET attempted_at=$2 WHERE id=$1", jobID, claimedAt)
 	stopBeforeTransfer(revoke, revokeKey)

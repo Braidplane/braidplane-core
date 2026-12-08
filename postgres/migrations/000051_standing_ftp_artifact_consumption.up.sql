@@ -49,6 +49,7 @@ CREATE OR REPLACE FUNCTION public.ftp_artifact_completion_authority(
         'completion', CASE WHEN standing.principal_id IS NOT NULL THEN standing.completion
             ELSE public.pipeline_completion_scoped_authority(s.organization_id, s.project_environment_id, s.trigger_configuration, false) END,
         'standing_scope', COALESCE(standing.operation_scope_key, ''),
+        'qualified_directory', COALESCE(consumer.directory, ''),
         'standing_operation', CASE standing.related_permission WHEN 'pipeline_triggers:create' THEN 'createPipelineTrigger'
             WHEN 'pipeline_triggers:update' THEN 'updatePipelineTrigger' ELSE '' END,
         'query', public.authorization_facts(o.slug,
@@ -105,21 +106,35 @@ CREATE OR REPLACE FUNCTION public.ftp_artifact_completion_authority(
             AND encode(sha256(convert_to(ds.config::text, 'UTF8')), 'hex') = target.config_digest
     ) AS standing ON s.trigger_configuration->'standing_delegated' = 'true'::jsonb
     CROSS JOIN LATERAL (SELECT convert_from(s.selected_materialization, 'UTF8')::jsonb AS materialization) AS pinned
+    JOIN LATERAL (
+        SELECT qualification.directory
+        FROM jsonb_array_elements(pinned.materialization#>'{compiled_plan,operations}') AS op
+        JOIN LATERAL jsonb_array_elements(pinned.materialization->'targets') AS target ON
+            target->>'role' = 'query' AND target->>'step' = op->>'step'
+        LEFT JOIN LATERAL (
+            SELECT storage.directory
+            FROM public.project_environments pe
+            JOIN public.projects project ON project.id = pe.project_id AND project.organization_id = o.id
+            JOIN public.environments environment ON environment.id = pe.environment_id AND environment.organization_id = o.id
+            CROSS JOIN LATERAL public.qualified_ftp_artifact_storage(o.slug, project.slug, environment.slug, ds.slug,
+                target->>'binding_revision') storage
+            WHERE pe.id = s.project_environment_id AND storage.environment_id = pe.id
+                AND storage.config_digest = receipt.source_config_digest
+                AND split_part(storage.credential_reference, '/', 2)::timestamptz = receipt.credential_updated_at
+        ) qualification ON standing.principal_id IS NOT NULL
+        WHERE op->>'role' = 'query' AND op->>'step' = t.completion_config#>>'{artifact_handoff,downstream_query_step_slug}'
+            AND op->>'slug' = q.slug AND (op->>'revision')::timestamptz = q.updated_at
+            AND op#>'{content,data}' = q.data AND target->>'data_source' = ds.slug
+            AND public.artifact_endpoint_binding_current(s.project_environment_id, s.downstream_pipeline_slug, target, ds.id)
+            AND (standing.principal_id IS NULL OR qualification.directory IS NOT NULL)
+        LIMIT 1
+    ) consumer ON true
     WHERE r.id = ftp_artifact_completion_authority.request_id AND r.claim_token = ftp_artifact_completion_authority.claim AND r.kind = 'ftp_artifact_read' AND r.state = 'running'
         AND r.cancel_requested_at IS NULL AND r.lease_expires_at > clock_timestamp() AND r.deadline_at > clock_timestamp()
         AND s.state = 'accepted' AND s.artifact_delivery_id = ftp_artifact_completion_authority.receipt_id
         AND (NOT COALESCE(s.trigger_configuration->'standing_delegated' = 'true'::jsonb, false)
             OR standing.principal_id IS NOT NULL)
         AND public.pipeline_artifact_handoffs_active()
-        AND EXISTS (
-            SELECT 1 FROM jsonb_array_elements(pinned.materialization#>'{compiled_plan,operations}') AS op
-            JOIN LATERAL jsonb_array_elements(pinned.materialization->'targets') AS target ON
-                target->>'role' = 'query' AND target->>'step' = op->>'step'
-            WHERE op->>'role' = 'query' AND op->>'step' = t.completion_config#>>'{artifact_handoff,downstream_query_step_slug}'
-              AND op->>'slug' = q.slug AND (op->>'revision')::timestamptz = q.updated_at
-              AND op#>'{content,data}' = q.data AND target->>'data_source' = ds.slug
-              AND public.artifact_endpoint_binding_current(s.project_environment_id, s.downstream_pipeline_slug, target, ds.id)
-        )
         AND EXISTS (
             SELECT 1
             FROM jsonb_array_elements(convert_from(producer_plan.materialization, 'UTF8')::jsonb->'targets') AS target
