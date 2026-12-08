@@ -14344,7 +14344,7 @@ type PipelineDeploymentPreviewCurrentTargetsStatus string
 type PipelineDeploymentPreviewRequest struct {
 	CompiledPlanDigest *string `json:"compiled_plan_digest,omitempty"`
 
-	// ProofReceiptSlug For delegated callers, bind a retained static Proof receipt to the reviewed flat deployment. The same receipt is required at confirmation.
+	// ProofReceiptSlug For delegated callers, bind a retained static Proof receipt to the reviewed flat deployment. Deployed-compatibility evidence must match the current baseline. Use the same receipt at confirmation.
 	ProofReceiptSlug *Slug                                 `json:"proof_receipt_slug,omitempty"`
 	ResolutionDigest *string                               `json:"resolution_digest,omitempty"`
 	ResolutionInputs *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
@@ -14367,7 +14367,9 @@ type PipelineDeploymentRequest struct {
 	ExpectedRevision *int64 `json:"expected_revision,omitempty"`
 
 	// PreviewDigest Optional target guard from deployment preview. Requires the revision returned by preview.
-	PreviewDigest                    *string       `json:"preview_digest,omitempty"`
+	PreviewDigest *string `json:"preview_digest,omitempty"`
+
+	// ProofReceiptSlug The same Proof receipt supplied for delegated preview. Its deployed-compatibility evidence must still match the current baseline.
 	ProofReceiptSlug                 *NullableSlug `json:"proof_receipt_slug,omitempty"`
 	ProtectedEnvironmentConfirmation *NullableSlug `json:"protected_environment_confirmation,omitempty"`
 

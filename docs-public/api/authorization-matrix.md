@@ -232,7 +232,9 @@ Scoped S3 plans also require the saved source to match the pinned scope. FTP
 artifact plans require an enabled artifact capability and operator-qualified
 storage. A delegated FTP rollback additionally requires the same retained
 qualification. Use the native preview for other retained or provider-scoped
-plans. Obtain the preview digest with the deployment principal.
+plans. A static Proof receipt with deployed-compatibility evidence must match
+the current baseline before it can be linked to a reviewed flat deployment.
+Obtain the preview digest with the deployment principal.
 
 Delegated callers can pause execution with read and update authority on the
 deployment target. Resuming held attempts uses the existing native authority.

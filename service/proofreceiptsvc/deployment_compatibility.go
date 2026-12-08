@@ -48,8 +48,7 @@ func matchesCompatibilityDeployment(comparison *model.ProofDeployedCompatibility
 	if deployment == nil {
 		return comparison.DeploymentRevision == 0
 	}
-	return comparison.DeploymentRevision == deployment.Revision &&
-		comparison.BaselineSpecHash == deployment.CurrentVersionSpecHash && comparison.DeployedAt.Equal(deployment.DeployedAt)
+	return comparison.MatchesDeployment(deployment.Revision, deployment.CurrentVersionSpecHash, deployment.DeployedAt)
 }
 
 func compatibilityClaim(comparison *model.ProofDeployedCompatibility, specHash string, ref model.ProofEvidenceReference, now time.Time) model.ProofClaim {

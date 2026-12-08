@@ -9429,8 +9429,9 @@ paths:
         match the pinned scope. For an FTP artifact deployment, the reviewed
         storage qualification must still match. Send the same compiled plan digest and resolution
         inputs used for preview. To reselect a retained resolution, send the
-        resolution digest used for preview. The same delegated eligibility
-        checks apply at confirmation. Use preview_deployment_targets in MCP.
+        resolution digest used for preview. Repeat any Proof receipt selected
+        at preview. Its deployed-compatibility evidence must still match the
+        current baseline. Use preview_deployment_targets in MCP.
         This operation does not run the pipeline.
       tags:
         - pipelines
@@ -21612,7 +21613,9 @@ components:
         protected_environment_confirmation:
           $ref: '#/components/schemas/NullableSlug'
         proof_receipt_slug:
-          $ref: '#/components/schemas/NullableSlug'
+          description: The same Proof receipt supplied for delegated preview. Its deployed-compatibility evidence must still match the current baseline.
+          allOf:
+            - $ref: '#/components/schemas/NullableSlug'
       required:
         - spec_hash
 
@@ -21630,7 +21633,7 @@ components:
           type: string
           minLength: 1
         proof_receipt_slug:
-          description: For delegated callers, bind a retained static Proof receipt to the reviewed flat deployment. The same receipt is required at confirmation.
+          description: For delegated callers, bind a retained static Proof receipt to the reviewed flat deployment. Deployed-compatibility evidence must match the current baseline. Use the same receipt at confirmation.
           allOf:
             - $ref: '#/components/schemas/Slug'
         compiled_plan_digest:

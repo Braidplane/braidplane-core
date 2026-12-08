@@ -8521,6 +8521,19 @@ func (q *Queries) CreateProjectRepositorySetup(ctx context.Context, arg CreatePr
 }
 
 const createProofChangeCandidate = `-- name: CreateProofChangeCandidate :one
+WITH mapping AS MATERIALIZED (
+    SELECT active.organization_id, active.id
+    FROM active_proof_candidate_mappings active
+    WHERE active.id = $10 AND active.organization_id = (
+        SELECT organization.id FROM organizations organization WHERE organization.slug = $11
+    )
+), fenced AS (
+    -- Make an older deployment snapshot fail to lock a superseded candidate.
+    UPDATE proof_change_candidates prior SET closed_at = prior.closed_at
+    FROM mapping
+    WHERE prior.organization_id = mapping.organization_id AND prior.mapping_id = mapping.id
+        AND prior.id = $9
+)
 INSERT INTO proof_change_candidates (
     organization_id,
     mapping_id,
@@ -8546,13 +8559,7 @@ SELECT
     $7,
     $8,
     $9
-FROM active_proof_candidate_mappings mapping
-WHERE mapping.id = $10
-    AND mapping.organization_id = (
-        SELECT organization.id
-        FROM organizations organization
-        WHERE organization.slug = $11
-    )
+FROM mapping
 RETURNING id, organization_id, mapping_id, slug, candidate_key, change_request_id, source_ref, head_sha, source_sha256, spec_hash, canonical_spec, supersedes_candidate_id, closed_at, created_at
 `
 
@@ -31031,10 +31038,11 @@ SELECT r.id
 FROM proof_receipts r
 JOIN organizations o ON o.id = r.organization_id
 JOIN proof_change_candidate_mappings m ON m.organization_id = r.organization_id AND m.id = r.mapping_id
+JOIN proof_change_candidates c ON c.organization_id = r.organization_id AND c.id = r.candidate_id
 JOIN data_sources ds ON ds.organization_id = m.organization_id AND ds.id = m.data_source_id
 WHERE o.slug = $1 AND r.slug = $2
     AND ds.id = $3::bigint AND ds.deleted_at IS NULL
-FOR SHARE OF r, ds, m NOWAIT
+FOR SHARE OF r, ds, m, c NOWAIT
 `
 
 type LockReviewedDeploymentProofParams struct {

@@ -11793,10 +11793,11 @@ SELECT r.id
 FROM proof_receipts r
 JOIN organizations o ON o.id = r.organization_id
 JOIN proof_change_candidate_mappings m ON m.organization_id = r.organization_id AND m.id = r.mapping_id
+JOIN proof_change_candidates c ON c.organization_id = r.organization_id AND c.id = r.candidate_id
 JOIN data_sources ds ON ds.organization_id = m.organization_id AND ds.id = m.data_source_id
 WHERE o.slug = sqlc.arg('org_slug') AND r.slug = sqlc.arg('receipt_slug')
     AND ds.id = sqlc.arg('source_id')::bigint AND ds.deleted_at IS NULL
-FOR SHARE OF r, ds, m NOWAIT;
+FOR SHARE OF r, ds, m, c NOWAIT;
 
 -- name: ListProofReceipts :many
 SELECT r.*, m.data_source_id, COALESCE(ds.slug::text, '') AS source_slug, (EXISTS (
@@ -12248,6 +12249,19 @@ WHERE candidate.organization_id = (
 RETURNING candidate.*;
 
 -- name: CreateProofChangeCandidate :one
+WITH mapping AS MATERIALIZED (
+    SELECT active.organization_id, active.id
+    FROM active_proof_candidate_mappings active
+    WHERE active.id = sqlc.arg('mapping_id') AND active.organization_id = (
+        SELECT organization.id FROM organizations organization WHERE organization.slug = sqlc.arg('org_slug')
+    )
+), fenced AS (
+    -- Make an older deployment snapshot fail to lock a superseded candidate.
+    UPDATE proof_change_candidates prior SET closed_at = prior.closed_at
+    FROM mapping
+    WHERE prior.organization_id = mapping.organization_id AND prior.mapping_id = mapping.id
+        AND prior.id = sqlc.narg('supersedes_candidate_id')
+)
 INSERT INTO proof_change_candidates (
     organization_id,
     mapping_id,
@@ -12273,13 +12287,7 @@ SELECT
     sqlc.arg('spec_hash'),
     sqlc.arg('canonical_spec'),
     sqlc.narg('supersedes_candidate_id')
-FROM active_proof_candidate_mappings mapping
-WHERE mapping.id = sqlc.arg('mapping_id')
-    AND mapping.organization_id = (
-        SELECT organization.id
-        FROM organizations organization
-        WHERE organization.slug = sqlc.arg('org_slug')
-    )
+FROM mapping
 RETURNING *;
 -- name: CreateGitHubAppInstallIntent :one
 INSERT INTO github_app_install_intents (organization_id, actor_slug, state_hash, expires_at, repository_setup_slug, requested_account_login)

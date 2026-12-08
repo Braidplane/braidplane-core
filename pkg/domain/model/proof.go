@@ -189,6 +189,10 @@ type ProofDeployedCompatibility struct {
 	Impact             *pipelinediff.CheckResult `json:"impact,omitempty"`
 }
 
+func (c ProofDeployedCompatibility) MatchesDeployment(revision int64, specHash string, deployedAt time.Time) bool {
+	return c.DeploymentRevision == revision && c.BaselineSpecHash == specHash && c.DeployedAt.Equal(deployedAt)
+}
+
 func (r ProofReceipt) DeployedCompatibilityVerdict() ProofVerdict {
 	if r.AggregateVerdict == ProofVerdictSuperseded {
 		return ProofVerdictSuperseded

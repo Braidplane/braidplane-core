@@ -207,6 +207,35 @@ WHERE project_environment_id=2150 AND slug='reviewed-deploy-proof'`)
 		requireMCPErrorCode(t, modern(writer, "preview_deployment_targets",
 			args(fmt.Sprintf(`{"spec_hash":%q,"proof_receipt_slug":%q}`, hash, first)), http.StatusOK), "PROOF_RECEIPT_LINK_MISMATCH")
 		checkRevision(5)
+		exec(`UPDATE proof_receipts SET receipt=jsonb_set(receipt, '{candidate,head_sha}', to_jsonb(repeat('c',40)))
+WHERE project_environment_id=2150 AND slug='reviewed-deploy-proof'`)
+		bindBaseline := func(receipt string) {
+			t.Helper()
+			_, err := db.Exec(t.Context(), `UPDATE proof_receipts r SET receipt=jsonb_set(receipt, '{deployed_compatibility}', jsonb_build_object(
+ 'pipeline_slug',d.pipeline_slug,'deployment_revision',d.revision,'baseline_spec_hash',v.spec_hash,'deployed_at',d.deployed_at,'impact','{}'::jsonb))
+FROM pipeline_deployments d JOIN pipeline_versions v ON v.id=d.current_version_id
+WHERE r.project_environment_id=d.project_environment_id AND d.project_environment_id=2150 AND r.slug=$1`, receipt)
+			require.NoError(t, err)
+		}
+		bindBaseline(first)
+		bindBaseline(second)
+		selected = parsePreview(checkProof("/deployment:preview", writer, first, http.StatusOK), first)
+		result = mcpStructuredResult(t, modern(writer, tool, args(withProof(body(selected, "reviewed-deploy-qa"), first)), http.StatusOK))
+		require.NoError(t, json.Unmarshal([]byte(result), &linked))
+		require.Equal(t, first, linked.ProofLink.ReceiptId)
+		checkRevision(6)
+		secondRequest := withProof(fmt.Sprintf(`{"spec_hash":%q}`, hash), second)
+		requireMCPErrorCode(t, legacy(machine, "preview_deployment_targets", args(secondRequest), http.StatusOK), "PROOF_RECEIPT_LINK_MISMATCH")
+		bindBaseline(second)
+		selected = parsePreview(mcpStructuredResult(t, legacy(machine, "preview_deployment_targets", args(secondRequest), http.StatusOK)), second)
+		exec(`UPDATE proof_change_candidates SET closed_at=now() WHERE id IN (SELECT candidate_id FROM proof_receipts WHERE project_environment_id=2150 AND slug='reviewed-deploy-alternative')`)
+		requireMCPErrorCode(t, legacy(machine, tool, args(withProof(body(selected, "reviewed-deploy-qa"), second)), http.StatusOK), "PROOF_RECEIPT_LINK_MISMATCH")
+		checkRevision(6)
+		exec(`UPDATE proof_change_candidates SET closed_at=NULL WHERE id IN (SELECT candidate_id FROM proof_receipts WHERE project_environment_id=2150 AND slug='reviewed-deploy-alternative')`)
+		result = mcpStructuredResult(t, legacy(machine, tool, args(withProof(body(selected, "reviewed-deploy-qa"), second)), http.StatusOK))
+		require.NoError(t, json.Unmarshal([]byte(result), &linked))
+		require.Equal(t, second, linked.ProofLink.ReceiptId)
+		checkRevision(7)
 	})
 	var runs int
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_runs WHERE project_environment_id=2150`).Scan(&runs))
@@ -226,7 +255,7 @@ DELETE FROM proof_change_candidates WHERE mapping_id IN (SELECT id FROM proof_ch
 DELETE FROM proof_change_candidate_mappings WHERE project_environment_id=2150;
 DELETE FROM data_sources WHERE id=2151 AND slug='reviewed-proof-repo';
 DELETE FROM credentials WHERE id=2151 AND slug='reviewed-proof-key';
-UPDATE pipeline_versions SET git_commit_sha=NULL WHERE id=202;`)
+UPDATE pipeline_versions SET git_commit_sha=NULL,source_path=NULL WHERE id=202;`)
 		require.NoError(t, err)
 	})
 	_, err := db.Exec(ctx, `
@@ -236,7 +265,7 @@ INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config
 VALUES (2151,10,2151,'reviewed-proof-repo','Reviewed proof source','github','{"repository":{"id":"42"}}',true);
 INSERT INTO proof_change_candidate_mappings (organization_id,project_id,project_environment_id,data_source_id,provider,provider_connection_id,repository_id,target_ref,pipeline_path)
 VALUES (10,11,2150,2151,'github','42','42','refs/heads/main','pipelines/catalog.json');
-UPDATE pipeline_versions SET git_commit_sha=repeat('c',40) WHERE id=202;`)
+UPDATE pipeline_versions SET git_commit_sha=repeat('c',40),source_path='pipelines/catalog.json' WHERE id=202;`)
 	require.NoError(t, err)
 	var canonical []byte
 	require.NoError(t, db.QueryRow(ctx, `SELECT spec_jsonb FROM pipeline_versions WHERE id=202`).Scan(&canonical))
