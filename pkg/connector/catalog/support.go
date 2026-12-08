@@ -23,6 +23,7 @@ const (
 	SupportLevelDeprecated                          // deprecated
 )
 
+// #nosec G101 -- The keys and values are public authentication method identifiers and labels.
 var authMethodLabels = map[string]string{
 	"none":                      "No credentials",
 	"password":                  "Username and password",
