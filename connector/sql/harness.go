@@ -437,7 +437,7 @@ func (executor StatementExecutor) queryStatement(
 	stmt string,
 	args []any,
 	limits types.ExecutionLimits,
-) (Result, error) {
+) (queryResult Result, scanErr error) {
 	if err := executor.checkDispatch(ctx); err != nil {
 		return Result{}, err
 	}
@@ -445,19 +445,21 @@ func (executor StatementExecutor) queryStatement(
 	if err != nil {
 		return Result{}, ErrQueryExecutionFailed.With(err)
 	}
-	queryResult, scanErr := ScanRows(rows, limits, executor.NormalizeValue)
-	// Closing the rows can reveal an unconfirmed write after scanning stops early.
-	if closeErr := rows.Close(); xerror.Is(closeErr, writegate.ErrAcknowledgementUncertain) {
-		return Result{}, ErrQueryExecutionFailed.With(closeErr)
-	}
-	if scanErr != nil && !limits.ReadOnly && sinkbinding.IsSinkExecution(ctx) {
-		// database/sql can close the rows on cancellation before we see the driver's reply.
-		rowsErr := rows.Err()
-		if xerror.Is(rowsErr, context.Canceled) || xerror.Is(rowsErr, context.DeadlineExceeded) {
-			return Result{}, ErrQueryExecutionFailed.With(writegate.ErrAcknowledgementUncertain)
+	defer func() {
+		// Closing the rows can reveal an unconfirmed write after scanning stops early.
+		if closeErr := rows.Close(); xerror.Is(closeErr, writegate.ErrAcknowledgementUncertain) {
+			queryResult, scanErr = Result{}, ErrQueryExecutionFailed.With(closeErr)
+			return
 		}
-	}
-	return queryResult, scanErr
+		if scanErr != nil && !limits.ReadOnly && sinkbinding.IsSinkExecution(ctx) {
+			// database/sql can close the rows on cancellation before we see the driver's reply.
+			rowsErr := rows.Err()
+			if xerror.Is(rowsErr, context.Canceled) || xerror.Is(rowsErr, context.DeadlineExceeded) {
+				queryResult, scanErr = Result{}, ErrQueryExecutionFailed.With(writegate.ErrAcknowledgementUncertain)
+			}
+		}
+	}()
+	return ScanRows(rows, limits, executor.NormalizeValue)
 }
 
 func (executor StatementExecutor) execStatement(
