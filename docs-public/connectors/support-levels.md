@@ -104,17 +104,23 @@ must remain within the execution deadline; they never imply unlimited retry.
 ## Evidence record
 
 The table lists recorded checks and their scope. A provider version appears
-where the evidence identifies it.
+where the evidence identifies it. The v0.5.0 entries use the published ARM64
+images and disposable fixtures from the 8 December 2026 UTC checks.
+[Core v0.5.0 ARM64 release](https://github.com/Braidplane/braidplane-core/releases/tag/v0.5.0-linux-arm64)
 
 | Scope | Available evidence | Last provider verification: date / environment / exact version |
 |---|---|---|
-| PostgreSQL, MySQL, MongoDB | Hermetic statement/policy tests and local dependency-backed connector suites | Unverified here; local database fixtures do not prove a hosted customer deployment. |
+| PostgreSQL | Password-authenticated reads, keyed upsert and password rotation over verified TLS | Core v0.5.0, PostgreSQL 18.7. Repeating the upsert kept one row per key. Retained recovery after a permission refusal remains open. [Reads and rotation](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7519030372), [Upsert and recovery](https://github.com/Braidplane/braidplane-core/issues/546#issuecomment-7518803380) |
+| MySQL | Password-authenticated reads and keyed writes over verified TLS | Core v0.5.0, MySQL 26.7.0. Two writes produced the same single keyed row. Password rotation and interrupted-write recovery remain unverified. [Core #556](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7519186857) |
+| MongoDB | Password-authenticated find, insert, update and delete over verified TLS | Core v0.5.0, MongoDB 8.2.12. Database readback confirmed each write. Compound sorting through `find`, change streams and keyed upsert remain open. [Core #556](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7519186857), [Core #249](https://github.com/Braidplane/braidplane-core/issues/249#issuecomment-7519185052) |
 | BigQuery | Owned fake-provider query, normalization, pagination, auth and failure tests | Unverified here; no live BigQuery acceptance claimed. |
-| HTTP | Owned fake-server request, OAuth, next-link, throttling and retry tests | Unverified for each customer's API and authored operation. |
+| HTTP | Authenticated reads, cursor paging, throttling and keyed delivery with one recorded effect on a synthetic HTTPS endpoint | Core v0.5.0. The checks covered API key, Basic, bearer, named secret headers and token renewal with OAuth client credentials. Setup failed with a two-second OAuth token. Authorization-code setup and each customer's endpoint still need evidence. [Core #556](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7519420496), [Keyed delivery](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7519030372) |
 | Stripe | Synthetic list, pagination, failure and redaction fixtures | Tagged test-account acceptance is pending. Live-mode provider qualification is unverified. [#245](https://github.com/Braidplane/braidplane-core/issues/245) |
 | HubSpot | Owned fake-provider discovery, list/search/upsert, auth and throttling tests | Unverified here for live CRM reads/upserts. Metadata-only Proof is narrower evidence. |
-| FTP | Explicit FTPS saved-operation checks for buffered CSV reads and JSON writes | 8 December 2026 UTC, Core v0.5.0 ARM64, disposable pyftpdlib 2.1.0, password authentication. Destination readback covered an interrupted buffered write and recovery. A repeat with `overwrite: false` preserved the existing bytes and returned `QUERY_TIMEOUT`. Tagged retesting of the fix, XLSX, raw streaming and authored pipeline replay remain pending. [#246 evidence](https://github.com/Braidplane/braidplane-core/issues/246#issuecomment-7518523986), [#573](https://github.com/Braidplane/braidplane-core/issues/573) |
-| Git/GitHub/GitLab, S3 | Local/fake repository/object-store suites, payload and safety tests | Unverified here for exact provider, auth and workflow. Repository authorization or object metadata alone cannot qualify writes. |
+| FTP | Password-authenticated CSV, JSON, XLSX and raw-copy runs over explicit FTPS | Core v0.5.0, pyftpdlib 2.1.0. A failed buffered write left partial bytes. A failed staged raw transfer preserved the destination and cleaned up staging. Repeating a buffered write with `overwrite: false` timed out. The repairs (#573 and #574) and retained replay need tagged checks. [Buffered checks](https://github.com/Braidplane/braidplane-core/issues/246#issuecomment-7518523986), [Formats and raw copies](https://github.com/Braidplane/braidplane-core/issues/246#issuecomment-7518798867), [Staged interruption](https://github.com/Braidplane/braidplane-core/issues/246#issuecomment-7519380852) |
+| Generic Git | Repository file reads and commit delivery. Saved reads recovered after replacing an SSH key or HTTPS token. | Core v0.5.0, Soft Serve v0.12.3 for SSH and a local smart-HTTPS endpoint. Public HTTPS reads and interrupted pushes remain unverified. [SSH delivery](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7519030372), [SSH recovery](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7519707965), [HTTPS evidence](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7519420496) |
+| GitHub and GitLab | Local and fake-provider repository, payload and safety tests | Exact-release writes and grant recovery remain unverified for a selected repository or project. |
+| S3 | HTTPS reads with static keys or a supplied session token. Static-key JSON overwrites had destination readback. Schema discovery imported 1,005 objects with a 1,200-item limit. | Core v0.5.0, MinIO `RELEASE.2025-04-22T22-12-26Z`. Atomic create requires the default AWS endpoint. AWS operations, session expiry and interrupted writes remain unverified. [Listing evidence](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7519707965), [Object write evidence](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7519030372), [Session evidence](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7519853375) |
 | Google Workspace Sheets/Drive | Recorded synthetic selected-file Alpha acceptance and cleanup | Historical scope: selected-file reads/writes, scheduling, read-only enforcement, revocation/recovery and metadata-only Proof. Exact last run date, candidate, environment and provider version are unverified in this matrix. |
 | Google Workspace Docs/Slides | Deterministic native-operation coverage and recorded selected-file acceptance for both native types | Historical acceptance completed 17 October 2026 UTC: structured reads, blank creation, exact text replacement and PDF export under selected-file `drive.file` OAuth. Exact candidate, environment and provider versions are unverified in this matrix. Current-release acceptance remains unverified. |
 | Snowflake | Deterministic SQL/onboarding coverage; recorded isolated live WIF acceptance and hosted source/sink acceptance | Historical isolated/hosted scope includes source/sink identities, renewal, independent revocation and signing-key retirement. Exact last run date, candidate and provider version are unverified in this matrix. |
@@ -180,11 +186,11 @@ the entire portfolio. Promotion applies only to the stated operation/auth scope.
 * Workspace public OAuth approval is separate. Docs/Slides need their
   own current-candidate hosted acceptance; the historical native record and
   Sheets/Drive acceptance cannot substitute.
-* FTP's explicit FTPS implementation still needs provider acceptance for each
-  claimed workflow. SFTP is a separate planned connector; do not represent it
-  as an FTP option.
+* Explicit FTPS still needs current tagged checks for the repaired existing-file
+  paths and recovery after a lost write acknowledgement. SFTP is a separate
+  planned connector.
 * S3 automatic AssumeRole lifecycle and advanced object options remain future work.
-  Static credentials remain the current documented scope.
+  Supply access keys and a session token when the provider requires one.
 * BigQuery additional auth/load helpers remain future work. Snowflake bulk loads,
   merge helpers, OAuth/key-pair modes and public pagination remain unsupported.
 * Advanced file spreadsheet behavior and HTTP health and spreadsheet modes
