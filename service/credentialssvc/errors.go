@@ -12,6 +12,8 @@ var (
 	ErrGitLabRepositoryGrantUnverified = xerror.New(xerror.KindInvalidInput, "GITLAB_REPOSITORY_GRANT_UNVERIFIED", "Reconnect the GitLab connection in Core to confirm its instance, account and repository read access.")
 	ErrGitLabGrantReconnectRequired    = xerror.New(xerror.KindUnavailable, "GITLAB_GRANT_RECONNECT_REQUIRED", "Reconnect the GitLab data source in Core to restore provider authorization.")
 	ErrGoogleGrantReconnectRequired    = xerror.New(xerror.KindUnavailable, "GOOGLE_GRANT_RECONNECT_REQUIRED", "Reconnect the Google data source in Core to confirm the account and scopes.")
+	ErrHTTPGrantReconnectRequired      = xerror.New(xerror.KindUnavailable, "HTTP_GRANT_RECONNECT_REQUIRED", "Reconnect the HTTP data source in Core to confirm the app, destination and scopes.")
+	ErrStripeGrantReconnectRequired    = xerror.New(xerror.KindUnavailable, "STRIPE_GRANT_RECONNECT_REQUIRED", "Reconnect the Stripe data source in Core to confirm the account, mode and scope.")
 	ErrHubSpotGrantReconnectRequired   = xerror.New(xerror.KindUnavailable, "HUBSPOT_GRANT_RECONNECT_REQUIRED", "Reconnect the HubSpot data source in Core to restore provider authorization.")
 	ErrGitLabRepositoryGrantExpired    = xerror.New(xerror.KindInvalidInput, "GITLAB_REPOSITORY_GRANT_EXPIRED", "Renew the GitLab connection in Core, then retry repository discovery.")
 	ErrRuntimeCredentialChanged        = xerror.New(xerror.KindForbidden, "RUNTIME_CREDENTIAL_CHANGED", "The saved credential changed")

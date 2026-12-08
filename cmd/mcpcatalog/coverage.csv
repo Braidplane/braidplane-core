@@ -41,7 +41,7 @@ abandonProjectRepositorySetup,tool,,,,
 acceptMemberInvitation,credential_boundary,Invitation acceptance,accepts an offered organization membership,verified recipient and emailed invitation token,Verify a delegated credential cannot accept an invitation or gain membership
 acceptMyMemberInvitation,credential_boundary,Invitation acceptance,accepts an offered organization membership,verified recipient and their pending invitations,Verify a delegated credential cannot accept an invitation or gain membership
 acknowledgeNotification,tool,,,,
-attachDataSourceOrganizationGitLabConnection,partial_tool,,attaches the existing shared GitLab grant to the exact saved source and tests that binding,,Renew expired shared GitLab credentials with refresh_organization_gitlab_connection before retrying.
+attachDataSourceOrganizationGitLabConnection,tool,Shared GitLab grant renewal,attaches the existing shared GitLab grant to the exact saved source and tests that binding,,Verify source update alone cannot refresh the shared grant and attachment succeeds after separately authorized renewal.
 authorizeOrganizationGitHubAppConnection,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 authorizeProofObservation,workflow_stage,Proof observation review,confirms the exact preview through the native REST intent,Native REST intent token,Verify the native token cannot cross accounts and is absent from MCP
 bootstrapPipelineCheckpoints,tool,,,,
@@ -70,7 +70,7 @@ createODCSRevision,tool,,,,
 createOrganization,tool,,,,
 createPersonalAccessToken,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createPipelineProposal,tool,,,,
-createPipelineTrigger,partial_tool,,creates schedules and completion triggers or disabled webhooks; active artifact handoffs need dedicated consent and qualified endpoints,prepare_pipeline_webhook_secret_rotation opens first-party signing-key review for a disabled webhook,Webhook signing key creation uses first-party confirmation.
+createPipelineTrigger,tool,Webhook secret rotation,creates schedules and completion triggers or disabled webhooks; active artifact handoffs need dedicated consent and qualified endpoints,prepare_pipeline_webhook_secret_rotation opens first-party signing-key review for a disabled webhook,Verify browser key issuance and retained authorization on activation without returning the key to MCP.
 createProject,tool,,,project admission and actor attribution,
 createProjectRepository,partial_tool,,saves the private repository target for first-party review,first-party Core browser,Provider setup continues through independently authorized native access. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.
 createQuery,tool,,,,
@@ -234,7 +234,7 @@ prepareDataSourceProviderGrantRevocation,tool,,returns a link to first-party rev
 prepareDataSourceSetup,tool,,,,
 prepareProofObservation,tool,,previews the exact observation and provides a link without scheduling or contacting a provider,Same-account first-party confirmation receives only a review locator,Verify the original preview is used and only the preparing account can confirm it
 prepareEnvironmentSecret,tool,,,,
-preparePipelineWebhookSecretRotation,tool,,returns a link to first-party rotation review,,
+preparePipelineWebhookSecretRotation,tool,Webhook secret rotation,returns a link for first-party signing-key issuance or replacement,independent browser confirmation,Verify preparing a review has no key issuance side effect and delegated callers cannot redeem it
 preparePipelineRunRecovery,tool,,returns a first-party review link for the selected run,,
 prepareStoredDataSourceConnectionTest,tool,,,,
 prepareUserEmailMFAReview,tool,Email MFA change,returns a first-party link for the selected email MFA state,independent browser confirmation for the consenting account,Verify account change consent and the recent browser session guard
@@ -246,7 +246,7 @@ receivePipelineWebhook,workflow_stage,Pipeline trigger delivery,product state ch
 reconcilePipelines,partial_tool,,previews or applies the saved project Git source,,Delegated reconciliation uses the saved directory and a pinned preview source for apply. The authorized Core REST response can return larger reports.
 recoverPipelineRun,workflow_stage,Pipeline run recovery,confirms and starts recovery for the independently authorized run,first-party browser,Verify protected environment confirmation and native authorization before recovery
 refreshOrganizationGitLabConnection,tool,,refreshes the shared GitLab connection after checking current organization update and the exact credential,Core’s encrypted credential store and verified GitLab instance,Verify both MCP revisions recheck delegation and reject unverified renewal
-refreshDataSourceProviderGrant,partial_tool,,"refreshes a BigQuery, GitLab, Google Workspace or HubSpot grant owned by the selected data source",Core’s encrypted credential store and verified provider issuer,HTTP OAuth and Stripe require their own delegated refresh checks.
+refreshDataSourceProviderGrant,tool,,"refreshes a BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot or Stripe grant owned by the selected data source",Core’s encrypted credential store and verified provider binding,"Recheck source update authority before dispatch and preserve the saved HTTP app, destination and scopes."
 refreshDataSourceSchema,tool,,,,
 refreshPipelineDraftProposal,tool,,,,
 registerGoogleAccount,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries

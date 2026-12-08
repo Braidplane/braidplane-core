@@ -1372,6 +1372,8 @@ paths:
         Refreshes the existing connection for its verified GitLab instance and account. Requires organization
         update access and current change consent for delegated callers. Core retains the refreshed credential
         internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+        With source update permission, use attach_data_source_organization_gitlab_connection after renewal
+        to attach the shared grant to a saved source.
       operationId: refreshOrganizationGitLabConnection
       tags: [data-sources]
       parameters:
@@ -1458,7 +1460,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/gitlab-connection:
     post:
       summary: Explicitly attach an existing GitLab source to its organization's shared connection
-      description: Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
+      description: Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor. If the grant expires, a caller with organization update permission can run refresh_organization_gitlab_connection before retrying attachment. The attachment itself requires permission to update the selected data source.
       operationId: attachDataSourceOrganizationGitLabConnection
       tags: [data-sources]
       parameters:
@@ -5927,7 +5929,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh:
     post:
       summary: Refresh data source provider grant
-      description: Refreshes an existing OAuth grant. Delegated callers can refresh a saved BigQuery, GitLab, Google Workspace, or HubSpot grant owned by the authorized data source when its issuer, account and scopes can be verified. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
+      description: Refreshes an existing OAuth grant. Delegated callers can refresh saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot, and Stripe grants owned by the authorized data source. HTTP OAuth renewal uses the saved app, destination and scopes. Other providers verify the account and applicable provider bindings. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
       tags:
         - data-sources
       operationId: refreshDataSourceProviderGrant
@@ -5972,7 +5974,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED or HUBSPOT_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core. For PROVIDER_REFRESH_UNAVAILABLE, retry later.
+          description: The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED, HTTP_GRANT_RECONNECT_REQUIRED, HUBSPOT_GRANT_RECONNECT_REQUIRED or STRIPE_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core. For PROVIDER_REFRESH_UNAVAILABLE, retry later.
           content:
             application/json:
               schema:
@@ -8639,10 +8641,10 @@ paths:
         uses latest_deployed or pins an authored version with a retained resolution in the selected environment.
         Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer
         version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query.
-        Delegated callers create webhooks disabled without a signing key. An independently authorized
-        operator can issue the key through the webhook secret rotation flow. A delegated update can enable the
-        webhook in an unprotected environment with a captured deployment resolution. Native webhook creation
-        delivers the one-time secret in the response.
+        Delegated callers create webhooks disabled without a signing key. Use prepare_pipeline_webhook_secret_rotation
+        to open the review. An independently authorized operator confirms the first key in the signed-in Core browser.
+        Use update_pipeline_trigger to enable the keyed webhook in an unprotected environment with a captured
+        deployment resolution. Native webhook creation delivers the one-time secret in the response.
       tags:
         - pipelines
       operationId: createPipelineTrigger
@@ -8976,7 +8978,7 @@ paths:
   /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate:
     get:
       summary: Prepare pipeline webhook secret rotation
-      description: Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.
+      description: Returns a link to review and confirm first issuance or rotation of a webhook signing key in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions. After the operator issues the key for a new disabled webhook, use update_pipeline_trigger to enable it.
       tags: [pipelines]
       operationId: preparePipelineWebhookSecretRotation
       parameters:

@@ -3014,6 +3014,30 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 		}
 	})
 
+	t.Run("explicit Stripe grant refresh binds the saved account and mode", func(t *testing.T) {
+		for _, mode := range []string{"test", "live"} {
+			t.Run(mode, func(t *testing.T) {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				checkDelegatedStripeGrantRefresh(t, db, sourceStack.Credentials, providerFixtures, server, tokens,
+					issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken,
+					issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken, grant.AccessToken, request, mode)
+			})
+		}
+	})
+
+	t.Run("explicit HTTP OAuth grant refresh pins the saved app and scopes", func(t *testing.T) {
+		for _, grantType := range []string{"authorization_code", "client_credentials"} {
+			t.Run(grantType, func(t *testing.T) {
+				grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
+				require.NoError(t, err)
+				checkDelegatedHTTPOAuthGrantRefresh(t, db, sourceStack.Credentials, server, tokens,
+					issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken,
+					issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken, grant.AccessToken, request, grantType)
+			})
+		}
+	})
+
 	t.Run("Workspace file tools reuse REST authority at every provider request", func(t *testing.T) {
 		checkWorkspaceDiscovery(t, db, sourceStack, providerFixtures, schemaJobs, server, tokens, resource, nativeKey, issueBrowserToken, request)
 	})

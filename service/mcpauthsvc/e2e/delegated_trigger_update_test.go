@@ -378,15 +378,21 @@ WHERE pt.project_environment_id=71 AND pt.slug='disabled-create-webhook'`)
 		require.NoError(t, json.Unmarshal([]byte(issuance), &secret))
 		require.Equal(t, 1, secret.KeyVersion)
 		require.NotEmpty(t, secret.Value)
-		activated := mcpStructuredResult(t, legacyCall(machine, "update_pipeline_trigger", newWebhookArgs, http.StatusOK))
-		require.Contains(t, activated, `"enabled":true`)
-		require.Contains(t, activated, `"secret_configured":true`)
-		require.NotContains(t, activated, secret.Value)
+		for _, principal := range []struct {
+			token string
+			call  triggerUpdateCall
+		}{{writer, call}, {machine, legacyCall}} {
+			activated := mcpStructuredResult(t, principal.call(principal.token, "update_pipeline_trigger", newWebhookArgs, http.StatusOK))
+			require.Contains(t, activated, `"enabled":true`)
+			require.Contains(t, activated, `"secret_configured":true`)
+			require.NotContains(t, activated, secret.Value)
+		}
 		require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM pipeline_trigger_delegations d
 JOIN pipeline_triggers tr ON tr.id=d.pipeline_trigger_id
-WHERE tr.project_environment_id=71 AND tr.slug=$1 AND d.operation='updatePipelineTrigger'
-    AND d.trigger_revision=tr.revision AND d.user_grant_id IS NULL AND d.machine_client_id IS NOT NULL`, newWebhook).Scan(&origins))
-		require.Equal(t, 1, origins)
+WHERE tr.project_environment_id=71 AND tr.slug=$1 AND d.operation='updatePipelineTrigger' AND (
+    (d.trigger_revision=tr.revision-1 AND d.user_grant_id IS NOT NULL AND d.machine_client_id IS NULL)
+    OR (d.trigger_revision=tr.revision AND d.user_grant_id IS NULL AND d.machine_client_id IS NOT NULL))`, newWebhook).Scan(&origins))
+		require.Equal(t, 2, origins)
 
 		activeCompletion := strings.Replace(completionDefinition, `"enabled":false`, `"enabled":true`, 1)
 		activeCompletion = strings.Replace(activeCompletion, `"execution_grant_enabled":false`, `"execution_grant_enabled":true`, 1)

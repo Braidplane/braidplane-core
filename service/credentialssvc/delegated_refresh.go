@@ -2,13 +2,16 @@ package credentialssvc
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	gitlaboauth "github.com/Braidplane/braidplane-core/pkg/gitlab/oauth"
 	"github.com/Braidplane/braidplane-core/pkg/googleoauth"
+	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
 	hubspotoauth "github.com/Braidplane/braidplane-core/pkg/hubspot/oauth"
+	"github.com/Braidplane/braidplane-core/pkg/stripeoauth"
 	"github.com/Braidplane/braidplane-core/postgres"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
@@ -25,12 +28,23 @@ func (s *service) DelegatedGoogleGrantRefreshAvailable(kind model.DataSourceType
 	return (kind == model.DataSourceTypeBigQuery || kind == model.DataSourceTypeGoogleWorkspace) && s.providerSupportsGuardedRefresh(kind.String())
 }
 
+// DelegatedStripeGrantRefreshAvailable reports whether the mode-specific App can renew under a live dispatch check.
+func (s *service) DelegatedStripeGrantRefreshAvailable(provider string) bool {
+	mode := stripeOAuthMode(provider)
+	adapter, ok := s.providers[provider].(interface{ SupportsGuardedStripeRefresh(string) bool })
+	return mode != "" && ok && adapter.SupportsGuardedStripeRefresh(mode)
+}
+
 func (s *service) providerSupportsGuardedRefresh(provider string) bool {
 	adapter, ok := s.providers[provider].(interface{ SupportsGuardedRefresh() bool })
 	return ok && adapter.SupportsGuardedRefresh()
 }
 
-type verifiedGoogleRefreshKey struct{}
+type (
+	verifiedGoogleRefreshKey struct{}
+	verifiedHTTPRefreshKey   struct{}
+	verifiedStripeRefreshKey struct{}
+)
 
 func (s *service) refreshDelegatedGrant(ctx context.Context, grant CredentialGrant, params RefreshGrantParams) (CredentialMetadata, error) {
 	owner := grant.Owner
@@ -63,6 +77,7 @@ func (s *service) refreshDelegatedGrant(ctx context.Context, grant CredentialGra
 	if err != nil {
 		return CredentialMetadata{}, err
 	}
+	stripeMode := stripeOAuthMode(grant.Provider)
 	switch grant.Provider {
 	case model.DataSourceTypeGitlab.String():
 		if tokens.GitLabBaseURL == "" || grant.Account.ID == "" || tokens.Account.ID != grant.Account.ID {
@@ -91,6 +106,26 @@ func (s *service) refreshDelegatedGrant(ctx context.Context, grant CredentialGra
 			return CredentialMetadata{}, ErrGoogleGrantReconnectRequired
 		}
 		ctx = context.WithValue(ctx, verifiedGoogleRefreshKey{}, struct{}{})
+	case model.DataSourceTypeHTTP.String():
+		if owner.Kind != CredentialOwnerKindDataSource {
+			return CredentialMetadata{}, authorization.ErrQueuedDelegationDenied
+		}
+		if tokens.HTTPApp == nil || !httpoauth.SameScopes(grant.Scopes, tokens.Scopes) {
+			return CredentialMetadata{}, ErrHTTPGrantReconnectRequired
+		}
+		if _, err := s.newHTTPOAuthProvider(*tokens.HTTPApp); err != nil {
+			return CredentialMetadata{}, ErrHTTPGrantReconnectRequired
+		}
+		ctx = context.WithValue(ctx, verifiedHTTPRefreshKey{}, struct{}{})
+	case "stripe_test", "stripe_live":
+		if owner.Kind != CredentialOwnerKindDataSource || !s.DelegatedStripeGrantRefreshAvailable(grant.Provider) {
+			return CredentialMetadata{}, authorization.ErrQueuedDelegationDenied
+		}
+		if !stripeoauth.ValidAccountID(grant.Account.ID) || tokens.Account.ID != grant.Account.ID ||
+			!slices.Equal(grant.Scopes, []string{stripeoauth.Scope}) || !slices.Equal(tokens.Scopes, grant.Scopes) {
+			return CredentialMetadata{}, ErrStripeGrantReconnectRequired
+		}
+		ctx = context.WithValue(ctx, verifiedStripeRefreshKey{}, struct{}{})
 	default:
 		return CredentialMetadata{}, authorization.ErrQueuedDelegationDenied
 	}
@@ -109,8 +144,27 @@ func (s *service) refreshDelegatedGrant(ctx context.Context, grant CredentialGra
 				if err != nil {
 					return err
 				}
-				if source.Type.String() != grant.Provider || source.ConnectionTestRevision != expectedRevision {
+				if source.ConnectionTestRevision != expectedRevision {
 					return authorization.ErrQueuedAuthorityLost
+				}
+				if stripeMode != "" {
+					var config struct {
+						Mode string `json:"mode"`
+					}
+					if source.Type != model.DataSourceTypeStripe || json.Unmarshal(source.Config, &config) != nil || config.Mode != stripeMode {
+						return authorization.ErrQueuedAuthorityLost
+					}
+				} else if source.Type.String() != grant.Provider {
+					return authorization.ErrQueuedAuthorityLost
+				}
+				if grant.Provider == model.DataSourceTypeHTTP.String() {
+					var config struct {
+						BaseURL           string `json:"base_url"`
+						AllowPrivateHosts bool   `json:"allow_private_hosts"`
+					}
+					if json.Unmarshal(source.Config, &config) != nil || config.BaseURL != tokens.HTTPApp.Destination || config.AllowPrivateHosts != tokens.HTTPApp.AllowPrivateHosts {
+						return ErrHTTPGrantReconnectRequired
+					}
 				}
 			}
 			record, err := s.repo.FindOAuthGrant(ctx, db, toRepoResolveParams(ResolveRuntimeCredentialParams{Owner: owner}))

@@ -758,10 +758,10 @@
     },
     {
       "id": "attachDataSourceOrganizationGitLabConnection",
-      "status": "partial_tool",
-      "effects": "attaches the shared GitLab connection to an exact saved source",
+      "status": "tool",
+      "workflow": "Shared GitLab grant renewal",
+      "effects": "attaches the shared GitLab connection to an exact saved source after separately authorized renewal if needed",
       "acceptance": "guarded lookup and connection test under exact datasources:update authority",
-      "pendingVariant": "Renew expired shared GitLab credentials with refresh_organization_gitlab_connection before retrying.",
       "tool": "attach_data_source_organization_gitlab_connection",
       "policy": {
         "method": "POST",
@@ -1529,11 +1529,11 @@
     },
     {
       "id": "createPipelineTrigger",
-      "status": "partial_tool",
+      "status": "tool",
+      "workflow": "Webhook secret rotation",
       "effects": "creates a schedule, completion trigger or disabled webhook. An artifact handoff requires dedicated consent, a pinned consumer and qualified storage. Use prepare_pipeline_webhook_secret_rotation to open first-party signing-key review before enabling a webhook",
       "sensitiveChannel": "prepare_pipeline_webhook_secret_rotation opens first-party signing-key review for a disabled webhook",
       "acceptance": "exact environment and pipeline authority and a rechecked originating grant for enabled triggers",
-      "pendingVariant": "Webhook signing key creation uses first-party confirmation.",
       "tool": "create_pipeline_trigger",
       "policy": {
         "method": "POST",
@@ -5752,7 +5752,9 @@
     {
       "id": "preparePipelineWebhookSecretRotation",
       "status": "tool",
-      "effects": "returns a first-party review link for the selected webhook trigger",
+      "workflow": "Webhook secret rotation",
+      "effects": "returns a first-party review link to issue or replace the signing key for the selected webhook trigger",
+      "sensitiveChannel": "independent browser confirmation",
       "acceptance": "exact trigger update and deployed pipeline execute scope with independent browser confirmation",
       "tool": "prepare_pipeline_webhook_secret_rotation",
       "policy": {
@@ -6059,11 +6061,10 @@
     },
     {
       "id": "refreshDataSourceProviderGrant",
-      "status": "partial_tool",
-      "effects": "refreshes an authorized saved BigQuery, GitLab, Google Workspace or HubSpot OAuth grant",
-      "sensitiveChannel": "Core’s encrypted credential store and verified provider issuer",
-      "acceptance": "exact source update and verified issuer, account and scopes for the renewed grant",
-      "pendingVariant": "HTTP OAuth and Stripe require their own delegated refresh checks.",
+      "status": "tool",
+      "effects": "refreshes an authorized saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot or Stripe grant",
+      "sensitiveChannel": "Core’s encrypted credential store and verified provider binding",
+      "acceptance": "exact source update and verified binding for the renewed grant",
       "tool": "refresh_data_source_provider_grant",
       "policy": {
         "method": "POST",
@@ -6082,7 +6083,7 @@
         "selectors": [
           "datasources:update=datasources"
         ],
-        "conditions": "Delegated refresh requires the exact BigQuery or GitLab or Google Workspace or HubSpot grant with verified issuer and account"
+        "conditions": "Delegated refresh requires the exact saved data-source grant and its verified provider binding"
       }
     },
     {
@@ -35539,7 +35540,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
-        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning an authored version with a captured deployment resolution in the selected environment. A pinned schedule retains the selected deployment revision and resolution across later redeployments. A latest_deployed schedule uses the current deployment each time it fires. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline and an unprotected environment. Ordinary completion activation uses latest_deployed or pins an authored version with a retained resolution in the selected environment. Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query. Delegated callers create webhooks disabled without a signing key. An independently authorized operator can issue the key through the webhook secret rotation flow. A delegated update can enable the webhook in an unprotected environment with a captured deployment resolution. Native webhook creation delivers the one-time secret in the response.",
+        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning an authored version with a captured deployment resolution in the selected environment. A pinned schedule retains the selected deployment revision and resolution across later redeployments. A latest_deployed schedule uses the current deployment each time it fires. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline and an unprotected environment. Ordinary completion activation uses latest_deployed or pins an authored version with a retained resolution in the selected environment. Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query. Delegated callers create webhooks disabled without a signing key. Use prepare_pipeline_webhook_secret_rotation to open the review. An independently authorized operator confirms the first key in the signed-in Core browser. Use update_pipeline_trigger to enable the keyed webhook in an unprotected environment with a captured deployment resolution. Native webhook creation delivers the one-time secret in the response.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -39747,12 +39748,12 @@
       "name": "prepare_pipeline_webhook_secret_rotation",
       "operation": "preparePipelineWebhookSecretRotation",
       "successStatus": "200",
-      "effect": "returns a first-party review link for the selected webhook trigger",
+      "effect": "returns a first-party review link to issue or replace the signing key for the selected webhook trigger",
       "acceptance": "exact trigger update and deployed pipeline execute scope with independent browser confirmation",
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate",
-        "description": "Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.",
+        "description": "Returns a link to review and confirm first issuance or rotation of a webhook signing key in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions. After the operator issues the key for a new disabled webhook, use update_pipeline_trigger to enable it.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -60318,12 +60319,12 @@
       "name": "refresh_data_source_provider_grant",
       "operation": "refreshDataSourceProviderGrant",
       "successStatus": "200",
-      "effect": "refreshes an authorized saved BigQuery, GitLab, Google Workspace or HubSpot OAuth grant",
-      "acceptance": "exact source update and verified issuer, account and scopes for the renewed grant",
+      "effect": "refreshes an authorized saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot or Stripe grant",
+      "acceptance": "exact source update and verified binding for the renewed grant",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh",
-        "description": "Refreshes an existing OAuth grant. Delegated callers can refresh a saved BigQuery, GitLab, Google Workspace, or HubSpot grant owned by the authorized data source when its issuer, account and scopes can be verified. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.",
+        "description": "Refreshes an existing OAuth grant. Delegated callers can refresh saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot, and Stripe grants owned by the authorized data source. HTTP OAuth renewal uses the saved app, destination and scopes. Other providers verify the account and applicable provider bindings. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -60599,7 +60600,7 @@
           },
           {
             "status": "422",
-            "description": "The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED or HUBSPOT_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core. For PROVIDER_REFRESH_UNAVAILABLE, retry later.",
+            "description": "The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED, HTTP_GRANT_RECONNECT_REQUIRED, HUBSPOT_GRANT_RECONNECT_REQUIRED or STRIPE_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core. For PROVIDER_REFRESH_UNAVAILABLE, retry later.",
             "mediaTypes": [
               "application/json"
             ]
@@ -64895,12 +64896,12 @@
       "name": "attach_data_source_organization_gitlab_connection",
       "operation": "attachDataSourceOrganizationGitLabConnection",
       "successStatus": "204",
-      "effect": "attaches the shared GitLab connection to an exact saved source",
+      "effect": "attaches the shared GitLab connection to an exact saved source after separately authorized renewal if needed",
       "acceptance": "guarded lookup and connection test under exact datasources:update authority",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/gitlab-connection",
-        "description": "Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.",
+        "description": "Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor. If the grant expires, a caller with organization update permission can run refresh_organization_gitlab_connection before retrying attachment. The attachment itself requires permission to update the selected data source.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -67909,7 +67910,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/gitlab-connection/refresh",
-        "description": "Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.",
+        "description": "Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails. With source update permission, use attach_data_source_organization_gitlab_connection after renewal to attach the shared grant to a saved source.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,

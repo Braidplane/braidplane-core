@@ -1262,11 +1262,9 @@ REST responses
 
 ## `create_pipeline_trigger`
 
-Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning an authored version with a captured deployment resolution in the selected environment. A pinned schedule retains the selected deployment revision and resolution across later redeployments. A latest_deployed schedule uses the current deployment each time it fires. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline and an unprotected environment. Ordinary completion activation uses latest_deployed or pins an authored version with a retained resolution in the selected environment. Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query. Delegated callers create webhooks disabled without a signing key. An independently authorized operator can issue the key through the webhook secret rotation flow. A delegated update can enable the webhook in an unprotected environment with a captured deployment resolution. Native webhook creation delivers the one-time secret in the response.
+Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning an authored version with a captured deployment resolution in the selected environment. A pinned schedule retains the selected deployment revision and resolution across later redeployments. A latest_deployed schedule uses the current deployment each time it fires. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline and an unprotected environment. Ordinary completion activation uses latest_deployed or pins an authored version with a retained resolution in the selected environment. Artifact handoffs require dedicated artifact-trigger consent, a successful upstream condition, a pinned consumer version with a retained resolution, qualified storage for both endpoints and execute permission on the saved artifact query. Delegated callers create webhooks disabled without a signing key. Use prepare_pipeline_webhook_secret_rotation to open the review. An independently authorized operator confirms the first key in the signed-in Core browser. Use update_pipeline_trigger to enable the keyed webhook in an unprotected environment with a captured deployment resolution. Native webhook creation delivers the one-time secret in the response.
 
 OpenAPI operation `createPipelineTrigger` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers`.
-
-**Not covered:** Webhook signing key creation uses first-party confirmation.
 
 REST responses
 
@@ -1357,7 +1355,7 @@ REST responses
 
 ## `prepare_pipeline_webhook_secret_rotation`
 
-Returns a link to review and confirm rotation in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions.
+Returns a link to review and confirm first issuance or rotation of a webhook signing key in the signed-in Core browser. Requires pipeline trigger update and pipeline execute permissions. After the operator issues the key for a new disabled webhook, use update_pipeline_trigger to enable it.
 
 OpenAPI operation `preparePipelineWebhookSecretRotation` uses `GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers/{pipeline_trigger_slug}/webhook-secret/rotate`.
 
@@ -2110,11 +2108,9 @@ REST responses
 
 ## `refresh_data_source_provider_grant`
 
-Refreshes an existing OAuth grant. Delegated callers can refresh a saved BigQuery, GitLab, Google Workspace, or HubSpot grant owned by the authorized data source when its issuer, account and scopes can be verified. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
+Refreshes an existing OAuth grant. Delegated callers can refresh saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot, and Stripe grants owned by the authorized data source. HTTP OAuth renewal uses the saved app, destination and scopes. Other providers verify the account and applicable provider bindings. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
 
 OpenAPI operation `refreshDataSourceProviderGrant` uses `POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh`.
-
-**Not covered:** HTTP OAuth and Stripe require their own delegated refresh checks.
 
 REST responses
 
@@ -2124,7 +2120,7 @@ REST responses
 - `403` Not authorized to refresh this provider grant
 - `404` Data source or credential not found
 - `409` The OAuth grant is being refreshed or has been replaced
-- `422` The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED or HUBSPOT_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core. For PROVIDER_REFRESH_UNAVAILABLE, retry later.
+- `422` The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED, HTTP_GRANT_RECONNECT_REQUIRED, HUBSPOT_GRANT_RECONNECT_REQUIRED or STRIPE_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core. For PROVIDER_REFRESH_UNAVAILABLE, retry later.
 - `429` Credential refresh quota exceeded
 
 ## `prepare_stored_data_source_connection_test`
@@ -2370,11 +2366,9 @@ REST responses
 
 ## `attach_data_source_organization_gitlab_connection`
 
-Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor.
+Replaces this source's authorization owner without changing its identity, selected repository, or read-only restriction. Delegated calls verify the saved project using the organization's current GitLab grant and test the connection on the isolated executor. If the grant expires, a caller with organization update permission can run refresh_organization_gitlab_connection before retrying attachment. The attachment itself requires permission to update the selected data source.
 
 OpenAPI operation `attachDataSourceOrganizationGitLabConnection` uses `POST /organizations/{slug}/data-sources/{ds_slug}/gitlab-connection`.
-
-**Not covered:** Renew expired shared GitLab credentials with refresh_organization_gitlab_connection before retrying.
 
 REST responses
 
@@ -2464,7 +2458,7 @@ REST responses
 
 ## `refresh_organization_gitlab_connection`
 
-Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails. With source update permission, use attach_data_source_organization_gitlab_connection after renewal to attach the shared grant to a saved source.
 
 OpenAPI operation `refreshOrganizationGitLabConnection` uses `POST /organizations/{slug}/gitlab-connection/refresh`.
 

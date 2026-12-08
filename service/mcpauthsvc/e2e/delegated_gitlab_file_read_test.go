@@ -872,20 +872,33 @@ RETURNING ds.config::text, ds.connection_test_revision`, sourceSlug, legacy.Slug
 		*branchExecutor = broker
 		t.Cleanup(func() { *branchExecutor = nil })
 		user, machine := issueToken(t, false), issueToken(t, true)
-		var accounts, lookups, probes atomic.Int32
+		var accounts, lookups, probes, refreshes atomic.Int32
+		access := func() string {
+			if refreshes.Load() != 0 {
+				return renewedAccess
+			}
+			return initialAccess
+		}
 		var wrongProject, expireAfterLookup, changeDuringAccount atomic.Bool
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
+			case "/gitlab/oauth/token":
+				r.Body = http.MaxBytesReader(w, r.Body, 4096)
+				assert.NoError(t, r.ParseForm())
+				assert.Equal(t, "refresh_token", r.Form.Get("grant_type"))
+				assert.Equal(t, initialRefresh, r.Form.Get("refresh_token"))
+				refreshes.Add(1)
+				_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":%q,"expires_in":3600,"scope":%q}`, renewedAccess, renewedRefresh, scopes)
 			case "/gitlab/api/v4/user":
 				accounts.Add(1)
-				assert.Equal(t, "Bearer "+initialAccess, r.Header.Get("Authorization"))
+				assert.Equal(t, "Bearer "+access(), r.Header.Get("Authorization"))
 				if changeDuringAccount.CompareAndSwap(true, false) {
 					_, err := db.Exec(r.Context(), "UPDATE data_sources SET connection_test_revision=connection_test_revision+1 WHERE organization_id=10 AND slug=$1", sourceSlug)
 					assert.NoError(t, err)
 				}
 				_, _ = fmt.Fprint(w, `{"id":36,"name":"Fixture Account","username":"fixture"}`)
 			case "/gitlab/api/v4/projects/42":
-				assert.Equal(t, "Bearer "+initialAccess, r.Header.Get("Authorization"))
+				assert.Equal(t, "Bearer "+access(), r.Header.Get("Authorization"))
 				lookups.Add(1)
 				if expireAfterLookup.Load() {
 					_, err := db.Exec(r.Context(), "UPDATE mcp_oauth_credentials SET expires_at=clock_timestamp() WHERE credential_hash=$1", oauthflow.HashState(machine))
@@ -901,7 +914,7 @@ RETURNING ds.config::text, ds.connection_test_revision`, sourceSlug, legacy.Slug
 				login, secret, ok := r.BasicAuth()
 				assert.True(t, ok)
 				assert.Equal(t, "oauth2", login)
-				assert.Equal(t, initialAccess, secret)
+				assert.Equal(t, access(), secret)
 				backend.ServeHTTP(w, r)
 			default:
 				t.Errorf("unexpected GitLab request %q", r.URL.Path)
@@ -912,6 +925,38 @@ RETURNING ds.config::text, ds.connection_test_revision`, sourceSlug, legacy.Slug
 		t.Cleanup(func() { providerHandler.Store(nil) })
 		const tool = "attach_data_source_organization_gitlab_connection"
 		const args = `{"path":{"ds_slug":"gitlab-schema-fixture"}}`
+		const refreshTool = "refresh_organization_gitlab_connection"
+		_, err = db.Exec(ctx, `UPDATE credential_oauth_grants SET access_token_expires_at=clock_timestamp()-interval '1 minute'
+WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections WHERE organization_id=10)`)
+		require.NoError(t, err)
+		requireMCPErrorCode(t, modern(user, tool, args, http.StatusOK), "GITLAB_REPOSITORY_GRANT_EXPIRED")
+		requireMCPErrorCode(t, compatibility(machine, tool, args, http.StatusOK), "GITLAB_REPOSITORY_GRANT_EXPIRED")
+		require.Contains(t, request(t, http.MethodPost, path+"/gitlab-connection", user, "", http.StatusBadRequest), "GITLAB_REPOSITORY_GRANT_EXPIRED")
+		requireMCPErrorCode(t, modern(user, refreshTool, "{}", http.StatusOK), "AUTH_FORBIDDEN")
+		require.Zero(t, refreshes.Load())
+		require.Zero(t, accounts.Load())
+		require.Zero(t, probes.Load())
+		var renewalRole int64
+		require.NoError(t, db.QueryRow(ctx, `INSERT INTO roles(organization_id,slug,name)
+VALUES (10,'gitlab-attachment-renewal','GitLab attachment renewal') RETURNING id`).Scan(&renewalRole))
+		t.Cleanup(func() {
+			cleanupCtx := context.WithoutCancel(ctx)
+			_, err := db.Exec(cleanupCtx, `DELETE FROM authorization_scoped_grants WHERE role_id=$1`, renewalRole)
+			require.NoError(t, err)
+			_, err = db.Exec(cleanupCtx, `DELETE FROM roles WHERE id=$1`, renewalRole)
+			require.NoError(t, err)
+		})
+		_, err = db.Exec(ctx, `INSERT INTO permissions(resource,action) VALUES('organizations','update') ON CONFLICT DO NOTHING`)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, `INSERT INTO role_permissions(role_id,permission_id) SELECT $1,id FROM permissions WHERE (resource,action)=('organizations','update')`, renewalRole)
+		require.NoError(t, err)
+		_, err = db.Exec(ctx, `INSERT INTO authorization_scoped_grants(organization_id,member_id,role_id,scope,target_kind,target_id)
+VALUES(10,19,$1,'organization','organizations',10)`, renewalRole)
+		require.NoError(t, err)
+		result := mcpStructuredResult(t, modern(user, refreshTool, "{}", http.StatusOK))
+		require.Contains(t, result, `"status":"active"`)
+		require.NotContains(t, result, renewedAccess)
+		require.EqualValues(t, 1, refreshes.Load())
 		wrongProject.Store(true)
 		denied := modern(user, tool, args, http.StatusOK)
 		require.Contains(t, denied, "AUTH_FORBIDDEN")
@@ -958,6 +1003,7 @@ WHERE (organization_id,slug)=(10,$2)`, server.URL+"/other-gitlab/nested/fixture"
 				return principal.call(principal.token, tool, args, http.StatusOK)
 			})
 			require.NotContains(t, body, initialAccess)
+			require.NotContains(t, body, renewedAccess)
 		}
 		var currentConfig, priorStatus string
 		var active, readOnly bool
