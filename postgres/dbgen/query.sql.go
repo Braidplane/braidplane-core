@@ -36449,6 +36449,71 @@ func (q *Queries) ResolveProofChangeWebhookMappings(ctx context.Context, arg Res
 	return items, nil
 }
 
+const resolveQueuedDeletedProjectCleanupFacts = `-- name: ResolveQueuedDeletedProjectCleanupFacts :one
+WITH admitted AS (
+    SELECT binding.organization_id, binding.principal_id, binding.target_id, binding.project_id,
+        authorization_facts($1::text, $2::text,
+            $3::text, '', '', '', '', '', '') AS facts
+    FROM river_job job
+    JOIN queued_delegated_authorizations binding ON binding.cleanup_job_id = job.id
+    JOIN organizations org ON org.slug = $1 AND org.id::text = binding.organization_id
+    WHERE job.id = $4::bigint AND job.kind = 'project_git_cleanup' AND job.queue = 'project_git_cleanup_delegated'
+        AND job.state = 'running' AND (job.attempt, job.attempted_at) = ($5::integer, $6::timestamptz)
+        AND job.args->>'organization_slug' = org.slug AND job.args->>'project_slug' = $7::text
+        AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
+        AND binding.operation_scope_key = $8
+        AND binding.project_id <> '' AND binding.target_id = 'projects:' || binding.project_id AND binding.environment_id = ''
+        AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.organization_id = org.id
+            AND (p.id::text = binding.project_id OR p.slug = $7::text))
+), scoped_permissions AS (
+    SELECT grant_row.scope,
+        CASE grant_row.scope WHEN 'resource' THEN admitted.target_id ELSE admitted.project_id END AS scope_id,
+        jsonb_agg(DISTINCT perm.resource || ':' || perm.action ORDER BY perm.resource || ':' || perm.action) AS permissions
+    FROM admitted
+    JOIN authorization_scoped_grants grant_row ON grant_row.organization_id::text = admitted.organization_id
+        AND COALESCE('member:' || grant_row.member_id, 'api_key:' || grant_row.api_key_id) = admitted.principal_id
+        AND grant_row.target_id::text = admitted.project_id AND grant_row.target_kind = 'projects'
+        AND grant_row.scope IN ('project', 'resource')
+    JOIN roles role ON (role.organization_id, role.id) = (grant_row.organization_id, grant_row.role_id) AND role.deleted_at IS NULL
+    JOIN role_permissions role_perm ON role_perm.role_id = role.id
+    JOIN permissions perm ON perm.id = role_perm.permission_id
+    GROUP BY grant_row.scope, scope_id
+)
+SELECT COALESCE((
+    SELECT facts || jsonb_build_object('target_id', target_id, 'project_id', project_id, 'bindings',
+        (facts->'bindings') || COALESCE(
+            (SELECT jsonb_agg(to_jsonb(b) ORDER BY b.scope, b.scope_id) FROM scoped_permissions b), '[]'::jsonb))
+    FROM admitted WHERE facts->>'principal_id' = principal_id AND facts->>'organization_id' = organization_id
+), '{}'::jsonb)::jsonb AS facts
+`
+
+type ResolveQueuedDeletedProjectCleanupFactsParams struct {
+	OrgSlug           string
+	UserSlug          string
+	KeySlug           string
+	JobID             int64
+	Attempt           int32
+	AttemptedAt       pgtype.Timestamptz
+	ProjectSlug       string
+	OperationScopeKey string
+}
+
+func (q *Queries) ResolveQueuedDeletedProjectCleanupFacts(ctx context.Context, arg ResolveQueuedDeletedProjectCleanupFactsParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, resolveQueuedDeletedProjectCleanupFacts,
+		arg.OrgSlug,
+		arg.UserSlug,
+		arg.KeySlug,
+		arg.JobID,
+		arg.Attempt,
+		arg.AttemptedAt,
+		arg.ProjectSlug,
+		arg.OperationScopeKey,
+	)
+	var facts []byte
+	err := row.Scan(&facts)
+	return facts, err
+}
+
 const resolveRunRecencyEpisode = `-- name: ResolveRunRecencyEpisode :exec
 UPDATE pipeline_run_recency_episodes episode SET resolved_at = $1,
     resolution_reason = $2, recovery_run_slug = $3,

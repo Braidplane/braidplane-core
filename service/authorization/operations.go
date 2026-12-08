@@ -37,6 +37,7 @@ const (
 	OperationDeliverValidationEmailNotification = "deliverValidationEmailNotification"
 	OperationUpdatePipeline                     = "updatePipeline"
 	OperationEnableDataSourceProof              = "enableDataSourceProof"
+	OperationCleanupDeletedProjectRemoteFiles   = "cleanupDeletedProjectRemoteFiles"
 )
 
 type operation struct {
@@ -122,6 +123,11 @@ var operationRoutes, operationRules = func() (map[string]string, map[string]oper
 		panic("duplicate authorization operation " + OperationDeliverValidationEmailNotification)
 	}
 	rules[OperationDeliverValidationEmailNotification] = rules[OperationDeliverValidationSlackNotification]
+	rules[OperationCleanupDeletedProjectRemoteFiles] = operation{
+		class: "tenant", route: rules["deleteProject"].route,
+		sources:   []string{string(SourceDelegatedUser), string(SourceDelegatedMachine)},
+		selectors: parseSelectors("projects:delete=projects datasources:read=datasources"),
+	}
 	rules[OperationConfirmPipelineTriggerPin] = operation{
 		class: "tenant", route: rules["updatePipelineTrigger"].route,
 		sources:   []string{string(SourceDelegatedUser), string(SourceDelegatedMachine)},

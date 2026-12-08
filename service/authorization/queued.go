@@ -11,6 +11,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
@@ -378,6 +379,41 @@ func RunQueuedOperation(ctx context.Context, txm postgres.TransactionManager, jo
 }
 
 func reauthorizeQueuedOperation(ctx context.Context, db postgres.DBTX, binding mcpauth.QueuedAuthorization, input Input, request any, additional []Input) error {
+	return reauthorizeQueuedOperationWithFacts(ctx, db, binding, input, request, additional, func() (model.AuthorizationFacts, error) {
+		return authstore.Resolve(ctx, db, *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
+	})
+}
+
+// DeletedProjectCleanupClaim identifies the running attempt that owns the persisted cleanup request.
+type DeletedProjectCleanupClaim struct {
+	JobID       int64
+	Attempt     int32
+	AttemptedAt time.Time
+}
+
+// CheckQueuedDeletedProjectCleanup rechecks the exact deleted project and its live Git data source.
+func CheckQueuedDeletedProjectCleanup(ctx context.Context, db postgres.DBTX, claim DeletedProjectCleanupClaim, input Input, request any, source slug.Slug) error {
+	project := input.Target.Slug
+	if claim.JobID <= 0 || claim.Attempt <= 0 || claim.AttemptedAt.IsZero() || source == "" || project == "" ||
+		input.Operation != OperationCleanupDeletedProjectRemoteFiles || input.Action != model.Delete || input.Resource != model.ResourceProjects ||
+		input.Target != (model.AuthorizationTarget{Kind: "projects", Slug: project, ProjectSlug: project}) {
+		return ErrQueuedDelegationDenied
+	}
+	binding, err := mcpauth.FindQueuedAuthorization(ctx, db, claim.JobID)
+	if xerror.Is(err, mcpauth.ErrNotFound) {
+		return ErrQueuedDelegationDenied
+	}
+	if err != nil {
+		return err
+	}
+	additional := []Input{{Action: model.Read, Resource: model.ResourceDataSources, Target: model.AuthorizationTarget{Kind: "datasources", Slug: source}}}
+	return reauthorizeQueuedOperationWithFacts(ctx, db, binding, input, request, additional, func() (model.AuthorizationFacts, error) {
+		return authstore.ResolveQueuedDeletedProjectCleanup(ctx, db, claim.JobID, claim.Attempt, claim.AttemptedAt,
+			*input.OrgSlug, project, input.UserSlug, input.APIKeySlug, binding.OperationScopeKey)
+	})
+}
+
+func reauthorizeQueuedOperationWithFacts(ctx context.Context, db postgres.DBTX, binding mcpauth.QueuedAuthorization, input Input, request any, additional []Input, resolve func() (model.AuthorizationFacts, error)) error {
 	digest, err := queuedStoredRequestDigest(ctx, db, request)
 	if err != nil {
 		return err
@@ -392,7 +428,7 @@ func reauthorizeQueuedOperation(ctx context.Context, db postgres.DBTX, binding m
 	if err := checkQueuedCredential(ctx, db, binding, input); err != nil {
 		return err
 	}
-	facts, err := authstore.Resolve(ctx, db, *input.OrgSlug, input.UserSlug, input.APIKeySlug, input.Target)
+	facts, err := resolve()
 	if err != nil {
 		return err
 	}
