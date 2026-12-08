@@ -1120,8 +1120,9 @@ func (b *Broker) submitAndWait(
 		queueDeadline = &value
 	}
 	id := uuid.New()
-	artifact, publishing := payload.(FTPArtifactRequest)
-	publishing = publishing && kind == kindFTPArtifactPublish
+	artifact, isArtifact := payload.(FTPArtifactRequest)
+	publishing := isArtifact && kind == kindFTPArtifactPublish
+	standingArtifactRead := isArtifact && kind == kindFTPArtifactRead && artifact.QueuedSource != nil
 	if publishing {
 		id = artifact.PublishRequestID
 	}
@@ -1140,7 +1141,7 @@ func (b *Broker) submitAndWait(
 	canCancel := true
 	commitAttempted := false
 	submit := b.txm.RunInTx
-	if isQueryRequest(kind) || isS3PreparationRequest(kind) {
+	if isQueryRequest(kind) || isS3PreparationRequest(kind) || standingArtifactRead {
 		submit = func(ctx context.Context, enqueue func(context.Context, postgres.DBTX) error) error {
 			return authorization.RunQueuedPublication(ctx, b.txm, enqueue)
 		}
@@ -1213,6 +1214,11 @@ func (b *Broker) submitAndWait(
 		}
 		if isPipelineConnectorRequest(kind) {
 			if err := b.bindPipelineConnector(ctx, tx, id, payload.(queriessvc.ConnectorExecutionRequest)); err != nil {
+				return err
+			}
+		}
+		if standingArtifactRead {
+			if err := b.bindPipelineConnector(ctx, tx, id, artifact.ConnectorExecutionRequest); err != nil {
 				return err
 			}
 		}

@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 )
 
@@ -45,7 +46,15 @@ func (s *service) resolveFTPArtifactOperation(ctx context.Context, org, source s
 	if err != nil || digest == "" {
 		return ConnectorExecutionRequest{}, deploymentplan.ErrInvalid.With(err)
 	}
-	config, credentials, configVersion, credentialVersion, reference, err := s.resolveExecutionPayload(ctx, org, source, ds, "")
+	queued := queuedConnectorSource(ctx, ds)
+	var expectedCredential string
+	if authorization.HasQueuedPublication(ctx) {
+		if write || queued == nil || queued.CompletionClaim == nil {
+			return ConnectorExecutionRequest{}, authorization.ErrQueuedAuthorityLost
+		}
+		expectedCredential = credentialssvc.RuntimeCredentialVersion(ds.Credential.Slug, ds.Credential.UpdatedAt)
+	}
+	config, credentials, configVersion, credentialVersion, reference, err := s.resolveExecutionPayload(ctx, org, source, ds, expectedCredential)
 	if err != nil {
 		return ConnectorExecutionRequest{}, err
 	}
@@ -68,6 +77,7 @@ func (s *service) resolveFTPArtifactOperation(ctx context.Context, org, source s
 		ConfigVersion: configVersion, CredentialVersion: credentialVersion, CredentialReference: reference, Limits: limits,
 		ConcurrencyLimit: s.limits.ConnectorConcurrencyPerDataSource, ConcurrencyQueueLimit: s.limits.ConnectorConcurrencyMaxQueued,
 		ConcurrencyQueueTimeout: s.limits.ConnectorConcurrencyQueueTimeout,
+		QueuedSource:            queued,
 	}, nil
 }
 

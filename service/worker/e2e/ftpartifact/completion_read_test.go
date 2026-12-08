@@ -16,7 +16,7 @@ import (
 func testCompletionReadFence(
 	t *testing.T, ctx context.Context, pool *pgxpool.Pool, api *executionbroker.Broker,
 	org slug.Slug, project, environment int64, req executionbroker.FTPArtifactRequest, foreignReceipt uuid.UUID,
-	calls, writes *atomic.Int64, failTransport *atomic.Bool, proxy *ftpRenameProxy,
+	calls, writes *atomic.Int64, failTransport *atomic.Bool, proxy *ftpRenameProxy, machine bool,
 ) {
 	t.Helper()
 	exec := func(sql string, args ...any) {
@@ -198,5 +198,8 @@ func testCompletionReadFence(
 		}
 		require.Equal(t, beforeRetrievals, proxy.retrievals.Load())
 		require.Equal(t, beforeWrites, writes.Load())
+	})
+	t.Run("standing artifact read retains originating authority", func(t *testing.T) {
+		testStandingArtifactRead(t, ctx, pool, api, org, environment, editor, req, proxy, machine)
 	})
 }

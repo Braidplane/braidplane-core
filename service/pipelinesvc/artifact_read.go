@@ -139,7 +139,12 @@ func (s *service) resolveArtifactRead(ctx context.Context, org slug.Slug, snapsh
 		}
 		var user, key slug.Slug
 		editor := snapshot.ArtifactEditor
-		if editor.Slug == nil {
+		principal := snapshot.CurrentAuthority.PrincipalID
+		if snapshot.StandingOrigin != nil {
+			editor = snapshot.StandingOrigin.Actor
+			principal = snapshot.ClosureAuthority.PrincipalID
+		}
+		if principal == "" || editor.Slug == nil {
 			return artifactReadBinding{}, errArtifactBinding
 		}
 		switch editor.Type {
@@ -156,7 +161,7 @@ func (s *service) resolveArtifactRead(ctx context.Context, org slug.Slug, snapsh
 		if err != nil {
 			return artifactReadBinding{}, err
 		}
-		if facts.PrincipalID != snapshot.CurrentAuthority.PrincipalID || facts.TargetID != "queries:"+strconv.Itoa(query.ID) {
+		if facts.PrincipalID != principal || facts.TargetID != "queries:"+strconv.Itoa(query.ID) {
 			return artifactReadBinding{}, errArtifactBinding
 		}
 		allowed, err := authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourceQueries, facts)

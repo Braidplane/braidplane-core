@@ -133,7 +133,7 @@ func (s *service) executeStandingCompletionPipelineRun(ctx context.Context, args
 			}
 			return err
 		}
-		if snapshot == nil || snapshot.StandingOrigin == nil || snapshot.ArtifactHandoff != nil {
+		if snapshot == nil || snapshot.StandingOrigin == nil {
 			return authorization.ErrQueuedDelegationDenied
 		}
 		actor := snapshot.StandingOrigin.Actor

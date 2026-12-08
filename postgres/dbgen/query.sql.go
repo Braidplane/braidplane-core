@@ -1307,6 +1307,8 @@ JOIN pipeline_runs run ON run.id = origin.run_id
 JOIN projects project ON (project.id, project.organization_id) = (run.project_id, req.organization_id)
 WHERE req.id = $10::uuid AND req.state = 'pending'
     AND ((req.kind IN ('delegated_pipeline_connector', 'delegated_pipeline_s3_preparation') AND source.type NOT IN ('github', 'gitlab', 'bigquery'))
+        OR (req.kind = 'ftp_artifact_read' AND source.type = 'ftp' AND origin.related_kind = 'standing_completion'
+            AND credential.kind = 'static_secret' AND credential.credential_type = 'ftp')
         OR (req.kind = 'delegated_pipeline_github_read' AND source.type = 'github'
             AND credential.kind = 'static_secret' AND credential.credential_type = 'git'
             AND $4::timestamptz > clock_timestamp()
