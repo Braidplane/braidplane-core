@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
+	gitlabprovider "github.com/Braidplane/braidplane-core/pkg/gitprovider/gitlab"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,70 +25,106 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/gitlabproofwebhooks"
 )
 
-func TestEnsurePersistsResolvableBindingBeforeActivatingHook(t *testing.T) {
+func TestEnsureRecoversUnconfirmedSetupWithoutAnotherWrite(t *testing.T) {
 	activateErr := xerror.Unavailable(xerror.DataSource).Detail("persist active binding")
-	cleanupErr := xerror.Unexpected().Detail("persist failed binding")
-	for _, tc := range []struct {
-		name                 string
-		credentials          string
-		oauth                bool
-		activateErr, failErr error
-	}{
-		{name: "success", credentials: `{"auth_type":"https","username":"oauth2","token":"token"}`},
-		{name: "final persistence failure", oauth: true, activateErr: activateErr},
-		{name: "final persistence and cleanup failure", oauth: true, activateErr: activateErr, failErr: cleanupErr},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, scenario := range []string{"lost provider response", "lost activation commit", "different project", "missing hook", "provider rejected settings"} {
+		t.Run(scenario, func(t *testing.T) {
+			var callback string
 			var hookCalls int
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if tc.oauth {
-					assert.Equal(t, "Bearer token", r.Header.Get("Authorization"))
-					assert.Empty(t, r.Header.Get("PRIVATE-TOKEN"))
-				} else {
-					assert.Equal(t, "token", r.Header.Get("PRIVATE-TOKEN"))
-				}
+				assert.Equal(t, "Bearer synthetic-access", r.Header.Get("Authorization"))
+				assert.Empty(t, r.Header.Get("PRIVATE-TOKEN"))
 				switch r.Method + " " + r.URL.EscapedPath() {
 				case "GET /api/v4/projects/acme%2Frepo":
 					writeGitLabJSON(t, w, map[string]any{"id": 42})
 				case "POST /api/v4/projects/42/hooks":
 					hookCalls++
+					var payload map[string]any
+					if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload)) {
+						return
+					}
+					callback, _ = payload["url"].(string)
+					assert.NotEmpty(t, callback)
+					if scenario == "provider rejected settings" && hookCalls == 1 {
+						w.WriteHeader(http.StatusBadRequest)
+						writeGitLabJSON(t, w, map[string]any{"message": callback + " " + payload["signing_token"].(string)})
+						return
+					}
+					if scenario != "lost activation commit" && scenario != "provider rejected settings" {
+						w.WriteHeader(http.StatusBadGateway)
+						return
+					}
 					writeGitLabJSON(t, w, map[string]any{"id": 9, "project_id": 42})
+				case "GET /api/v4/projects/42/hooks":
+					projectID := 42
+					if scenario == "different project" {
+						projectID = 43
+					}
+					if scenario == "missing hook" {
+						writeGitLabJSON(t, w, []string{})
+						return
+					}
+					writeGitLabJSON(t, w, []map[string]any{{
+						"id": 9, "project_id": projectID, "url": callback, "name": "Braidplane Proof",
+						"merge_requests_events": true, "enable_ssl_verification": true, "signing_token_present": true,
+					}})
 				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 					http.NotFound(w, r)
 				}
 			}))
 			t.Cleanup(server.Close)
 
-			repo := &fakeBindingRepo{activateErr: tc.activateErr, failErr: tc.failErr}
+			repo := &fakeBindingRepo{}
+			if scenario == "lost activation commit" {
+				repo.activateErr = activateErr
+			}
 			cipher, err := crypto.NewCredentialKeyring("initial", map[string][]byte{"initial": make([]byte, 32)}, make([]byte, 32))
 			require.NoError(t, err)
 			svc, err := New(testutil.FakeTransactionManager{}, repo, cipher, "https://app.example", gitprovider.Config{BaseURL: server.URL, AllowPrivateHosts: true, AllowPlaintext: true})
 			require.NoError(t, err)
-
-			credentials := tc.credentials
-			if credentials == "" {
-				credentials = `{"access_token":"token"}`
+			ensure := func() error {
+				return svc.Ensure(t.Context(), must.Slug("acme"), must.Slug("repo"), []byte(`{"repo_url":"https://gitlab.com/acme/repo.git"}`), []byte(`{"access_token":"synthetic-access"}`))
 			}
-			err = svc.Ensure(t.Context(), must.Slug("acme"), must.Slug("repo"), []byte(`{"repo_url":"https://gitlab.com/acme/repo.git"}`), []byte(credentials))
-			if tc.activateErr != nil {
-				require.ErrorIs(t, err, tc.activateErr)
-				if tc.failErr != nil {
-					require.ErrorIs(t, err, tc.failErr)
-				}
+
+			err = ensure()
+			require.Equal(t, 1, hookCalls)
+			require.Len(t, repo.saved, 1)
+			require.Equal(t, int64(42), repo.saved[0].ProjectID)
+			firstHash := repo.binding.RouteKeyHash
+			if scenario == "provider rejected settings" {
+				require.ErrorContains(t, err, "GitLab rejected the webhook settings")
+				require.NotContains(t, err.Error(), callback)
+				require.Equal(t, "failed", repo.binding.Status)
+				require.NoError(t, ensure())
+				require.Equal(t, 2, hookCalls)
+				require.NotEqual(t, firstHash, repo.binding.RouteKeyHash)
+				return
+			}
+			if scenario == "lost activation commit" {
+				require.ErrorIs(t, err, activateErr)
+				repo.activateErr = nil
 			} else {
+				require.ErrorIs(t, err, gitlabprovider.ErrProofWebhookSetupUnconfirmed)
+			}
+			require.Equal(t, "pending", repo.binding.Status)
+			require.Empty(t, repo.failed)
+			if scenario == "lost provider response" {
+				svc, err = New(testutil.FakeTransactionManager{}, repo, cipher, "https://new-app.example", gitprovider.Config{BaseURL: server.URL, AllowPrivateHosts: true, AllowPlaintext: true})
 				require.NoError(t, err)
 			}
+			err = ensure()
 			require.Equal(t, 1, hookCalls)
-			require.NotEmpty(t, repo.saved)
-			assert.Equal(t, int64(42), repo.saved[0].ProjectID)
-			assert.Equal(t, int64(0), repo.saved[0].HookID)
-			if tc.activateErr == nil {
-				require.Len(t, repo.activated, 1)
-				assert.Equal(t, int64(9), repo.activated[0].HookID)
-			} else {
-				require.Len(t, repo.failed, 1)
-				assert.Equal(t, int64(9), repo.failed[0].HookID)
+			require.Len(t, repo.saved, 1)
+			require.Equal(t, firstHash, repo.binding.RouteKeyHash)
+			if scenario == "different project" || scenario == "missing hook" {
+				require.ErrorIs(t, err, gitlabprovider.ErrProofWebhookSetupUnconfirmed)
+				require.Empty(t, repo.activated)
+				return
 			}
+			require.NoError(t, err)
+			require.Equal(t, "active", repo.binding.Status)
+			require.Equal(t, int64(9), repo.binding.HookID)
 		})
 	}
 }
@@ -204,7 +241,6 @@ type fakeBindingRepo struct {
 	failed      []gitlabproofwebhooks.Binding
 	binding     gitlabproofwebhooks.Binding
 	activateErr error
-	failErr     error
 	claimErr    error
 }
 
@@ -227,6 +263,8 @@ func (r *fakeBindingRepo) ClaimSetup(_ context.Context, _ postgres.DBTX, binding
 		return r.claimErr
 	}
 	r.saved = append(r.saved, binding)
+	binding.Status = "pending"
+	r.binding = binding
 	return nil
 }
 
@@ -235,12 +273,15 @@ func (r *fakeBindingRepo) Activate(_ context.Context, _ postgres.DBTX, binding g
 		return r.activateErr
 	}
 	r.activated = append(r.activated, binding)
+	binding.Status = "active"
+	r.binding = binding
 	return nil
 }
 
 func (r *fakeBindingRepo) FailSetup(_ context.Context, _ postgres.DBTX, binding gitlabproofwebhooks.Binding) error {
 	r.failed = append(r.failed, binding)
-	return r.failErr
+	r.binding.Status = "failed"
+	return nil
 }
 
 func writeGitLabJSON(t *testing.T, w http.ResponseWriter, value any) {

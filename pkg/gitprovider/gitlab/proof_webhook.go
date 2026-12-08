@@ -2,13 +2,19 @@ package gitlab
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 
 	gogitlab "gitlab.com/gitlab-org/api/client-go/v2"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
+
+var ErrProofWebhookSetupUnconfirmed = xerror.New(xerror.KindUnavailable, "GITLAB_PROOF_WEBHOOK_SETUP_UNCONFIRMED", "GitLab webhook setup could not be confirmed")
+
+const proofWebhookName = "Braidplane Proof"
 
 type ProofWebhook struct {
 	ProjectID int64
@@ -40,25 +46,96 @@ func (c *Client) EnsureProofWebhook(ctx context.Context, projectID int64, callba
 	}
 	mergeRequests := true
 	ssl := true
-	name := "Braidplane Proof"
+	name := proofWebhookName
+	var hook *gogitlab.ProjectHook
+	var response *gogitlab.Response
 	if existingHookID > 0 {
-		hook, _, err := c.client.Projects.EditProjectHook(projectID, existingHookID, &gogitlab.EditProjectHookOptions{
+		hook, response, err = c.client.Projects.EditProjectHook(projectID, existingHookID, &gogitlab.EditProjectHookOptions{
 			Name: &name, URL: &callbackURL, SigningToken: &signingToken,
 			MergeRequestsEvents: &mergeRequests, EnableSSLVerification: &ssl,
+		}, gogitlab.WithContext(ctx), gogitlab.WithRequestRetry(noRetry))
+	} else {
+		hook, response, err = c.client.Projects.AddProjectHook(projectID, &gogitlab.AddProjectHookOptions{
+			Name: &name, URL: &callbackURL, SigningToken: &signingToken,
+			MergeRequestsEvents: &mergeRequests, EnableSSLVerification: &ssl,
+		}, gogitlab.WithContext(ctx), gogitlab.WithRequestRetry(noRetry))
+	}
+	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return ProofWebhook{}, denied
+		}
+		if response == nil || response.Response == nil || response.StatusCode < http.StatusBadRequest ||
+			response.StatusCode == http.StatusRequestTimeout || response.StatusCode >= http.StatusInternalServerError {
+			return ProofWebhook{}, ErrProofWebhookSetupUnconfirmed
+		}
+		return ProofWebhook{}, proofWebhookProviderError(err)
+	}
+	result, err := proofWebhook(projectID, hook)
+	if err != nil || (existingHookID > 0 && result.HookID != existingHookID) {
+		return ProofWebhook{}, ErrProofWebhookSetupUnconfirmed
+	}
+	return result, nil
+}
+
+// RecoverProofWebhook resolves a previously dispatched setup by its exact callback.
+func (c *Client) RecoverProofWebhook(ctx context.Context, projectID, hookID int64, callbackURL string) (ProofWebhook, error) {
+	var found ProofWebhook
+	for page, remaining := int64(1), 10; page > 0 && remaining > 0; remaining-- {
+		hooks, response, err := c.client.Projects.ListProjectHooks(projectID, &gogitlab.ListProjectHooksOptions{
+			ListOptions: gogitlab.ListOptions{Page: page, PerPage: 100},
 		}, gogitlab.WithContext(ctx))
 		if err != nil {
-			return ProofWebhook{}, mapProviderError(err, c.token)
+			return ProofWebhook{}, proofWebhookProviderError(err)
 		}
-		return proofWebhook(projectID, hook)
+		for _, hook := range hooks {
+			if hook == nil || hook.URL != callbackURL {
+				continue
+			}
+			result, err := proofWebhook(projectID, hook)
+			if err != nil || found.HookID != 0 || (hookID > 0 && result.HookID != hookID) ||
+				hook.Name != proofWebhookName || !hook.SigningTokenPresent || !hook.MergeRequestsEvents || !hook.EnableSSLVerification {
+				return ProofWebhook{}, ErrProofWebhookSetupUnconfirmed
+			}
+			found = result
+		}
+		if response == nil {
+			break
+		}
+		if response.NextPage == 0 && found.HookID > 0 {
+			return found, nil
+		}
+		if response.NextPage <= page {
+			break
+		}
+		page = response.NextPage
 	}
-	hook, _, err := c.client.Projects.AddProjectHook(projectID, &gogitlab.AddProjectHookOptions{
-		Name: &name, URL: &callbackURL, SigningToken: &signingToken,
-		MergeRequestsEvents: &mergeRequests, EnableSSLVerification: &ssl,
-	}, gogitlab.WithContext(ctx))
-	if err != nil {
-		return ProofWebhook{}, mapProviderError(err, c.token)
+	return ProofWebhook{}, ErrProofWebhookSetupUnconfirmed
+}
+
+func proofWebhookProviderError(err error) error {
+	var denied providercall.DispatchDeniedError
+	if xerror.As(err, &denied) {
+		return denied
 	}
-	return proofWebhook(projectID, hook)
+	var providerErr *gogitlab.ErrorResponse
+	if xerror.As(err, &providerErr) {
+		switch providerErr.StatusCode {
+		case http.StatusUnauthorized:
+			return xerror.InvalidCredentials().Detail("GitLab rejected the webhook credentials")
+		case http.StatusForbidden:
+			return xerror.Forbidden(xerror.DataSource).Detail("GitLab denied webhook access")
+		case http.StatusNotFound:
+			return xerror.NotFound(xerror.DataSource).Detail("GitLab project or webhook was not found")
+		case http.StatusTooManyRequests:
+			return xerror.Unavailable(xerror.DataSource).Detail("GitLab rate limited webhook access")
+		default:
+			if providerErr.StatusCode >= http.StatusBadRequest && providerErr.StatusCode < http.StatusInternalServerError {
+				return xerror.InvalidInput(xerror.DataSource).Detail("GitLab rejected the webhook settings")
+			}
+		}
+	}
+	return xerror.Unavailable(xerror.DataSource).Detail("GitLab webhook request could not be completed")
 }
 
 func proofWebhook(projectID int64, hook *gogitlab.ProjectHook) (ProofWebhook, error) {
