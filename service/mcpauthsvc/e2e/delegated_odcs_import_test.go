@@ -22,6 +22,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
@@ -243,8 +244,8 @@ WHERE p.organization_id=10 AND p.slug=$1`, slug.Slug(project)).Scan(&count)
 	require.Contains(t, conflict, "ODCS_IMPORT_CONFLICT", conflict)
 	require.Zero(t, artifactCount())
 
-	var checkedProjectLock atomic.Bool
-	source.beforeCommit = func(ctx context.Context) error {
+	var checkedLocks atomic.Bool
+	checkLock := func(ctx context.Context, query string, arg any) error {
 		concurrent, err := db.Begin(ctx)
 		if err != nil {
 			return err
@@ -253,17 +254,31 @@ WHERE p.organization_id=10 AND p.slug=$1`, slug.Slug(project)).Scan(&count)
 		if _, err := concurrent.Exec(ctx, "SET LOCAL lock_timeout='50ms'"); err != nil {
 			return err
 		}
-		_, err = concurrent.Exec(ctx, "UPDATE projects SET pipeline_backend_tracked_branch='other' WHERE organization_id=10 AND slug=$1", project)
+		_, err = concurrent.Exec(ctx, query, arg)
 		var pgErr *pgconn.PgError
 		if !xerror.As(err, &pgErr) || pgErr.Code != "55P03" {
-			return xerror.Unexpected().With(err).Detail("project backend update should wait for ODCS apply")
+			return xerror.Unexpected().With(err).Detail("concurrent authority change should wait for ODCS apply")
 		}
-		checkedProjectLock.Store(true)
+		return nil
+	}
+	source.beforeCommit = func(ctx context.Context) error {
+		if err := checkLock(ctx, "UPDATE projects SET pipeline_backend_tracked_branch='other' WHERE organization_id=10 AND slug=$1", project); err != nil {
+			return err
+		}
+		if err := checkLock(ctx, `UPDATE mcp_oauth_grants SET revoked_at=clock_timestamp()
+WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash=$1)`, oauthflow.HashState(machineToken)); err != nil {
+			return err
+		}
+		if err := checkLock(ctx, `DELETE FROM authorization_scoped_grants
+WHERE role_id=(SELECT id FROM roles WHERE organization_id=10 AND slug=$1) AND api_key_id=15`, project); err != nil {
+			return err
+		}
+		checkedLocks.Store(true)
 		return nil
 	}
 	applied := execute(func() string { return call(legacy, machineToken, apply) })
 	source.beforeCommit = nil
 	require.Contains(t, mcpStructuredResult(t, applied), `"applied":true`)
-	require.True(t, checkedProjectLock.Load())
+	require.True(t, checkedLocks.Load())
 	require.Equal(t, 1, artifactCount())
 }

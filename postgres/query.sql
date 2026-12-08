@@ -15268,6 +15268,46 @@ WHERE c.credential_hash = sqlc.arg('credential_hash') AND c.kind = sqlc.arg('kin
     AND (g.machine_client_id IS NOT NULL) = sqlc.arg('machine')::boolean
 FOR UPDATE OF g;
 
+-- name: LockMCPTenantGrantUse :one
+WITH eligible AS MATERIALIZED (
+    SELECT g.grant_id, g.member_id, g.machine_client_id, g.issuer, g.audience
+    FROM mcp_oauth_grants g
+    JOIN mcp_oauth_credentials t ON t.grant_id = g.grant_id
+    WHERE g.grant_id = sqlc.arg('grant_id')::bigint
+        AND g.issuer = sqlc.arg('issuer')::text AND g.audience = sqlc.arg('audience')::text
+        AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp()
+        AND t.credential_hash = sqlc.arg('credential_hash')::text AND t.kind = 'access'
+        AND t.expires_at > clock_timestamp()
+), member_principal AS MATERIALIZED (
+    SELECT e.grant_id, m.organization_id, m.id AS member_id, NULL::bigint AS api_key_id, m.role_id
+    FROM eligible e JOIN organization_members m ON m.id = e.member_id
+    JOIN users u ON u.id = m.user_id
+    FOR SHARE OF u, m
+), machine_principal AS MATERIALIZED (
+    SELECT e.grant_id, k.organization_id, NULL::integer AS member_id, k.id AS api_key_id, k.role_id
+    FROM eligible e JOIN mcp_oauth_machine_clients c
+        ON (c.issuer, c.audience, c.client_id) = (e.issuer, e.audience, e.machine_client_id)
+    JOIN api_keys k ON k.id = c.api_key_id
+    FOR SHARE OF c, k
+), principal AS MATERIALIZED (
+    SELECT * FROM member_principal UNION ALL SELECT * FROM machine_principal
+), scoped_roles AS MATERIALIZED (
+    SELECT sg.role_id FROM principal p
+    JOIN authorization_scoped_grants sg ON sg.organization_id = p.organization_id
+        AND (sg.member_id = p.member_id OR sg.api_key_id = p.api_key_id)
+    FOR SHARE OF sg
+), locked_roles AS MATERIALIZED (
+    SELECT r.id FROM roles r JOIN role_permissions rp ON rp.role_id = r.id
+    WHERE r.id IN (SELECT role_id FROM principal UNION SELECT role_id FROM scoped_roles)
+    ORDER BY r.id, rp.permission_id
+    FOR SHARE OF r, rp
+)
+SELECT g.grant_id FROM principal p
+JOIN mcp_oauth_grants g ON g.grant_id = p.grant_id
+JOIN mcp_oauth_credentials t ON t.grant_id = g.grant_id AND t.credential_hash = sqlc.arg('credential_hash')::text
+WHERE (SELECT count(*) FROM locked_roles) > 0
+FOR SHARE OF g, t;
+
 -- name: CheckActiveMCPOAuthGrant :one
 SELECT g.grant_id FROM mcp_oauth_grants g
 WHERE g.grant_id = sqlc.arg('grant_id') AND (

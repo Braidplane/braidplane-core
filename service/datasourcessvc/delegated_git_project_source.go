@@ -192,6 +192,9 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		if err := s.repo.LockDataSourceForUpdate(ctx, tx, org, request.Source); err != nil {
 			return err
 		}
+		if err := mcpauth.LockTenantGrantUse(ctx, tx, bound.ProjectGrant); err != nil {
+			return authorization.ErrQueuedAuthorityLost.With(err)
+		}
 		return checkBinding(ctx, tx, version)
 	}
 	return ctx, *auth, bound, nil

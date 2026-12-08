@@ -30406,6 +30406,66 @@ func (q *Queries) LockMCPOAuthGrant(ctx context.Context, arg LockMCPOAuthGrantPa
 	return grant_id, err
 }
 
+const lockMCPTenantGrantUse = `-- name: LockMCPTenantGrantUse :one
+WITH eligible AS MATERIALIZED (
+    SELECT g.grant_id, g.member_id, g.machine_client_id, g.issuer, g.audience
+    FROM mcp_oauth_grants g
+    JOIN mcp_oauth_credentials t ON t.grant_id = g.grant_id
+    WHERE g.grant_id = $2::bigint
+        AND g.issuer = $3::text AND g.audience = $4::text
+        AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp()
+        AND t.credential_hash = $1::text AND t.kind = 'access'
+        AND t.expires_at > clock_timestamp()
+), member_principal AS MATERIALIZED (
+    SELECT e.grant_id, m.organization_id, m.id AS member_id, NULL::bigint AS api_key_id, m.role_id
+    FROM eligible e JOIN organization_members m ON m.id = e.member_id
+    JOIN users u ON u.id = m.user_id
+    FOR SHARE OF u, m
+), machine_principal AS MATERIALIZED (
+    SELECT e.grant_id, k.organization_id, NULL::integer AS member_id, k.id AS api_key_id, k.role_id
+    FROM eligible e JOIN mcp_oauth_machine_clients c
+        ON (c.issuer, c.audience, c.client_id) = (e.issuer, e.audience, e.machine_client_id)
+    JOIN api_keys k ON k.id = c.api_key_id
+    FOR SHARE OF c, k
+), principal AS MATERIALIZED (
+    SELECT grant_id, organization_id, member_id, api_key_id, role_id FROM member_principal UNION ALL SELECT grant_id, organization_id, member_id, api_key_id, role_id FROM machine_principal
+), scoped_roles AS MATERIALIZED (
+    SELECT sg.role_id FROM principal p
+    JOIN authorization_scoped_grants sg ON sg.organization_id = p.organization_id
+        AND (sg.member_id = p.member_id OR sg.api_key_id = p.api_key_id)
+    FOR SHARE OF sg
+), locked_roles AS MATERIALIZED (
+    SELECT r.id FROM roles r JOIN role_permissions rp ON rp.role_id = r.id
+    WHERE r.id IN (SELECT role_id FROM principal UNION SELECT role_id FROM scoped_roles)
+    ORDER BY r.id, rp.permission_id
+    FOR SHARE OF r, rp
+)
+SELECT g.grant_id FROM principal p
+JOIN mcp_oauth_grants g ON g.grant_id = p.grant_id
+JOIN mcp_oauth_credentials t ON t.grant_id = g.grant_id AND t.credential_hash = $1::text
+WHERE (SELECT count(*) FROM locked_roles) > 0
+FOR SHARE OF g, t
+`
+
+type LockMCPTenantGrantUseParams struct {
+	CredentialHash string
+	GrantID        int64
+	Issuer         string
+	Audience       string
+}
+
+func (q *Queries) LockMCPTenantGrantUse(ctx context.Context, arg LockMCPTenantGrantUseParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockMCPTenantGrantUse,
+		arg.CredentialHash,
+		arg.GrantID,
+		arg.Issuer,
+		arg.Audience,
+	)
+	var grant_id int64
+	err := row.Scan(&grant_id)
+	return grant_id, err
+}
+
 const lockNotificationConnectionOAuthGrantIntent = `-- name: LockNotificationConnectionOAuthGrantIntent :one
 SELECT c.slug AS credential_slug, c.kind, c.status, EXISTS (SELECT 1 FROM credential_oauth_grants g WHERE g.credential_id = c.id) AS has_grant
 FROM notification_connections connection JOIN organizations o ON o.id = connection.organization_id JOIN credentials c ON c.organization_id = connection.organization_id AND c.id = connection.credential_id
