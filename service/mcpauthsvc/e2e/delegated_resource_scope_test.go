@@ -211,7 +211,26 @@ VALUES (10,19,4013,'resource','queries',4012);`)
 	require.NoError(t, json.Unmarshal([]byte(third), &deployed))
 	require.EqualValues(t, 3, deployed.Revision)
 	rollback := fmt.Sprintf(`{"spec_hash":%q,"resolution_digest":%q}`, hash, *deployed.CurrentResolutionDigest)
-	request(t, http.MethodPost, base+"/deployment:preview", user, rollback, http.StatusForbidden)
+	retainedDigest := *deployed.CurrentResolutionDigest
+	rollbackReview := preview(user, rollback, call)
+	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=4014`)
+	requireMCPErrorCode(t, call(user, deployTool, args(confirm(rollback, rollbackReview)), http.StatusOK), "AUTH_FORBIDDEN")
+	exec(grantContract)
+	exec(`UPDATE data_sources SET config=jsonb_set(config,'{bucket}','"changed-before-rollback"') WHERE id=4011`)
+	requireMCPErrorCode(t, call(user, deployTool, args(confirm(rollback, rollbackReview)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+	exec(`UPDATE data_sources SET config=$1 WHERE id=4011`, config)
+	for _, c := range []struct {
+		token  string
+		invoke mcpFixtureCall
+	}{{user, call}, {machine, legacyCall}} {
+		result := mcpStructuredResult(t, c.invoke(c.token, deployTool, args(confirm(rollback, preview(c.token, rollback, c.invoke))), http.StatusOK))
+		require.NoError(t, json.Unmarshal([]byte(result), &deployed))
+		require.NotNil(t, deployed.CurrentResolutionDigest)
+		require.NotEqual(t, retainedDigest, *deployed.CurrentResolutionDigest)
+	}
+	restRollback := request(t, http.MethodPost, base+":deploy", user, confirm(rollback, preview(user, rollback, call)), http.StatusOK)
+	require.NoError(t, json.Unmarshal([]byte(restRollback), &deployed))
+	require.EqualValues(t, 6, deployed.Revision)
 
 	var materialization []byte
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT materialization FROM pipeline_deployment_resolutions

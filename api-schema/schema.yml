@@ -9359,13 +9359,12 @@ paths:
         across environments. Preview of a saved operation requires its current
         definition to match the compiled snapshot. Delegated callers can
         review a retained resolution with unchanged bindings and no stored
-        runtime or specialization values. For other retained resolutions,
-        including rollback of scoped S3 or FTP artifact plans, use a native
-        preview. Delegated callers can review a new compiled S3 deployment
-        when the saved source matches the pinned object scope. A new FTP
-        artifact deployment requires an enabled artifact capability and
-        operator-qualified storage. Obtain the confirmation digest with the
-        principal that will authorize deployment.
+        runtime or specialization values. This includes a scoped S3 plan when
+        the saved source matches the pinned object scope. For rollback of FTP
+        artifact plans and other ineligible retained resolutions, use a native
+        preview. A new FTP artifact deployment requires an enabled artifact
+        capability and operator-qualified storage. Obtain the confirmation
+        digest with the principal that will authorize deployment.
       tags: [pipelines]
       operationId: previewPipelineDeployment
       parameters:
