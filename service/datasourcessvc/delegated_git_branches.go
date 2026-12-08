@@ -155,7 +155,7 @@ func (s *service) runDelegatedGitRead(ctx context.Context, org slug.Slug, admitt
 		}
 		auth = &GitExecutionAuth{DataSourceType: admitted.Type, CredentialsJSON: payload, CredentialReference: expectedVersion}
 	case admitted.Type == model.DataSourceTypeGithub:
-		ctx = withGitHubFileRead(ctx, admitted.Config, expectedVersion, verify, probe)
+		ctx = withGitHubFileRead(ctx, admitted.Config, expectedVersion, verify, probe, false)
 		auth, err = s.ResolveGitExecutionAuth(ctx, org, source)
 	case admitted.Type == model.DataSourceTypeGitlab:
 		ctx = withGitLabFileRead(ctx, admitted.Config, expectedVersion, admitted.Credential.Account.ID,

@@ -269,12 +269,14 @@ func (p *GitHubProvider) InstallationToken(ctx context.Context, installationID i
 	return p.installationToken(ctx, client, installationID, repositoryIDs)
 }
 
-//nolint:nilerr // Bot metadata is optional for Git reads; missing metadata blocks proposal publishing.
 func (p *GitHubProvider) installationToken(ctx context.Context, client *gogithub.Client, installationID int64, repositoryIDs []int64) (InstallationToken, error) {
 	authorize, guarded := ctx.Value(proposalTokenAuthorizeKey{}).(func(context.Context) error)
 	purpose, _ := ctx.Value(repositoryTokenPurposeKey{}).(RepositoryTokenPurpose)
 	if purpose == repositoryTokenContentsRead {
 		return p.contentsReadToken(ctx, client, installationID, repositoryIDs)
+	}
+	if purpose == repositoryTokenBackendAdoption {
+		return p.backendAdoptionReadToken(ctx, client, installationID, repositoryIDs, authorize)
 	}
 	if purpose != "" {
 		permissions := &gogithub.InstallationPermissions{PullRequests: gogithub.Ptr("read")}
@@ -314,39 +316,77 @@ func (p *GitHubProvider) installationToken(ctx context.Context, client *gogithub
 		AppID:                  p.appID,
 	}
 	if result.ContentsPermission == "write" && result.PullRequestsPermission == "write" {
-		if guarded {
-			if err := authorize(ctx); err != nil {
-				return InstallationToken{}, err
-			}
-		}
-		app, _, err := client.Apps.Get(ctx, "")
-		if err != nil {
-			return result, nil
-		}
-		if app.GetID() != p.appID || app.GetSlug() == "" {
-			return InstallationToken{}, ErrInvalidInstall
-		}
-		botLogin := app.GetSlug() + "[bot]"
-		// Reusing the App JWT transport would overwrite the installation token header.
-		installationClient := gogithub.NewClient(&http.Client{
-			Timeout: githubRequestTimeout, Transport: providercall.HTTPTransport{MaxResponseBytes: 1 << 20},
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		}).WithAuthToken(result.Token)
-		installationClient.BaseURL = client.BaseURL
-		if guarded {
-			if err := authorize(ctx); err != nil {
-				return InstallationToken{}, err
-			}
-		}
-		bot, _, err := installationClient.Users.Get(ctx, botLogin)
-		if err != nil {
-			return result, nil
-		}
-		if bot.GetID() <= 0 || bot.GetType() != "Bot" || bot.GetLogin() != botLogin {
-			return InstallationToken{}, ErrInvalidInstall
-		}
-		result.PrincipalID, result.PrincipalLogin = bot.GetID(), bot.GetLogin()
+		return p.identifyInstallationBot(ctx, client, result, authorize)
 	}
+	return result, nil
+}
+
+func (p *GitHubProvider) backendAdoptionReadToken(ctx context.Context, client *gogithub.Client, installationID int64, repositoryIDs []int64, authorize func(context.Context) error) (InstallationToken, error) {
+	if authorize == nil {
+		return InstallationToken{}, ErrInvalidInstall
+	}
+	if err := authorize(ctx); err != nil {
+		return InstallationToken{}, err
+	}
+	installation, _, err := client.Apps.GetInstallation(ctx, installationID)
+	if err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return InstallationToken{}, denied
+		}
+		return InstallationToken{}, ErrInvalidInstall.Detail("GitHub App write permissions could not be verified")
+	}
+	if installation.GetID() != installationID || installation.GetAppID() != p.appID || installation.GetAccount().GetID() <= 0 ||
+		installation.SuspendedAt != nil || installation.GetPermissions().GetContents() != "write" ||
+		installation.GetPermissions().GetPullRequests() != "write" {
+		return InstallationToken{}, ErrInvalidInstall.Detail("GitHub App backend adoption requires contents and pull requests write permission")
+	}
+	if err := authorize(ctx); err != nil {
+		return InstallationToken{}, err
+	}
+	result, err := p.contentsReadToken(ctx, client, installationID, repositoryIDs)
+	if err != nil {
+		return InstallationToken{}, err
+	}
+	result.InstallationID = installation.GetID()
+	result.AccountID = installation.GetAccount().GetID()
+	return p.identifyInstallationBot(ctx, client, result, authorize)
+}
+
+//nolint:nilerr // Missing metadata is tolerated for native reads and rejected by the callers that bind a proposal identity.
+func (p *GitHubProvider) identifyInstallationBot(ctx context.Context, client *gogithub.Client, result InstallationToken, authorize func(context.Context) error) (InstallationToken, error) {
+	if authorize != nil {
+		if err := authorize(ctx); err != nil {
+			return InstallationToken{}, err
+		}
+	}
+	app, _, err := client.Apps.Get(ctx, "")
+	if err != nil {
+		return result, nil
+	}
+	if app.GetID() != p.appID || app.GetSlug() == "" {
+		return InstallationToken{}, ErrInvalidInstall
+	}
+	botLogin := app.GetSlug() + "[bot]"
+	// Reusing the App JWT transport would overwrite the installation token header.
+	installationClient := gogithub.NewClient(&http.Client{
+		Timeout: githubRequestTimeout, Transport: providercall.HTTPTransport{MaxResponseBytes: 1 << 20},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}).WithAuthToken(result.Token)
+	installationClient.BaseURL = client.BaseURL
+	if authorize != nil {
+		if err := authorize(ctx); err != nil {
+			return InstallationToken{}, err
+		}
+	}
+	bot, _, err := installationClient.Users.Get(ctx, botLogin)
+	if err != nil {
+		return result, nil
+	}
+	if bot.GetID() <= 0 || bot.GetType() != "Bot" || bot.GetLogin() != botLogin {
+		return InstallationToken{}, ErrInvalidInstall
+	}
+	result.PrincipalID, result.PrincipalLogin = bot.GetID(), bot.GetLogin()
 	return result, nil
 }
 

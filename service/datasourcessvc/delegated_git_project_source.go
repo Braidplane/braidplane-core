@@ -205,7 +205,7 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		}
 		auth = &GitExecutionAuth{DataSourceType: source.Type, CredentialsJSON: payload, CredentialReference: version}
 	case source.Type == model.DataSourceTypeGithub:
-		ctx = WithGitHubFileRead(ctx, source.Config, version, verify)
+		ctx = withGitHubFileRead(ctx, source.Config, version, verify, false, adopting)
 		auth, err = s.ResolveGitExecutionAuth(ctx, org, source.Slug)
 	case source.Type == model.DataSourceTypeGitlab:
 		ctx = WithGitLabFileRead(ctx, source.Config, version, source.Credential.Account.ID, check)
@@ -252,6 +252,7 @@ func supportsDelegatedBackendSource(source *datasources.DataSource) bool {
 		return false
 	}
 	return source.Type == model.DataSourceTypeGit ||
+		(source.Type == model.DataSourceTypeGithub && gitHubFileReadCredentialVersion(source) != "") ||
 		(source.Type == model.DataSourceTypeGitlab && gitLabFileReadCredentialVersion(source) != "" &&
 			slices.Contains(source.Credential.Scopes, "write_repository"))
 }

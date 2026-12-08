@@ -6812,7 +6812,7 @@
       "effects": "adopts an existing Git repository for an unconfigured project and completes its matching saved GitLab setup",
       "sensitiveChannel": "existing Git source with exact repository identity",
       "acceptance": "exact project and saved source authority, with setup status committed together with the backend and imported pipelines",
-      "pendingVariant": "Managed GitHub sources and replacement or creation of a repository use native setup.",
+      "pendingVariant": "Replacement and creation of a repository through backend settings still use native setup.",
       "tool": "adopt_project_pipeline_backend",
       "policy": {
         "method": "PUT",
@@ -16506,7 +16506,7 @@
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/pipeline-backend",
-        "description": "Configure the Git pipeline backend for a project. Delegated callers can adopt\none existing writable plain Git or managed GitLab OAuth source for an unconfigured\nproject. A managed GitLab source needs a verified repository and current repository\nwrite scope. Provide the exact saved repository with expected_repository.\nWhen the repository, source, branch and directory match a saved GitLab setup,\nadoption marks that setup attached in the same transaction as the backend and imported pipelines.\nRequires project update, data source read, and read permission on any referenced saved\nODCS contracts.\n",
+        "description": "Configure the Git pipeline backend for a project. Delegated callers can adopt\none existing writable plain Git, managed GitLab OAuth, or GitHub App source for an\nunconfigured project. A managed source needs a verified repository and current write\nauthority. A GitHub App also needs pull request write permission. Provide the exact\nsaved repository with expected_repository.\nWhen the repository, source, branch and directory match a saved GitLab setup,\nadoption marks that setup attached in the same transaction as the backend and imported pipelines.\nFor GitHub App adoption, Core saves the installation's proposal identity and gives\nthe snapshot worker a read token scoped to the saved repository. Existing delegated\nusers must authorize this capability again, and machine clients must renew their\nregistration. Refreshing a token does not extend an existing grant to this revision.\nRequires project update, data source read, and read permission on any referenced saved\nODCS contracts.\n",
         "inputSchema": {
           "$defs": {
             "SetProjectPipelineBackendCreateWithoutOwner": {

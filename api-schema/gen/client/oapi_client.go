@@ -32997,11 +32997,16 @@ type ClientInterface interface {
 	// SetProjectPipelineBackendWithBody Set a project pipeline backend
 	//
 	// Configure the Git pipeline backend for a project. Delegated callers can adopt
-	// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
-	// project. A managed GitLab source needs a verified repository and current repository
-	// write scope. Provide the exact saved repository with expected_repository.
+	// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
+	// unconfigured project. A managed source needs a verified repository and current write
+	// authority. A GitHub App also needs pull request write permission. Provide the exact
+	// saved repository with expected_repository.
 	// When the repository, source, branch and directory match a saved GitLab setup,
 	// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
+	// For GitHub App adoption, Core saves the installation's proposal identity and gives
+	// the snapshot worker a read token scoped to the saved repository. Existing delegated
+	// users must authorize this capability again, and machine clients must renew their
+	// registration. Refreshing a token does not extend an existing grant to this revision.
 	// Requires project update, data source read, and read permission on any referenced saved
 	// ODCS contracts.
 	//
@@ -33013,11 +33018,16 @@ type ClientInterface interface {
 	// SetProjectPipelineBackend Set a project pipeline backend
 	//
 	// Configure the Git pipeline backend for a project. Delegated callers can adopt
-	// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
-	// project. A managed GitLab source needs a verified repository and current repository
-	// write scope. Provide the exact saved repository with expected_repository.
+	// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
+	// unconfigured project. A managed source needs a verified repository and current write
+	// authority. A GitHub App also needs pull request write permission. Provide the exact
+	// saved repository with expected_repository.
 	// When the repository, source, branch and directory match a saved GitLab setup,
 	// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
+	// For GitHub App adoption, Core saves the installation's proposal identity and gives
+	// the snapshot worker a read token scoped to the saved repository. Existing delegated
+	// users must authorize this capability again, and machine clients must renew their
+	// registration. Refreshing a token does not extend an existing grant to this revision.
 	// Requires project update, data source read, and read permission on any referenced saved
 	// ODCS contracts.
 	//
@@ -38653,11 +38663,16 @@ func (c *Client) RecoverPipelineRun(ctx context.Context, slug SlugParam, project
 // SetProjectPipelineBackendWithBody Set a project pipeline backend
 //
 // Configure the Git pipeline backend for a project. Delegated callers can adopt
-// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
-// project. A managed GitLab source needs a verified repository and current repository
-// write scope. Provide the exact saved repository with expected_repository.
+// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
+// unconfigured project. A managed source needs a verified repository and current write
+// authority. A GitHub App also needs pull request write permission. Provide the exact
+// saved repository with expected_repository.
 // When the repository, source, branch and directory match a saved GitLab setup,
 // adoption marks that setup attached in the same transaction as the backend and imported pipelines.
+// For GitHub App adoption, Core saves the installation's proposal identity and gives
+// the snapshot worker a read token scoped to the saved repository. Existing delegated
+// users must authorize this capability again, and machine clients must renew their
+// registration. Refreshing a token does not extend an existing grant to this revision.
 // Requires project update, data source read, and read permission on any referenced saved
 // ODCS contracts.
 //
@@ -38679,11 +38694,16 @@ func (c *Client) SetProjectPipelineBackendWithBody(ctx context.Context, slug Slu
 // SetProjectPipelineBackend Set a project pipeline backend
 //
 // Configure the Git pipeline backend for a project. Delegated callers can adopt
-// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
-// project. A managed GitLab source needs a verified repository and current repository
-// write scope. Provide the exact saved repository with expected_repository.
+// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
+// unconfigured project. A managed source needs a verified repository and current write
+// authority. A GitHub App also needs pull request write permission. Provide the exact
+// saved repository with expected_repository.
 // When the repository, source, branch and directory match a saved GitLab setup,
 // adoption marks that setup attached in the same transaction as the backend and imported pipelines.
+// For GitHub App adoption, Core saves the installation's proposal identity and gives
+// the snapshot worker a read token scoped to the saved repository. Existing delegated
+// users must authorize this capability again, and machine clients must renew their
+// registration. Refreshing a token does not extend an existing grant to this revision.
 // Requires project update, data source read, and read permission on any referenced saved
 // ODCS contracts.
 //
@@ -59804,11 +59824,16 @@ type ClientWithResponsesInterface interface {
 	// SetProjectPipelineBackendWithBodyWithResponse Set a project pipeline backend
 	//
 	// Configure the Git pipeline backend for a project. Delegated callers can adopt
-	// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
-	// project. A managed GitLab source needs a verified repository and current repository
-	// write scope. Provide the exact saved repository with expected_repository.
+	// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
+	// unconfigured project. A managed source needs a verified repository and current write
+	// authority. A GitHub App also needs pull request write permission. Provide the exact
+	// saved repository with expected_repository.
 	// When the repository, source, branch and directory match a saved GitLab setup,
 	// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
+	// For GitHub App adoption, Core saves the installation's proposal identity and gives
+	// the snapshot worker a read token scoped to the saved repository. Existing delegated
+	// users must authorize this capability again, and machine clients must renew their
+	// registration. Refreshing a token does not extend an existing grant to this revision.
 	// Requires project update, data source read, and read permission on any referenced saved
 	// ODCS contracts.
 	//
@@ -59820,11 +59845,16 @@ type ClientWithResponsesInterface interface {
 	// SetProjectPipelineBackendWithResponse Set a project pipeline backend
 	//
 	// Configure the Git pipeline backend for a project. Delegated callers can adopt
-	// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
-	// project. A managed GitLab source needs a verified repository and current repository
-	// write scope. Provide the exact saved repository with expected_repository.
+	// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
+	// unconfigured project. A managed source needs a verified repository and current write
+	// authority. A GitHub App also needs pull request write permission. Provide the exact
+	// saved repository with expected_repository.
 	// When the repository, source, branch and directory match a saved GitLab setup,
 	// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
+	// For GitHub App adoption, Core saves the installation's proposal identity and gives
+	// the snapshot worker a read token scoped to the saved repository. Existing delegated
+	// users must authorize this capability again, and machine clients must renew their
+	// registration. Refreshing a token does not extend an existing grant to this revision.
 	// Requires project update, data source read, and read permission on any referenced saved
 	// ODCS contracts.
 	//
@@ -81814,11 +81844,16 @@ func (c *ClientWithResponses) RecoverPipelineRunWithResponse(ctx context.Context
 // SetProjectPipelineBackendWithBodyWithResponse Set a project pipeline backend
 //
 // Configure the Git pipeline backend for a project. Delegated callers can adopt
-// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
-// project. A managed GitLab source needs a verified repository and current repository
-// write scope. Provide the exact saved repository with expected_repository.
+// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
+// unconfigured project. A managed source needs a verified repository and current write
+// authority. A GitHub App also needs pull request write permission. Provide the exact
+// saved repository with expected_repository.
 // When the repository, source, branch and directory match a saved GitLab setup,
 // adoption marks that setup attached in the same transaction as the backend and imported pipelines.
+// For GitHub App adoption, Core saves the installation's proposal identity and gives
+// the snapshot worker a read token scoped to the saved repository. Existing delegated
+// users must authorize this capability again, and machine clients must renew their
+// registration. Refreshing a token does not extend an existing grant to this revision.
 // Requires project update, data source read, and read permission on any referenced saved
 // ODCS contracts.
 //
@@ -81836,11 +81871,16 @@ func (c *ClientWithResponses) SetProjectPipelineBackendWithBodyWithResponse(ctx 
 // SetProjectPipelineBackendWithResponse Set a project pipeline backend
 //
 // Configure the Git pipeline backend for a project. Delegated callers can adopt
-// one existing writable plain Git or managed GitLab OAuth source for an unconfigured
-// project. A managed GitLab source needs a verified repository and current repository
-// write scope. Provide the exact saved repository with expected_repository.
+// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
+// unconfigured project. A managed source needs a verified repository and current write
+// authority. A GitHub App also needs pull request write permission. Provide the exact
+// saved repository with expected_repository.
 // When the repository, source, branch and directory match a saved GitLab setup,
 // adoption marks that setup attached in the same transaction as the backend and imported pipelines.
+// For GitHub App adoption, Core saves the installation's proposal identity and gives
+// the snapshot worker a read token scoped to the saved repository. Existing delegated
+// users must authorize this capability again, and machine clients must renew their
+// registration. Refreshing a token does not extend an existing grant to this revision.
 // Requires project update, data source read, and read permission on any referenced saved
 // ODCS contracts.
 //

@@ -1192,7 +1192,7 @@ WHERE credential_id=(SELECT credential_id FROM organization_gitlab_connections W
 		var snapshots int
 		loseWriteScope := false
 		invalidPipeline := false
-		executor := gitLabBackendSnapshotFunc(func(checkCtx context.Context, req pipelinegit.RemoteSourceRequest) (*pipelinegit.RemoteSourceSnapshot, error) {
+		executor := projectBackendSnapshotFunc(func(checkCtx context.Context, req pipelinegit.RemoteSourceRequest) (*pipelinegit.RemoteSourceSnapshot, error) {
 			if err := providercall.Check(checkCtx); err != nil {
 				return nil, err
 			}
@@ -1363,10 +1363,10 @@ WHERE organization_id=10 AND slug=$1`, source, projectSlugs[4], webURL+".git")
 	})
 }
 
-type gitLabBackendSnapshotFunc func(context.Context, pipelinegit.RemoteSourceRequest) (*pipelinegit.RemoteSourceSnapshot, error)
+type projectBackendSnapshotFunc func(context.Context, pipelinegit.RemoteSourceRequest) (*pipelinegit.RemoteSourceSnapshot, error)
 
-func (f gitLabBackendSnapshotFunc) SupportsDelegatedProjectSource() bool { return true }
+func (f projectBackendSnapshotFunc) SupportsDelegatedProjectSource() bool { return true }
 
-func (f gitLabBackendSnapshotFunc) ExecuteGitSourceSnapshot(ctx context.Context, request pipelinegit.RemoteSourceRequest) (*pipelinegit.RemoteSourceSnapshot, error) {
+func (f projectBackendSnapshotFunc) ExecuteGitSourceSnapshot(ctx context.Context, request pipelinegit.RemoteSourceRequest) (*pipelinegit.RemoteSourceSnapshot, error) {
 	return f(ctx, request)
 }
