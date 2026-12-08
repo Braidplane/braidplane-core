@@ -113,10 +113,15 @@ func (s *service) ProcessQueuedValidationEmail(ctx context.Context, jobID int64,
 		return err
 	})
 	if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
-		if recordErr := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-			return reponotifications.CancelUnclaimedValidationEmail(ctx, tx, jobID)
-		}); recordErr != nil {
+		activeLease, recordErr := postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*time.Time, error) {
+			return reponotifications.ReconcileRefusedValidationEmail(ctx, tx, jobID, now)
+		})
+		if recordErr != nil {
 			return recordErr
+		}
+		if activeLease != nil {
+			return &DeliveryError{Category: "delivery_pending", Message: "Email delivery is waiting for its active sender",
+				Retryable: true, RetryAfter: max(time.Second, activeLease.Sub(now))}
 		}
 	}
 	if err != nil {

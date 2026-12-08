@@ -2,6 +2,7 @@ package notifications
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -35,10 +36,13 @@ func ClaimValidationEmailDelivery(ctx context.Context, db postgres.DBTX, params 
 	}, nil
 }
 
-// CancelUnclaimedValidationEmail records a refused send on the job's original attempt.
-func CancelUnclaimedValidationEmail(ctx context.Context, db postgres.DBTX, jobID int64) error {
-	if err := dbgen.New(db).CancelUnclaimedValidationEmail(ctx, jobID); err != nil {
-		return xerror.Wrapf("record delegated email refusal: %w", err)
+// ReconcileRefusedValidationEmail records the outcome unless a live sender still owns the attempt.
+func ReconcileRefusedValidationEmail(ctx context.Context, db postgres.DBTX, jobID int64, now time.Time) (*time.Time, error) {
+	activeLease, err := dbgen.New(db).ReconcileRefusedValidationEmail(ctx, dbgen.ReconcileRefusedValidationEmailParams{
+		JobID: jobID, Now: postgres.ToTimestamptz(now),
+	})
+	if err != nil {
+		return nil, xerror.Wrapf("record delegated email refusal: %w", err)
 	}
-	return nil
+	return postgres.FromNullableTimestamptz(activeLease), nil
 }

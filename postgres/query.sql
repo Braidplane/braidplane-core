@@ -13814,16 +13814,31 @@ SELECT eligible.slug, eligible.provider_attempt, eligible.status, eligible.job_s
     false AS acquired FROM eligible WHERE NOT EXISTS (SELECT 1 FROM claimed)
 LIMIT 1;
 
--- name: CancelUnclaimedValidationEmail :exec
-UPDATE alert_delivery_attempts attempt
-SET status='failed', job_state='cancelled', retry_after_at=NULL, delivery_lease_until=NULL,
-    error_category='authorization_lost', error_message='Delegated email delivery was refused before dispatch',
-    failed_at=NOW(), updated_at=NOW()
-FROM organizations o JOIN river_job job ON job.args->>'organization_slug'=o.slug
-WHERE attempt.organization_id=o.id AND attempt.slug=job.args->>'alert_delivery_attempt_slug'
-    AND job.id=sqlc.arg('job_id')::bigint AND job.kind='validation_email_delegated' AND job.queue='validation_email_delegated'
-    AND attempt.job_kind=job.kind AND attempt.job_queue=job.queue AND attempt.destination_type='email'
-    AND ((attempt.status='queued' AND attempt.job_state='queued') OR (attempt.status='failed' AND attempt.job_state='retryable'));
+-- name: ReconcileRefusedValidationEmail :one
+WITH eligible AS MATERIALIZED (
+    SELECT attempt.id, attempt.status, attempt.job_state, attempt.delivery_lease_until
+    FROM alert_delivery_attempts attempt
+    JOIN organizations o ON o.id=attempt.organization_id
+    JOIN river_job job ON job.args->>'organization_slug'=o.slug AND job.args->>'alert_delivery_attempt_slug'=attempt.slug
+    WHERE job.id=sqlc.arg('job_id')::bigint AND job.kind='validation_email_delegated' AND job.queue='validation_email_delegated'
+        AND attempt.job_kind=job.kind AND attempt.job_queue=job.queue AND attempt.destination_type='email'
+    FOR UPDATE OF attempt
+), reconciled AS (
+    UPDATE alert_delivery_attempts attempt
+    SET status='failed', job_state='cancelled', retry_after_at=NULL, delivery_lease_until=NULL,
+        error_category=CASE WHEN eligible.job_state='running' THEN 'result_unverified' ELSE 'authorization_lost' END,
+        error_message=CASE WHEN eligible.job_state='running' THEN 'Email delivery may have occurred before its result could be verified'
+            ELSE 'Delegated email delivery was refused before dispatch' END,
+        failed_at=sqlc.arg('now')::timestamptz, updated_at=sqlc.arg('now')::timestamptz
+    FROM eligible WHERE attempt.id=eligible.id
+        AND ((eligible.status='queued' AND eligible.job_state='queued') OR (eligible.status='failed' AND eligible.job_state='retryable')
+            OR (eligible.status='queued' AND eligible.job_state='running'
+                AND (eligible.delivery_lease_until IS NULL OR eligible.delivery_lease_until<=sqlc.arg('now')::timestamptz)))
+    RETURNING attempt.id
+)
+SELECT (SELECT delivery_lease_until FROM eligible
+        WHERE status='queued' AND job_state='running' AND delivery_lease_until>sqlc.arg('now')::timestamptz
+            AND NOT EXISTS (SELECT 1 FROM reconciled))::timestamptz AS active_lease_until;
 
 -- name: FinishConnectionDelivery :execrows
 UPDATE alert_delivery_attempts attempt

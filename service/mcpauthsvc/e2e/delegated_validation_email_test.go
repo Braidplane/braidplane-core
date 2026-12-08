@@ -135,6 +135,9 @@ ORDER BY j.args#>>'{validation_email,recipient_index}'`, candidate.Args.Observat
 	dispatchError = nil
 
 	denied := enqueue(0)
+	leased := enqueue(1)[0]
+	exec(`UPDATE alert_delivery_attempts SET job_state='running', delivery_lease_until=now()+interval '1 minute'
+WHERE organization_id=10 AND slug=$1`, leased.Args.AlertDeliveryAttemptSlug)
 	beforeSMTP = func() { exec(`UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1`, grantID) }
 	require.ErrorContains(t, worker.Work(ctx, denied[0]), "refused before dispatch")
 	beforeSMTP = nil
@@ -148,5 +151,17 @@ WHERE organization_id=10 AND slug=$1`, denied[1].Args.AlertDeliveryAttemptSlug).
 	require.Equal(t, "failed", status)
 	require.Equal(t, "cancelled", jobState)
 	require.Equal(t, "authorization_lost", category)
+	require.ErrorAs(t, worker.Work(ctx, leased), &snooze)
+	require.NoError(t, db.QueryRow(ctx, `SELECT job_state FROM alert_delivery_attempts
+WHERE organization_id=10 AND slug=$1`, leased.Args.AlertDeliveryAttemptSlug).Scan(&jobState))
+	require.Equal(t, "running", jobState)
+	exec(`UPDATE alert_delivery_attempts SET delivery_lease_until=now()-interval '1 second'
+WHERE organization_id=10 AND slug=$1`, leased.Args.AlertDeliveryAttemptSlug)
+	require.ErrorIs(t, worker.Work(ctx, leased), authorization.ErrQueuedAuthorityLost)
+	require.NoError(t, db.QueryRow(ctx, `SELECT status,job_state,error_category FROM alert_delivery_attempts
+WHERE organization_id=10 AND slug=$1`, leased.Args.AlertDeliveryAttemptSlug).Scan(&status, &jobState, &category))
+	require.Equal(t, "failed", status)
+	require.Equal(t, "cancelled", jobState)
+	require.Equal(t, "result_unverified", category)
 	require.Len(t, sent, 5)
 }
