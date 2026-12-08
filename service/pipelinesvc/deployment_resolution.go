@@ -70,6 +70,11 @@ func (s *service) storeDeploymentResolution(ctx context.Context, db postgres.DBT
 }
 
 func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.DBTX, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, revalidateOnly bool, resolveRefs func(*pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error)) (*deploymentplan.Plan, error) {
+	delegated := authorization.DelegatedSource(ctx) != ""
+	delegatedRollback := req.ResolutionDigest != nil && delegated && !revalidateOnly
+	if req.RefreshRuntimeInputAuthority && (!delegatedRollback || req.PreviewAccess == nil) {
+		return nil, deploymentplan.ErrInvalid
+	}
 	if req.CompiledPlanDigest == nil && req.ResolutionDigest == nil {
 		if len(req.ResolutionInputs) > 0 {
 			return nil, deploymentplan.ErrInvalid
@@ -93,7 +98,6 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		return nil, deploymentplan.ErrInvalid
 	}
 	var old *deploymentplan.Plan
-	delegatedRollback := req.ResolutionDigest != nil && authorization.DelegatedSource(ctx) != "" && !revalidateOnly
 	compiledID := req.CompiledPlanDigest
 	if req.ResolutionDigest != nil {
 		raw, err := s.resolutions.Find(ctx, db, org, project, environment, version.PipelineSlug, *req.ResolutionDigest)
@@ -107,9 +111,14 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		if err != nil || !old.Matches(org, project, environment, version.PipelineSlug) {
 			return nil, deploymentplan.ErrInvalid.With(err)
 		}
-		// Historical runtime inputs lack retained authority.
-		if delegatedRollback && slices.ContainsFunc(old.Inputs, func(input deploymentplan.Input) bool { return input.AuthorityDigest == "" }) {
-			return nil, ErrDeploymentPreviewDenied
+		if delegatedRollback {
+			historicalInputs := slices.ContainsFunc(old.Inputs, func(input deploymentplan.Input) bool { return input.AuthorityDigest == "" })
+			if historicalInputs && !req.RefreshRuntimeInputAuthority {
+				return nil, ErrDeploymentPreviewDenied
+			}
+			if !historicalInputs && req.RefreshRuntimeInputAuthority {
+				return nil, deploymentplan.ErrInvalid
+			}
 		}
 		compiledID = &old.TemplateDigest
 	}
@@ -146,7 +155,6 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 	if err != nil {
 		return nil, err
 	}
-	delegated := authorization.DelegatedSource(ctx) != ""
 	if portable.UsesArtifactHandoff() {
 		if delegated && !reviewingPlan {
 			return nil, ErrDeploymentPreviewDenied
@@ -238,7 +246,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		if revalidateOnly {
 			plan.RevalidatedFrom = old.RevalidatedFrom
 		} else {
-			if !sameExecutableResolution(old, &plan, delegatedRollback) {
+			if !sameExecutableResolution(old, &plan, delegatedRollback, req.RefreshRuntimeInputAuthority) {
 				return nil, deploymentplan.ErrInvalid
 			}
 			plan.RevalidatedFrom = *req.ResolutionDigest
@@ -338,7 +346,7 @@ func (s *service) executionResolution(ctx context.Context, org, project, environ
 	return raw, err
 }
 
-func sameExecutableResolution(old, current *deploymentplan.Plan, delegated bool) bool {
+func sameExecutableResolution(old, current *deploymentplan.Plan, delegated, refreshRuntimeInputAuthority bool) bool {
 	before, err := json.Marshal(old.Pipeline)
 	if err != nil {
 		return false
@@ -362,8 +370,11 @@ func sameExecutableResolution(old, current *deploymentplan.Plan, delegated bool)
 	}
 	for i, a := range old.Inputs {
 		b := current.Inputs[i]
-		if a.Key != b.Key || a.Type != b.Type || a.Value != b.Value ||
-			delegated && (a.Revision != b.Revision || a.AuthorityDigest != b.AuthorityDigest) {
+		if a.Key != b.Key || a.Type != b.Type || a.Value != b.Value {
+			return false
+		}
+		if delegated && (a.Revision != b.Revision || b.AuthorityDigest == "" ||
+			a.AuthorityDigest != b.AuthorityDigest && (!refreshRuntimeInputAuthority || a.AuthorityDigest != "")) {
 			return false
 		}
 	}

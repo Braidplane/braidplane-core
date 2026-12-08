@@ -10744,6 +10744,10 @@
             ],
             "description": ""
           },
+          "refresh_runtime_input_authority": {
+            "description": "",
+            "type": "boolean"
+          },
           "resolution_digest": {
             "pattern": "^sha256:[0-9a-f]{64}$",
             "type": "string"
@@ -10874,6 +10878,10 @@
           },
           "protected_environment_confirmation": {
             "$ref": "#/components/schemas/NullableSlug"
+          },
+          "refresh_runtime_input_authority": {
+            "description": "",
+            "type": "boolean"
           },
           "resolution_digest": {
             "description": "",

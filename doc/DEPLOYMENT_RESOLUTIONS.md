@@ -19,6 +19,13 @@ confirmation slug. Confirmation checks the resolved bindings and reference
 update permission again. A binding in another protected environment requires
 an explicit reference update before deployment review.
 
+For a historical rollback whose saved runtime inputs lack authority identities,
+set `refresh_runtime_input_authority` in the preview and confirmation. Core
+checks current access and requires the same input names, types, values and
+revisions. Identities already present in the history must match. Confirmation
+pins the newly reviewed identities in a fresh resolution and keeps the original
+history immutable.
+
 `resolution_inputs` supplies explicit non-secret string values and source
 revisions for names declared by the portable ODCS projection template. The
 compiler validates the complete specialized projection and retains defaults,
