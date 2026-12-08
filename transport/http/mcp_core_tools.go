@@ -80,7 +80,7 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			}
 		}
 		if tool.Operation == "createProjectRepository" {
-			contract.Description = "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. Open the URL to review and resume in an independently authorized Core session."
+			contract.Description = "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, call provision_project_gitlab_repository_setup with the saved setup slug and dedicated consent. The review URL opens the separately authorized Core browser flow."
 		}
 		if tool.Operation == "deployPipeline" {
 			contract.InputSchema, err = reviewedDeploymentToolSchema(contract.InputSchema)
@@ -328,6 +328,11 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		"prepare_project_repository_setup", "createProjectRepository", "200", "saves one private repository target for first-party review without contacting the provider", "organization update, exact project update, and data source create", []apischema.MCPFieldOmission{
 			{Component: "ProjectRepositorySetup", Property: "authorization_url"}, {QueryParameter: "more_time"},
 		},
+	},
+	{
+		"provision_project_gitlab_repository_setup", authorization.OperationProvisionProjectGitLabRepositorySetup, "200", "creates or initializes the selected saved private GitLab repository",
+		"exact setup, project, organization and data source permissions with dedicated consent and a verified GitLab writer checked before each provider request",
+		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
 	},
 	{
 		"get_project_repository_setup_attempt", "getProjectRepositorySetupAttempt", "200", "reads one retained repository setup attempt", "exact setup scope and redacted provider URLs",
@@ -645,6 +650,9 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 			_, ok := s.repositorySetupReviewAuthority()
 			return ok
 		}},
+
+		authorization.OperationProvisionProjectGitLabRepositorySetup: {s.prepareMCPGitLabRepositoryProvision, s.projectGitLabRepositoryProvisioningAvailable},
+
 		"getProjectRepositorySetupAttempt":   {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
 		"abandonProjectRepositorySetup":      {s.prepareMCPRepositorySetupAbandon, func() bool { return repositorySetupAvailable() && s.admissionService != nil }},
 		"listDriftImpactReports":             {s.prepareMCPListDriftImpactReports, pipelinesAvailable},

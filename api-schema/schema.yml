@@ -2753,6 +2753,67 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/provision-gitlab:
+    post:
+      summary: Provision the saved private GitLab repository
+      description: >
+        Use dedicated delegated consent and the organization's verified GitLab writer connection
+        to create or finish initializing the exact saved repository. This reports the retained
+        setup stage. Data-source creation and backend attachment are separate steps.
+      tags: [projects]
+      operationId: provisionProjectGitLabRepositorySetup
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/ProjectSlugParam'
+        - name: setup_slug
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Slug'
+      responses:
+        '200':
+          description: The retained repository setup stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectRepositorySetup'
+        '400':
+          description: The provider or saved connection could not provision the repository
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: A valid tenant delegated access token is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The delegated grant or permission does not allow this setup
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The repository setup is unavailable in this project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Another operation is already changing this repository setup
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: The organization provisioning request limit was reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/projects/{project_slug}/repository-setup/github-authorization:
     post:
       summary: Complete GitHub consent and resume repository setup

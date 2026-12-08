@@ -80,7 +80,6 @@ import (
 	"github.com/Braidplane/braidplane-core/service/odcscontractsvc"
 	"github.com/Braidplane/braidplane-core/service/orgsvc"
 	"github.com/Braidplane/braidplane-core/service/patssvc"
-	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/pipelineschedulesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinetriggersvc"
@@ -98,13 +97,19 @@ import (
 
 type projectAudit struct {
 	workerproducer.EventProducer
-	actors []model.EventActor
+	actors  []model.EventActor
+	records []eventrecorder.Record
 }
 
 // Resolving a Git source would require a live repository. This fixture only reads retained artifacts.
 
-func (a *projectAudit) EnqueueRequired(_ context.Context, _ postgres.DBTX, _ slug.Slug, actor model.EventActor, _ eventrecorder.Event) (workerproducer.EventRecordJob, error) {
+func (a *projectAudit) EnqueueRequired(_ context.Context, _ postgres.DBTX, _ slug.Slug, actor model.EventActor, event eventrecorder.Event) (workerproducer.EventRecordJob, error) {
+	record, err := event.EventRecord()
+	if err != nil {
+		return workerproducer.EventRecordJob{}, err
+	}
 	a.actors = append(a.actors, actor)
+	a.records = append(a.records, record)
 	return workerproducer.EventRecordJob{}, nil
 }
 
@@ -409,8 +414,9 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	proofConfigurationService, err := proofconfigsvc.New(txm, proofconfig.New(), proofSources, audit)
 	require.NoError(t, err)
 	setupAudit := &projectAudit{}
+	setupBootstrap := &delegatedSetupBootstrap{}
 	repositorySetupService, err := projectssvc.NewRepositorySetupService(txm, repositorysetups.New(), projectService, dataSources,
-		new(pipelinegit.ManagedRepositoryBootstrapper), new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
+		setupBootstrap, new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
 	require.NoError(t, err)
 	personalTokens := patssvc.New(txm, pats.NewRepository())
 	server := transport.NewServer(usersService, nil, nil, nil, policy, orgService, admission, projectService,
@@ -1592,6 +1598,19 @@ AND (entity_slug,actor_type,actor_slug) IN (
 			model.UserEventActor("member"), model.APIKeyEventActor("worker"),
 			model.UserEventActor("member"), model.APIKeyEventActor("worker"),
 		}, setupAudit.actors)
+	})
+	t.Run("saved GitLab repository provisioning is independently authorized", func(t *testing.T) {
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		registry, err := connector.NewRegistry([]string{"gitlab"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(registry)
+		providerFixtures["gitlab"] = issuerlessGitLabFixture{}
+		t.Cleanup(func() {
+			server.WithConnectorRegistry(nil)
+			delete(providerFixtures, "gitlab")
+		})
+		checkGitLabRepositoryProvisioning(t, db, setupBootstrap, setupAudit, reader, userToken, machineToken, nativeKey, request,
+			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("role reductions preserve exact authority and audit", func(t *testing.T) {
 		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken

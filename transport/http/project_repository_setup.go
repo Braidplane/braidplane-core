@@ -115,6 +115,68 @@ func (s *server) prepareProjectRepositorySetup(ctx context.Context, org, project
 	return status, nil
 }
 
+type projectGitLabRepositoryProvisioner interface {
+	ProvisionGitLab(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor, authorization.Input) (*model.ProjectRepositorySetup, error)
+}
+
+func (s *server) projectGitLabRepositoryProvisioningAvailable() bool {
+	_, supported := s.repositorySetupService.(projectGitLabRepositoryProvisioner)
+	return supported && s.admissionService != nil && s.mcpGitLabRepositoryDiscoveryAvailable() &&
+		s.connectorRegistry.Availability(model.DataSourceTypeGitlab, "").Code == connector.Available
+}
+
+func (s *server) ProvisionProjectGitLabRepositorySetup(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, setupParam api.Slug) error {
+	if len(c.Body()) != 0 {
+		return apierror.InvalidRequestBody()
+	}
+	org, project, err := parseProjectPath(orgParam, projectParam)
+	if err != nil {
+		return err
+	}
+	setup, err := slug.New(setupParam)
+	if err != nil {
+		return apierror.ValidationFailed("Invalid repository setup slug")
+	}
+	target := routeAuthorizationTarget(c, model.ResourceProjects)
+	if err := s.authorizeOrgTarget(c, org, model.Update, model.ResourceProjects, target, true); err != nil {
+		return err
+	}
+	for _, check := range gitLabRepositoryProvisionChecks(project) {
+		if err := s.authorizeOrgTargetFor(c, org, check.Action, check.Resource, check.Target, false, check.Purpose); err != nil {
+			return err
+		}
+	}
+	if err := chargeAuthorizedOrganizationAbuseControl(c, org.String(), "pipeline.reconcile", false); err != nil {
+		return err
+	}
+	input := s.restRelatedReadAccess(c, org).input
+	input.Action, input.Resource, input.Target = model.Update, model.ResourceProjects, target
+	result, err := s.provisionProjectGitLabRepositorySetup(c.Context(), org, project, setup, input, s.eventActor(c))
+	if err != nil {
+		return mapServiceErrorContext(c.Context(), err)
+	}
+	return c.JSON(result)
+}
+
+func (s *server) provisionProjectGitLabRepositorySetup(ctx context.Context, org, project, setup slug.Slug, input authorization.Input, actor model.EventActor) (api.ProjectRepositorySetup, error) {
+	if !s.projectGitLabRepositoryProvisioningAvailable() {
+		return api.ProjectRepositorySetup{}, connector.ErrConnectorUnavailable
+	}
+	result, err := s.repositorySetupService.(projectGitLabRepositoryProvisioner).ProvisionGitLab(ctx, org, project, setup, actor, input)
+	if err != nil {
+		return api.ProjectRepositorySetup{}, err
+	}
+	return projectRepositorySetupStatus(ctx, result), nil
+}
+
+func gitLabRepositoryProvisionChecks(project slug.Slug) []MCPAdditionalCheck {
+	return []MCPAdditionalCheck{
+		{Action: model.Update, Resource: model.ResourceProjects, Purpose: "project", Target: model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project}},
+		{Action: model.Update, Resource: model.ResourceOrganizations},
+		{Action: model.Create, Resource: model.ResourceDataSources},
+	}
+}
+
 func (s *server) GetProjectRepositorySetupAttempt(c fiber.Ctx, orgParam api.SlugParam, projectParam api.ProjectSlugParam, setupParam api.Slug) error {
 	org, project, err := parseProjectPath(orgParam, projectParam)
 	if err != nil {

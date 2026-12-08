@@ -9,6 +9,7 @@ import (
 type projectEvent struct {
 	projectSlug slug.Slug
 	action      model.EventAction
+	metadata    map[string]any
 }
 
 func (e projectEvent) EventRecord() (eventrecorder.Record, error) {
@@ -19,5 +20,6 @@ func (e projectEvent) EventRecord() (eventrecorder.Record, error) {
 		EntitySlug:    e.projectSlug,
 		Action:        e.action,
 		SchemaVersion: model.CurrentEventSchemaVersion,
+		Metadata:      e.metadata,
 	}, nil
 }

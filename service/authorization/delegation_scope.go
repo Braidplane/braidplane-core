@@ -26,6 +26,9 @@ const OperationPublishStandingProofChecks = "publishStandingProofChecks"
 // OperationSetupGitLabProofWebhook grants the provider mutation required by GitLab activation.
 const OperationSetupGitLabProofWebhook = "setupGitLabProofWebhook"
 
+// OperationProvisionProjectGitLabRepositorySetup grants remote initialization separately from saving a target.
+const OperationProvisionProjectGitLabRepositorySetup = "provisionProjectGitLabRepositorySetup"
+
 var delegatedScopeKeys = func() map[Source]map[string]string {
 	scopes := make(map[Source]map[string]string)
 	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine, SourceDelegatedAccount, SourceDelegatedInstance} {
@@ -278,6 +281,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Remove an organization member"
 		case "createProjectRepository":
 			operation = "Save a private project repository target for browser review"
+		case OperationProvisionProjectGitLabRepositorySetup:
+			operation = "Create or initialize the exact saved private GitLab repository"
 		case "listProjects":
 			operation = "List projects"
 		case "getProject":

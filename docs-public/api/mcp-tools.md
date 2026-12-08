@@ -1151,11 +1151,11 @@ REST responses
 
 ## `prepare_project_repository_setup`
 
-Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. Open the URL to review and resume in an independently authorized Core session.
+Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, call provision_project_gitlab_repository_setup with the saved setup slug and dedicated consent. The review URL opens the separately authorized Core browser flow.
 
 OpenAPI operation `createProjectRepository` uses `POST /organizations/{slug}/projects/{project_slug}/repository-setup`.
 
-**Not covered:** Provider setup continues through independently authorized native access. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.
+**Not covered:** Use provision_project_gitlab_repository_setup with dedicated consent to initialize a saved GitLab target. Source binding and attachment require separate authorization. GitHub connection uses first-party provider consent.
 
 REST responses
 
@@ -1164,6 +1164,23 @@ REST responses
 - `403` Missing Braidplane or provider creation permission
 - `404` Project not found
 - `409` Another setup is running, the target differs, or a repository already exists
+
+## `provision_project_gitlab_repository_setup`
+
+Use dedicated delegated consent and the organization's verified GitLab writer connection to create or finish initializing the exact saved repository. This reports the retained setup stage. Data-source creation and backend attachment are separate steps.
+
+
+OpenAPI operation `provisionProjectGitLabRepositorySetup` uses `POST /organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/provision-gitlab`.
+
+REST responses
+
+- `200` The retained repository setup stage
+- `400` The provider or saved connection could not provision the repository
+- `401` A valid tenant delegated access token is required
+- `403` The delegated grant or permission does not allow this setup
+- `404` The repository setup is unavailable in this project
+- `409` Another operation is already changing this repository setup
+- `429` The organization provisioning request limit was reached
 
 ## `get_project_repository_setup_attempt`
 

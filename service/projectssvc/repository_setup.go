@@ -13,12 +13,14 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/repositorysetups"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
@@ -326,29 +328,14 @@ func (s *RepositorySetupService) runSetup(ctx context.Context, org, project slug
 		return nil, err
 	}
 
-	request := stored.Request
-	var row *repositorysetups.Row
-
-	leaseToken, err := slug.WithRandomSuffix("lease", 18)
-	if err != nil {
-		return nil, xerror.Unexpected().With(err)
-	}
-	leaseOwner := leaseToken.String()
-	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		var err error
-		row, err = s.repo.Claim(ctx, tx, org, project, stored.Slug, leaseOwner)
-		return err
-	})
+	stored, leaseOwner, err := s.claimSetup(ctx, org, project, stored.Slug)
 	if err != nil {
 		return nil, err
 	}
+	request := stored.Request
 	opCtx, opCancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer opCancel()
 	defer func() { _ = s.releaseSetupLease(ctx, org, project, leaseOwner) }()
-	stored, err = setupFromRow(project, row)
-	if err != nil {
-		return nil, err
-	}
 	if err := s.checkGitLabSetupInstance(stored); err != nil {
 		return stored, err
 	}
@@ -389,45 +376,8 @@ func (s *RepositorySetupService) runSetup(ctx context.Context, org, project slug
 		return stored, s.persistProgress(opCtx, org, project, leaseOwner, stored, "")
 	}
 	if stored.Status < model.ProjectRepositorySetupStatusRepositoryCreated {
-		bootstrapRequest := gitprovider.RepositoryBootstrapRequest{
-			Owner: request.Owner, Name: request.RepositoryName, DefaultBranch: request.TrackedBranch,
-			Files: pipelinegit.RepositoryTemplate(request.PipelineDir), Marker: stored.Slug.String(),
-			ExpectedRepositoryID: stored.RepositoryID, ExpectedInstance: stored.RepositoryInstance,
-		}
-		var result *gitprovider.RepositoryBootstrapResult
-		var bootstrapErr error
-		if request.Provider == model.DataSourceTypeGithub {
-			if authorization == nil {
-				return nil, xerror.ValidationFailed().Detail("Authorize GitHub before resuming repository creation")
-			}
-			result, bootstrapErr = s.github.CompleteRepositorySetup(opCtx, org, stored.Slug, actor, authorization.State, authorization.Code, authorization.InstallationID, bootstrapRequest)
-		} else {
-			result, bootstrapErr = s.bootstrapper.BootstrapGitLabRepository(opCtx, org, bootstrapRequest)
-		}
-		if validRepositoryIdentity(result, request) {
-			if stored.RepositoryID != "" && stored.RepositoryID != result.RepositoryID {
-				return stored, xerror.Unexpected().Detail("Provider returned a different repository ID")
-			}
-			if stored.RepositoryInstance != "" && stored.RepositoryInstance != result.VerifiedInstance {
-				return stored, xerror.Unexpected().Detail("Provider returned a different GitLab repository instance")
-			}
-			stored.RepositoryID, stored.RepositoryInstance = result.RepositoryID, result.VerifiedInstance
-			if verifiedURL := setupRepositoryURL(result, request); verifiedURL != "" {
-				stored.RepositoryURL, stored.FirstCommitSHA = verifiedURL, result.HeadSHA
-				if strings.TrimSpace(result.HeadSHA) != "" {
-					stored.Status = model.ProjectRepositorySetupStatusRepositoryCreated
-				}
-			}
-		}
-		if bootstrapErr == nil && stored.Status != model.ProjectRepositorySetupStatusRepositoryCreated {
-			bootstrapErr = xerror.Unexpected().Detail("Provider returned incomplete repository provenance")
-		}
-		stored.FailureCode = failureCode(bootstrapErr)
-		if err := s.persistProgress(opCtx, org, project, leaseOwner, stored, stored.FailureCode); err != nil {
-			return nil, err
-		}
-		if bootstrapErr != nil {
-			return stored, xerror.Wrapf("bootstrap project repository: %w", bootstrapErr)
+		if err := s.bootstrapRepositorySetup(opCtx, org, project, stored, leaseOwner, actor, authorization, false); err != nil {
+			return stored, err
 		}
 	}
 	if stored.Status < model.ProjectRepositorySetupStatusSourceCreated {
@@ -462,6 +412,141 @@ func (s *RepositorySetupService) runSetup(ctx context.Context, org, project slug
 		return nil, err
 	}
 	return stored, nil
+}
+
+// ProvisionGitLab provisions only the repository named by an exact setup receipt.
+func (s *RepositorySetupService) ProvisionGitLab(ctx context.Context, org, project, setup slug.Slug, actor model.EventActor, input authorization.Input) (*model.ProjectRepositorySetup, error) {
+	target := model.AuthorizationTarget{Kind: "project_repository_setups", ProjectSlug: project, Slug: setup}
+	if !authorization.DelegatedForOrganization(ctx, org) || input.Operation != authorization.OperationProvisionProjectGitLabRepositorySetup ||
+		input.OrgSlug == nil || *input.OrgSlug != org || input.Action != model.Update ||
+		input.Resource != model.ResourceProjects || input.Target != target {
+		return nil, authorization.ErrQueuedDelegationDenied
+	}
+	check := func(ctx context.Context) error {
+		return s.txm.RunRead(postgres.WithoutTransaction(ctx), func(ctx context.Context, db postgres.DBTX) error {
+			_, err := authorization.DelegatedProviderBinding(ctx, db, input)
+			return err
+		})
+	}
+	if err := check(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.preparationPolicy.CheckSetup(ctx, org, project); err != nil {
+		return nil, err
+	}
+
+	stored, leaseOwner, err := s.claimSetup(ctx, org, project, setup)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = s.releaseSetupLease(postgres.WithoutTransactionChecks(ctx), org, project, leaseOwner) }()
+	if stored.Request.Provider != model.DataSourceTypeGitlab {
+		return nil, xerror.InvalidInput(xerror.Project).Detail("the saved setup does not target GitLab")
+	}
+	if err := s.checkGitLabSetupInstance(stored); err != nil {
+		return nil, err
+	}
+	if stored.Status >= model.ProjectRepositorySetupStatusRepositoryCreated {
+		return stored, nil
+	}
+	current, err := s.projects.GetProject(ctx, org, project)
+	if err != nil {
+		return nil, err
+	}
+	if current.PipelineBackend != nil {
+		return nil, xerror.AlreadyExists(xerror.Project).Detail("project already has a pipeline backend")
+	}
+
+	callerCtx := ctx
+	opCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	opCtx = providercall.WithCheck(opCtx, func(ctx context.Context) error {
+		if err := providercall.Check(callerCtx); err != nil {
+			return err
+		}
+		return check(ctx)
+	})
+	if err := s.bootstrapRepositorySetup(opCtx, org, project, stored, leaseOwner, actor, nil, true); err != nil {
+		return nil, err
+	}
+	if err := check(opCtx); err != nil {
+		return nil, err
+	}
+	return stored, nil
+}
+
+func (s *RepositorySetupService) claimSetup(ctx context.Context, org, project, setup slug.Slug) (*model.ProjectRepositorySetup, string, error) {
+	token, err := slug.WithRandomSuffix("lease", 18)
+	if err != nil {
+		return nil, "", xerror.Unexpected().With(err)
+	}
+	lease := token.String()
+	row, err := postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*repositorysetups.Row, error) {
+		return s.repo.Claim(ctx, tx, org, project, setup, lease)
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	stored, err := setupFromRow(project, row)
+	if err != nil {
+		_ = s.releaseSetupLease(ctx, org, project, lease)
+		return nil, "", err
+	}
+	return stored, lease, nil
+}
+
+func (s *RepositorySetupService) bootstrapRepositorySetup(ctx context.Context, org, project slug.Slug, stored *model.ProjectRepositorySetup, leaseOwner string, actor model.EventActor, auth *model.GitHubRepositoryAuthorization, delegated bool) error {
+	request := stored.Request
+	bootstrapRequest := gitprovider.RepositoryBootstrapRequest{
+		Owner: request.Owner, Name: request.RepositoryName, DefaultBranch: request.TrackedBranch,
+		Files: pipelinegit.RepositoryTemplate(request.PipelineDir), Marker: stored.Slug.String(),
+		ExpectedRepositoryID: stored.RepositoryID, ExpectedInstance: stored.RepositoryInstance,
+	}
+	var result *gitprovider.RepositoryBootstrapResult
+	var bootstrapErr error
+	if request.Provider == model.DataSourceTypeGithub {
+		if auth == nil {
+			return xerror.ValidationFailed().Detail("Authorize GitHub before resuming repository creation")
+		}
+		result, bootstrapErr = s.github.CompleteRepositorySetup(ctx, org, stored.Slug, actor, auth.State, auth.Code, auth.InstallationID, bootstrapRequest)
+	} else {
+		result, bootstrapErr = s.bootstrapper.BootstrapGitLabRepository(ctx, org, bootstrapRequest)
+	}
+	priorID, priorSHA := stored.RepositoryID, stored.FirstCommitSHA
+	if validRepositoryIdentity(result, request) {
+		if stored.RepositoryID != "" && stored.RepositoryID != result.RepositoryID {
+			return xerror.Unexpected().Detail("Provider returned a different repository ID")
+		}
+		if stored.RepositoryInstance != "" && stored.RepositoryInstance != result.VerifiedInstance {
+			return xerror.Unexpected().Detail("Provider returned a different GitLab repository instance")
+		}
+		stored.RepositoryID, stored.RepositoryInstance = result.RepositoryID, result.VerifiedInstance
+		if verifiedURL := setupRepositoryURL(result, request); verifiedURL != "" {
+			stored.RepositoryURL, stored.FirstCommitSHA = verifiedURL, result.HeadSHA
+			if strings.TrimSpace(result.HeadSHA) != "" {
+				stored.Status = model.ProjectRepositorySetupStatusRepositoryCreated
+			}
+		}
+	}
+	if bootstrapErr == nil && stored.Status != model.ProjectRepositorySetupStatusRepositoryCreated {
+		bootstrapErr = xerror.Unexpected().Detail("Provider returned incomplete repository provenance")
+	}
+	stored.FailureCode = failureCode(bootstrapErr)
+	if delegated && (stored.RepositoryID != priorID || stored.FirstCommitSHA != priorSHA) {
+		// Record a provider effect even if its initiating grant was revoked before the response.
+		receiptCtx, cancel := context.WithTimeout(postgres.WithoutTransactionChecks(context.WithoutCancel(ctx)), 10*time.Second)
+		defer cancel()
+		err := s.persist(receiptCtx, org, project, leaseOwner, stored, stored.FailureCode, &actor)
+		if err != nil {
+			return err
+		}
+	} else if err := s.persistProgress(ctx, org, project, leaseOwner, stored, stored.FailureCode); err != nil {
+		return err
+	}
+	if bootstrapErr != nil {
+		return xerror.Wrapf("bootstrap project repository: %w", bootstrapErr)
+	}
+	return nil
 }
 
 func (s *RepositorySetupService) CompleteGitLab(ctx context.Context, org, project, setup slug.Slug, actor model.EventActor, authorization model.GitLabRepositoryAuthorization) (*model.ProjectRepositorySetup, error) {
@@ -602,7 +687,7 @@ func (s *RepositorySetupService) managedSource(ctx context.Context, org slug.Slu
 	return verifyManagedSource(ds, setup)
 }
 
-func (s *RepositorySetupService) persist(ctx context.Context, org, project slug.Slug, leaseOwner string, setup *model.ProjectRepositorySetup, code string) error {
+func (s *RepositorySetupService) persist(ctx context.Context, org, project slug.Slug, leaseOwner string, setup *model.ProjectRepositorySetup, code string, actor *model.EventActor) error {
 	result, err := json.Marshal(setupResult{
 		RepositoryID: setup.RepositoryID, RepositoryInstance: setup.RepositoryInstance,
 		RepositoryURL: setup.RepositoryURL, FirstCommitSHA: setup.FirstCommitSHA,
@@ -611,14 +696,29 @@ func (s *RepositorySetupService) persist(ctx context.Context, org, project slug.
 		return xerror.Unexpected().With(err)
 	}
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		return s.repo.Update(ctx, tx, org, project, leaseOwner, &repositorysetups.Row{Result: result, Status: setup.Status.String(), FailureCode: code})
+		if err := s.repo.Update(ctx, tx, org, project, leaseOwner, &repositorysetups.Row{Result: result, Status: setup.Status.String(), FailureCode: code}); err != nil {
+			return err
+		}
+		if actor != nil {
+			_, err := s.events.EnqueueRequired(ctx, tx, org, *actor, projectEvent{
+				projectSlug: project,
+				action:      model.EventActionUpdate,
+				metadata: map[string]any{
+					"operation":  authorization.OperationProvisionProjectGitLabRepositorySetup,
+					"setup_slug": setup.Slug.String(),
+					"status":     setup.Status.String(),
+				},
+			})
+			return err
+		}
+		return nil
 	})
 }
 
 func (s *RepositorySetupService) persistProgress(ctx context.Context, org, project slug.Slug, leaseOwner string, setup *model.ProjectRepositorySetup, code string) error {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	return s.persist(cleanupCtx, org, project, leaseOwner, setup, code)
+	return s.persist(cleanupCtx, org, project, leaseOwner, setup, code, nil)
 }
 
 type setupResult struct {
