@@ -273,7 +273,13 @@ func (p *GitHubProvider) installationToken(ctx context.Context, client *gogithub
 	authorize, guarded := ctx.Value(proposalTokenAuthorizeKey{}).(func(context.Context) error)
 	purpose, _ := ctx.Value(repositoryTokenPurposeKey{}).(RepositoryTokenPurpose)
 	if purpose == repositoryTokenContentsRead {
-		return p.contentsReadToken(ctx, client, installationID, repositoryIDs)
+		return p.contentsToken(ctx, client, installationID, repositoryIDs, "read")
+	}
+	if purpose == repositoryTokenProjectCleanup {
+		if !guarded || !providercall.HasCheck(ctx) {
+			return InstallationToken{}, ErrInvalidInstall
+		}
+		return p.contentsToken(ctx, client, installationID, repositoryIDs, "write")
 	}
 	if purpose == repositoryTokenBackendAdoption {
 		return p.backendAdoptionReadToken(ctx, client, installationID, repositoryIDs, authorize)
@@ -344,7 +350,7 @@ func (p *GitHubProvider) backendAdoptionReadToken(ctx context.Context, client *g
 	if err := authorize(ctx); err != nil {
 		return InstallationToken{}, err
 	}
-	result, err := p.contentsReadToken(ctx, client, installationID, repositoryIDs)
+	result, err := p.contentsToken(ctx, client, installationID, repositoryIDs, "read")
 	if err != nil {
 		return InstallationToken{}, err
 	}
@@ -390,25 +396,25 @@ func (p *GitHubProvider) identifyInstallationBot(ctx context.Context, client *go
 	return result, nil
 }
 
-func (p *GitHubProvider) contentsReadToken(ctx context.Context, client *gogithub.Client, installationID int64, repositoryIDs []int64) (InstallationToken, error) {
+func (p *GitHubProvider) contentsToken(ctx context.Context, client *gogithub.Client, installationID int64, repositoryIDs []int64, access string) (InstallationToken, error) {
 	if len(repositoryIDs) != 1 || repositoryIDs[0] <= 0 {
 		return InstallationToken{}, ErrInvalidInstall
 	}
-	response, err := requestScopedInstallationToken(ctx, client, installationID, repositoryIDs, &gogithub.InstallationPermissions{Contents: gogithub.Ptr("read")})
+	response, err := requestScopedInstallationToken(ctx, client, installationID, repositoryIDs, &gogithub.InstallationPermissions{Contents: gogithub.Ptr(access)})
 	if err != nil {
 		return InstallationToken{}, err
 	}
 	if response.Token == "" || !response.ExpiresAt.After(time.Now()) ||
 		len(response.Repositories) != 1 || response.Repositories[0].GetID() != repositoryIDs[0] ||
-		response.Repositories[0].GetFullName() == "" || response.Permissions["contents"] != "read" {
-		return InstallationToken{}, ErrInvalidInstall.Detail("GitHub did not issue a contents-read token for the selected repository")
+		response.Repositories[0].GetFullName() == "" || response.Permissions["contents"] != access {
+		return InstallationToken{}, ErrInvalidInstall.Detailf("GitHub did not issue a contents-%s token for the selected repository", access)
 	}
-	if !onlyScopedTokenPermissions(response.Permissions, map[string]string{"contents": "read", "metadata": "read"}) {
+	if !onlyScopedTokenPermissions(response.Permissions, map[string]string{"contents": access, "metadata": "read"}) {
 		return InstallationToken{}, ErrInvalidInstall.Detail("GitHub returned an unexpected installation token permission")
 	}
 	repository := response.Repositories[0]
 	return InstallationToken{
-		Token: response.Token, ExpiresAt: response.ExpiresAt, ContentsPermission: "read", AppID: p.appID,
+		Token: response.Token, ExpiresAt: response.ExpiresAt, ContentsPermission: access, AppID: p.appID,
 		RepositoryID: repository.GetID(), RepositoryName: repository.GetFullName(),
 		RepositoryDefaultBranch: repository.GetDefaultBranch(),
 	}, nil

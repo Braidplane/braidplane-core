@@ -383,6 +383,75 @@ func TestInstallationTokenForRepositoryReadChecksExactScope(t *testing.T) {
 	}
 }
 
+func TestInstallationTokenForProjectCleanupLimitsWriteAuthority(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		permissions   map[string]string
+		repositoryIDs []int64
+		removed       bool
+		want          error
+	}{
+		{name: "one repository and contents write", permissions: map[string]string{"contents": "write", "metadata": "read"}, repositoryIDs: []int64{42}},
+		{name: "read only", permissions: map[string]string{"contents": "read"}, repositoryIDs: []int64{42}, want: ErrInvalidInstall},
+		{name: "unrequested permission", permissions: map[string]string{"contents": "write", "pull_requests": "write"}, repositoryIDs: []int64{42}, want: ErrInvalidInstall},
+		{name: "different repository", permissions: map[string]string{"contents": "write"}, repositoryIDs: []int64{43}, want: ErrInvalidInstall},
+		{name: "extra repository", permissions: map[string]string{"contents": "write"}, repositoryIDs: []int64{42, 43}, want: ErrInvalidInstall},
+		{name: "authority removed before provider call", removed: true, want: xerror.Forbidden(xerror.Organization)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				assert.Equal(t, "POST /app/installations/9/access_tokens", r.Method+" "+r.URL.Path)
+				var options gogithub.InstallationTokenOptions
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&options))
+				assert.Equal(t, []int64{42}, options.RepositoryIDs)
+				assert.Equal(t, &gogithub.InstallationPermissions{Contents: gogithub.Ptr("write")}, options.Permissions)
+				var repositories []map[string]any
+				for _, id := range tc.repositoryIDs {
+					repositories = append(repositories, map[string]any{"id": id, "full_name": "fixture/selected"})
+				}
+				writeGitHubJSON(t, w, map[string]any{
+					"token": "synthetic-cleanup", "expires_at": time.Now().Add(time.Hour), "permissions": tc.permissions, "repositories": repositories,
+				})
+			}))
+			t.Cleanup(server.Close)
+			client := gogithub.NewClient(&http.Client{Transport: providercall.HTTPTransport{Base: server.Client().Transport, MaxResponseBytes: 1 << 20}})
+			client.BaseURL, _ = url.Parse(server.URL + "/")
+			ctx := context.WithValue(t.Context(), repositoryTokenPurposeKey{}, repositoryTokenProjectCleanup)
+			check := func(context.Context) error {
+				if tc.removed {
+					return tc.want
+				}
+				return nil
+			}
+			ctx = context.WithValue(ctx, proposalTokenAuthorizeKey{}, check)
+			provider := &GitHubProvider{appID: 3}
+			token, err := provider.installationToken(ctx, client, 9, []int64{42})
+			require.ErrorIs(t, err, ErrInvalidInstall)
+			require.Empty(t, token)
+			require.Zero(t, calls.Load())
+			ctx = providercall.WithCheck(ctx, check)
+			token, err = provider.installationToken(ctx, client, 9, []int64{42})
+			if tc.removed {
+				require.Zero(t, calls.Load())
+			} else {
+				require.EqualValues(t, 1, calls.Load())
+			}
+			if tc.want != nil {
+				require.ErrorIs(t, err, tc.want)
+				require.Empty(t, token)
+				return
+			}
+			require.NoError(t, err)
+			require.EqualValues(t, 42, token.RepositoryID)
+			require.Equal(t, "fixture/selected", token.RepositoryName)
+			require.Equal(t, "write", token.ContentsPermission)
+		})
+	}
+}
+
 func TestInstallationTokenRejectsUnknownPermissionForProposalAndProof(t *testing.T) {
 	t.Parallel()
 	for _, purpose := range []RepositoryTokenPurpose{RepositoryTokenProposalRead, RepositoryTokenProofChecks} {

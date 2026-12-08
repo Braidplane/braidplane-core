@@ -435,6 +435,7 @@ const (
 	RepositoryTokenProposalRead    RepositoryTokenPurpose = "proposal_read"
 	RepositoryTokenProofChecks     RepositoryTokenPurpose = "proof_checks"
 	repositoryTokenContentsRead    RepositoryTokenPurpose = "contents_read"
+	repositoryTokenProjectCleanup  RepositoryTokenPurpose = "project_cleanup"
 	repositoryTokenBackendAdoption RepositoryTokenPurpose = "backend_adoption"
 )
 
@@ -460,6 +461,41 @@ func (s *Service) TokenForRepositoryRead(ctx context.Context, org slug.Slug, sco
 func (s *Service) TokenForBackendAdoption(ctx context.Context, org slug.Slug, scope ProposalTokenScope) (InstallationToken, error) {
 	scope.Purpose = repositoryTokenBackendAdoption
 	return s.scopedToken(ctx, org, scope)
+}
+
+// TokenForProjectCleanup issues contents-write access for one saved repository.
+func (s *Service) TokenForProjectCleanup(ctx context.Context, org slug.Slug, scope ProposalTokenScope) (InstallationToken, error) {
+	authorize := scope.Authorize
+	if authorize == nil || !providercall.HasCheck(ctx) {
+		return InstallationToken{}, ErrInvalidInstall
+	}
+	scope.Authorize = func(callCtx context.Context) error {
+		if err := providercall.Check(ctx); err != nil {
+			return err
+		}
+		if err := authorize(ctx); err != nil {
+			return err
+		}
+		fresh := postgres.WithConsistentSnapshot(postgres.WithoutTransaction(callCtx))
+		return s.txm.RunInTx(fresh, func(ctx context.Context, _ postgres.DBTX) error {
+			connection, err := s.Get(ctx, org)
+			if err != nil {
+				return err
+			}
+			if connection == nil || connection.DeletedAt != nil || connection.SuspendedAt != nil ||
+				connection.InstallationID != scope.InstallationID || connection.AccountID != scope.AccountID {
+				return ErrInvalidInstall
+			}
+			for _, repository := range connection.Repositories {
+				if repository.ID == scope.RepositoryID && repository.FullName == scope.RepositoryName {
+					return nil
+				}
+			}
+			return ErrInvalidInstall
+		})
+	}
+	scope.Purpose = repositoryTokenProjectCleanup
+	return s.scopedToken(providercall.WithCheck(ctx, scope.Authorize), org, scope)
 }
 
 func (s *Service) scopedToken(ctx context.Context, org slug.Slug, scope ProposalTokenScope) (InstallationToken, error) {
@@ -540,6 +576,10 @@ func matchesScopedToken(token InstallationToken, scope ProposalTokenScope) bool 
 	}
 	if token.Token == "" || !token.ExpiresAt.After(time.Now()) {
 		return false
+	}
+	if scope.Purpose == repositoryTokenProjectCleanup {
+		return token.ContentsPermission == "write" && token.PullRequestsPermission == "" && token.ChecksPermission == "" &&
+			token.AppID > 0 && token.RepositoryID == scope.RepositoryID && token.RepositoryName == scope.RepositoryName
 	}
 	if scope.Purpose == repositoryTokenContentsRead || scope.Purpose == repositoryTokenBackendAdoption {
 		exactRead := token.ContentsPermission == "read" && token.PullRequestsPermission == "" && token.ChecksPermission == "" &&
