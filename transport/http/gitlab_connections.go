@@ -2,10 +2,13 @@ package http
 
 import (
 	"context"
+	"fmt"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
+	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -94,6 +97,40 @@ func (s *server) DisconnectOrganizationGitLabConnection(c fiber.Ctx, orgParam ap
 
 func (s *server) disconnectOrganizationGitLabConnection(ctx context.Context, org slug.Slug, actor model.EventActor) (api.CredentialMetadata, error) {
 	metadata, err := s.credentialsService.Revoke(ctx, credentialssvc.RevokeParams{Owner: organizationGitLabOwner(org), Actor: actor})
+	if err != nil {
+		return api.CredentialMetadata{}, err
+	}
+	return organizationGitLabMetadataToHTTP(ctx, metadata), nil
+}
+
+func (s *server) RefreshOrganizationGitLabConnection(c fiber.Ctx, orgParam api.SlugParam) error {
+	org, err := slug.New(orgParam)
+	if err != nil {
+		return apierror.ValidationFailed(fmt.Sprintf("Invalid organization slug: %v", err))
+	}
+	if authorization.DelegatedSource(c.Context()) == "" {
+		if err := s.canOrgUserSession(c, org, model.Update, model.ResourceOrganizations); err != nil {
+			return err
+		}
+	} else if err := s.canOrg(c, org, model.Update, model.ResourceOrganizations); err != nil {
+		return err
+	}
+	if err := chargeAuthorizedOrganizationAbuseControl(c, org.String(), "credential.mutation", true); err != nil {
+		return err
+	}
+	metadata, err := s.refreshOrganizationGitLabConnection(c.Context(), org, reqctx.AuditActor(c.Context()))
+	if err != nil {
+		return mapServiceErrorContext(c.Context(), err)
+	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.JSON(metadata)
+}
+
+func (s *server) refreshOrganizationGitLabConnection(ctx context.Context, org slug.Slug, actor model.EventActor) (api.CredentialMetadata, error) {
+	if !s.mcpGitLabRepositoryDiscoveryAvailable() {
+		return api.CredentialMetadata{}, credentialssvc.ErrProviderNotConfigured
+	}
+	metadata, err := s.credentialsService.Refresh(ctx, credentialssvc.RefreshGrantParams{Owner: organizationGitLabOwner(org), Actor: actor})
 	if err != nil {
 		return api.CredentialMetadata{}, err
 	}

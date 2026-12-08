@@ -63,6 +63,22 @@ func (s *server) mcpGitLabRepositoryDiscoveryAvailable() bool {
 	return ok && capability.GitLabRepositoryDiscoveryAvailable()
 }
 
+func (s *server) mcpOrganizationGitLabRefreshAvailable() bool {
+	return s.admissionService != nil && s.mcpGitLabRepositoryDiscoveryAvailable()
+}
+
+func (s *server) prepareMCPRefreshOrganizationGitLabConnection(_ json.RawMessage) (MCPInvocation, error) {
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceOrganizations,
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "credential.mutation"); err != nil {
+				return nil, err
+			}
+			return s.refreshOrganizationGitLabConnection(ctx, org, reqctx.AuditActor(ctx))
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPListOrganizationGitLabRepositories(_ json.RawMessage) (MCPInvocation, error) {
 	return MCPInvocation{
 		Action: model.Read, Resource: model.ResourceDataSources,

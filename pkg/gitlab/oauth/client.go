@@ -34,6 +34,7 @@ type (
 	expectedBaseURLKey        struct{}
 	expectedAccountIDKey      struct{}
 	expectedRefreshAccountKey struct{}
+	verifiedRefreshKey        struct{}
 )
 
 // WithExpectedBaseURL binds renewal and repository lookups to the saved GitLab instance.
@@ -52,6 +53,17 @@ func WithExpectedAccountID(ctx context.Context, account string) context.Context 
 // WithExpectedRefreshAccount requires account verification before a refreshed token can be returned.
 func WithExpectedRefreshAccount(ctx context.Context, account string) context.Context {
 	return context.WithValue(ctx, expectedRefreshAccountKey{}, account)
+}
+
+// WithVerifiedRefresh requires an explicit renewal to quarantine an unreadable accepted response.
+func WithVerifiedRefresh(ctx context.Context) context.Context {
+	return context.WithValue(ctx, verifiedRefreshKey{}, true)
+}
+
+// RequiresVerifiedRefresh reports whether a caller requested strict renewal verification.
+func RequiresVerifiedRefresh(ctx context.Context) bool {
+	required, _ := ctx.Value(verifiedRefreshKey{}).(bool)
+	return required
 }
 
 // CheckRefreshAccount rejects a refreshed token whose account could not be verified against its binding.
@@ -299,21 +311,27 @@ func webPort(target *url.URL) uint16 {
 
 func (c *Client) exchange(ctx context.Context, form url.Values, lookupAccount bool) (TokenSet, error) {
 	refresh := form.Get("grant_type") == "refresh_token"
-	guardedRefresh := refresh && providercall.HasCheck(ctx)
+	verifiedRefresh := refresh && (providercall.HasCheck(ctx) || RequiresVerifiedRefresh(ctx))
 	resp, err := c.postForm(ctx, "/oauth/token", form)
 	if err != nil {
 		var incomplete providercall.SuccessfulResponseBodyError
-		if guardedRefresh && xerror.As(err, &incomplete) {
+		if verifiedRefresh && xerror.As(err, &incomplete) {
 			return TokenSet{}, ErrRefreshVerificationIncomplete.With(err)
 		}
 		return TokenSet{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusBadRequest || (providercall.HasCheck(ctx) && resp.StatusCode >= http.StatusMultipleChoices) {
+	if resp.StatusCode >= http.StatusBadRequest {
+		return TokenSet{}, providerError(resp.StatusCode, resp.Body)
+	}
+	if verifiedRefresh && (resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices) {
+		return TokenSet{}, xerror.Unavailable(xerror.DataSource).Detail("GitLab OAuth provider returned an unexpected response status")
+	}
+	if providercall.HasCheck(ctx) && resp.StatusCode >= http.StatusMultipleChoices {
 		return TokenSet{}, providerError(resp.StatusCode, resp.Body)
 	}
 	responseError := xerror.Unavailable(xerror.DataSource)
-	if guardedRefresh {
+	if verifiedRefresh {
 		responseError = ErrRefreshVerificationIncomplete
 	}
 	var token struct {

@@ -1316,14 +1316,52 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/gitlab-connection/refresh:
+    post:
+      summary: Refresh the shared organization GitLab OAuth connection
+      description: >-
+        Refreshes the existing connection for its verified GitLab instance and account. Requires organization
+        update access and current change consent for delegated callers. Core retains the refreshed credential
+        internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+      operationId: refreshOrganizationGitLabConnection
+      tags: [data-sources]
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+      responses:
+        '200':
+          description: Refreshed connection metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialMetadata'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Organization update permission or delegated change consent required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          description: Connection refresh failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/gitlab-connection/repositories:
     get:
       summary: List repositories accessible to the shared organization GitLab connection
       description: >-
         Lists repositories visible to the shared connection from the configured GitLab instance.
         Delegated callers need organization-wide data source read permission and a connection
-        authorized for the current GitLab instance and account. Renew an expired connection in Core
-        before retrying and reconnect an older shared connection if its instance is unverified.
+        authorized for the current GitLab instance and account. An organization administrator can refresh
+        an expired connection with refresh_organization_gitlab_connection before retrying. Reconnect in the
+        browser if the shared connection has an unverified instance or a failed refresh.
         If the inventory exceeds the MCP result limit, use this authorized REST endpoint.
         This operation can return an inventory of up to 1,000 GitLab repositories.
       operationId: listOrganizationGitLabRepositories

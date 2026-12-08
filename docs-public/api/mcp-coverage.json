@@ -691,7 +691,7 @@
       "status": "partial_tool",
       "effects": "attaches the shared GitLab connection to an exact saved source",
       "acceptance": "guarded lookup and connection test under exact datasources:update authority",
-      "pendingVariant": "Expired organization credentials need authorized Core renewal before a retry.",
+      "pendingVariant": "Renew expired shared GitLab credentials with refresh_organization_gitlab_connection before retrying.",
       "tool": "attach_data_source_organization_gitlab_connection",
       "policy": {
         "method": "POST",
@@ -4241,7 +4241,7 @@
       "status": "partial_tool",
       "effects": "lists repositories available to the saved data source",
       "acceptance": "exact source update permission and saved provider authority",
-      "pendingVariant": "Expired GitLab credentials need authorized Core renewal before delegated discovery can retry",
+      "pendingVariant": "Renew expired GitLab credentials using the refresh operation for the credential owner. Use authorized REST for inventories beyond the MCP result limit.",
       "tool": "list_data_source_provider_repositories",
       "policy": {
         "method": "GET",
@@ -4814,7 +4814,7 @@
       "effects": "contacts GitLab to list repository metadata for the shared organization connection",
       "sensitiveChannel": "provider credential stays inside Core",
       "acceptance": "organization-wide data source read and live delegation, credential revision, issuer and account checks",
-      "pendingVariant": "Delegated renewal needs durable verification of a rotated credential before it can become usable",
+      "pendingVariant": "Use refresh_organization_gitlab_connection to renew an expired verified grant. Use this authorized REST endpoint for inventories beyond the MCP result limit.",
       "tool": "list_organization_gitlab_repositories",
       "policy": {
         "method": "GET",
@@ -5904,6 +5904,31 @@
           "datasources:update=datasources"
         ],
         "conditions": "Delegated jobs recheck the initiating grant before work and cache publication"
+      }
+    },
+    {
+      "id": "refreshOrganizationGitLabConnection",
+      "status": "tool",
+      "effects": "refreshes the saved shared GitLab credential for its verified instance and account",
+      "sensitiveChannel": "Core’s encrypted credential store and verified GitLab instance",
+      "acceptance": "organization update with live delegation and unchanged GitLab account and scopes",
+      "tool": "refresh_organization_gitlab_connection",
+      "policy": {
+        "method": "POST",
+        "path": "/organizations/{slug}/gitlab-connection/refresh",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "organizations:update"
+        ],
+        "selectors": [
+          "organizations:update=organization"
+        ],
+        "conditions": "Checks live organization update and the exact shared credential before provider requests"
       }
     },
     {
@@ -67329,6 +67354,245 @@
       }
     },
     {
+      "name": "refresh_organization_gitlab_connection",
+      "operation": "refreshOrganizationGitLabConnection",
+      "successStatus": "200",
+      "effect": "refreshes the saved shared GitLab credential for its verified instance and account",
+      "acceptance": "organization update with live delegation and unchanged GitLab account and scopes",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/gitlab-connection/refresh",
+        "description": "Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CredentialKind": {
+              "description": "Credential storage and runtime resolution kind",
+              "enum": [
+                "static_secret",
+                "oauth2_grant"
+              ],
+              "examples": [
+                "oauth2_grant"
+              ],
+              "type": "string"
+            },
+            "CredentialOAuthMetadata": {
+              "additionalProperties": false,
+              "description": "Safe OAuth2 provider grant metadata",
+              "properties": {
+                "access_token_expires_at": {
+                  "anyOf": [
+                    {
+                      "description": "Access-token expiry. The token value is never returned.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "account": {
+                  "$ref": "#/$defs/OAuthProviderAccount"
+                },
+                "failure_code": {
+                  "anyOf": [
+                    {
+                      "description": "Safe machine-readable provider grant failure code",
+                      "examples": [
+                        "invalid_grant"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "failure_message": {
+                  "anyOf": [
+                    {
+                      "description": "Safe operator-facing provider grant failure summary",
+                      "examples": [
+                        "Provider grant was revoked"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_refreshed_at": {
+                  "anyOf": [
+                    {
+                      "description": "Last successful refresh timestamp",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "provider": {
+                  "$ref": "#/$defs/ProviderKey"
+                },
+                "revoked_at": {
+                  "anyOf": [
+                    {
+                      "description": "Provider grant revocation timestamp",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scopes": {
+                  "description": "Granted provider scope names",
+                  "examples": [
+                    [
+                      "contacts.read"
+                    ]
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "provider",
+                "scopes"
+              ],
+              "type": "object"
+            },
+            "CredentialStatus": {
+              "description": "Safe credential lifecycle state",
+              "enum": [
+                "pending",
+                "active",
+                "failed",
+                "revoked",
+                "rotated"
+              ],
+              "examples": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "OAuthProviderAccount": {
+              "additionalProperties": false,
+              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "properties": {
+                "email": {
+                  "description": "Provider account email when safe to expose",
+                  "examples": [
+                    "ops@example.com"
+                  ],
+                  "format": "email",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "examples": [
+                    "acct-123"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Provider account display name when safe to expose",
+                  "examples": [
+                    "Acme CRM"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "ProviderKey": {
+              "description": "Backend-registered provider key for connector OAuth2 flows",
+              "examples": [
+                "fakecrm"
+              ],
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "type": "string"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/CredentialKind"
+            },
+            "oauth": {
+              "$ref": "#/$defs/CredentialOAuthMetadata"
+            },
+            "status": {
+              "$ref": "#/$defs/CredentialStatus"
+            },
+            "updated_at": {
+              "$ref": "#/$defs/Timestamp"
+            }
+          },
+          "required": [
+            "kind",
+            "status",
+            "updated_at"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Refreshed connection metadata",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Organization update permission or delegated change consent required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "default",
+            "description": "Connection refresh failed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "list_organization_gitlab_repositories",
       "operation": "listOrganizationGitLabRepositories",
       "successStatus": "200",
@@ -67337,7 +67601,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/gitlab-connection/repositories",
-        "description": "Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.",
+        "description": "Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. An organization administrator can refresh an expired connection with refresh_organization_gitlab_connection before retrying. Reconnect in the browser if the shared connection has an unverified instance or a failed refresh. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.",
         "inputSchema": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,

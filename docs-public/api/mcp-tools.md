@@ -2347,7 +2347,7 @@ Replaces this source's authorization owner without changing its identity, select
 
 OpenAPI operation `attachDataSourceOrganizationGitLabConnection` uses `POST /organizations/{slug}/data-sources/{ds_slug}/gitlab-connection`.
 
-**Not covered:** Expired organization credentials need authorized Core renewal before a retry.
+**Not covered:** Renew expired shared GitLab credentials with refresh_organization_gitlab_connection before retrying.
 
 REST responses
 
@@ -2427,7 +2427,7 @@ Requires permission to update the selected data source. GitHub uses saved App bi
 
 OpenAPI operation `listDataSourceProviderRepositories` uses `GET /organizations/{slug}/data-sources/{ds_slug}/provider-repositories`.
 
-**Not covered:** Expired GitLab credentials need authorized Core renewal before delegated discovery can retry
+**Not covered:** Renew expired GitLab credentials using the refresh operation for the credential owner. Use authorized REST for inventories beyond the MCP result limit.
 
 REST responses
 
@@ -2435,13 +2435,26 @@ REST responses
 - `400` Unsupported data source or unavailable provider authorization
 - `404` Data source not found
 
+## `refresh_organization_gitlab_connection`
+
+Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+
+OpenAPI operation `refreshOrganizationGitLabConnection` uses `POST /organizations/{slug}/gitlab-connection/refresh`.
+
+REST responses
+
+- `200` Refreshed connection metadata
+- `401` Authentication required
+- `403` Organization update permission or delegated change consent required
+- `default` Connection refresh failed
+
 ## `list_organization_gitlab_repositories`
 
-Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. Renew an expired connection in Core before retrying and reconnect an older shared connection if its instance is unverified. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
+Lists repositories visible to the shared connection from the configured GitLab instance. Delegated callers need organization-wide data source read permission and a connection authorized for the current GitLab instance and account. An organization administrator can refresh an expired connection with refresh_organization_gitlab_connection before retrying. Reconnect in the browser if the shared connection has an unverified instance or a failed refresh. If the inventory exceeds the MCP result limit, use this authorized REST endpoint. This operation can return an inventory of up to 1,000 GitLab repositories.
 
 OpenAPI operation `listOrganizationGitLabRepositories` uses `GET /organizations/{slug}/gitlab-connection/repositories`.
 
-**Not covered:** Delegated renewal needs durable verification of a rotated credential before it can become usable
+**Not covered:** Use refresh_organization_gitlab_connection to renew an expired verified grant. Use this authorized REST endpoint for inventories beyond the MCP result limit.
 
 REST responses
 

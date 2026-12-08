@@ -423,6 +423,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"select_data_source_provider_repository", "selectDataSourceProviderRepository", "200", "binds and verifies one saved provider repository selection", "delegated datasources:read and datasources:update on the exact source with a guarded worker connection test", nil},
 	{"list_data_source_branches", "listDataSourceBranches", "200", "lists branches and the default branch on the saved Git repository", "exact source read authority and guarded provider dispatch on the isolated executor", nil},
 	{"list_data_source_provider_repositories", "listDataSourceProviderRepositories", "200", "lists repositories available to the saved data source", "exact source update permission and saved provider authority", nil},
+	{"refresh_organization_gitlab_connection", "refreshOrganizationGitLabConnection", "200", "refreshes the saved shared GitLab credential for its verified instance and account", "organization update with live delegation and unchanged GitLab account and scopes", nil},
 	{"list_organization_gitlab_repositories", "listOrganizationGitLabRepositories", "200", "contacts GitLab to list repository metadata for the shared organization connection", "organization-wide data source read and live delegation, credential revision, issuer and account checks", nil},
 	{"get_organization_gitlab_connection", "getOrganizationGitLabConnection", "200", "reads the saved GitLab authorization status", "organization user read without a provider call and with diagnostics omitted", []apischema.MCPFieldOmission{{Component: "CredentialOAuthMetadata", Property: "failure_code"}, {Component: "CredentialOAuthMetadata", Property: "failure_message"}}},
 	{"get_organization_retention_policy", "getOrganizationRetentionPolicy", "200", "reads the organization's published data retention policy", "organization scope and policy parity", nil},
@@ -717,6 +718,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listDataSourceProviderRepositories": {s.prepareMCPListDataSourceProviderRepositories, func() bool {
 			return dataSourcesAvailable() && (s.githubAppService != nil || s.mcpGitLabRepositoryDiscoveryAvailable())
 		}},
+		"refreshOrganizationGitLabConnection":    {s.prepareMCPRefreshOrganizationGitLabConnection, s.mcpOrganizationGitLabRefreshAvailable},
 		"listOrganizationGitLabRepositories":     {s.prepareMCPListOrganizationGitLabRepositories, s.mcpGitLabRepositoryDiscoveryAvailable},
 		"getOrganizationGitLabConnection":        {s.prepareMCPGetOrganizationGitLabConnection, func() bool { return s.credentialsService != nil }},
 		"disconnectOrganizationGitLabConnection": {s.prepareMCPDisconnectOrganizationGitLabConnection, func() bool { return s.credentialsService != nil && s.admissionService != nil }},

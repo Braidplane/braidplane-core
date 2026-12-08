@@ -739,6 +739,9 @@ func (s *service) Refresh(ctx context.Context, params RefreshGrantParams) (Crede
 	if authorization.DelegatedSource(ctx) != "" {
 		return s.refreshDelegatedGitLabGrant(ctx, grant, params)
 	}
+	if grant.Owner.Kind == CredentialOwnerKindOrganizationGitLab && grant.Provider == "gitlab" {
+		ctx = gitlaboauth.WithVerifiedRefresh(ctx)
+	}
 	refreshed, err := s.refreshGrant(postgres.WithoutTransaction(ctx), grant, s.now(), params.Actor)
 	if err != nil {
 		return CredentialMetadata{}, err
@@ -1379,13 +1382,13 @@ func (s *service) refreshGrantUnlocked(
 	if err := providercall.Check(ctx); err != nil {
 		return CredentialGrant{}, err
 	}
-	delegatedGitLab, _ := ctx.Value(delegatedGitLabRefreshKey{}).(bool)
+	verifiedGitLab := gitlaboauth.RequiresVerifiedRefresh(ctx)
 	refreshed, err := provider.Refresh(
 		postgres.WithoutTransaction(ctx),
 		RefreshParams{RefreshToken: tokenSet.RefreshToken, Scopes: append([]string(nil), grant.Scopes...)},
 	)
 	if err != nil {
-		if delegatedGitLab && xerror.Is(err, gitlaboauth.ErrRefreshVerificationIncomplete) {
+		if verifiedGitLab && xerror.Is(err, gitlaboauth.ErrRefreshVerificationIncomplete) {
 			if blockErr := s.blockUnverifiedGitLabGrant(ctx, grant, now, actor); blockErr != nil {
 				return CredentialGrant{}, blockErr
 			}
@@ -1438,7 +1441,7 @@ func (s *service) refreshGrantUnlocked(
 	}
 	if grant.Provider == "gitlab" {
 		if err := gitlaboauth.CheckRefreshAccount(ctx, refreshed.Account.ID); err != nil {
-			if !delegatedGitLab {
+			if !verifiedGitLab {
 				return CredentialGrant{}, err
 			}
 			if blockErr := s.blockUnverifiedGitLabGrant(ctx, grant, now, actor); blockErr != nil {
@@ -1452,7 +1455,7 @@ func (s *service) refreshGrantUnlocked(
 			refreshed.Account = tokenSet.Account
 		}
 	}
-	if delegatedGitLab {
+	if verifiedGitLab {
 		expected := slices.Compact(slices.Sorted(slices.Values(grant.Scopes)))
 		received := slices.Compact(slices.Sorted(slices.Values(refreshed.Scopes)))
 		scopesChanged := refreshed.Scopes != nil && (len(received) == 0 || !slices.Equal(expected, received))

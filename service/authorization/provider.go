@@ -3,6 +3,7 @@ package authorization
 import (
 	"context"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
@@ -20,7 +21,8 @@ func DelegatedProviderBinding(ctx context.Context, db postgres.DBTX, input Input
 	if err != nil {
 		return mcpauth.QueuedAuthorization{}, err
 	}
-	if !facts.Valid || facts.PrincipalID != principal.PrincipalID || facts.TargetID == "" || !permitsOperation(input, facts) {
+	organizationTarget := input.Target == (model.AuthorizationTarget{}) && facts.OrganizationID != ""
+	if !facts.Valid || facts.PrincipalID != principal.PrincipalID || (facts.TargetID == "" && !organizationTarget) || !permitsOperation(input, facts) {
 		return mcpauth.QueuedAuthorization{}, ErrQueuedAuthorityLost
 	}
 	allowed, err := evaluateTenant(ctx, input, facts)
