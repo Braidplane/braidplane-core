@@ -70,8 +70,8 @@ func (e *ProjectGitCleanupExecutor) ExecuteDelegatedProjectGitCleanup(ctx contex
 	if err := providercall.Check(ctx); err != nil {
 		return err
 	}
-	ctx = datasourcessvc.WithProjectGitCleanupCredential(ctx, args.Provider)
 	if !managedGitLab {
+		ctx = datasourcessvc.WithProjectGitCleanupCredential(ctx, args.Provider)
 		ctx = datasourcessvc.WithGitExecutionCredentialCheck(ctx, args.Provider.CredentialVersion, func(ctx context.Context, version string) error {
 			if version != args.Provider.CredentialVersion {
 				return authorization.ErrQueuedAuthorityLost

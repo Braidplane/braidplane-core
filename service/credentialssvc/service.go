@@ -1364,6 +1364,17 @@ func matchesGitLabRuntimeInstance(expected string, grant CredentialGrant, tokens
 		grant.Account.ID != "" && tokens.Account.ID == grant.Account.ID)
 }
 
+type (
+	gitLabRenewalRecorderKey struct{}
+	gitLabRenewalRecorder    func(context.Context, postgres.DBTX, time.Time, time.Time) error
+)
+
+// WithGitLabRenewalRecorder records verified worker provenance in the transaction
+// that saves the rotated token, without releasing any credential material.
+func WithGitLabRenewalRecorder(ctx context.Context, record func(context.Context, postgres.DBTX, time.Time, time.Time) error) context.Context {
+	return context.WithValue(ctx, gitLabRenewalRecorderKey{}, gitLabRenewalRecorder(record))
+}
+
 func (s *service) refreshGrantUnlocked(
 	ctx context.Context,
 	grant CredentialGrant,
@@ -1543,7 +1554,13 @@ func (s *service) refreshGrantUnlocked(
 		if updateErr != nil {
 			return updateErr
 		}
-		return s.recordCredentialLifecycle(ctx, grant.Owner, actor, model.EventActionRefresh, metadataFromGrant(fromRepoCredentialGrant(repoUpdated)), "active")
+		if err := s.recordCredentialLifecycle(ctx, grant.Owner, actor, model.EventActionRefresh, metadataFromGrant(fromRepoCredentialGrant(repoUpdated)), "active"); err != nil {
+			return err
+		}
+		if record, ok := ctx.Value(gitLabRenewalRecorderKey{}).(gitLabRenewalRecorder); ok && verifiedGitLab && grant.Provider == "gitlab" {
+			return record(ctx, tx, grant.UpdatedAt, repoUpdated.UpdatedAt)
+		}
+		return nil
 	})
 	if err != nil {
 		return CredentialGrant{}, err

@@ -1,5 +1,6 @@
 ALTER TABLE public.execution_project_git_cleanup_targets
     ADD COLUMN gitlab_token_expires_at timestamptz,
+    ADD COLUMN gitlab_connection_revision bigint,
     ADD CONSTRAINT project_git_cleanup_one_provider_expiry
         CHECK (num_nonnulls(github_token_expires_at, gitlab_token_expires_at) <= 1);
 
@@ -67,7 +68,10 @@ WITH targets AS MATERIALIZED (
                 THEN t.github_token_expires_at IS NULL ELSE t.github_token_expires_at > clock_timestamp() END
         END
         AND source.deleted_at IS NULL AND source.is_active AND NOT source.read_only
-        AND source.connection_test_revision::text = job.args->>'connection_revision'
+        AND CASE WHEN t.gitlab_token_expires_at IS NULL
+            THEN source.connection_test_revision::text = job.args->>'connection_revision'
+            ELSE source.connection_test_revision = t.gitlab_connection_revision
+        END
         AND encode(sha256(convert_to(source.config::text, 'UTF8')), 'hex') = job.args #>> '{provider,config_digest}'
         AND credential.id::text = job.args->>'credential_id' AND credential.updated_at = t.credential_updated_at
         AND credential.slug = split_part(job.args #>> '{provider,credential_version}', '/', 1)

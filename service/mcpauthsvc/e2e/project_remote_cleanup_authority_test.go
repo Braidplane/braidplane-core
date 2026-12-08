@@ -21,6 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -28,6 +29,8 @@ import (
 	requestrepo "github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
@@ -286,6 +289,7 @@ FROM river_job WHERE kind='project_git_cleanup' AND args->>'project_slug'=$1`, p
 	managedGitHub := managed && kind == model.DataSourceTypeGithub
 	managedGitLab := managed && kind == model.DataSourceTypeGitlab
 	var fixture projectCleanupGitFixture
+	var gitLabProvider *projectCleanupGitLabFixture
 	switch {
 	case managedGitHub:
 		fixture = projectCleanupGitFixture{
@@ -306,13 +310,26 @@ VALUES (81251,81250,81251,942,'fixture-cleanup/pipelines','fixture-cleanup','pip
 			credentialID: 81251, credentialSlug: "cleanup-git-credential",
 		}
 		_, err = pool.Exec(ctx, `
-UPDATE credentials SET kind='oauth2_grant', credential_type=NULL, encrypted_payload=NULL WHERE id=81251;
-INSERT INTO credential_oauth_grants (credential_id, provider, encrypted_token_set, access_token_expires_at, scopes, account)
-VALUES (81251,'gitlab','synthetic',now()+interval '1 hour',ARRAY['read_api','write_repository'],'{"ID":"922"}');
+UPDATE credentials SET kind='oauth2_grant', status='pending', credential_type=NULL, encrypted_payload=NULL WHERE id=81251;
 INSERT INTO organization_gitlab_connections (id, organization_id, credential_id) VALUES (81251,81250,81251);
 UPDATE data_sources SET type='gitlab', organization_gitlab_connection_id=81251,
     config='{"repository":{"id":"942","name":"pipelines","full_name":"fixture-cleanup/pipelines","web_url":"https://gitlab.example.test/fixture-cleanup/pipelines"}}' WHERE id=81251;
 UPDATE projects SET pipeline_backend_repo='https://gitlab.example.test/fixture-cleanup/pipelines.git' WHERE id=81252;`)
+		require.NoError(t, err)
+		gitLabProvider = &projectCleanupGitLabFixture{}
+		fixture.stack = datasourcee2e.NewStack(t, pool, credentialssvc.ProviderRegistry{"gitlab": gitLabProvider})
+		owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindOrganizationGitLab, OrgSlug: org}
+		install, err := fixture.stack.Credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
+			Owner: owner, Provider: "gitlab", Intent: credentialssvc.OAuthInstallIntentCreate, IncludeWriteScopes: true,
+		})
+		require.NoError(t, err)
+		_, err = fixture.stack.Credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{
+			Provider: "gitlab", State: install.State, Code: "synthetic-cleanup-code",
+		})
+		require.NoError(t, err)
+		_, err = pool.Exec(ctx, `
+UPDATE data_sources SET is_active=true WHERE id=81251;
+UPDATE credential_oauth_grants SET scopes=ARRAY['read_api','write_repository'] WHERE credential_id=81251;`)
 		require.NoError(t, err)
 	default:
 		fixture = newProjectCleanupGitFixture(t, ctx, pool, org, kind)
@@ -332,7 +349,7 @@ UPDATE projects SET pipeline_backend_repo='https://gitlab.example.test/fixture-c
 	case managedGitLab:
 		require.ErrorIs(t, svc.DeleteProject(ctx, org, project, options, actor), projectssvc.ErrDelegatedProjectGitCleanupUnavailable)
 		assertNoDeletion()
-		_, err = pool.Exec(ctx, "UPDATE credential_oauth_grants SET scopes=ARRAY['api','write_repository'] WHERE credential_id=81251")
+		_, err = pool.Exec(ctx, "UPDATE credential_oauth_grants SET scopes=ARRAY['read_user','api','write_repository'] WHERE credential_id=81251")
 		require.NoError(t, err)
 	case kind != model.DataSourceTypeGit:
 		for _, field := range []string{"repository", "RePoSITORY", "repoſitory"} {
@@ -392,7 +409,11 @@ WHERE kind='project_git_cleanup' AND args->>'project_slug'=$1 RETURNING id, atte
 		})
 	}
 	t.Run("worker rechecks saved authority at dispatch", func(t *testing.T) {
-		checkProjectGitCleanupWorker(t, ctx, pool, claim, args)
+		var resolver datasourcessvc.Service
+		if gitLabProvider != nil {
+			resolver = fixture.stack.Service(t, nil)
+		}
+		checkProjectGitCleanupWorker(t, ctx, pool, claim, args, resolver, gitLabProvider)
 	})
 }
 
@@ -430,18 +451,19 @@ VALUES ($1, 81250, 'delegated_project_git_cleanup', 'synthetic', now() + interva
 		require.NoError(t, err)
 		require.Equal(t, want, bound)
 	}
+	managedGitHub := args.Provider.GitHubInstallationID > 0
+	managedGitLab := args.Provider.GitLabAccountID != ""
+	managed := managedGitHub || managedGitLab
 	reserveCredential := func(want bool) {
 		t.Helper()
 		rows, err := dbgen.New(tx).ReserveProjectGitCleanupCredential(ctx, dbgen.ReserveProjectGitCleanupCredentialParams{
 			JobID: target.JobID, Attempt: target.Attempt, AttemptedAt: pgtype.Timestamptz{Time: target.AttemptedAt, Valid: true},
-			CredentialUpdatedAt: pgtype.Timestamptz{Time: credentialAt, Valid: true},
+			CredentialUpdatedAt:      pgtype.Timestamptz{Time: credentialAt, Valid: true},
+			GitlabConnectionRevision: pgtype.Int8{Int64: args.ConnectionRevision, Valid: managedGitLab},
 		})
 		require.NoError(t, err)
 		require.Equal(t, want, rows == 1)
 	}
-	managedGitHub := args.Provider.GitHubInstallationID > 0
-	managedGitLab := args.Provider.GitLabAccountID != ""
-	managed := managedGitHub || managedGitLab
 	if managedGitHub {
 		bind(request, false)
 		expiry = new(time.Now().Add(-time.Minute))
@@ -479,11 +501,20 @@ WHERE id=$1 RETURNING attempt, attempted_at`, target.JobID).Scan(&target.Attempt
 		reserveCredential(true)
 	}
 	if managedGitLab {
-		// A verified refresh on the current reservation may supply the next credential revision.
+		previousAt := credentialAt
 		exec("UPDATE credentials SET updated_at=updated_at+interval '1 second' WHERE id=$1", args.CredentialID)
+		exec("UPDATE data_sources SET connection_test_revision=connection_test_revision+1 WHERE id=$1", args.SourceID)
 		require.NoError(t, tx.QueryRow(ctx, "SELECT updated_at FROM credentials WHERE id=$1", args.CredentialID).Scan(&credentialAt))
 		exec("UPDATE credential_oauth_grants SET access_token_expires_at=access_token_expires_at+interval '1 hour' WHERE credential_id=$1", args.CredentialID)
 		require.NoError(t, tx.QueryRow(ctx, "SELECT access_token_expires_at FROM credential_oauth_grants WHERE credential_id=$1", args.CredentialID).Scan(&gitLabExpiry))
+		bind(duplicate, false)
+		rows, err := dbgen.New(tx).AdvanceProjectGitCleanupGitLabCredential(ctx, dbgen.AdvanceProjectGitCleanupGitLabCredentialParams{
+			JobID: target.JobID, Attempt: target.Attempt, AttemptedAt: pgtype.Timestamptz{Time: target.AttemptedAt, Valid: true},
+			PreviousAt: pgtype.Timestamptz{Time: previousAt, Valid: true}, RenewedAt: pgtype.Timestamptz{Time: credentialAt, Valid: true},
+			PreviousConnectionRevision: args.ConnectionRevision,
+		})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, rows)
 	}
 	bind(duplicate, true)
 	if managedGitHub {
@@ -632,7 +663,7 @@ FROM river_job j WHERE q.job_id=j.id AND j.id=$1`, target.JobID)
 	bind(duplicate, false)
 }
 
-func checkProjectGitCleanupWorker(t *testing.T, ctx context.Context, pool *pgxpool.Pool, claim authorization.DeletedProjectCleanupClaim, args jobs.ProjectGitCleanupArgs) {
+func checkProjectGitCleanupWorker(t *testing.T, ctx context.Context, pool *pgxpool.Pool, claim authorization.DeletedProjectCleanupClaim, args jobs.ProjectGitCleanupArgs, resolver datasourcessvc.Service, gitLab *projectCleanupGitLabFixture) {
 	t.Helper()
 	exec := func(statement string, args ...any) {
 		t.Helper()
@@ -645,6 +676,15 @@ func checkProjectGitCleanupWorker(t *testing.T, ctx context.Context, pool *pgxpo
 		require.Equal(t, model.ProjectGitCleanupArgs(args), gotArgs)
 		require.True(t, providercall.HasCheck(ctx))
 		require.NoError(t, providercall.Check(ctx))
+		if resolver != nil {
+			auth, err := resolver.ResolveGitExecutionAuth(ctx, gotArgs.OrganizationSlug, gotArgs.DataSourceSlug)
+			if err != nil {
+				return err
+			}
+			require.NotNil(t, auth)
+			require.NotEqual(t, args.Provider.CredentialVersion, auth.CredentialReference)
+			require.JSONEq(t, `{"auth_type":"https","username":"oauth2","token":"renewed-cleanup-access"}`, string(auth.CredentialsJSON))
+		}
 		dispatched++
 		return nil
 	}}
@@ -680,10 +720,31 @@ func checkProjectGitCleanupWorker(t *testing.T, ctx context.Context, pool *pgxpo
 		exec("UPDATE credential_oauth_grants SET scopes=ARRAY['api'] WHERE credential_id=81251")
 		require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
 		require.Zero(t, dispatched)
-		exec("UPDATE credential_oauth_grants SET scopes=ARRAY['api','write_repository'] WHERE credential_id=81251")
+		exec("UPDATE credential_oauth_grants SET scopes=ARRAY['read_user','api','write_repository'] WHERE credential_id=81251")
+	}
+	if gitLab != nil {
+		exec("UPDATE credential_oauth_grants SET access_token_expires_at=now()-interval '1 minute' WHERE credential_id=81251")
+		err := cleanupWorker.Work(ctx, job)
+		require.Error(t, err)
+		var canceled *river.JobCancelError
+		require.NotErrorAs(t, err, &canceled)
+		require.Zero(t, dispatched)
+		require.Equal(t, 1, gitLab.refreshCount)
+		require.Equal(t, 1, gitLab.lookupCount)
+		var connectionRevision int64
+		require.NoError(t, pool.QueryRow(ctx, "SELECT gitlab_connection_revision FROM execution_project_git_cleanup_targets WHERE job_id=$1", claim.JobID).Scan(&connectionRevision))
+		require.Equal(t, args.ConnectionRevision+1, connectionRevision)
+		claim.Attempt++
+		require.NoError(t, pool.QueryRow(ctx, `UPDATE river_job SET attempt=$1, attempted_at=attempted_at+interval '1 second'
+WHERE id=$2 RETURNING attempted_at`, claim.Attempt, claim.JobID).Scan(&claim.AttemptedAt))
+		job.Attempt, job.AttemptedAt = int(claim.Attempt), &claim.AttemptedAt
 	}
 	require.NoError(t, cleanupWorker.Work(ctx, job))
 	require.Equal(t, 1, dispatched)
+	if gitLab != nil {
+		require.Equal(t, 1, gitLab.refreshCount)
+		require.Equal(t, 2, gitLab.lookupCount)
+	}
 
 	if args.Provider.GitHubInstallationID > 0 || args.Provider.GitLabAccountID != "" {
 		require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
@@ -719,4 +780,45 @@ SET credential_preparation_reserved=false, provider_access_started_at=now() WHER
 	}
 	require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
 	require.Equal(t, 1, dispatched, "revocation before provider dispatch must prevent another effect")
+}
+
+type projectCleanupGitLabFixture struct {
+	gitLabSetupWriterFixture
+	refreshCount, lookupCount int
+}
+
+func (f *projectCleanupGitLabFixture) ExchangeCode(context.Context, credentialssvc.ExchangeCodeParams) (credentialssvc.OAuthTokenSet, error) {
+	return credentialssvc.OAuthTokenSet{
+		GitLabBaseURL: "https://gitlab.example.test", AccessToken: "original-cleanup-access", RefreshToken: "original-cleanup-refresh",
+		ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"read_user", "api", "write_repository"}, Account: credentialssvc.ProviderAccount{ID: "922"},
+	}, nil
+}
+
+func (f *projectCleanupGitLabFixture) Refresh(ctx context.Context, args credentialssvc.RefreshParams) (credentialssvc.OAuthTokenSet, error) {
+	if err := providercall.Check(ctx); err != nil {
+		return credentialssvc.OAuthTokenSet{}, err
+	}
+	if args.RefreshToken != "original-cleanup-refresh" {
+		return credentialssvc.OAuthTokenSet{}, fmt.Errorf("unexpected fixture refresh credential")
+	}
+	f.refreshCount++
+	return credentialssvc.OAuthTokenSet{
+		AccessToken: "renewed-cleanup-access", RefreshToken: "renewed-cleanup-refresh",
+		ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"read_user", "api", "write_repository"}, Account: credentialssvc.ProviderAccount{ID: "922"},
+	}, nil
+}
+
+func (f *projectCleanupGitLabFixture) ResolveRepository(ctx context.Context, token, repositoryID string) (credentialssvc.ProviderRepository, error) {
+	if err := providercall.Check(ctx); err != nil {
+		return credentialssvc.ProviderRepository{}, err
+	}
+	if token != "renewed-cleanup-access" || repositoryID != "942" {
+		return credentialssvc.ProviderRepository{}, fmt.Errorf("unexpected fixture repository credential")
+	}
+	f.lookupCount++
+	if f.lookupCount == 1 {
+		return credentialssvc.ProviderRepository{}, fmt.Errorf("transient GitLab fixture lookup failure")
+	}
+	const webURL = "https://gitlab.example.test/fixture-cleanup/pipelines"
+	return credentialssvc.ProviderRepository{ID: "942", Name: "pipelines", FullName: "fixture-cleanup/pipelines", WebURL: webURL, CloneURL: webURL + ".git"}, nil
 }
