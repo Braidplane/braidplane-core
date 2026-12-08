@@ -18,7 +18,7 @@ import (
 func savedGitHubCleanupRepository(saved []byte, binding model.GitProviderBinding) (gitconnector.ProviderConfig, int64, bool) {
 	config, id, valid := savedGitHubFileRepository(saved)
 	return config, id, valid && binding.Provider == model.DataSourceTypeGithub.String() &&
-		binding.GitHubInstallationID > 0 && binding.GitHubAccountID > 0 &&
+		binding.GitHubInstallationID > 0 && binding.GitHubAccountID > 0 && binding.GitLabAccountID == "" &&
 		binding.ProviderRepositoryID == config.Repository.ID && binding.GitHubRepositoryName == config.Repository.FullName
 }
 

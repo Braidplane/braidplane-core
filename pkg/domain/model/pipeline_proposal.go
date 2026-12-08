@@ -73,6 +73,7 @@ type GitProviderBinding struct {
 	GitHubInstallationID int64  `json:"github_installation_id,omitempty"`
 	GitHubAccountID      int64  `json:"github_account_id,omitempty"`
 	GitHubRepositoryName string `json:"github_repository_name,omitempty"`
+	GitLabAccountID      string `json:"gitlab_account_id,omitempty"`
 }
 
 // GitProposalRefreshBinding pins a saved repository and the credential admitted for a refresh.
