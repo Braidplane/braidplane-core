@@ -32604,7 +32604,7 @@ type ClientInterface interface {
 
 	// ExecutePipelineWithBody Start pipeline run
 	//
-	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated calls to this operation cannot produce FTP handoff artifacts. A completion trigger is required to consume a handoff artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. A delegated manual run can publish an FTP handoff artifact with dedicated consent, an unprotected environment, qualified storage, read permission on the bound data source and execute permission on the saved write query. Backfills cannot publish handoff artifacts. A completion trigger is required to consume an artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32613,7 +32613,7 @@ type ClientInterface interface {
 
 	// ExecutePipeline Start pipeline run
 	//
-	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated calls to this operation cannot produce FTP handoff artifacts. A completion trigger is required to consume a handoff artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. A delegated manual run can publish an FTP handoff artifact with dedicated consent, an unprotected environment, qualified storage, read permission on the bound data source and execute permission on the saved write query. Backfills cannot publish handoff artifacts. A completion trigger is required to consume an artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -37906,7 +37906,7 @@ func (c *Client) DeployPipeline(ctx context.Context, slug SlugParam, projectSlug
 
 // ExecutePipelineWithBody Start pipeline run
 //
-// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated calls to this operation cannot produce FTP handoff artifacts. A completion trigger is required to consume a handoff artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. A delegated manual run can publish an FTP handoff artifact with dedicated consent, an unprotected environment, qualified storage, read permission on the bound data source and execute permission on the saved write query. Backfills cannot publish handoff artifacts. A completion trigger is required to consume an artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37925,7 +37925,7 @@ func (c *Client) ExecutePipelineWithBody(ctx context.Context, slug SlugParam, pr
 
 // ExecutePipeline Start pipeline run
 //
-// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated calls to this operation cannot produce FTP handoff artifacts. A completion trigger is required to consume a handoff artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. A delegated manual run can publish an FTP handoff artifact with dedicated consent, an unprotected environment, qualified storage, read permission on the bound data source and execute permission on the saved write query. Backfills cannot publish handoff artifacts. A completion trigger is required to consume an artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -59103,7 +59103,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExecutePipelineWithBodyWithResponse Start pipeline run
 	//
-	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated calls to this operation cannot produce FTP handoff artifacts. A completion trigger is required to consume a handoff artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. A delegated manual run can publish an FTP handoff artifact with dedicated consent, an unprotected environment, qualified storage, read permission on the bound data source and execute permission on the saved write query. Backfills cannot publish handoff artifacts. A completion trigger is required to consume an artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -59112,7 +59112,7 @@ type ClientWithResponsesInterface interface {
 
 	// ExecutePipelineWithResponse Start pipeline run
 	//
-	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated calls to this operation cannot produce FTP handoff artifacts. A completion trigger is required to consume a handoff artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+	// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. A delegated manual run can publish an FTP handoff artifact with dedicated consent, an unprotected environment, qualified storage, read permission on the bound data source and execute permission on the saved write query. Backfills cannot publish handoff artifacts. A completion trigger is required to consume an artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -80630,7 +80630,7 @@ func (c *ClientWithResponses) DeployPipelineWithResponse(ctx context.Context, sl
 
 // ExecutePipelineWithBodyWithResponse Start pipeline run
 //
-// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated calls to this operation cannot produce FTP handoff artifacts. A completion trigger is required to consume a handoff artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. A delegated manual run can publish an FTP handoff artifact with dedicated consent, an unprotected environment, qualified storage, read permission on the bound data source and execute permission on the saved write query. Backfills cannot publish handoff artifacts. A completion trigger is required to consume an artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -80645,7 +80645,7 @@ func (c *ClientWithResponses) ExecutePipelineWithBodyWithResponse(ctx context.Co
 
 // ExecutePipelineWithResponse Start pipeline run
 //
-// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated calls to this operation cannot produce FTP handoff artifacts. A completion trigger is required to consume a handoff artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+// Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. A delegated manual run can publish an FTP handoff artifact with dedicated consent, an unprotected environment, qualified storage, read permission on the bound data source and execute permission on the saved write query. Backfills cannot publish handoff artifacts. A completion trigger is required to consume an artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

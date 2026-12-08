@@ -49,7 +49,7 @@ func (s *service) resolveFTPArtifactOperation(ctx context.Context, org, source s
 	queued := queuedConnectorSource(ctx, ds)
 	var expectedCredential string
 	if authorization.HasQueuedPublication(ctx) {
-		if write || queued == nil || queued.CompletionClaim == nil {
+		if queued == nil || write && !authorization.IsQueuedFTPArtifactProducer(ctx) || !write && queued.CompletionClaim == nil {
 			return ConnectorExecutionRequest{}, authorization.ErrQueuedAuthorityLost
 		}
 		expectedCredential = credentialssvc.RuntimeCredentialVersion(ds.Credential.Slug, ds.Credential.UpdatedAt)

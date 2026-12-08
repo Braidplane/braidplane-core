@@ -15815,6 +15815,10 @@ SELECT public.check_ftp_artifact_read(
     sqlc.arg(completion_snapshot_id)::bigint
 )::boolean;
 
+-- name: FTPArtifactProducerAuthority :one
+SELECT COALESCE(public.ftp_artifact_producer_authority(sqlc.arg('request_id')::uuid, sqlc.arg('claim')::uuid,
+    sqlc.arg('job_id')::bigint, sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text), '{}'::jsonb)::jsonb;
+
 -- name: FTPArtifactCompletionAuthority :one
 SELECT COALESCE(public.ftp_artifact_completion_authority(
     sqlc.arg('request_id')::uuid, sqlc.arg('claim')::uuid, sqlc.arg('snapshot_id')::bigint,
