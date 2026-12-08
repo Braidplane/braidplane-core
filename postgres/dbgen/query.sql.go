@@ -30299,6 +30299,44 @@ func (q *Queries) LockFTPArtifactQualificationBinding(ctx context.Context, arg L
 	return i, err
 }
 
+const lockGitHubAppRepositoryBinding = `-- name: LockGitHubAppRepositoryBinding :one
+SELECT repository.id
+FROM github_app_installations installation
+JOIN organizations organization ON organization.id = installation.organization_id
+JOIN github_app_repositories repository
+  ON (repository.organization_id, repository.installation_id) = (installation.organization_id, installation.id)
+WHERE organization.slug = $1
+  AND installation.installation_id = $2
+  AND installation.account_id = $3
+  AND repository.repository_id = $4
+  AND repository.full_name = $5
+  AND installation.suspended_at IS NULL
+  AND installation.deleted_at IS NULL
+  AND repository.removed_at IS NULL
+FOR SHARE OF installation, repository
+`
+
+type LockGitHubAppRepositoryBindingParams struct {
+	OrganizationSlug       slug.Slug
+	ProviderInstallationID int64
+	AccountID              int64
+	RepositoryID           int64
+	FullName               string
+}
+
+func (q *Queries) LockGitHubAppRepositoryBinding(ctx context.Context, arg LockGitHubAppRepositoryBindingParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockGitHubAppRepositoryBinding,
+		arg.OrganizationSlug,
+		arg.ProviderInstallationID,
+		arg.AccountID,
+		arg.RepositoryID,
+		arg.FullName,
+	)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockIncrementalCheckpointCommit = `-- name: LockIncrementalCheckpointCommit :one
 SELECT lock_row.id
 FROM pipeline_incremental_checkpoint_locks lock_row
@@ -30736,8 +30774,9 @@ func (q *Queries) LockPipelineWebhookReplayAttempt(ctx context.Context, arg Lock
 const lockProjectGitDataSource = `-- name: LockProjectGitDataSource :one
 SELECT ds.id FROM data_sources ds
 JOIN organizations o ON o.id = ds.organization_id
+JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
 WHERE o.slug = $1 AND ds.slug = $2 AND ds.deleted_at IS NULL
-FOR UPDATE OF ds
+FOR UPDATE OF ds FOR SHARE OF c
 `
 
 type LockProjectGitDataSourceParams struct {

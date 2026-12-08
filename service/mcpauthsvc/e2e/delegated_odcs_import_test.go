@@ -23,6 +23,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -30,6 +31,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/githubapps"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
@@ -285,6 +287,9 @@ WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash
 WHERE role_id=(SELECT id FROM roles WHERE organization_id=10 AND slug=$1) AND api_key_id=15`, project); err != nil {
 			return err
 		}
+		if err := checkLock(ctx, "UPDATE credentials SET updated_at=clock_timestamp() WHERE organization_id=10 AND slug=$1", credential.Slug); err != nil {
+			return err
+		}
 		checkedLocks.Store(true)
 		return nil
 	}
@@ -299,4 +304,37 @@ JOIN projects p ON (p.organization_id,p.id)=(a.organization_id,a.project_id)
 WHERE (p.organization_id,p.slug)=(10,$1) AND a.source_commit=$2 AND a.source_path='contracts/sample.json'`, project, commit).Scan(&original)
 	require.NoError(t, err)
 	require.Equal(t, sha256.Sum256([]byte(syntheticODCS)), sha256.Sum256(original))
+
+	t.Run("catalog apply locks the exact managed GitHub binding", func(t *testing.T) {
+		const installationID, accountID, repositoryID = int64(24947), int64(24948), int64(24949)
+		const repository = "import-fixture/contracts"
+		execSQL(`WITH installation AS (
+  INSERT INTO github_app_installations(organization_id,installation_id,account_id,account_login,account_type,repository_selection)
+  VALUES (10,24947,24948,'import-fixture','Organization','selected') RETURNING id
+)
+INSERT INTO github_app_repositories(organization_id,installation_id,repository_id,full_name,owner_login,name)
+SELECT 10,id,24949,'import-fixture/contracts','import-fixture','contracts' FROM installation`)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM github_app_repositories
+WHERE organization_id=10 AND repository_id=24949;
+DELETE FROM github_app_installations WHERE organization_id=10 AND installation_id=24947`)
+			require.NoError(t, err)
+		})
+		binding := model.GitHubFileReadBinding{InstallationID: installationID, AccountID: accountID}
+		transactions := postgres.NewTransactionManager(oneConnection)
+		require.NoError(t, transactions.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			if err := githubapps.LockRepositoryBinding(ctx, tx, "first", binding, repositoryID, repository); err != nil {
+				return err
+			}
+			if err := checkLock(ctx, "UPDATE github_app_installations SET suspended_at=now() WHERE installation_id=$1", installationID); err != nil {
+				return err
+			}
+			return checkLock(ctx, "UPDATE github_app_repositories SET removed_at=now() WHERE organization_id=10 AND repository_id=$1", repositoryID)
+		}))
+		execSQL("UPDATE github_app_repositories SET removed_at=now() WHERE organization_id=10 AND repository_id=$1", repositoryID)
+		err := transactions.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			return githubapps.LockRepositoryBinding(ctx, tx, "first", binding, repositoryID, repository)
+		})
+		require.ErrorIs(t, err, githubapps.ErrNotFound)
+	})
 }

@@ -3,6 +3,7 @@ package datasourcessvc
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/Braidplane/braidplane-core/connector"
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
@@ -13,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/datasources"
+	"github.com/Braidplane/braidplane-core/postgres/githubapps"
 	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -196,7 +198,19 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		if err := mcpauth.LockTenantGrantUse(ctx, tx, bound.ProjectGrant); err != nil {
 			return authorization.ErrQueuedAuthorityLost.With(err)
 		}
-		return checkBinding(ctx, tx, version)
+		if err := checkBinding(ctx, tx, version); err != nil {
+			return err
+		}
+		if access := auth.GitHubFileRead; access != nil {
+			config, repositoryID, valid := savedGitHubFileRepository(source.Config)
+			if !valid || !access.Token.ExpiresAt.After(time.Now()) {
+				return authorization.ErrQueuedAuthorityLost
+			}
+			if err := githubapps.LockRepositoryBinding(ctx, tx, org, access.Binding, repositoryID, config.Repository.FullName); err != nil {
+				return authorization.ErrQueuedAuthorityLost.With(err)
+			}
+		}
+		return nil
 	}
 	return ctx, *auth, bound, nil
 }

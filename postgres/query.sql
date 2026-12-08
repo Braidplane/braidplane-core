@@ -4441,8 +4441,9 @@ FOR UPDATE;
 -- name: LockProjectGitDataSource :one
 SELECT ds.id FROM data_sources ds
 JOIN organizations o ON o.id = ds.organization_id
+JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
 WHERE o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('ds_slug') AND ds.deleted_at IS NULL
-FOR UPDATE OF ds;
+FOR UPDATE OF ds FOR SHARE OF c;
 
 -- name: DeleteDataSource :execresult
 UPDATE data_sources ds
@@ -12372,6 +12373,22 @@ WHERE repository.repository_id = sqlc.arg('repository_id')
   AND repository.removed_at IS NULL
   AND installation.suspended_at IS NULL
   AND installation.deleted_at IS NULL;
+
+-- name: LockGitHubAppRepositoryBinding :one
+SELECT repository.id
+FROM github_app_installations installation
+JOIN organizations organization ON organization.id = installation.organization_id
+JOIN github_app_repositories repository
+  ON (repository.organization_id, repository.installation_id) = (installation.organization_id, installation.id)
+WHERE organization.slug = sqlc.arg('organization_slug')
+  AND installation.installation_id = sqlc.arg('provider_installation_id')
+  AND installation.account_id = sqlc.arg('account_id')
+  AND repository.repository_id = sqlc.arg('repository_id')
+  AND repository.full_name = sqlc.arg('full_name')
+  AND installation.suspended_at IS NULL
+  AND installation.deleted_at IS NULL
+  AND repository.removed_at IS NULL
+FOR SHARE OF installation, repository;
 
 -- name: UpdateGitHubAppInstallationLifecycle :execrows
 UPDATE github_app_installations
