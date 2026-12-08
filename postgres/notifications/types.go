@@ -272,6 +272,7 @@ type AlertDeliveryAttempt struct {
 }
 
 type ClaimConnectionDeliveryParams struct {
+	RetryOnlyAfterRefusal                                              bool
 	OrgSlug, RecordSlug, DestinationSlug, AlertPolicySlug, AttemptSlug slug.Slug
 	Now, LeaseUntil                                                    time.Time
 }

@@ -273,7 +273,7 @@ func (s *service) createCandidate(
 		return nil, err
 	}
 	return &CreateCandidateResult{
-		Record: converted,
+		Record: converted, created: true,
 	}, nil
 }
 

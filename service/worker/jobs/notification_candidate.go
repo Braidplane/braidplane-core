@@ -12,6 +12,7 @@ import (
 // safe diagnostics. Rendered messages, credentials and provider data stay out.
 type NotificationCandidateArgs struct {
 	Delegated        bool                        `json:"delegated,omitempty"`
+	AllowSlack       bool                        `json:"allow_slack,omitempty"`
 	OrganizationSlug slug.Slug                   `json:"organization_slug" river:"unique"`
 	ObservationSlug  slug.Slug                   `json:"observation_slug" river:"unique"`
 	Candidate        model.NotificationCandidate `json:"candidate"`
@@ -37,5 +38,19 @@ func (DelegatedNotificationCandidateArgs) Kind() string { return "notification_c
 func (a DelegatedNotificationCandidateArgs) InsertOpts() river.InsertOpts {
 	opts := NotificationCandidateArgs(a).InsertOpts()
 	opts.Queue = DelegatedNotificationCandidateQueue
+	return opts
+}
+
+// SlackNotificationCandidateQueue isolates Slack-enabled candidates from workers
+// that cannot verify the additional field in the retained payload.
+const SlackNotificationCandidateQueue = "notification_candidate_slack_delegated"
+
+type SlackNotificationCandidateArgs NotificationCandidateArgs
+
+func (SlackNotificationCandidateArgs) Kind() string { return SlackNotificationCandidateQueue }
+
+func (a SlackNotificationCandidateArgs) InsertOpts() river.InsertOpts {
+	opts := NotificationCandidateArgs(a).InsertOpts()
+	opts.Queue = SlackNotificationCandidateQueue
 	return opts
 }

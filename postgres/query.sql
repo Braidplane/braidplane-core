@@ -13750,8 +13750,10 @@ WITH claimed AS (
         queued_at, delivery_lease_until
     )
     SELECT o.id, sqlc.arg('attempt_slug'), nr.id, ap.id, ad.id,
-        ad.type, 'queued', 1, 'notification_delivery', 'notification_delivery', 'running',
-        sqlc.arg('now')::timestamptz, sqlc.arg('lease_until')::timestamptz
+        ad.type, 'queued', 1,
+        CASE WHEN sqlc.arg('retry_only_after_refusal')::boolean THEN 'notification_delivery_delegated' ELSE 'notification_delivery' END,
+        CASE WHEN sqlc.arg('retry_only_after_refusal')::boolean THEN 'notification_delivery_delegated' ELSE 'notification_delivery' END,
+        'running', sqlc.arg('now')::timestamptz, sqlc.arg('lease_until')::timestamptz
     FROM organizations o
     JOIN notification_records nr ON nr.organization_id=o.id AND nr.slug=sqlc.arg('record_slug')
     JOIN alert_destinations ad ON ad.organization_id=o.id AND ad.slug=sqlc.arg('destination_slug')
@@ -13763,6 +13765,8 @@ WITH claimed AS (
         status='queued', provider_attempt=alert_delivery_attempts.provider_attempt+1,
         delivery_lease_until=EXCLUDED.delivery_lease_until, job_state='running', updated_at=NOW()
     WHERE alert_delivery_attempts.status<>'sent' AND alert_delivery_attempts.job_state<>'cancelled'
+        AND (NOT sqlc.arg('retry_only_after_refusal')::boolean OR
+            (alert_delivery_attempts.status='failed' AND alert_delivery_attempts.job_state='retryable'))
         AND (alert_delivery_attempts.delivery_lease_until IS NULL OR alert_delivery_attempts.delivery_lease_until <= sqlc.arg('now')::timestamptz)
         AND (alert_delivery_attempts.retry_after_at IS NULL OR alert_delivery_attempts.retry_after_at <= sqlc.arg('now')::timestamptz)
     RETURNING slug, provider_attempt, status, job_state, delivery_lease_until, retry_after_at

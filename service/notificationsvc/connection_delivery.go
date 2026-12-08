@@ -56,6 +56,12 @@ func (s *service) sendConnectionMessage(ctx context.Context, org slug.Slug, dest
 }
 
 func (s *service) deliverConnectionNotification(ctx context.Context, work *reponotifications.DeliveryWork) error {
+	return s.dispatchConnectionNotification(ctx, work, nil)
+}
+
+func (s *service) dispatchConnectionNotification(ctx context.Context, work *reponotifications.DeliveryWork,
+	delegatedSend func(context.Context, string, reponotifications.ConnectionDeliveryClaim) error,
+) error {
 	text := fmt.Sprintf("%s: %s\n%s\nNotification: %s", work.OrganizationName, work.NotificationType.String(), notificationSummary(work.SafeMetadata, work.RecordSlug), work.RecordSlug)
 	refs, err := decodeStringMap(work.SourceRefs, "notification source refs")
 	if err != nil {
@@ -82,6 +88,7 @@ func (s *service) deliverConnectionNotification(ctx context.Context, work *repon
 		return s.repo.ClaimConnectionDelivery(ctx, db, reponotifications.ClaimConnectionDeliveryParams{
 			OrgSlug: work.OrgSlug, RecordSlug: work.RecordSlug, DestinationSlug: work.DestinationSlug,
 			AlertPolicySlug: work.AlertPolicySlug, AttemptSlug: attemptSlug, Now: now, LeaseUntil: now.Add(time.Minute),
+			RetryOnlyAfterRefusal: delegatedSend != nil,
 		})
 	})
 	if err != nil {
@@ -90,7 +97,9 @@ func (s *service) deliverConnectionNotification(ctx context.Context, work *repon
 	if claim.Status == model.AlertDeliveryAttemptStatusSent || claim.JobState == "cancelled" {
 		return nil
 	}
-	if !claim.Acquired {
+	expiredUnknown := delegatedSend != nil && !claim.Acquired && claim.JobState == "running" &&
+		(claim.LeaseUntil == nil || !now.Before(*claim.LeaseUntil))
+	if !claim.Acquired && !expiredUnknown {
 		delay := time.Second
 		for _, deadline := range []*time.Time{claim.LeaseUntil, claim.RetryAfterAt} {
 			if deadline != nil && deadline.Sub(now) > delay {
@@ -100,9 +109,14 @@ func (s *service) deliverConnectionNotification(ctx context.Context, work *repon
 		return &DeliveryError{Category: "delivery_pending", Message: "Notification delivery is waiting for its next attempt", Retryable: true, RetryAfter: delay}
 	}
 	var deliveryErr error
-	if claim.ProviderAttempt > 10 {
+	switch {
+	case expiredUnknown:
+		deliveryErr = &DeliveryError{Category: "result_unverified", Message: "Slack delivery may have occurred before its result could be verified"}
+	case claim.ProviderAttempt > 10:
 		deliveryErr = &DeliveryError{Category: "retry_exhausted", Message: "Notification delivery retry limit reached"}
-	} else {
+	case delegatedSend != nil:
+		deliveryErr = delegatedSend(ctx, text, claim)
+	default:
 		// Provider I/O runs after the claim commits; no database transaction spans the request.
 		deliveryErr = s.sendConnectionMessage(ctx, work.OrgSlug, work.DestinationType, work.NonSecretConfig, text)
 	}

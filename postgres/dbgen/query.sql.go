@@ -2781,21 +2781,25 @@ WITH claimed AS (
         queued_at, delivery_lease_until
     )
     SELECT o.id, $1, nr.id, ap.id, ad.id,
-        ad.type, 'queued', 1, 'notification_delivery', 'notification_delivery', 'running',
-        $2::timestamptz, $3::timestamptz
+        ad.type, 'queued', 1,
+        CASE WHEN $2::boolean THEN 'notification_delivery_delegated' ELSE 'notification_delivery' END,
+        CASE WHEN $2::boolean THEN 'notification_delivery_delegated' ELSE 'notification_delivery' END,
+        'running', $3::timestamptz, $4::timestamptz
     FROM organizations o
-    JOIN notification_records nr ON nr.organization_id=o.id AND nr.slug=$4
-    JOIN alert_destinations ad ON ad.organization_id=o.id AND ad.slug=$5
-    JOIN alert_policies ap ON ap.organization_id=o.id AND ap.slug=$6
+    JOIN notification_records nr ON nr.organization_id=o.id AND nr.slug=$5
+    JOIN alert_destinations ad ON ad.organization_id=o.id AND ad.slug=$6
+    JOIN alert_policies ap ON ap.organization_id=o.id AND ap.slug=$7
     JOIN alert_policy_destinations binding ON binding.organization_id=o.id AND binding.destination_id=ad.id AND binding.alert_policy_id=ap.id
-    WHERE o.slug=$7 AND ad.type='slack' AND ad.enabled AND ap.enabled
+    WHERE o.slug=$8 AND ad.type='slack' AND ad.enabled AND ap.enabled
     ON CONFLICT (organization_id, notification_record_id, destination_id) WHERE destination_type='slack'
     DO UPDATE SET
         status='queued', provider_attempt=alert_delivery_attempts.provider_attempt+1,
         delivery_lease_until=EXCLUDED.delivery_lease_until, job_state='running', updated_at=NOW()
     WHERE alert_delivery_attempts.status<>'sent' AND alert_delivery_attempts.job_state<>'cancelled'
-        AND (alert_delivery_attempts.delivery_lease_until IS NULL OR alert_delivery_attempts.delivery_lease_until <= $2::timestamptz)
-        AND (alert_delivery_attempts.retry_after_at IS NULL OR alert_delivery_attempts.retry_after_at <= $2::timestamptz)
+        AND (NOT $2::boolean OR
+            (alert_delivery_attempts.status='failed' AND alert_delivery_attempts.job_state='retryable'))
+        AND (alert_delivery_attempts.delivery_lease_until IS NULL OR alert_delivery_attempts.delivery_lease_until <= $3::timestamptz)
+        AND (alert_delivery_attempts.retry_after_at IS NULL OR alert_delivery_attempts.retry_after_at <= $3::timestamptz)
     RETURNING slug, provider_attempt, status, job_state, delivery_lease_until, retry_after_at
 )
 SELECT claimed.slug, claimed.provider_attempt, claimed.status, claimed.job_state, claimed.delivery_lease_until, claimed.retry_after_at, true AS acquired
@@ -2806,19 +2810,20 @@ FROM alert_delivery_attempts attempt
 JOIN organizations o ON o.id=attempt.organization_id
 JOIN notification_records nr ON nr.organization_id=o.id AND nr.id=attempt.notification_record_id
 JOIN alert_destinations ad ON ad.organization_id=o.id AND ad.id=attempt.destination_id
-WHERE o.slug=$7 AND nr.slug=$4 AND ad.slug=$5
+WHERE o.slug=$8 AND nr.slug=$5 AND ad.slug=$6
     AND attempt.destination_type='slack' AND NOT EXISTS (SELECT 1 FROM claimed)
 LIMIT 1
 `
 
 type ClaimConnectionDeliveryParams struct {
-	AttemptSlug     slug.Slug
-	Now             pgtype.Timestamptz
-	LeaseUntil      pgtype.Timestamptz
-	RecordSlug      slug.Slug
-	DestinationSlug slug.Slug
-	AlertPolicySlug slug.Slug
-	OrgSlug         slug.Slug
+	AttemptSlug           slug.Slug
+	RetryOnlyAfterRefusal bool
+	Now                   pgtype.Timestamptz
+	LeaseUntil            pgtype.Timestamptz
+	RecordSlug            slug.Slug
+	DestinationSlug       slug.Slug
+	AlertPolicySlug       slug.Slug
+	OrgSlug               slug.Slug
 }
 
 type ClaimConnectionDeliveryRow struct {
@@ -2834,6 +2839,7 @@ type ClaimConnectionDeliveryRow struct {
 func (q *Queries) ClaimConnectionDelivery(ctx context.Context, arg ClaimConnectionDeliveryParams) (ClaimConnectionDeliveryRow, error) {
 	row := q.db.QueryRow(ctx, claimConnectionDelivery,
 		arg.AttemptSlug,
+		arg.RetryOnlyAfterRefusal,
 		arg.Now,
 		arg.LeaseUntil,
 		arg.RecordSlug,
