@@ -127,7 +127,7 @@ func (s providerStmt) QueryContext(ctx context.Context, args []driver.NamedValue
 }
 
 func sinkAcknowledgementError(ctx context.Context, err error) error {
-	if err == nil || !providercall.HasCheck(ctx) || !sinkbinding.IsSinkExecution(ctx) {
+	if err == nil || !sinkbinding.IsSinkExecution(ctx) {
 		return err
 	}
 	// The MySQL driver uses ErrBadConn only when a write can be safely retried.
