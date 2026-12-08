@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -50,12 +51,13 @@ func (r *ProjectGitCleanupRunner) Execute(ctx context.Context, claim authorizati
 		return authorization.ErrQueuedDelegationDenied
 	}
 	input := projectGitCleanupAuthorization(args)
-	check := func(ctx context.Context) error {
+	check := func(ctx context.Context, reserve bool) error {
 		return r.txm.RunInTx(postgres.WithConsistentSnapshot(postgres.WithoutTransaction(ctx)), func(ctx context.Context, tx postgres.DBTX) error {
 			if err := authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, claim, input, model.ProjectGitCleanupArgs(args)); err != nil {
 				return err
 			}
-			source, err := dbgen.New(tx).FindQueuedProjectGitCleanupSource(ctx, dbgen.FindQueuedProjectGitCleanupSourceParams{
+			queries := dbgen.New(tx)
+			source, err := queries.FindQueuedProjectGitCleanupSource(ctx, dbgen.FindQueuedProjectGitCleanupSourceParams{
 				OrgSlug: args.OrganizationSlug, SourceSlug: args.DataSourceSlug, SourceID: args.SourceID,
 				CredentialID: args.CredentialID, ConnectionRevision: args.ConnectionRevision,
 			})
@@ -78,11 +80,35 @@ func (r *ProjectGitCleanupRunner) Execute(ctx context.Context, claim authorizati
 			if err != nil || repository != args.Repository {
 				return authorization.ErrQueuedAuthorityLost
 			}
+			if current.GitHubInstallationID > 0 {
+				attemptedAt := pgtype.Timestamptz{Time: claim.AttemptedAt, Valid: true}
+				var reserved bool
+				if reserve {
+					rows, err := queries.ReserveProjectGitCleanupCredential(ctx, dbgen.ReserveProjectGitCleanupCredentialParams{
+						JobID: claim.JobID, Attempt: claim.Attempt, AttemptedAt: attemptedAt, CredentialUpdatedAt: source.CredentialUpdatedAt,
+					})
+					if err != nil {
+						return xerror.Unexpected().With(err)
+					}
+					reserved = rows == 1
+				} else {
+					reserved, err = queries.HasProjectGitCleanupCredentialReservation(ctx, dbgen.HasProjectGitCleanupCredentialReservationParams{
+						JobID: claim.JobID, Attempt: claim.Attempt, AttemptedAt: attemptedAt,
+					})
+					if err != nil {
+						return xerror.Unexpected().With(err)
+					}
+				}
+				if !reserved {
+					return authorization.ErrQueuedAuthorityLost
+				}
+			}
 			return nil
 		})
 	}
-	if err := check(ctx); err != nil {
+	if err := check(ctx, true); err != nil {
 		return err
 	}
-	return r.remote.ExecuteDelegatedProjectGitCleanup(providercall.WithCheck(ctx, check), claim, model.ProjectGitCleanupArgs(args))
+	ctx = providercall.WithCheck(ctx, func(ctx context.Context) error { return check(ctx, false) })
+	return r.remote.ExecuteDelegatedProjectGitCleanup(ctx, claim, model.ProjectGitCleanupArgs(args))
 }

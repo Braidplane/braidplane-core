@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -23,6 +24,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	requestrepo "github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -397,12 +399,24 @@ VALUES ($1, 81250, 'delegated_project_git_cleanup', 'synthetic', now() + interva
 		require.NoError(t, err)
 		require.Equal(t, want, bound)
 	}
+	reserveCredential := func(want bool) {
+		t.Helper()
+		rows, err := dbgen.New(tx).ReserveProjectGitCleanupCredential(ctx, dbgen.ReserveProjectGitCleanupCredentialParams{
+			JobID: target.JobID, Attempt: target.Attempt, AttemptedAt: pgtype.Timestamptz{Time: target.AttemptedAt, Valid: true},
+			CredentialUpdatedAt: pgtype.Timestamptz{Time: credentialAt, Valid: true},
+		})
+		require.NoError(t, err)
+		require.Equal(t, want, rows == 1)
+	}
 	managedGitHub := args.Provider.GitHubInstallationID > 0
 	if managedGitHub {
 		bind(request, false)
 		expiry = new(time.Now().Add(-time.Minute))
 		bind(request, false)
 		expiry = new(time.Now().Add(time.Hour))
+		bind(request, false)
+		reserveCredential(true)
+		reserveCredential(false)
 	}
 	bind(request, true)
 	bind(duplicate, false)
@@ -415,6 +429,7 @@ WHERE id=$1 RETURNING attempt, attempted_at`, target.JobID).Scan(&target.Attempt
 	advanceAttempt()
 	if managedGitHub {
 		expiry = new(time.Now().Add(30 * time.Minute))
+		reserveCredential(true)
 	}
 	bind(duplicate, true)
 	if managedGitHub {
@@ -538,6 +553,9 @@ FROM river_job j WHERE q.job_id=j.id AND j.id=$1`, target.JobID)
 	require.Empty(t, lookup(lease, target))
 	exec("DELETE FROM execution_requests WHERE id=$1", request.UUID)
 	advanceAttempt()
+	if managedGitHub {
+		reserveCredential(false)
+	}
 	bind(duplicate, false)
 }
 
@@ -587,6 +605,19 @@ func checkProjectGitCleanupWorker(t *testing.T, ctx context.Context, pool *pgxpo
 	}
 	require.NoError(t, cleanupWorker.Work(ctx, job))
 	require.Equal(t, 1, dispatched)
+
+	if args.Provider.GitHubInstallationID > 0 {
+		require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
+		exec(`UPDATE execution_project_git_cleanup_targets
+SET credential_preparation_reserved=false, provider_access_started_at=now() WHERE job_id=$1`, job.ID)
+		nextTime := claim.AttemptedAt.Add(time.Second)
+		job.Attempt++
+		job.AttemptedAt = &nextTime
+		exec("UPDATE river_job SET attempt=$1, attempted_at=$2 WHERE id=$3", job.Attempt, nextTime, job.ID)
+		require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
+		require.Equal(t, 1, dispatched, "the fenced job must not prepare a second provider credential")
+		return
+	}
 
 	remote.execute = func(ctx context.Context, _ authorization.DeletedProjectCleanupClaim, _ model.ProjectGitCleanupArgs) error {
 		require.NoError(t, providercall.Check(ctx))
