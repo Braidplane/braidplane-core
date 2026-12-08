@@ -31611,7 +31611,7 @@ type ClientInterface interface {
 
 	// SelectDataSourceProviderRepositoryWithBody Bind one verified provider repository to a data source
 	//
-	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
+	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require read and update permissions on the exact stored data source, an available isolated worker, and current provider authorization. For an expired GitLab grant, use refresh_organization_gitlab_connection for a shared grant or refresh_data_source_provider_grant for a source-owned grant before retrying. Each renewal requires its own permission. Operator-provided demo connections cannot select a different repository.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31620,7 +31620,7 @@ type ClientInterface interface {
 
 	// SelectDataSourceProviderRepository Bind one verified provider repository to a data source
 	//
-	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
+	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require read and update permissions on the exact stored data source, an available isolated worker, and current provider authorization. For an expired GitLab grant, use refresh_organization_gitlab_connection for a shared grant or refresh_data_source_provider_grant for a source-owned grant before retrying. Each renewal requires its own permission. Operator-provided demo connections cannot select a different repository.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -35545,7 +35545,7 @@ func (c *Client) ListDataSourceProviderRepositories(ctx context.Context, slug Sl
 
 // SelectDataSourceProviderRepositoryWithBody Bind one verified provider repository to a data source
 //
-// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
+// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require read and update permissions on the exact stored data source, an available isolated worker, and current provider authorization. For an expired GitLab grant, use refresh_organization_gitlab_connection for a shared grant or refresh_data_source_provider_grant for a source-owned grant before retrying. Each renewal requires its own permission. Operator-provided demo connections cannot select a different repository.
 //
 // Takes any type of body and a specified content type.
 //
@@ -35564,7 +35564,7 @@ func (c *Client) SelectDataSourceProviderRepositoryWithBody(ctx context.Context,
 
 // SelectDataSourceProviderRepository Bind one verified provider repository to a data source
 //
-// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
+// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require read and update permissions on the exact stored data source, an available isolated worker, and current provider authorization. For an expired GitLab grant, use refresh_organization_gitlab_connection for a shared grant or refresh_data_source_provider_grant for a source-owned grant before retrying. Each renewal requires its own permission. Operator-provided demo connections cannot select a different repository.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -58074,7 +58074,7 @@ type ClientWithResponsesInterface interface {
 
 	// SelectDataSourceProviderRepositoryWithBodyWithResponse Bind one verified provider repository to a data source
 	//
-	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
+	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require read and update permissions on the exact stored data source, an available isolated worker, and current provider authorization. For an expired GitLab grant, use refresh_organization_gitlab_connection for a shared grant or refresh_data_source_provider_grant for a source-owned grant before retrying. Each renewal requires its own permission. Operator-provided demo connections cannot select a different repository.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58083,7 +58083,7 @@ type ClientWithResponsesInterface interface {
 
 	// SelectDataSourceProviderRepositoryWithResponse Bind one verified provider repository to a data source
 	//
-	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
+	// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require read and update permissions on the exact stored data source, an available isolated worker, and current provider authorization. For an expired GitLab grant, use refresh_organization_gitlab_connection for a shared grant or refresh_data_source_provider_grant for a source-owned grant before retrying. Each renewal requires its own permission. Operator-provided demo connections cannot select a different repository.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -78872,7 +78872,7 @@ func (c *ClientWithResponses) ListDataSourceProviderRepositoriesWithResponse(ctx
 
 // SelectDataSourceProviderRepositoryWithBodyWithResponse Bind one verified provider repository to a data source
 //
-// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
+// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require read and update permissions on the exact stored data source, an available isolated worker, and current provider authorization. For an expired GitLab grant, use refresh_organization_gitlab_connection for a shared grant or refresh_data_source_provider_grant for a source-owned grant before retrying. Each renewal requires its own permission. Operator-provided demo connections cannot select a different repository.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -78887,7 +78887,7 @@ func (c *ClientWithResponses) SelectDataSourceProviderRepositoryWithBodyWithResp
 
 // SelectDataSourceProviderRepositoryWithResponse Bind one verified provider repository to a data source
 //
-// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
+// Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require read and update permissions on the exact stored data source, an available isolated worker, and current provider authorization. For an expired GitLab grant, use refresh_organization_gitlab_connection for a shared grant or refresh_data_source_provider_grant for a source-owned grant before retrying. Each renewal requires its own permission. Operator-provided demo connections cannot select a different repository.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

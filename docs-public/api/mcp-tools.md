@@ -2392,11 +2392,9 @@ REST responses
 
 ## `select_data_source_provider_repository`
 
-Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
+Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require read and update permissions on the exact stored data source, an available isolated worker, and current provider authorization. For an expired GitLab grant, use refresh_organization_gitlab_connection for a shared grant or refresh_data_source_provider_grant for a source-owned grant before retrying. Each renewal requires its own permission. Operator-provided demo connections cannot select a different repository.
 
 OpenAPI operation `selectDataSourceProviderRepository` uses `PUT /organizations/{slug}/data-sources/{ds_slug}/provider-repository`.
-
-**Not covered:** Both MCP revisions and delegated REST require datasources:read and datasources:update on the selected source. Expired GitLab credentials need authorized Core renewal before a retry.
 
 REST responses
 
