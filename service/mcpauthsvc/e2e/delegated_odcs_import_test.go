@@ -31,6 +31,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/githubapps"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -304,6 +305,40 @@ JOIN projects p ON (p.organization_id,p.id)=(a.organization_id,a.project_id)
 WHERE (p.organization_id,p.slug)=(10,$1) AND a.source_commit=$2 AND a.source_path='contracts/sample.json'`, project, commit).Scan(&original)
 	require.NoError(t, err)
 	require.Equal(t, sha256.Sum256([]byte(syntheticODCS)), sha256.Sum256(original))
+
+	t.Run("catalog waits for credential changes before locking the source", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		rotation, err := db.Begin(ctx)
+		require.NoError(t, err)
+		defer func() { _ = rotation.Rollback(ctx) }()
+		_, err = rotation.Exec(ctx, "SELECT id FROM credentials WHERE organization_id=10 AND slug=$1 FOR UPDATE", credential.Slug)
+		require.NoError(t, err)
+		reader, err := oneConnection.Acquire(ctx)
+		require.NoError(t, err)
+		pid := reader.Conn().PgConn().PID()
+		done := make(chan error, 1)
+		go func() {
+			defer reader.Release()
+			tx, err := reader.Begin(ctx)
+			if err == nil {
+				defer func() { _ = tx.Rollback(ctx) }()
+				err = datasources.LockProjectGitDataSource(ctx, tx, "first", sourceSlug)
+			}
+			done <- err
+		}()
+		require.Eventually(t, func() bool {
+			var waiting bool
+			err := db.QueryRow(ctx, "SELECT cardinality(pg_blocking_pids($1)) > 0", pid).Scan(&waiting)
+			return err == nil && waiting
+		}, 2*time.Second, 10*time.Millisecond)
+		_, err = rotation.Exec(ctx, "SET LOCAL lock_timeout='250ms'")
+		require.NoError(t, err)
+		_, err = rotation.Exec(ctx, "UPDATE data_sources SET connection_test_revision=connection_test_revision+1 WHERE organization_id=10 AND slug=$1", sourceSlug)
+		require.NoError(t, err)
+		require.NoError(t, rotation.Commit(ctx))
+		require.NoError(t, <-done)
+	})
 
 	t.Run("catalog apply locks the exact managed GitHub binding", func(t *testing.T) {
 		const installationID, accountID, repositoryID = int64(24947), int64(24948), int64(24949)

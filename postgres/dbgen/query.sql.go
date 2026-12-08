@@ -30772,20 +30772,27 @@ func (q *Queries) LockPipelineWebhookReplayAttempt(ctx context.Context, arg Lock
 }
 
 const lockProjectGitDataSource = `-- name: LockProjectGitDataSource :one
+WITH locked_credential AS MATERIALIZED (
+    SELECT c.organization_id, c.id FROM credentials c
+    JOIN organizations o ON o.id = c.organization_id
+    JOIN data_sources ds ON (ds.organization_id, ds.credential_id) = (c.organization_id, c.id)
+    WHERE o.slug = $2 AND ds.slug = $1 AND ds.deleted_at IS NULL
+    FOR SHARE OF c
+)
 SELECT ds.id FROM data_sources ds
-JOIN organizations o ON o.id = ds.organization_id
-JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
-WHERE o.slug = $1 AND ds.slug = $2 AND ds.deleted_at IS NULL
-FOR UPDATE OF ds FOR SHARE OF c
+JOIN locked_credential c ON (ds.organization_id, ds.credential_id) = (c.organization_id, c.id)
+WHERE ds.slug = $1 AND ds.deleted_at IS NULL
+FOR UPDATE OF ds
 `
 
 type LockProjectGitDataSourceParams struct {
-	OrgSlug slug.Slug
 	DsSlug  slug.Slug
+	OrgSlug slug.Slug
 }
 
+// Credential lifecycle operations lock the credential before updating attached sources.
 func (q *Queries) LockProjectGitDataSource(ctx context.Context, arg LockProjectGitDataSourceParams) (int, error) {
-	row := q.db.QueryRow(ctx, lockProjectGitDataSource, arg.OrgSlug, arg.DsSlug)
+	row := q.db.QueryRow(ctx, lockProjectGitDataSource, arg.DsSlug, arg.OrgSlug)
 	var id int
 	err := row.Scan(&id)
 	return id, err
