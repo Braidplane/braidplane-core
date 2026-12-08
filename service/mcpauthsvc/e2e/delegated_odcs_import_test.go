@@ -2,7 +2,6 @@ package e2e
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -27,6 +26,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -255,8 +255,8 @@ WHERE p.organization_id=10 AND p.slug=$1`, slug.Slug(project)).Scan(&count)
 		}
 		_, err = concurrent.Exec(ctx, "UPDATE projects SET pipeline_backend_tracked_branch='other' WHERE organization_id=10 AND slug=$1", project)
 		var pgErr *pgconn.PgError
-		if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
-			return fmt.Errorf("project backend update should wait for ODCS apply: %v", err)
+		if !xerror.As(err, &pgErr) || pgErr.Code != "55P03" {
+			return xerror.Unexpected().With(err).Detail("project backend update should wait for ODCS apply")
 		}
 		checkedProjectLock.Store(true)
 		return nil
