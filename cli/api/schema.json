@@ -20897,6 +20897,12 @@
           "config": {
             "$ref": "#/components/schemas/DataSourceConfig"
           },
+          "connection_timeout_seconds": {
+            "description": "",
+            "maximum": 300,
+            "minimum": 0,
+            "type": "integer"
+          },
           "is_active": {
             "description": "",
             "type": "boolean"

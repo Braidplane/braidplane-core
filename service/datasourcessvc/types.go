@@ -135,13 +135,14 @@ type TestConnectionParams struct {
 
 // UpdateParams are the parameters for updating an existing data source.
 type UpdateParams struct {
-	Name               string `validate:"omitempty,min=1,max=100"`
-	ConfigJSON         json.RawMessage
-	ConfigFromCustomer bool
-	RegisteredConfig   bool
-	IsActive           *bool
-	ReadOnly           bool
-	ReadOnlySet        bool
+	Name                     string `validate:"omitempty,min=1,max=100"`
+	ConfigJSON               json.RawMessage
+	ConfigFromCustomer       bool
+	RegisteredConfig         bool
+	IsActive                 *bool
+	ReadOnly                 bool
+	ReadOnlySet              bool
+	ConnectionTimeoutSeconds *int
 	// ValidateDelegatedResult checks any required result projection before the delegated update commits.
 	ValidateDelegatedResult func(*DataSource) error `validate:"-"`
 }

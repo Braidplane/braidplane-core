@@ -327,7 +327,7 @@ func DelegationScopeDescriptions(keys []string) []string {
 		case "getSnowflakeOnboarding":
 			operation = "View a saved Snowflake identity and its setup instructions"
 		case "updateDataSource":
-			operation = "Rename data sources or make eligible sources read-only"
+			operation = "Rename data sources, change a supported connection timeout, or make eligible sources read-only"
 		case "deleteDataSource":
 			operation = "Archive a data source"
 		case "restoreDataSource":

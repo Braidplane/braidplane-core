@@ -5306,7 +5306,9 @@ paths:
       summary: Update a data source
       description: >-
         Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source.
-        They may rename it, make it read-only, or disable a Snowflake connection without retesting the connection. Disabling requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable.
+        They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection.
+        Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default.
+        Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable.
         With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes.
         Operator-provided demo connections keep their configuration and read-only mode fixed.
       tags:
@@ -18126,6 +18128,11 @@ components:
           $ref: '#/components/schemas/Name'
         config:
           $ref: '#/components/schemas/DataSourceConfig'
+        connection_timeout_seconds:
+          type: integer
+          minimum: 0
+          maximum: 300
+          description: Update only the saved connection timeout without retesting the source. Use 0 for the connector default. Submit separately from config, is_active, and read_only.
         is_active:
           type: boolean
           description: Snowflake only. False disables the connection and requests workload identity revocation. Delegated requests accept only false.
