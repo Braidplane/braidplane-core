@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/mcpauth"
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -189,7 +190,7 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		if _, err := projectRepo.FindBySlugForUpdate(ctx, tx, org, request.Project); err != nil {
 			return err
 		}
-		if err := s.repo.LockDataSourceForUpdate(ctx, tx, org, request.Source); err != nil {
+		if err := datasources.LockProjectGitDataSource(ctx, tx, org, request.Source); err != nil {
 			return err
 		}
 		if err := mcpauth.LockTenantGrantUse(ctx, tx, bound.ProjectGrant); err != nil {

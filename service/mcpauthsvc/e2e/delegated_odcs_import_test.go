@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -61,7 +62,7 @@ func (f *odcsImportSourceFixture) SupportsDelegatedProjectSource() bool {
 func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, projectService pipelinegit.ProjectBackendService,
 	source *odcsImportSourceFixture,
 	request func(*testing.T, string, string, string, string, int) string,
-	userToken, machineToken string, modern, legacy mcpFixtureCall,
+	userToken, machineToken string, issueUser func(*testing.T, slug.Slug) string, modern, legacy mcpFixtureCall,
 ) {
 	t.Helper()
 	ctx := t.Context()
@@ -174,7 +175,18 @@ WHERE (p.organization_id,p.slug)=(10,'odcs-import-fixture');`)
 	call := func(transport mcpFixtureCall, token, body string) string {
 		return transport(token, "import_odcs_artifacts", mcpODCSArguments(t, project, "", "", body, nil), http.StatusOK)
 	}
-	withoutSourceRead := call(modern, userToken, preview)
+	execSQL(`INSERT INTO roles(organization_id,name,slug) VALUES(10,'ODCS project-only member','odcs-project-only');
+INSERT INTO users(slug,email,role,verified_at) VALUES('odcs-project-only','odcs-project-only@example.test','user',now());
+INSERT INTO organization_members(organization_id,user_id,role_id)
+SELECT 10,u.id,r.id FROM users u JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-project-only')
+WHERE u.slug='odcs-project-only';
+INSERT INTO authorization_scoped_grants(organization_id,member_id,role_id,scope,target_kind,target_id)
+SELECT 10,m.id,r.id,'resource','projects',p.id FROM projects p
+JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-import-fixture')
+JOIN users u ON u.slug='odcs-project-only'
+JOIN organization_members m ON (m.organization_id,m.user_id)=(10,u.id)
+WHERE (p.organization_id,p.slug)=(10,'odcs-import-fixture');`)
+	withoutSourceRead := call(modern, issueUser(t, "odcs-project-only"), preview)
 	require.Contains(t, withoutSourceRead, `"isError":true`, withoutSourceRead)
 	require.Zero(t, contacts.Load())
 	require.Empty(t, dispatch)
@@ -281,4 +293,10 @@ WHERE role_id=(SELECT id FROM roles WHERE organization_id=10 AND slug=$1) AND ap
 	require.Contains(t, mcpStructuredResult(t, applied), `"applied":true`)
 	require.True(t, checkedLocks.Load())
 	require.Equal(t, 1, artifactCount())
+	var original []byte
+	err = db.QueryRow(ctx, `SELECT a.original FROM odcs_artifacts a
+JOIN projects p ON (p.organization_id,p.id)=(a.organization_id,a.project_id)
+WHERE (p.organization_id,p.slug)=(10,$1) AND a.source_commit=$2 AND a.source_path='contracts/sample.json'`, project, commit).Scan(&original)
+	require.NoError(t, err)
+	require.Equal(t, sha256.Sum256([]byte(syntheticODCS)), sha256.Sum256(original))
 }

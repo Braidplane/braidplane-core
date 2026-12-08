@@ -30733,6 +30733,25 @@ func (q *Queries) LockPipelineWebhookReplayAttempt(ctx context.Context, arg Lock
 	return id, err
 }
 
+const lockProjectGitDataSource = `-- name: LockProjectGitDataSource :one
+SELECT ds.id FROM data_sources ds
+JOIN organizations o ON o.id = ds.organization_id
+WHERE o.slug = $1 AND ds.slug = $2 AND ds.deleted_at IS NULL
+FOR UPDATE OF ds
+`
+
+type LockProjectGitDataSourceParams struct {
+	OrgSlug slug.Slug
+	DsSlug  slug.Slug
+}
+
+func (q *Queries) LockProjectGitDataSource(ctx context.Context, arg LockProjectGitDataSourceParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockProjectGitDataSource, arg.OrgSlug, arg.DsSlug)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockProofObservationMaintenanceScope = `-- name: LockProofObservationMaintenanceScope :one
 WITH target AS MATERIALIZED (
     SELECT o.id AS organization_id, pe.id AS project_environment_id, o.slug AS organization_slug, p.slug AS project_slug, e.slug AS environment_slug,

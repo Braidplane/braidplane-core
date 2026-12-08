@@ -4438,6 +4438,12 @@ WHERE
     AND ds.deleted_at IS NULL
 FOR UPDATE;
 
+-- name: LockProjectGitDataSource :one
+SELECT ds.id FROM data_sources ds
+JOIN organizations o ON o.id = ds.organization_id
+WHERE o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('ds_slug') AND ds.deleted_at IS NULL
+FOR UPDATE OF ds;
+
 -- name: DeleteDataSource :execresult
 UPDATE data_sources ds
 SET

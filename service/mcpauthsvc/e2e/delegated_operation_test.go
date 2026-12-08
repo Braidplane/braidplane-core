@@ -1883,7 +1883,9 @@ FROM generate_series(1,1200) AS fixture(n)))) WHERE data_source_id=44`)
 	})
 	t.Run("delegated ODCS import binds the exact Git backend", func(t *testing.T) {
 		checkDelegatedODCSImport(t, db, projectService, artifactSource,
-			request, userToken, machineToken, newMCPFixtureCall(t, server, tokens),
+			request, userToken, machineToken, func(t *testing.T, user slug.Slug) string {
+				return issueBrowserToken(t, user, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+			}, newMCPFixtureCall(t, server, tokens),
 			newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("ODCS reads use project and contract authority", func(t *testing.T) {

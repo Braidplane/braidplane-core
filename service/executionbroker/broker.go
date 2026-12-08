@@ -2084,8 +2084,12 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				})
 			}
 			response.SourceSnapshot, err = pipelinegit.ExecuteGitSourceSnapshot(execCtx, payload)
+			if err == nil && delegated {
+				err = providercall.Check(execCtx)
+			}
 			if err != nil {
 				if delegated {
+					response.SourceSnapshot = nil
 					response.ErrorCode = safeQueryErrorCode(err)
 				} else {
 					response.ErrorCode = errorCodeGitFailed
