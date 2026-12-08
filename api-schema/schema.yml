@@ -21013,6 +21013,17 @@ components:
         - drift_resets
         - failures
 
+    PipelineReconcileMCPResult:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/PipelineReconcileResponse'
+        - type: object
+          required: [details_truncated]
+          properties:
+            details_truncated:
+              type: boolean
+              description: The full reconciliation report exceeded the MCP result limit.
+
     PipelineReconcileSourceMetadata:
       type: object
       description: Git source metadata used for the reconcile operation.

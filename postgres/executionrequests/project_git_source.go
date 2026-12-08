@@ -14,22 +14,23 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 )
 
-type ODCSSourceTarget struct {
+type ProjectGitSourceTarget struct {
 	GitBranchTarget
 	Project       slug.Slug
 	ProjectTarget string
 	Repository    string
 	Branch        string
+	PipelineDir   string
 }
 
-type ODCSSourceAuthorization struct {
+type ProjectGitSourceAuthorization struct {
 	Project model.AuthorizationFacts `json:"project"`
 	Source  model.AuthorizationFacts `json:"source"`
 }
 
-func (Repository) BindDelegatedODCSSource(ctx context.Context, tx postgres.DBTX, target ODCSSourceTarget) (bool, error) {
+func (Repository) BindDelegatedProjectGitSource(ctx context.Context, tx postgres.DBTX, target ProjectGitSourceTarget) (bool, error) {
 	binding := target.Authority
-	rows, err := dbgen.New(tx).BindDelegatedODCSSource(ctx, dbgen.BindDelegatedODCSSourceParams{
+	rows, err := dbgen.New(tx).BindDelegatedProjectGitSource(ctx, dbgen.BindDelegatedProjectGitSourceParams{
 		RequestID:           pgtype.UUID{Bytes: target.RequestID.UUID, Valid: true},
 		ProjectSlug:         target.Project.String(),
 		ProjectTargetID:     target.ProjectTarget,
@@ -37,6 +38,7 @@ func (Repository) BindDelegatedODCSSource(ctx context.Context, tx postgres.DBTX,
 		SourceTargetID:      binding.TargetID,
 		Repository:          target.Repository,
 		Branch:              target.Branch,
+		PipelineDirectory:   target.PipelineDir,
 		SourceType:          target.SourceType.String(),
 		Config:              target.Config,
 		ConnectionRevision:  target.ConnectionRevision,
@@ -56,13 +58,14 @@ func (Repository) BindDelegatedODCSSource(ctx context.Context, tx postgres.DBTX,
 	return rows == 1, nil
 }
 
-func (Repository) ClaimedODCSSourceAuthorization(ctx context.Context, db postgres.DBTX, id, claim uuid.UUID, userScope, machineScope string) (ODCSSourceAuthorization, error) {
-	raw, err := dbgen.New(db).ClaimedODCSSourceAuthorization(ctx, dbgen.ClaimedODCSSourceAuthorizationParams{
+func (Repository) ClaimedProjectGitSourceAuthorization(ctx context.Context, db postgres.DBTX, id, claim uuid.UUID, userScope, machineScope, pipelineDir, projectPermission string) (ProjectGitSourceAuthorization, error) {
+	raw, err := dbgen.New(db).ClaimedProjectGitSourceAuthorization(ctx, dbgen.ClaimedProjectGitSourceAuthorizationParams{
 		RequestID:  pgtype.UUID{Bytes: id.UUID, Valid: true},
 		ClaimToken: pgtype.UUID{Bytes: claim.UUID, Valid: true},
 		UserScope:  userScope, MachineScope: machineScope,
+		PipelineDirectory: pipelineDir, ProjectPermission: projectPermission,
 	})
-	var facts ODCSSourceAuthorization
+	var facts ProjectGitSourceAuthorization
 	if err != nil {
 		return facts, err
 	}

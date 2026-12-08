@@ -219,44 +219,52 @@ func (s *server) ReconcilePipelines(
 		return err
 	}
 
-	result, err := s.pipelinesService.ReconcilePipelines(
-		c.Context(),
-		orgSlug,
-		projectSlug,
-		userSlug,
-		s.eventActor(c),
-		serviceReq,
-	)
+	response, err := s.reconcilePipelineSource(c.Context(), orgSlug, projectSlug, userSlug, s.eventActor(c), serviceReq,
+		func() error { return s.canReadReadiness(c, orgSlug) }, s.readinessOperations(c, orgSlug))
 	if err != nil {
-		return mapServiceError(err)
+		return mapServiceErrorContext(c.Context(), err)
 	}
+	return c.JSON(response)
+}
 
+func (s *server) reconcilePipelineSource(
+	ctx context.Context,
+	orgSlug, projectSlug, userSlug slug.Slug,
+	actor model.EventActor,
+	req pipelinesvc.ReconcilePipelinesRequest,
+	preflight func() error,
+	readOperation readinesssvc.OperationReader,
+) (api.PipelineReconcileResponse, error) {
+	result, err := s.pipelinesService.ReconcilePipelines(ctx, orgSlug, projectSlug, userSlug, actor, req)
+	if err != nil {
+		return api.PipelineReconcileResponse{}, err
+	}
 	response := toAPIPipelineReconcileResponse(result)
 	if result == nil || len(result.Specs) == 0 {
-		return c.JSON(response)
+		return response, nil
 	}
 	const unavailable = "Environment readiness could not be evaluated."
-	if err := s.canReadReadiness(c, orgSlug); err != nil {
+	if err := preflight(); err != nil {
 		response.ReadinessWarning = ptr.Ptr(unavailable)
 		var denied *apierror.Error
 		if xerror.As(err, &denied) && denied.Code == apierror.CodeAuthForbidden {
 			response.ReadinessWarning = ptr.Ptr("Read access to pipelines, environments and data sources is required to view readiness.")
 		}
-		return c.JSON(response)
+		return response, nil
 	}
-	reports, err := readinesssvc.LoadSpecs(c.Context(), s.environmentsService, s.dataSourceRefsService, s.readinessOperations(c, orgSlug), orgSlug, projectSlug, result.Specs, s.connectorRegistry)
+	reports, err := readinesssvc.LoadSpecs(ctx, s.environmentsService, s.dataSourceRefsService, readOperation, orgSlug, projectSlug, result.Specs, s.connectorRegistry)
 	if err != nil {
 		response.ReadinessWarning = ptr.Ptr(unavailable)
 		var denied *apierror.Error
 		if xerror.As(err, &denied) && denied.Code == apierror.CodeAuthForbidden {
 			response.ReadinessWarning = ptr.Ptr("Read access to queries is required to view saved operation readiness.")
 		}
-		return c.JSON(response)
+		return response, nil
 	}
 	for i, report := range reports {
 		response.Synced[i].Readiness = toAPIReadinessReport(report)
 	}
-	return c.JSON(response)
+	return response, nil
 }
 
 // ValidatePipeline validates a project-scoped pipeline spec and records failed history for write-authorized callers.

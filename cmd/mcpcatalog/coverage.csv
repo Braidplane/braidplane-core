@@ -235,7 +235,7 @@ previewPipelineDeployment,tool,,,,
 publishPipelineDraft,tool,,,,
 purgeQuery,tool,,,,
 receivePipelineWebhook,workflow_stage,Pipeline trigger delivery,product state change,signed provider ingress,Verify receiver proof and queued authority
-reconcilePipelines,pending_policy,,product state change,,Map delegated principals and targets and verify REST parity
+reconcilePipelines,partial_tool,,previews or applies the saved project Git source,,Delegated reconciliation uses the saved directory and a pinned preview source for apply. The authorized Core REST response can return larger reports.
 recoverPipelineRun,workflow_stage,Pipeline run recovery,confirms and starts recovery for the independently authorized run,first-party browser,Verify protected environment confirmation and native authorization before recovery
 refreshDataSourceProviderGrant,pending_policy,,product state change,first-party secret or credential channel,Map delegated principals and targets and verify REST parity
 refreshDataSourceSchema,tool,,,,

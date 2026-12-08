@@ -5772,9 +5772,11 @@
     },
     {
       "id": "reconcilePipelines",
-      "status": "pending_policy",
-      "effects": "product state change",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "previews or applies the saved project's inbound Git pipeline reconciliation",
+      "acceptance": "exact project and saved data source authority, immutable preview source and isolated provider reads",
+      "pendingVariant": "Delegated reconciliation uses the saved directory and a pinned preview source for apply. The authorized Core REST response can return larger reports.",
+      "tool": "reconcile_pipelines",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines:reconcile",
@@ -5782,7 +5784,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "pipelines:update",
@@ -5795,9 +5799,10 @@
           "pipelines:update=projects",
           "pipelines:read=projects",
           "environments:read=projects",
-          "datasources:read=organization",
+          "datasources:read=datasources|organization",
           "queries:read=queries"
-        ]
+        ],
+        "conditions": "Delegated reconciliation requires read access to the saved Git data source. Additional reads apply to readiness."
       }
     },
     {
@@ -15960,6 +15965,859 @@
           {
             "status": "403",
             "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "reconcile_pipelines",
+      "operation": "reconcilePipelines",
+      "successStatus": "200",
+      "effect": "previews or applies the saved project's inbound Git pipeline reconciliation",
+      "acceptance": "exact project and saved data source authority, immutable preview source and isolated provider reads",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines:reconcile",
+        "description": "Reconciles pipeline specs from the project's git pipeline source into DB-canonical storage.\nApply registers the imported logical data-source references for binding without deploying a runtime version.\nPreview does not change references or bindings. Existing references and bindings remain available to deployed versions.\nThe operation is synchronous for the MVP and returns a concrete per-pipeline reconciliation report.\n Requires pipelines:update on the project and datasources:read on its saved Git data source. Delegated calls use the saved pipeline directory. Supply the complete preview source as expected_source to apply. Large reports return counts and source provenance.",
+        "inputSchema": {
+          "$defs": {
+            "PipelineReconcileExpectedSource": {
+              "additionalProperties": false,
+              "description": "Optional preview precondition. Reconciliation returns 409 without applying changes if the resolved source differs. Omit to reconcile the current tracked source.",
+              "properties": {
+                "commit": {
+                  "description": "Immutable commit from the preview.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "ref": {
+                  "description": "Tracked ref from the preview.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "repo": {
+                  "description": "Normalized repository from the preview.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "data_source_slug",
+                "repo",
+                "ref",
+                "commit"
+              ],
+              "type": "object"
+            },
+            "PipelineReconcileRequest": {
+              "additionalProperties": false,
+              "description": "Request to reconcile Git-authored pipeline specs into DB-canonical storage.",
+              "properties": {
+                "dry_run": {
+                  "default": false,
+                  "description": "When true, computes the reconciliation report without mutating DB state or writing to git.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "expected_source": {
+                  "$ref": "#/$defs/PipelineReconcileExpectedSource"
+                },
+                "pipeline_dir": {
+                  "default": "pipelines",
+                  "description": "Directory inside the git repository to scan for pipeline specs.",
+                  "examples": [
+                    "pipelines"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "pipeline_slugs": {
+                  "description": "Optional filter limiting reconciliation to these pipeline slugs. Unselected git specs are reported as skipped and do not cause stale DB rows to be deleted.",
+                  "examples": [
+                    [
+                      "acme-users-sync"
+                    ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/Slug"
+                  },
+                  "type": "array",
+                  "uniqueItems": true
+                }
+              },
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/PipelineReconcileRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "DataSourceRefCapability": {
+              "description": "Required behavior a concrete data source must support to satisfy a logical ref.",
+              "enum": [
+                "pipeline_source",
+                "pipeline_sink"
+              ],
+              "examples": [
+                "pipeline_source"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "NullableSlug": {
+              "anyOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "PipelineReconcileDeletedPipeline": {
+              "description": "Stale Git-authored DB pipeline removed because it no longer exists in the git source.",
+              "properties": {
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "previous_source_path": {
+                  "anyOf": [
+                    {
+                      "description": "Previously recorded git source path, when known.",
+                      "examples": [
+                        "pipelines/legacy-sync.pipeline.yaml"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "pipeline_slug"
+              ],
+              "type": "object"
+            },
+            "PipelineReconcileDriftReset": {
+              "description": "Drifted Git-authored DB pipeline reset to the git source.",
+              "properties": {
+                "applied_spec_hash": {
+                  "description": "Git spec hash applied by reconcile.",
+                  "examples": [
+                    "6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8"
+                  ],
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "previous_spec_hash": {
+                  "description": "DB spec hash before reconcile reset the drift.",
+                  "examples": [
+                    "drifted-hash"
+                  ],
+                  "type": "string"
+                },
+                "source_path": {
+                  "description": "Pipeline spec path inside the git repository.",
+                  "examples": [
+                    "pipelines/acme-users-sync.pipeline.yaml"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "source_path",
+                "previous_spec_hash",
+                "applied_spec_hash"
+              ],
+              "type": "object"
+            },
+            "PipelineReconcileFailure": {
+              "description": "Pipeline-level reconcile failure that did not necessarily abort the whole operation.",
+              "properties": {
+                "message": {
+                  "description": "Safe failure detail suitable for API clients.",
+                  "examples": [
+                    "pipeline metadata.slug is required"
+                  ],
+                  "type": "string"
+                },
+                "pipeline_path": {
+                  "anyOf": [
+                    {
+                      "description": "Git path that failed, when known.",
+                      "examples": [
+                        "pipelines/broken.pipeline.yaml"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "stage": {
+                  "description": "Reconcile stage that failed.",
+                  "enum": [
+                    "read",
+                    "load",
+                    "marshal",
+                    "transaction",
+                    "source"
+                  ],
+                  "examples": [
+                    "load"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "stage",
+                "message"
+              ],
+              "type": "object"
+            },
+            "PipelineReconcileResponse": {
+              "description": "Result of a synchronous git pipeline reconciliation operation.",
+              "properties": {
+                "deleted": {
+                  "description": "Git-authored DB pipelines deleted as stale, or that would be deleted when dry_run is true.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineReconcileDeletedPipeline"
+                  },
+                  "type": "array"
+                },
+                "drift_resets": {
+                  "description": "Drifted Git-authored DB specs reset back to the git source.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineReconcileDriftReset"
+                  },
+                  "type": "array"
+                },
+                "dry_run": {
+                  "description": "Whether the operation was executed without mutations.",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "failures": {
+                  "description": "Per-pipeline failures collected during reconciliation.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineReconcileFailure"
+                  },
+                  "type": "array"
+                },
+                "pipeline_dir": {
+                  "description": "Directory scanned inside the git repository.",
+                  "examples": [
+                    "pipelines"
+                  ],
+                  "type": "string"
+                },
+                "readiness_warning": {
+                  "description": "Reason readiness could not be reported for this reconciliation.",
+                  "type": "string"
+                },
+                "requested_pipeline_slugs": {
+                  "description": "Pipeline slug filter requested by the caller.",
+                  "items": {
+                    "$ref": "#/$defs/Slug"
+                  },
+                  "type": "array"
+                },
+                "skipped": {
+                  "description": "Git specs or DB rows intentionally skipped with a concrete reason.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineReconcileSkippedPipeline"
+                  },
+                  "type": "array"
+                },
+                "source": {
+                  "$ref": "#/$defs/PipelineReconcileSourceMetadata"
+                },
+                "summary": {
+                  "$ref": "#/$defs/PipelineReconcileSummary"
+                },
+                "synced": {
+                  "description": "Pipelines that were synchronized, or would be synchronized when dry_run is true.",
+                  "items": {
+                    "$ref": "#/$defs/PipelineReconcileSyncedPipeline"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "dry_run",
+                "pipeline_dir",
+                "requested_pipeline_slugs",
+                "source",
+                "summary",
+                "synced",
+                "deleted",
+                "skipped",
+                "drift_resets",
+                "failures"
+              ],
+              "type": "object"
+            },
+            "PipelineReconcileSkippedPipeline": {
+              "description": "Pipeline skipped intentionally during reconcile.",
+              "properties": {
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "reason": {
+                  "$ref": "#/$defs/PipelineReconcileSkippedReason"
+                },
+                "source_path": {
+                  "anyOf": [
+                    {
+                      "description": "Git path associated with the skipped pipeline, when known.",
+                      "examples": [
+                        "pipelines/other.pipeline.yaml"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "reason"
+              ],
+              "type": "object"
+            },
+            "PipelineReconcileSkippedReason": {
+              "description": "Reason a pipeline was intentionally skipped during reconcile.",
+              "enum": [
+                "filtered_out",
+                "not_git_managed"
+              ],
+              "examples": [
+                "filtered_out"
+              ],
+              "type": "string"
+            },
+            "PipelineReconcileSourceMetadata": {
+              "description": "Git source metadata used for the reconcile operation.",
+              "properties": {
+                "commit": {
+                  "anyOf": [
+                    {
+                      "description": "Commit SHA recorded as the latest applied source revision.",
+                      "examples": [
+                        "f4a1920c8e6b66e9a07a3f1a4ec67631a7de91ef"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "data_source_slug": {
+                  "$ref": "#/$defs/NullableSlug"
+                },
+                "ref": {
+                  "anyOf": [
+                    {
+                      "description": "Git ref recorded on reconciled pipeline specs.",
+                      "examples": [
+                        "refs/heads/main"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "repo": {
+                  "anyOf": [
+                    {
+                      "description": "Normalized source repository URL recorded on reconciled pipeline specs.",
+                      "examples": [
+                        "https://github.com/Braidplane/acme-pipelines.git"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "data_source_slug"
+              ],
+              "type": "object"
+            },
+            "PipelineReconcileSummary": {
+              "description": "Count summary for one reconcile operation.",
+              "properties": {
+                "deleted": {
+                  "description": "Number of stale Git-authored DB pipelines deleted, or that would be deleted when dry_run is true.",
+                  "examples": [
+                    1
+                  ],
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "drift_reset": {
+                  "description": "Number of drifted Git-authored DB specs reset to git content.",
+                  "examples": [
+                    1
+                  ],
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "failed": {
+                  "description": "Number of pipeline-level failures collected.",
+                  "examples": [
+                    1
+                  ],
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "scanned": {
+                  "description": "Number of git pipeline spec files considered.",
+                  "examples": [
+                    3
+                  ],
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "skipped": {
+                  "description": "Number of pipelines skipped intentionally.",
+                  "examples": [
+                    1
+                  ],
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "synced": {
+                  "description": "Number of pipelines synchronized, or that would be synchronized when dry_run is true.",
+                  "examples": [
+                    1
+                  ],
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "scanned",
+                "synced",
+                "deleted",
+                "skipped",
+                "failed",
+                "drift_reset"
+              ],
+              "type": "object"
+            },
+            "PipelineReconcileSyncedPipeline": {
+              "description": "Pipeline synchronized from git into DB-canonical storage.",
+              "properties": {
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "readiness": {
+                  "$ref": "#/$defs/ReadinessReport"
+                },
+                "source_path": {
+                  "description": "Pipeline spec path inside the git repository.",
+                  "examples": [
+                    "pipelines/acme-users-sync.pipeline.yaml"
+                  ],
+                  "type": "string"
+                },
+                "spec_hash": {
+                  "description": "Hash of the applied canonical spec JSON.",
+                  "examples": [
+                    "6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "pipeline_slug",
+                "source_path",
+                "spec_hash"
+              ],
+              "type": "object"
+            },
+            "ReadinessDiagnostic": {
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "field_path": {
+                  "type": "string"
+                },
+                "next_action": {
+                  "description": "Machine-readable action to address this diagnostic.",
+                  "type": "string"
+                },
+                "pipeline_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "requirement_key": {
+                  "type": "string"
+                },
+                "severity": {
+                  "enum": [
+                    "error",
+                    "warning",
+                    "informational"
+                  ],
+                  "type": "string"
+                },
+                "step_slug": {
+                  "description": "Step containing the requirement, or an empty string for a pipeline-level requirement.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "severity",
+                "code",
+                "environment_slug",
+                "pipeline_slug",
+                "step_slug",
+                "requirement_key",
+                "field_path",
+                "next_action"
+              ],
+              "type": "object"
+            },
+            "ReadinessEnvironment": {
+              "properties": {
+                "diagnostics": {
+                  "items": {
+                    "$ref": "#/$defs/ReadinessDiagnostic"
+                  },
+                  "type": "array"
+                },
+                "environment_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "requirements": {
+                  "description": "Present on pipeline readiness responses. Each row groups the authored usages of one requirement in this environment.",
+                  "items": {
+                    "$ref": "#/$defs/ReadinessRequirement"
+                  },
+                  "type": "array"
+                },
+                "status": {
+                  "$ref": "#/$defs/ReadinessStatus"
+                }
+              },
+              "required": [
+                "environment_slug",
+                "status",
+                "diagnostics"
+              ],
+              "type": "object"
+            },
+            "ReadinessReport": {
+              "properties": {
+                "environments": {
+                  "items": {
+                    "$ref": "#/$defs/ReadinessEnvironment"
+                  },
+                  "type": "array"
+                },
+                "status": {
+                  "$ref": "#/$defs/ReadinessStatus"
+                }
+              },
+              "required": [
+                "status",
+                "environments"
+              ],
+              "type": "object"
+            },
+            "ReadinessRequirement": {
+              "properties": {
+                "capability": {
+                  "$ref": "#/$defs/DataSourceRefCapability"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "data_source_ref",
+                    "runtime_variable",
+                    "saved_operation"
+                  ],
+                  "type": "string"
+                },
+                "status": {
+                  "$ref": "#/$defs/ReadinessStatus"
+                },
+                "target": {
+                  "$ref": "#/$defs/ReadinessTarget"
+                },
+                "usages": {
+                  "items": {
+                    "$ref": "#/$defs/ReadinessUsage"
+                  },
+                  "type": "array"
+                },
+                "variable": {
+                  "$ref": "#/$defs/ReadinessVariable"
+                }
+              },
+              "required": [
+                "kind",
+                "key",
+                "status",
+                "usages"
+              ],
+              "type": "object"
+            },
+            "ReadinessStatus": {
+              "enum": [
+                "ready",
+                "blocked",
+                "warning",
+                "informational"
+              ],
+              "type": "string"
+            },
+            "ReadinessTarget": {
+              "properties": {
+                "active": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "read_only": {
+                  "type": "boolean"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "supports_capability": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "$ref": "#/$defs/DataSourceType"
+                }
+              },
+              "required": [
+                "slug",
+                "name",
+                "type",
+                "active",
+                "read_only",
+                "supports_capability"
+              ],
+              "type": "object"
+            },
+            "ReadinessUsage": {
+              "properties": {
+                "field_path": {
+                  "type": "string"
+                },
+                "step_slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "step_slug",
+                "field_path"
+              ],
+              "type": "object"
+            },
+            "ReadinessVariable": {
+              "properties": {
+                "present": {
+                  "type": "boolean"
+                },
+                "source": {
+                  "enum": [
+                    "override",
+                    "default",
+                    "missing"
+                  ],
+                  "type": "string"
+                },
+                "type_mismatch": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "source",
+                "present",
+                "type_mismatch"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "allOf": [
+            {
+              "$ref": "#/$defs/PipelineReconcileResponse"
+            },
+            {
+              "properties": {
+                "details_truncated": {
+                  "description": "The full reconciliation report exceeded the MCP result limit.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "details_truncated"
+              ],
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "dry_run": true,
+          "pipeline_dir": "pipelines",
+          "pipeline_slugs": [
+            "acme-users-sync"
+          ]
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Pipeline reconcile completed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid input (validation error, malformed JSON, malformed slug)",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "The Git source changed since preview; request a fresh preview before applying.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "Git source unavailable or unsupported for reconciliation",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "500",
+            "description": "Internal server error",
             "mediaTypes": [
               "application/json"
             ]

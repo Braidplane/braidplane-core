@@ -16166,13 +16166,13 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_git_branch
 SELECT claimed_git_branch_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
     sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text, sqlc.arg('operation')::text)::jsonb AS facts;
 
--- name: BindDelegatedODCSSource :execrows
+-- name: BindDelegatedProjectGitSource :execrows
 INSERT INTO execution_odcs_source_targets (
-    request_id, project_id, source_id, repository, branch, config_digest, connection_revision, credential_id,
+    request_id, project_id, source_id, repository, branch, pipeline_directory, config_digest, connection_revision, credential_id,
     credential_updated_at, grant_id, credential_hash, issuer, audience, principal_id, operation_scope_key,
     github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id
 )
-SELECT req.id, p.id, ds.id, p.pipeline_backend_repo, p.pipeline_backend_tracked_branch,
+SELECT req.id, p.id, ds.id, p.pipeline_backend_repo, p.pipeline_backend_tracked_branch, sqlc.arg('pipeline_directory')::text,
     sha256(convert_to(ds.config::text, 'UTF8')), ds.connection_test_revision, c.id, c.updated_at,
     sqlc.arg('grant_id')::bigint, sqlc.arg('credential_hash')::text, sqlc.arg('issuer')::text,
     sqlc.arg('audience')::text, sqlc.arg('principal_id')::text, sqlc.arg('operation_scope_key')::text,
@@ -16189,11 +16189,13 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_odcs_sourc
     AND ds.slug = sqlc.arg('source_slug')::text
     AND p.pipeline_backend_repo = sqlc.arg('repository')::text
     AND p.pipeline_backend_tracked_branch = sqlc.arg('branch')::text
+    AND (sqlc.arg('pipeline_directory')::text = '' OR p.pipeline_backend_pipeline_dir = sqlc.arg('pipeline_directory')::text)
     AND ds.is_active AND ds.deleted_at IS NULL AND ds.type = sqlc.arg('source_type')::text
     AND ds.config = sqlc.arg('config')::jsonb AND ds.connection_test_revision = sqlc.arg('connection_revision')::bigint
     AND c.slug = sqlc.arg('credential_slug')::text AND c.updated_at = sqlc.arg('credential_updated_at')::timestamptz
     AND c.status = 'active' AND c.revoked_at IS NULL;
 
--- name: ClaimedODCSSourceAuthorization :one
-SELECT claimed_odcs_source_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
-    sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text)::jsonb AS facts;
+-- name: ClaimedProjectGitSourceAuthorization :one
+SELECT claimed_project_git_source_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
+    sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text, sqlc.arg('pipeline_directory')::text,
+    sqlc.arg('project_permission')::text)::jsonb AS facts;

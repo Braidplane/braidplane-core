@@ -50,6 +50,7 @@ type SourceResolver interface {
 type SourceRequest struct {
 	ProjectSlug slug.Slug
 	Operation   string
+	PipelineDir string
 }
 
 // Source is a resolved git source ready for pipeline reconciliation.
@@ -58,6 +59,7 @@ type SourceRequest struct {
 // worker-owned repository lifecycles do not leak to service callers.
 type Source struct {
 	VerifyTransaction func(context.Context, postgres.DBTX) error
+	PipelineDir       string
 	RepoStore         repostore.RepoStore
 	Cleanup           func()
 	DataSourceSlug    slug.Slug
@@ -142,13 +144,21 @@ func (r *remoteSourceResolver) Resolve(
 		Branch: strings.TrimSpace(backend.TrackedBranch), MaxBytes: r.maxBytes, MaxFiles: r.maxFiles,
 	}
 	if authorization.DelegatedSource(ctx) != "" {
-		if !r.SupportsDelegatedProjectSource() || req.Operation != datasourcessvc.ImportODCSArtifactsOperation {
+		if !r.SupportsDelegatedProjectSource() {
 			return nil, authorization.ErrQueuedDelegationDenied
 		}
-		preparer := r.gitAuthResolver.(delegatedProjectSourcePreparer)
-		ctx, request.Auth, request.Delegated, err = preparer.PrepareDelegatedProjectSource(ctx, orgSlug, datasourcessvc.DelegatedGitProjectSource{
+		target := datasourcessvc.DelegatedGitProjectSource{
 			Project: req.ProjectSlug, Source: backend.DataSourceSlug, Repository: backend.Repo, Branch: request.Branch,
-		})
+			Git: datasourcessvc.DelegatedGitBranchBinding{Operation: req.Operation},
+		}
+		if req.Operation == datasourcessvc.ReconcilePipelinesOperation {
+			target.PipelineDir = backend.PipelineDir
+			if req.PipelineDir != "" && req.PipelineDir != target.PipelineDir {
+				return nil, authorization.ErrQueuedAuthorityLost
+			}
+		}
+		preparer := r.gitAuthResolver.(delegatedProjectSourcePreparer)
+		ctx, request.Auth, request.Delegated, err = preparer.PrepareDelegatedProjectSource(ctx, orgSlug, target)
 		if err != nil {
 			return nil, err
 		}
@@ -180,6 +190,7 @@ func (r *remoteSourceResolver) Resolve(
 			return nil, err
 		}
 		source.VerifyTransaction = request.Delegated.VerifyTransaction
+		source.PipelineDir = request.Delegated.PipelineDir
 	}
 	return source, nil
 }

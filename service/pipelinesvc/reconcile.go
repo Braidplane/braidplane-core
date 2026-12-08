@@ -9,6 +9,10 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/projects"
+	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 )
 
@@ -97,25 +101,37 @@ type ReconcilePipelinesFailure struct {
 	Message      string
 }
 
+func (s ServiceWithLogging) SupportsDelegatedReconciliation() bool {
+	service, ok := s._base.(interface{ SupportsDelegatedReconciliation() bool })
+	return ok && service.SupportsDelegatedReconciliation()
+}
+
+func (s *service) SupportsDelegatedReconciliation() bool {
+	resolver, ok := s.gitSourceResolver.(interface{ SupportsDelegatedProjectSource() bool })
+	return ok && resolver.SupportsDelegatedProjectSource()
+}
+
 func (s *service) ReconcilePipelines(
 	ctx context.Context,
 	orgSlug, projectSlug, memberSlug slug.Slug,
 	actor model.EventActor,
 	req ReconcilePipelinesRequest,
 ) (*ReconcilePipelinesResult, error) {
+	delegated := authorization.DelegatedSource(ctx) != ""
+	if delegated && !req.DryRun && req.ExpectedSource == nil {
+		return nil, xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("applying requires the exact source from a preview")
+	}
 	if expected := req.ExpectedSource; expected != nil {
 		if expected.DataSourceSlug == "" || strings.TrimSpace(expected.Repo) == "" || strings.TrimSpace(expected.Ref) == "" || strings.TrimSpace(expected.Commit) == "" {
 			return nil, xerror.InvalidInput(xerror.Pipeline).Detail("expected source requires a data source, repository, ref, and commit")
 		}
 	}
 	pipelineDir := strings.TrimSpace(req.PipelineDir)
-	if pipelineDir == "" {
-		pipelineDir = "pipelines"
+	sourceRequest := pipelinegit.SourceRequest{ProjectSlug: projectSlug}
+	if delegated {
+		sourceRequest.Operation, sourceRequest.PipelineDir = datasourcessvc.ReconcilePipelinesOperation, pipelineDir
 	}
-
-	gitSource, err := s.gitSourceResolver.Resolve(ctx, orgSlug, pipelinegit.SourceRequest{
-		ProjectSlug: projectSlug,
-	})
+	gitSource, err := s.gitSourceResolver.Resolve(ctx, orgSlug, sourceRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -128,6 +144,38 @@ func (s *service) ReconcilePipelines(
 		}
 	}
 
+	if delegated {
+		if gitSource.VerifyTransaction == nil || gitSource.PipelineDir == "" {
+			return nil, authorization.ErrQueuedDelegationDenied
+		}
+		return postgres.InTx(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (*ReconcilePipelinesResult, error) {
+			if _, err := projects.NewRepository().FindBySlugForUpdate(ctx, tx, orgSlug, projectSlug); err != nil {
+				return nil, err
+			}
+			if err := gitSource.VerifyTransaction(ctx, tx); err != nil {
+				return nil, err
+			}
+			result, err := s.reconcilePipelineSnapshot(ctx, orgSlug, projectSlug, actor, req, gitSource, gitSource.PipelineDir)
+			if err != nil {
+				return nil, err
+			}
+			return result, gitSource.VerifyTransaction(ctx, tx)
+		})
+	}
+	if pipelineDir == "" {
+		pipelineDir = "pipelines"
+	}
+	return s.reconcilePipelineSnapshot(ctx, orgSlug, projectSlug, actor, req, gitSource, pipelineDir)
+}
+
+func (s *service) reconcilePipelineSnapshot(
+	ctx context.Context,
+	orgSlug, projectSlug slug.Slug,
+	actor model.EventActor,
+	req ReconcilePipelinesRequest,
+	gitSource *pipelinegit.Source,
+	pipelineDir string,
+) (*ReconcilePipelinesResult, error) {
 	result, err := s.pipelineStore.ReconcileFromGit(
 		ctx,
 		orgSlug,
