@@ -29,6 +29,11 @@ var (
 		"PROJECT_PIPELINE_BACKEND_DATA_SOURCE_CHANGED",
 		"project pipeline backend data source changed",
 	)
+	ErrPipelineBackendProjectChanged = xerror.New(
+		xerror.KindAlreadyExists,
+		"PROJECT_PIPELINE_BACKEND_PROJECT_CHANGED",
+		"The project changed. Read the current project before adopting its pipeline backend.",
+	)
 	ErrPipelineBackendReconcileFailed = xerror.New(
 		xerror.KindInvalidInput,
 		"PROJECT_PIPELINE_BACKEND_RECONCILE_FAILED",

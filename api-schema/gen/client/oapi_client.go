@@ -19776,6 +19776,9 @@ type SetProjectPipelineBackendRequest struct {
 	// Example: acme-corp
 	DataSourceSlug Slug `json:"data_source_slug"`
 
+	// ExpectedProjectUpdatedAt Exact updated_at from a current project read. Required when a delegated caller replaces a configured backend with adopt_existing.
+	ExpectedProjectUpdatedAt *time.Time `json:"expected_project_updated_at,omitempty"`
+
 	// ExpectedRepository Exact normalized repository from the saved Git data source. Required when a delegated caller adopts an existing repository.
 	ExpectedRepository *string `json:"expected_repository,omitempty"`
 
@@ -33122,10 +33125,14 @@ type ClientInterface interface {
 	// SetProjectPipelineBackendWithBody Set a project pipeline backend
 	//
 	// Configure the Git pipeline backend for a project. Delegated callers can adopt
-	// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
-	// unconfigured project. A managed source needs a verified repository and current write
-	// authority. A GitHub App also needs pull request write permission. Provide the exact
-	// saved repository with expected_repository.
+	// one existing writable plain Git, managed GitLab OAuth, or GitHub App source. A managed
+	// source needs a verified repository and current write authority. A GitHub App also needs
+	// pull request write permission. Provide the exact saved repository with expected_repository.
+	// To replace a configured backend, also pass the project's current updated_at value as
+	// expected_project_updated_at and have pipelines:update permission on the project.
+	// Replacement reconciles the project against the new backend and removes pipelines absent
+	// from its selected directory. The operation refuses a stale value and commits the
+	// backend and pipeline changes in one transaction.
 	// When the repository, source, branch and directory match a saved GitLab setup,
 	// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 	// For GitHub App adoption, Core saves the installation's proposal identity and gives
@@ -33143,10 +33150,14 @@ type ClientInterface interface {
 	// SetProjectPipelineBackend Set a project pipeline backend
 	//
 	// Configure the Git pipeline backend for a project. Delegated callers can adopt
-	// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
-	// unconfigured project. A managed source needs a verified repository and current write
-	// authority. A GitHub App also needs pull request write permission. Provide the exact
-	// saved repository with expected_repository.
+	// one existing writable plain Git, managed GitLab OAuth, or GitHub App source. A managed
+	// source needs a verified repository and current write authority. A GitHub App also needs
+	// pull request write permission. Provide the exact saved repository with expected_repository.
+	// To replace a configured backend, also pass the project's current updated_at value as
+	// expected_project_updated_at and have pipelines:update permission on the project.
+	// Replacement reconciles the project against the new backend and removes pipelines absent
+	// from its selected directory. The operation refuses a stale value and commits the
+	// backend and pipeline changes in one transaction.
 	// When the repository, source, branch and directory match a saved GitLab setup,
 	// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 	// For GitHub App adoption, Core saves the installation's proposal identity and gives
@@ -38800,10 +38811,14 @@ func (c *Client) RecoverPipelineRun(ctx context.Context, slug SlugParam, project
 // SetProjectPipelineBackendWithBody Set a project pipeline backend
 //
 // Configure the Git pipeline backend for a project. Delegated callers can adopt
-// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
-// unconfigured project. A managed source needs a verified repository and current write
-// authority. A GitHub App also needs pull request write permission. Provide the exact
-// saved repository with expected_repository.
+// one existing writable plain Git, managed GitLab OAuth, or GitHub App source. A managed
+// source needs a verified repository and current write authority. A GitHub App also needs
+// pull request write permission. Provide the exact saved repository with expected_repository.
+// To replace a configured backend, also pass the project's current updated_at value as
+// expected_project_updated_at and have pipelines:update permission on the project.
+// Replacement reconciles the project against the new backend and removes pipelines absent
+// from its selected directory. The operation refuses a stale value and commits the
+// backend and pipeline changes in one transaction.
 // When the repository, source, branch and directory match a saved GitLab setup,
 // adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 // For GitHub App adoption, Core saves the installation's proposal identity and gives
@@ -38831,10 +38846,14 @@ func (c *Client) SetProjectPipelineBackendWithBody(ctx context.Context, slug Slu
 // SetProjectPipelineBackend Set a project pipeline backend
 //
 // Configure the Git pipeline backend for a project. Delegated callers can adopt
-// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
-// unconfigured project. A managed source needs a verified repository and current write
-// authority. A GitHub App also needs pull request write permission. Provide the exact
-// saved repository with expected_repository.
+// one existing writable plain Git, managed GitLab OAuth, or GitHub App source. A managed
+// source needs a verified repository and current write authority. A GitHub App also needs
+// pull request write permission. Provide the exact saved repository with expected_repository.
+// To replace a configured backend, also pass the project's current updated_at value as
+// expected_project_updated_at and have pipelines:update permission on the project.
+// Replacement reconciles the project against the new backend and removes pipelines absent
+// from its selected directory. The operation refuses a stale value and commits the
+// backend and pipeline changes in one transaction.
 // When the repository, source, branch and directory match a saved GitLab setup,
 // adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 // For GitHub App adoption, Core saves the installation's proposal identity and gives
@@ -59973,10 +59992,14 @@ type ClientWithResponsesInterface interface {
 	// SetProjectPipelineBackendWithBodyWithResponse Set a project pipeline backend
 	//
 	// Configure the Git pipeline backend for a project. Delegated callers can adopt
-	// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
-	// unconfigured project. A managed source needs a verified repository and current write
-	// authority. A GitHub App also needs pull request write permission. Provide the exact
-	// saved repository with expected_repository.
+	// one existing writable plain Git, managed GitLab OAuth, or GitHub App source. A managed
+	// source needs a verified repository and current write authority. A GitHub App also needs
+	// pull request write permission. Provide the exact saved repository with expected_repository.
+	// To replace a configured backend, also pass the project's current updated_at value as
+	// expected_project_updated_at and have pipelines:update permission on the project.
+	// Replacement reconciles the project against the new backend and removes pipelines absent
+	// from its selected directory. The operation refuses a stale value and commits the
+	// backend and pipeline changes in one transaction.
 	// When the repository, source, branch and directory match a saved GitLab setup,
 	// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 	// For GitHub App adoption, Core saves the installation's proposal identity and gives
@@ -59994,10 +60017,14 @@ type ClientWithResponsesInterface interface {
 	// SetProjectPipelineBackendWithResponse Set a project pipeline backend
 	//
 	// Configure the Git pipeline backend for a project. Delegated callers can adopt
-	// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
-	// unconfigured project. A managed source needs a verified repository and current write
-	// authority. A GitHub App also needs pull request write permission. Provide the exact
-	// saved repository with expected_repository.
+	// one existing writable plain Git, managed GitLab OAuth, or GitHub App source. A managed
+	// source needs a verified repository and current write authority. A GitHub App also needs
+	// pull request write permission. Provide the exact saved repository with expected_repository.
+	// To replace a configured backend, also pass the project's current updated_at value as
+	// expected_project_updated_at and have pipelines:update permission on the project.
+	// Replacement reconciles the project against the new backend and removes pipelines absent
+	// from its selected directory. The operation refuses a stale value and commits the
+	// backend and pipeline changes in one transaction.
 	// When the repository, source, branch and directory match a saved GitLab setup,
 	// adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 	// For GitHub App adoption, Core saves the installation's proposal identity and gives
@@ -82005,10 +82032,14 @@ func (c *ClientWithResponses) RecoverPipelineRunWithResponse(ctx context.Context
 // SetProjectPipelineBackendWithBodyWithResponse Set a project pipeline backend
 //
 // Configure the Git pipeline backend for a project. Delegated callers can adopt
-// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
-// unconfigured project. A managed source needs a verified repository and current write
-// authority. A GitHub App also needs pull request write permission. Provide the exact
-// saved repository with expected_repository.
+// one existing writable plain Git, managed GitLab OAuth, or GitHub App source. A managed
+// source needs a verified repository and current write authority. A GitHub App also needs
+// pull request write permission. Provide the exact saved repository with expected_repository.
+// To replace a configured backend, also pass the project's current updated_at value as
+// expected_project_updated_at and have pipelines:update permission on the project.
+// Replacement reconciles the project against the new backend and removes pipelines absent
+// from its selected directory. The operation refuses a stale value and commits the
+// backend and pipeline changes in one transaction.
 // When the repository, source, branch and directory match a saved GitLab setup,
 // adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 // For GitHub App adoption, Core saves the installation's proposal identity and gives
@@ -82032,10 +82063,14 @@ func (c *ClientWithResponses) SetProjectPipelineBackendWithBodyWithResponse(ctx 
 // SetProjectPipelineBackendWithResponse Set a project pipeline backend
 //
 // Configure the Git pipeline backend for a project. Delegated callers can adopt
-// one existing writable plain Git, managed GitLab OAuth, or GitHub App source for an
-// unconfigured project. A managed source needs a verified repository and current write
-// authority. A GitHub App also needs pull request write permission. Provide the exact
-// saved repository with expected_repository.
+// one existing writable plain Git, managed GitLab OAuth, or GitHub App source. A managed
+// source needs a verified repository and current write authority. A GitHub App also needs
+// pull request write permission. Provide the exact saved repository with expected_repository.
+// To replace a configured backend, also pass the project's current updated_at value as
+// expected_project_updated_at and have pipelines:update permission on the project.
+// Replacement reconciles the project against the new backend and removes pipelines absent
+// from its selected directory. The operation refuses a stale value and commits the
+// backend and pipeline changes in one transaction.
 // When the repository, source, branch and directory match a saved GitLab setup,
 // adoption marks that setup attached in the same transaction as the backend and imported pipelines.
 // For GitHub App adoption, Core saves the installation's proposal identity and gives

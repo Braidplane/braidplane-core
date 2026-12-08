@@ -30,13 +30,14 @@ const (
 
 // DelegatedGitProjectSource pins the saved project backend and its Git connection.
 type DelegatedGitProjectSource struct {
-	Project      slug.Slug                   `json:"project"`
-	Source       slug.Slug                   `json:"source"`
-	Repository   string                      `json:"repository"`
-	Branch       string                      `json:"branch"`
-	PipelineDir  string                      `json:"pipeline_dir,omitempty"`
-	ProjectGrant mcpauth.QueuedAuthorization `json:"project_grant"`
-	Git          DelegatedGitBranchBinding   `json:"git"`
+	Project                  slug.Slug                   `json:"project"`
+	Source                   slug.Slug                   `json:"source"`
+	Repository               string                      `json:"repository"`
+	Branch                   string                      `json:"branch"`
+	PipelineDir              string                      `json:"pipeline_dir,omitempty"`
+	ExpectedProjectUpdatedAt *time.Time                  `json:"expected_project_updated_at,omitempty"`
+	ProjectGrant             mcpauth.QueuedAuthorization `json:"project_grant"`
+	Git                      DelegatedGitBranchBinding   `json:"git"`
 
 	verifyTransaction func(context.Context, postgres.DBTX) error
 }
@@ -44,9 +45,9 @@ type DelegatedGitProjectSource struct {
 func (s *DelegatedGitProjectSource) ProjectPermission() (model.Action, model.Resource, bool) {
 	switch s.Git.GitOperation() {
 	case ImportODCSArtifactsOperation:
-		return model.Create, model.ResourceProjects, s.PipelineDir == ""
+		return model.Create, model.ResourceProjects, s.PipelineDir == "" && s.ExpectedProjectUpdatedAt == nil
 	case ReconcilePipelinesOperation:
-		return model.Update, model.ResourcePipelines, s.PipelineDir != ""
+		return model.Update, model.ResourcePipelines, s.PipelineDir != "" && s.ExpectedProjectUpdatedAt == nil
 	case AdoptPipelineBackendOperation:
 		return model.Update, model.ResourceProjects, s.PipelineDir != ""
 	default:
@@ -128,6 +129,7 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 	}, actor)
 	bound := &DelegatedGitProjectSource{
 		Project: request.Project, Source: request.Source, Repository: request.Repository, Branch: request.Branch, PipelineDir: request.PipelineDir,
+		ExpectedProjectUpdatedAt: request.ExpectedProjectUpdatedAt,
 		Git: DelegatedGitBranchBinding{
 			Operation: operation, Source: source.Slug, Config: source.Config, Revision: source.ConnectionTestRevision,
 		},
@@ -140,6 +142,17 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 		if err != nil {
 			return err
 		}
+		if request.ExpectedProjectUpdatedAt != nil {
+			pipelineInput := projectInput
+			pipelineInput.Resource = model.ResourcePipelines
+			pipelineGrant, err := authorization.DelegatedProviderBinding(ctx, tx, pipelineInput)
+			if err != nil {
+				return err
+			}
+			if pipelineGrant != projectGrant {
+				return authorization.ErrQueuedAuthorityLost
+			}
+		}
 		sourceGrant, err := authorization.DelegatedProviderBinding(ctx, tx, sourceInput)
 		if err != nil {
 			return err
@@ -149,6 +162,9 @@ func (s *service) PrepareDelegatedProjectSource(ctx context.Context, org slug.Sl
 			return err
 		}
 		backendMatches := project.PipelineBackendDataSourceSlug == nil
+		if adopting && request.ExpectedProjectUpdatedAt != nil {
+			backendMatches = project.UpdatedAt.Equal(*request.ExpectedProjectUpdatedAt)
+		}
 		if !adopting {
 			backendMatches = ptr.Value(project.PipelineBackendDataSourceSlug) == request.Source &&
 				ptr.Value(project.PipelineBackendRepo) == request.Repository &&

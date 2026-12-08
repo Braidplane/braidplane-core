@@ -274,7 +274,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline_readiness", "getPipelineReadiness", "200", "evaluates readiness of one saved pipeline across its project’s environments", "exact pipeline scope and independent access to related saved operations", nil},
 	{"revalidate_pipeline", "revalidatePipeline", "200", "revalidates the saved pipeline and records diagnostics for the selected environment", "exact deployment target, saved input authorization, retained validation record and separately consented in-app, Slack and email alerts", nil},
 	{"validate_pipeline", "validatePipeline", "200", "validates a candidate and may record failed validation or contract impact", "exact environment and saved input authority, with independent consent and policy for writes", nil},
-	{"adopt_project_pipeline_backend", "setProjectPipelineBackend", "200", "adopts an existing Git repository for an unconfigured project and completes its matching saved GitLab setup", "exact project and saved source authority, with setup status committed together with the backend and imported pipelines", []apischema.MCPFieldOmission{
+	{"adopt_project_pipeline_backend", "setProjectPipelineBackend", "200", "adopts an existing Git repository or replaces the backend and removes pipelines absent from the new source", "exact project and saved source authority, plus pipeline update permission for replacement; matching GitLab setup attaches in the same transaction", []apischema.MCPFieldOmission{
 		{Component: "SetProjectPipelineBackendRequest", Property: "provider_owner", FromInput: true},
 		{Component: "SetProjectPipelineBackendRequest", Property: "repository_name", FromInput: true},
 	}},

@@ -3,6 +3,7 @@ package executionrequests
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -16,36 +17,39 @@ import (
 
 type ProjectGitSourceTarget struct {
 	GitBranchTarget
-	Project       slug.Slug
-	ProjectTarget string
-	Repository    string
-	Branch        string
-	PipelineDir   string
+	Project                  slug.Slug
+	ProjectTarget            string
+	Repository               string
+	Branch                   string
+	PipelineDir              string
+	ExpectedProjectUpdatedAt time.Time
 }
 
 type ProjectGitSourceAuthorization struct {
-	Project model.AuthorizationFacts `json:"project"`
-	Source  model.AuthorizationFacts `json:"source"`
+	Project     model.AuthorizationFacts `json:"project"`
+	Source      model.AuthorizationFacts `json:"source"`
+	Replacement bool                     `json:"replacement"`
 }
 
 func (Repository) BindDelegatedProjectGitSource(ctx context.Context, tx postgres.DBTX, target ProjectGitSourceTarget) (bool, error) {
 	binding := target.Authority
 	rows, err := dbgen.New(tx).BindDelegatedProjectGitSource(ctx, dbgen.BindDelegatedProjectGitSourceParams{
-		RequestID:           pgtype.UUID{Bytes: target.RequestID.UUID, Valid: true},
-		ProjectSlug:         target.Project.String(),
-		Operation:           target.Operation,
-		ProjectTargetID:     target.ProjectTarget,
-		SourceSlug:          target.Source.String(),
-		SourceTargetID:      binding.TargetID,
-		Repository:          target.Repository,
-		Branch:              target.Branch,
-		PipelineDirectory:   target.PipelineDir,
-		SourceType:          target.SourceType.String(),
-		Config:              target.Config,
-		ConnectionRevision:  target.ConnectionRevision,
-		CredentialSlug:      target.Credential,
-		CredentialUpdatedAt: pgtype.Timestamptz{Time: target.CredentialUpdatedAt, Valid: true},
-		GrantID:             binding.GrantID, CredentialHash: binding.CredentialHash,
+		RequestID:                pgtype.UUID{Bytes: target.RequestID.UUID, Valid: true},
+		ProjectSlug:              target.Project.String(),
+		Operation:                target.Operation,
+		ProjectTargetID:          target.ProjectTarget,
+		SourceSlug:               target.Source.String(),
+		SourceTargetID:           binding.TargetID,
+		Repository:               target.Repository,
+		Branch:                   target.Branch,
+		PipelineDirectory:        target.PipelineDir,
+		ExpectedProjectUpdatedAt: pgtype.Timestamptz{Time: target.ExpectedProjectUpdatedAt, Valid: !target.ExpectedProjectUpdatedAt.IsZero()},
+		SourceType:               target.SourceType.String(),
+		Config:                   target.Config,
+		ConnectionRevision:       target.ConnectionRevision,
+		CredentialSlug:           target.Credential,
+		CredentialUpdatedAt:      pgtype.Timestamptz{Time: target.CredentialUpdatedAt, Valid: true},
+		GrantID:                  binding.GrantID, CredentialHash: binding.CredentialHash,
 		Issuer: binding.Issuer, Audience: binding.Audience, PrincipalID: binding.PrincipalID,
 		OrganizationID: binding.OrganizationID, OperationScopeKey: binding.OperationScopeKey,
 		GithubInstallationID: pgtype.Int8{Int64: target.GitHubBinding.InstallationID, Valid: target.GitHubBinding.InstallationID > 0},
