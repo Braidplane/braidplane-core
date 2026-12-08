@@ -36,6 +36,8 @@ func TestOpenAPISecurityMatchesRuntimeRoutes(t *testing.T) {
 	}
 	sessionOnly := map[string]bool{
 		"prepareUserEmailMFAReview":        true,
+		"getProofObservationReview":        true,
+		"confirmProofObservationReview":    true,
 		"requestAccountDeletion":           true,
 		"updateUserPassword":               true,
 		"deleteRevokedPersonalAccessToken": true,

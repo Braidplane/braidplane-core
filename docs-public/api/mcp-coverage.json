@@ -294,6 +294,24 @@
       }
     },
     {
+      "id": "UI GET /orgs/:slug/projects/:projectSlug/environments/:environmentSlug/proof-observation-reviews/:reviewSlug",
+      "status": "workflow_stage",
+      "workflow": "Proof observation review",
+      "effects": "shows the exact saved preview",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify current permission and same preparing account",
+      "policy": {
+        "method": "GET",
+        "path": "/orgs/:slug/projects/:projectSlug/environments/:environmentSlug/proof-observation-reviews/:reviewSlug",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: show the exact saved observation and limits"
+      }
+    },
+    {
       "id": "UI GET /verify-email",
       "status": "workflow_stage",
       "workflow": "Core sign-in",
@@ -603,6 +621,24 @@
       }
     },
     {
+      "id": "UI POST /orgs/:slug/projects/:projectSlug/environments/:environmentSlug/proof-observation-reviews/:reviewSlug",
+      "status": "workflow_stage",
+      "workflow": "Proof observation review",
+      "effects": "confirms the saved read-only observation",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify CSRF current permission and same preparing account",
+      "policy": {
+        "method": "POST",
+        "path": "/orgs/:slug/projects/:projectSlug/environments/:environmentSlug/proof-observation-reviews/:reviewSlug",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: require confirmation and display the admitted observation"
+      }
+    },
+    {
       "id": "UI POST /workspace",
       "status": "workflow_stage",
       "workflow": "Core workspace navigation",
@@ -772,10 +808,10 @@
     {
       "id": "authorizeProofObservation",
       "status": "workflow_stage",
-      "workflow": "Provider authorization",
-      "effects": "product state change",
-      "sensitiveChannel": "OAuth issuer or first-party browser",
-      "acceptance": "Verify browser or provider callback binding and token disclosure boundaries",
+      "workflow": "Proof observation review",
+      "effects": "confirms the exact preview through the native REST intent",
+      "sensitiveChannel": "Native REST intent token",
+      "acceptance": "Verify the native token cannot cross accounts and is absent from MCP",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations",
@@ -1059,6 +1095,38 @@
           "projects:update=projects",
           "datasources:create=organization"
         ]
+      }
+    },
+    {
+      "id": "confirmProofObservationReview",
+      "status": "workflow_stage",
+      "workflow": "Proof observation review",
+      "effects": "confirms the exact saved observation under independent browser authority",
+      "sensitiveChannel": "First-party browser",
+      "acceptance": "Verify same-account current authority and exact target",
+      "policy": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug}",
+        "scope": "tenant",
+        "principals": [
+          "session"
+        ],
+        "permissions": [
+          "pipelines:execute",
+          "pipelines:read",
+          "datasources:read",
+          "environments:read",
+          "queries:read"
+        ],
+        "selectors": [
+          "pipelines:execute=project_environments",
+          "pipelines:read=project_environments",
+          "datasources:read=datasources|binding.data_source_bindings",
+          "environments:read=project_environments",
+          "environments:read@runtime_input=environment_runtime_variables|runtime_variable_definitions",
+          "queries:read=queries"
+        ],
+        "conditions": "Only the preparing browser account can confirm the stored preview"
       }
     },
     {
@@ -3715,6 +3783,35 @@
       }
     },
     {
+      "id": "getProofObservationReview",
+      "status": "workflow_stage",
+      "workflow": "Proof observation review",
+      "effects": "loads the exact saved preview",
+      "sensitiveChannel": "First-party browser",
+      "acceptance": "Verify account and expiry with no intent token disclosure",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug}",
+        "scope": "tenant",
+        "principals": [
+          "session"
+        ],
+        "permissions": [
+          "pipelines:execute",
+          "pipelines:read",
+          "datasources:read",
+          "environments:read"
+        ],
+        "selectors": [
+          "pipelines:execute=project_environments",
+          "pipelines:read=project_environments",
+          "datasources:read=datasources",
+          "environments:read=project_environments"
+        ],
+        "conditions": "Only the preparing browser account can read the stored preview"
+      }
+    },
+    {
       "id": "getProofReceipt",
       "status": "tool",
       "effects": "reads and audits one retained Proof receipt",
@@ -5635,11 +5732,10 @@
     },
     {
       "id": "prepareProofObservation",
-      "status": "partial_tool",
-      "effects": "previews the exact observation without contacting a provider or scheduling a job",
-      "sensitiveChannel": "opaque confirmation token stays in authorized Core preview",
-      "acceptance": "exact environment and organization data source authority with a redacted confirmation token",
-      "pendingVariant": "Confirmation of an exact delegated preview needs a first-party review handoff that keeps the intent token out of MCP",
+      "status": "tool",
+      "effects": "previews the exact observation and provides a same-account browser review link without contacting a provider or scheduling a job",
+      "sensitiveChannel": "Same-account first-party confirmation receives only a review locator",
+      "acceptance": "exact environment and data source authority with a separate browser confirmation",
       "tool": "preview_proof_observation",
       "policy": {
         "method": "POST",
@@ -76096,12 +76192,12 @@
       "name": "preview_proof_observation",
       "operation": "prepareProofObservation",
       "successStatus": "200",
-      "effect": "previews the exact observation without contacting a provider or scheduling a job",
-      "acceptance": "exact environment and organization data source authority with a redacted confirmation token",
+      "effect": "previews the exact observation and provides a same-account browser review link without contacting a provider or scheduling a job",
+      "acceptance": "exact environment and data source authority with a separate browser confirmation",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-previews",
-        "description": "Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.",
+        "description": "Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP provides a short-lived first-party review link for the same account. The authorized native REST preview continues to use a one-time intent token.",
         "inputSchema": {
           "$defs": {
             "ProofBigQueryTarget": {
@@ -76826,6 +76922,85 @@
               ],
               "type": "object"
             },
+            "ProofObservationPreviewMetadata": {
+              "description": "The exact candidate, target, credential version and limits. Preparation performs no provider call and reserves no job.",
+              "properties": {
+                "candidate": {
+                  "$ref": "#/$defs/ProofCandidateIdentity"
+                },
+                "claim": {
+                  "$ref": "#/$defs/ProofClaimIdentity"
+                },
+                "credential_version": {
+                  "type": "string"
+                },
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "evidence_expires_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "expires_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "max_bytes": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "max_requests": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "max_rows": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "metadata_expires_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "operation": {
+                  "$ref": "#/$defs/ProofObservationPreviewOperation"
+                },
+                "policy_version": {
+                  "type": "string"
+                },
+                "rate_window_seconds": {
+                  "type": "integer"
+                },
+                "request_digest": {
+                  "pattern": "^sha256:[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "target": {
+                  "$ref": "#/$defs/ProofObservationTarget"
+                },
+                "timeout_seconds": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "request_digest",
+                "candidate",
+                "claim",
+                "operation",
+                "target",
+                "data_source_slug",
+                "credential_version",
+                "policy_version",
+                "expires_at",
+                "evidence_expires_at",
+                "metadata_expires_at",
+                "rate_window_seconds",
+                "timeout_seconds",
+                "max_rows",
+                "max_bytes",
+                "max_requests"
+              ],
+              "type": "object"
+            },
             "ProofObservationPreviewOperation": {
               "enum": [
                 "hubspot.contact_metadata",
@@ -77012,82 +77187,24 @@
             }
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "description": "The exact candidate, target, credential version and limits. Preparation performs no provider call and reserves no job.",
-          "properties": {
-            "candidate": {
-              "$ref": "#/$defs/ProofCandidateIdentity"
+          "allOf": [
+            {
+              "$ref": "#/$defs/ProofObservationPreviewMetadata"
             },
-            "claim": {
-              "$ref": "#/$defs/ProofClaimIdentity"
-            },
-            "credential_version": {
-              "type": "string"
-            },
-            "data_source_slug": {
-              "$ref": "#/$defs/Slug"
-            },
-            "evidence_expires_at": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "expires_at": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "max_bytes": {
-              "format": "int64",
-              "type": "integer"
-            },
-            "max_requests": {
-              "format": "int64",
-              "type": "integer"
-            },
-            "max_rows": {
-              "format": "int64",
-              "type": "integer"
-            },
-            "metadata_expires_at": {
-              "format": "date-time",
-              "type": "string"
-            },
-            "operation": {
-              "$ref": "#/$defs/ProofObservationPreviewOperation"
-            },
-            "policy_version": {
-              "type": "string"
-            },
-            "rate_window_seconds": {
-              "type": "integer"
-            },
-            "request_digest": {
-              "pattern": "^sha256:[a-f0-9]{64}$",
-              "type": "string"
-            },
-            "target": {
-              "$ref": "#/$defs/ProofObservationTarget"
-            },
-            "timeout_seconds": {
-              "type": "integer"
+            {
+              "properties": {
+                "review_url": {
+                  "format": "uri",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "review_url"
+              ],
+              "type": "object"
             }
-          },
-          "required": [
-            "request_digest",
-            "candidate",
-            "claim",
-            "operation",
-            "target",
-            "data_source_slug",
-            "credential_version",
-            "policy_version",
-            "expires_at",
-            "evidence_expires_at",
-            "metadata_expires_at",
-            "rate_window_seconds",
-            "timeout_seconds",
-            "max_rows",
-            "max_bytes",
-            "max_requests"
           ],
+          "description": "Preview and a first-party review link. The link can be opened only by the preparing account before expiry.",
           "type": "object"
         },
         "responses": [

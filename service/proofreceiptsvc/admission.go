@@ -2,6 +2,7 @@ package proofreceiptsvc
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"time"
 
@@ -131,7 +132,18 @@ func (s *LiveCompiler) policyView(policy *proofobservations.Policy) (*Observatio
 
 // PrepareObservation resolves a reviewable intent without reserving a job,
 // decrypting a credential, or contacting a provider. HTTP owns user permissions.
-func (s *LiveCompiler) PrepareObservation(ctx context.Context, scope ObservationScope, actor, candidateSlug, stepSlug slug.Slug, target proofevidence.MetadataPlan) (out *ObservationPreview, retErr error) {
+func (s *LiveCompiler) PrepareObservation(ctx context.Context, scope ObservationScope, actor, candidateSlug, stepSlug slug.Slug, target proofevidence.MetadataPlan) (*ObservationPreview, error) {
+	return s.prepareObservation(ctx, scope, actor, candidateSlug, stepSlug, target, nil)
+}
+
+func (s *LiveCompiler) PrepareObservationReview(ctx context.Context, scope ObservationScope, actor, candidateSlug, stepSlug slug.Slug, target proofevidence.MetadataPlan, selector json.RawMessage) (*ObservationPreview, error) {
+	if !json.Valid(selector) {
+		return nil, proofevidence.ErrAuthorizationDenied
+	}
+	return s.prepareObservation(ctx, scope, actor, candidateSlug, stepSlug, target, selector)
+}
+
+func (s *LiveCompiler) prepareObservation(ctx context.Context, scope ObservationScope, actor, candidateSlug, stepSlug slug.Slug, target proofevidence.MetadataPlan, selector json.RawMessage) (_ *ObservationPreview, retErr error) {
 	defer func() { recordObservationControl(model.EventActionCreate, retErr) }()
 	preview, err := postgres.InTx(ctx, s.base.txm, func(ctx context.Context, _ postgres.DBTX) (*ObservationPreview, error) {
 		policy, err := s.ledger.Policy(ctx, scope)
@@ -162,19 +174,47 @@ func (s *LiveCompiler) PrepareObservation(ctx context.Context, scope Observation
 		if err != nil {
 			return nil, err
 		}
-		return s.sealObservationPreview(policy, scope, actor, candidateSlug, identity, claimPath, source, target)
+		if selector == nil {
+			return s.sealObservationPreview(policy, scope, actor, candidateSlug, identity, claimPath, source, target)
+		}
+		preview, err := buildObservationPreview(policy, scope, actor, candidateSlug, identity, claimPath, source, target)
+		if err != nil {
+			return nil, err
+		}
+		review := proofevidencesvc.Review{
+			Intent:   proofevidencesvc.Intent{Actor: actor, Request: preview.Request, Target: preview.Target, ExpiresAt: preview.ExpiresAt},
+			Selector: selector,
+		}
+		if err := s.ledger.StoreReview(ctx, scope, review); err != nil {
+			return nil, err
+		}
+		return preview, s.audit(ctx, actor, observationAudit{scope: scope, action: model.EventActionCreate, accepted: true})
 	})
 	if err != nil {
 		return nil, s.auditRejectedControl(ctx, scope, actor, model.EventActionCreate, err)
 	}
-	if err := s.audit(ctx, actor, observationAudit{scope: scope, action: model.EventActionCreate, accepted: true}); err != nil {
+	if selector == nil {
+		if err := s.audit(ctx, actor, observationAudit{scope: scope, action: model.EventActionCreate, accepted: true}); err != nil {
+			return nil, err
+		}
+	}
+	return preview, nil
+}
+
+func (s *LiveCompiler) sealObservationPreview(policy *proofobservations.Policy, scope ObservationScope, actor, candidateSlug slug.Slug, identity model.ProofCandidateIdentity, claimPath string, source *datasources.DataSource, target proofevidence.MetadataPlan) (*ObservationPreview, error) {
+	preview, err := buildObservationPreview(policy, scope, actor, candidateSlug, identity, claimPath, source, target)
+	if err != nil {
+		return nil, err
+	}
+	preview.IntentToken, err = s.ledger.SealIntent(actor, preview.Request, preview.Target, preview.ExpiresAt)
+	if err != nil {
 		return nil, err
 	}
 	return preview, nil
 }
 
-// Construct the reviewed grant without storage, credential decryption, or provider access.
-func (s *LiveCompiler) sealObservationPreview(policy *proofobservations.Policy, scope ObservationScope, actor, candidateSlug slug.Slug, identity model.ProofCandidateIdentity, claimPath string, source *datasources.DataSource, target proofevidence.MetadataPlan) (*ObservationPreview, error) {
+// Construct the reviewed grant without credential decryption or provider access.
+func buildObservationPreview(policy *proofobservations.Policy, scope ObservationScope, actor, candidateSlug slug.Slug, identity model.ProofCandidateIdentity, claimPath string, source *datasources.DataSource, target proofevidence.MetadataPlan) (*ObservationPreview, error) {
 	now := time.Now().UTC()
 	job, err := slug.WithRandomSuffix("observation", 24)
 	if err != nil {
@@ -208,11 +248,7 @@ func (s *LiveCompiler) sealObservationPreview(policy *proofobservations.Policy, 
 	if _, err := policy.Value.Authorize(request, authorization); err != nil {
 		return nil, err
 	}
-	token, err := s.ledger.SealIntent(actor, request, target, expires)
-	if err != nil {
-		return nil, err
-	}
-	return &ObservationPreview{IntentToken: token, RequestDigest: digest, Request: request, Target: target, ExpiresAt: expires}, nil
+	return &ObservationPreview{RequestDigest: digest, Request: request, Target: target, ExpiresAt: expires}, nil
 }
 
 func (s *LiveCompiler) AuthorizeObservation(ctx context.Context, scope ObservationScope, actor slug.Slug, token, digest string) (out *ObservationJob, retErr error) {
@@ -221,13 +257,34 @@ func (s *LiveCompiler) AuthorizeObservation(ctx context.Context, scope Observati
 	if err != nil {
 		return nil, s.auditRejectedControl(ctx, scope, actor, model.EventActionAccept, err)
 	}
+	return s.authorizePreparedObservation(ctx, scope, actor, intent, digest, false)
+}
+
+func (s *LiveCompiler) GetObservationReview(ctx context.Context, scope ObservationScope, actor, locator slug.Slug) (*proofevidencesvc.Review, error) {
+	return s.ledger.FindReview(ctx, scope, actor, locator)
+}
+
+func (s *LiveCompiler) ConfirmObservationReview(ctx context.Context, scope ObservationScope, actor, locator slug.Slug) (_ *ObservationJob, retErr error) {
+	defer func() { recordObservationControl(model.EventActionAccept, retErr) }()
+	review, err := s.GetObservationReview(ctx, scope, actor, locator)
+	if err != nil {
+		return nil, s.auditRejectedControl(ctx, scope, actor, model.EventActionAccept, err)
+	}
+	digest, err := review.Request.Digest()
+	if err != nil {
+		return nil, s.auditRejectedControl(ctx, scope, actor, model.EventActionAccept, err)
+	}
+	return s.authorizePreparedObservation(ctx, scope, actor, &review.Intent, digest, true)
+}
+
+func (s *LiveCompiler) authorizePreparedObservation(ctx context.Context, scope ObservationScope, actor slug.Slug, intent *proofevidencesvc.Intent, digest string, authorizeSavedQuery bool) (*ObservationJob, error) {
 	job, err := postgres.InTx(ctx, s.base.txm, func(ctx context.Context, db postgres.DBTX) (*proofobservations.Job, error) {
 		request := intent.Request
 		identity, pipeline, resolutions, err := s.observationCandidate(ctx, scope, request.CandidateSlug)
 		if err != nil || identity != request.Candidate {
 			return nil, proofevidence.ErrAuthorizationDenied
 		}
-		source, err := s.selectedSource(ctx, identity, pipeline, resolutions, request.Claim.SemanticPath, intent.Target, false)
+		source, err := s.selectedSource(ctx, identity, pipeline, resolutions, request.Claim.SemanticPath, intent.Target, authorizeSavedQuery)
 		now := time.Now().UTC()
 		if err != nil || !credentialMatches(source, request, now.Add(request.Limits.Timeout)) || !boundTargetMatches(source, intent.Target) {
 			return nil, proofevidence.ErrAuthorizationDenied

@@ -11,8 +11,9 @@ import (
 type pipelineInputAuthorizationKey struct{}
 
 type pipelineInputAuthorization struct {
-	policy    Service
-	operation string
+	policy      Service
+	operation   string
+	sessionUser slug.Slug
 }
 
 // WithPipelineInputAuthorization carries the HTTP operation to the point where a saved input is resolved.
@@ -20,7 +21,12 @@ func WithPipelineInputAuthorization(ctx context.Context, policy Service, operati
 	return context.WithValue(ctx, pipelineInputAuthorizationKey{}, pipelineInputAuthorization{policy: policy, operation: operation})
 }
 
-// CheckPipelineInputRead verifies a delegated secondary read in the caller's database snapshot.
+// WithSessionPipelineInputAuthorization carries an explicitly authorized browser account to saved-input reads.
+func WithSessionPipelineInputAuthorization(ctx context.Context, policy Service, operation string, user slug.Slug) context.Context {
+	return context.WithValue(ctx, pipelineInputAuthorizationKey{}, pipelineInputAuthorization{policy: policy, operation: operation, sessionUser: user})
+}
+
+// CheckPipelineInputRead verifies a secondary read in the caller's database snapshot.
 func CheckPipelineInputRead(ctx context.Context, org slug.Slug, input Input) error {
 	allowed, err := CanReadPipelineInput(ctx, org, input)
 	if err != nil {
@@ -38,6 +44,13 @@ var errPipelineInputForbidden = xerror.New(xerror.KindForbidden, "PIPELINE_INPUT
 func CanReadPipelineInput(ctx context.Context, org slug.Slug, input Input) (bool, error) {
 	access, _ := ctx.Value(pipelineInputAuthorizationKey{}).(pipelineInputAuthorization)
 	input.Operation, input.Action = access.operation, model.Read
+	if access.sessionUser != "" {
+		if access.policy == nil {
+			return false, errPipelineInputForbidden
+		}
+		input.Source, input.OrgSlug, input.UserSlug = SourceSession, &org, access.sessionUser
+		return access.policy.Can(ctx, input)
+	}
 	return canAccessPipelineInput(ctx, org, access.policy, input)
 }
 

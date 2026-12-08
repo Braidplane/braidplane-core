@@ -32634,7 +32634,7 @@ type ClientInterface interface {
 
 	// PrepareProofObservationWithBody Preview an exact read-only observation
 	//
-	// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
+	// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP provides a short-lived first-party review link for the same account. The authorized native REST preview continues to use a one-time intent token.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -32643,12 +32643,26 @@ type ClientInterface interface {
 
 	// PrepareProofObservation Preview an exact read-only observation
 	//
-	// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
+	// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP provides a short-lived first-party review link for the same account. The authorized native REST preview continues to use a one-time intent token.
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-previews (the `PrepareProofObservation` operationId).
 	PrepareProofObservation(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, body PrepareProofObservationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetProofObservationReview Read the exact Proof observation prepared for browser review
+	//
+	// Requires current permissions and a Core browser session for the account that prepared the review.
+	//
+	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug} (the `GetProofObservationReview` operationId).
+	GetProofObservationReview(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ConfirmProofObservationReview Confirm the exact Proof observation prepared for browser review
+	//
+	// Requires current permissions and the same Core browser account. Rechecks the saved request before dispatch. Repeating confirmation returns the existing observation.
+	//
+	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug} (the `ConfirmProofObservationReview` operationId).
+	ConfirmProofObservationReview(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AuthorizeProofObservationWithBody Confirm a reviewed read-only observation
 	//
@@ -37965,7 +37979,7 @@ func (c *Client) SetProofObservationPolicy(ctx context.Context, slug SlugParam, 
 
 // PrepareProofObservationWithBody Preview an exact read-only observation
 //
-// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
+// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP provides a short-lived first-party review link for the same account. The authorized native REST preview continues to use a one-time intent token.
 //
 // Takes any type of body and a specified content type.
 //
@@ -37984,13 +37998,47 @@ func (c *Client) PrepareProofObservationWithBody(ctx context.Context, slug SlugP
 
 // PrepareProofObservation Preview an exact read-only observation
 //
-// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
+// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP provides a short-lived first-party review link for the same account. The authorized native REST preview continues to use a one-time intent token.
 //
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-previews (the `PrepareProofObservation` operationId).
 func (c *Client) PrepareProofObservation(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, body PrepareProofObservationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPrepareProofObservationRequest(c.Server, slug, projectSlug, environmentSlug, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetProofObservationReview Read the exact Proof observation prepared for browser review
+//
+// Requires current permissions and a Core browser session for the account that prepared the review.
+//
+// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug} (the `GetProofObservationReview` operationId).
+func (c *Client) GetProofObservationReview(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetProofObservationReviewRequest(c.Server, slug, projectSlug, environmentSlug, reviewSlug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ConfirmProofObservationReview Confirm the exact Proof observation prepared for browser review
+//
+// Requires current permissions and the same Core browser account. Rechecks the saved request before dispatch. Repeating confirmation returns the existing observation.
+//
+// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug} (the `ConfirmProofObservationReview` operationId).
+func (c *Client) ConfirmProofObservationReview(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConfirmProofObservationReviewRequest(c.Server, slug, projectSlug, environmentSlug, reviewSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -51734,6 +51782,116 @@ func NewPrepareProofObservationRequestWithBody(server string, slug SlugParam, pr
 	return req, nil
 }
 
+// NewGetProofObservationReviewRequest constructs an http.Request for the GetProofObservationReview method
+func NewGetProofObservationReviewRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "project_slug", projectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "environment_slug", environmentSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "review_slug", reviewSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/projects/%s/environments/%s/proof-observation-reviews/%s", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewConfirmProofObservationReviewRequest constructs an http.Request for the ConfirmProofObservationReview method
+func NewConfirmProofObservationReviewRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "project_slug", projectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "environment_slug", environmentSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "review_slug", reviewSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/projects/%s/environments/%s/proof-observation-reviews/%s", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewAuthorizeProofObservationRequest calls the generic AuthorizeProofObservation builder with application/json body
 func NewAuthorizeProofObservationRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, body AuthorizeProofObservationJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -58919,7 +59077,7 @@ type ClientWithResponsesInterface interface {
 
 	// PrepareProofObservationWithBodyWithResponse Preview an exact read-only observation
 	//
-	// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
+	// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP provides a short-lived first-party review link for the same account. The authorized native REST preview continues to use a one-time intent token.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58928,12 +59086,30 @@ type ClientWithResponsesInterface interface {
 
 	// PrepareProofObservationWithResponse Preview an exact read-only observation
 	//
-	// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
+	// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP provides a short-lived first-party review link for the same account. The authorized native REST preview continues to use a one-time intent token.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-previews (the `PrepareProofObservation` operationId).
 	PrepareProofObservationWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, body PrepareProofObservationJSONRequestBody, reqEditors ...RequestEditorFn) (*PrepareProofObservationResponse, error)
+
+	// GetProofObservationReviewWithResponse Read the exact Proof observation prepared for browser review
+	//
+	// Requires current permissions and a Core browser session for the account that prepared the review.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug} (the `GetProofObservationReview` operationId).
+	GetProofObservationReviewWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug, reqEditors ...RequestEditorFn) (*GetProofObservationReviewResponse, error)
+
+	// ConfirmProofObservationReviewWithResponse Confirm the exact Proof observation prepared for browser review
+	//
+	// Requires current permissions and the same Core browser account. Rechecks the saved request before dispatch. Repeating confirmation returns the existing observation.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug} (the `ConfirmProofObservationReview` operationId).
+	ConfirmProofObservationReviewWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug, reqEditors ...RequestEditorFn) (*ConfirmProofObservationReviewResponse, error)
 
 	// AuthorizeProofObservationWithBodyWithResponse Confirm a reviewed read-only observation
 	//
@@ -71572,6 +71748,102 @@ func (r PrepareProofObservationResponse) ContentType() string {
 	return ""
 }
 
+type GetProofObservationReviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ProofObservationPreviewMetadata
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetProofObservationReviewResponse) GetJSON200() *ProofObservationPreviewMetadata {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetProofObservationReviewResponse) GetJSONDefault() *ErrorResponse {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetProofObservationReviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetProofObservationReviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetProofObservationReviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetProofObservationReviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ConfirmProofObservationReviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ProofObservationJob
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ConfirmProofObservationReviewResponse) GetJSON200() *ProofObservationJob {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r ConfirmProofObservationReviewResponse) GetJSONDefault() *ErrorResponse {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ConfirmProofObservationReviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ConfirmProofObservationReviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ConfirmProofObservationReviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ConfirmProofObservationReviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // AuthorizeProofObservationResponse200Headers the declared response headers of an HTTP 200 response for AuthorizeProofObservation
 type AuthorizeProofObservationResponse200Headers struct {
 	CacheControl *string
@@ -80291,7 +80563,7 @@ func (c *ClientWithResponses) SetProofObservationPolicyWithResponse(ctx context.
 
 // PrepareProofObservationWithBodyWithResponse Preview an exact read-only observation
 //
-// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
+// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP provides a short-lived first-party review link for the same account. The authorized native REST preview continues to use a one-time intent token.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -80306,7 +80578,7 @@ func (c *ClientWithResponses) PrepareProofObservationWithBodyWithResponse(ctx co
 
 // PrepareProofObservationWithResponse Preview an exact read-only observation
 //
-// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP returns review information only. Use the authorized REST preview and confirmation for the one-time intent token.
+// Preview the exact candidate, target and limits without scheduling a job or contacting a provider. Requires live observations to be enabled. MCP provides a short-lived first-party review link for the same account. The authorized native REST preview continues to use a one-time intent token.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -80317,6 +80589,36 @@ func (c *ClientWithResponses) PrepareProofObservationWithResponse(ctx context.Co
 		return nil, err
 	}
 	return ParsePrepareProofObservationResponse(rsp)
+}
+
+// GetProofObservationReviewWithResponse Read the exact Proof observation prepared for browser review
+//
+// Requires current permissions and a Core browser session for the account that prepared the review.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug} (the `GetProofObservationReview` operationId).
+func (c *ClientWithResponses) GetProofObservationReviewWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug, reqEditors ...RequestEditorFn) (*GetProofObservationReviewResponse, error) {
+	rsp, err := c.GetProofObservationReview(ctx, slug, projectSlug, environmentSlug, reviewSlug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetProofObservationReviewResponse(rsp)
+}
+
+// ConfirmProofObservationReviewWithResponse Confirm the exact Proof observation prepared for browser review
+//
+// Requires current permissions and the same Core browser account. Rechecks the saved request before dispatch. Repeating confirmation returns the existing observation.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug} (the `ConfirmProofObservationReview` operationId).
+func (c *ClientWithResponses) ConfirmProofObservationReviewWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug, reqEditors ...RequestEditorFn) (*ConfirmProofObservationReviewResponse, error) {
+	rsp, err := c.ConfirmProofObservationReview(ctx, slug, projectSlug, environmentSlug, reviewSlug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfirmProofObservationReviewResponse(rsp)
 }
 
 // AuthorizeProofObservationWithBodyWithResponse Confirm a reviewed read-only observation
@@ -90982,6 +91284,72 @@ func ParsePrepareProofObservationResponse(rsp *http.Response) (*PrepareProofObse
 			headers.CacheControl = &value
 		}
 		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetProofObservationReviewResponse parses an HTTP response from a GetProofObservationReviewWithResponse call
+func ParseGetProofObservationReviewResponse(rsp *http.Response) (*GetProofObservationReviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetProofObservationReviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProofObservationPreviewMetadata
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseConfirmProofObservationReviewResponse parses an HTTP response from a ConfirmProofObservationReviewWithResponse call
+func ParseConfirmProofObservationReviewResponse(rsp *http.Response) (*ConfirmProofObservationReviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ConfirmProofObservationReviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProofObservationJob
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
 	}
 
 	return response, nil

@@ -7217,8 +7217,8 @@ paths:
       summary: Preview an exact read-only observation
       description: >-
         Preview the exact candidate, target and limits without scheduling a job or contacting a provider.
-        Requires live observations to be enabled. MCP returns review information only. Use the authorized
-        REST preview and confirmation for the one-time intent token.
+        Requires live observations to be enabled. MCP provides a short-lived first-party review link for the same
+        account. The authorized native REST preview continues to use a one-time intent token.
       tags: [pipelines]
       operationId: prepareProofObservation
       parameters:
@@ -7270,6 +7270,55 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
           description: Observation budget exhausted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug}:
+    parameters:
+      - $ref: '#/components/parameters/SlugParam'
+      - $ref: '#/components/parameters/ProjectSlugParam'
+      - $ref: '#/components/parameters/EnvironmentSlugParam'
+      - name: review_slug
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Slug'
+    get:
+      summary: Read the exact Proof observation prepared for browser review
+      description: Requires current permissions and a Core browser session for the account that prepared the review.
+      operationId: getProofObservationReview
+      tags: [pipelines]
+      security: [{SessionAuth: []}]
+      responses:
+        '200':
+          description: The original observation preview without an intent token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProofObservationPreviewMetadata'
+        default:
+          description: Review unavailable or authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Confirm the exact Proof observation prepared for browser review
+      description: Requires current permissions and the same Core browser account. Rechecks the saved request before dispatch. Repeating confirmation returns the existing observation.
+      operationId: confirmProofObservationReview
+      tags: [pipelines]
+      security: [{SessionAuth: []}]
+      responses:
+        '200':
+          description: The observation admitted by this review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProofObservationJob'
+        default:
+          description: Review unavailable, stale or authorization denied
           content:
             application/json:
               schema:
@@ -20147,6 +20196,18 @@ components:
               type: string
               maxLength: 16384
               minLength: 1
+
+    ProofObservationReviewPreparation:
+      type: object
+      description: Preview and a first-party review link. The link can be opened only by the preparing account before expiry.
+      allOf:
+        - $ref: '#/components/schemas/ProofObservationPreviewMetadata'
+        - type: object
+          required: [review_url]
+          properties:
+            review_url:
+              type: string
+              format: uri
 
     ProofObservationPreviewOperation:
       type: string

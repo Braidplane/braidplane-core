@@ -259,6 +259,8 @@ func (r *Router) RegisterRoutes(app *fiber.App, presentation RoutePresentation) 
 		r.handleProjectOverviewDeleteDataSourceBindingSubmit,
 	)
 	protected.Get("/orgs/:slug/projects/:projectSlug/proof-receipts", r.handleProofReceiptHistoryPage)
+	protected.Get(proofObservationReviewRoute, r.handleProofObservationReview)
+	protected.Post(proofObservationReviewRoute, r.handleProofObservationReview)
 	protected.Get("/orgs/:slug/projects/:projectSlug/environments/:environmentSlug/proof-receipts/:receiptSlug", r.handleProofReceiptPage)
 	protected.Get("/organizations/:slug/github", r.handleOrganizationGitHubPage)
 	protected.Get("/organizations/:slug/connections", r.handleProviderConnectionsPage)

@@ -12708,6 +12708,44 @@ JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
 WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
 FOR UPDATE OF policy;
 
+-- name: CreateProofObservationReview :one
+INSERT INTO proof_observation_reviews (organization_id, project_id, project_environment_id, user_id, slug, policy_version, encrypted_review, expires_at)
+SELECT policy.organization_id, policy.project_id, policy.project_environment_id, u.id,
+    sqlc.arg('review_slug'), policy.version, sqlc.arg('encrypted_review'), sqlc.arg('expires_at')
+FROM proof_observation_policies policy
+JOIN organizations o ON o.id = policy.organization_id
+JOIN projects p ON p.id = policy.project_id AND p.organization_id = o.id
+JOIN project_environments pe ON pe.id = policy.project_environment_id AND pe.project_id = p.id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+JOIN users u ON u.slug = sqlc.arg('user_slug') AND u.deleted_at IS NULL AND u.verified_at IS NOT NULL
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
+    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    AND policy.enabled AND policy.version = sqlc.arg('policy_version') AND sqlc.arg('expires_at')::timestamptz > clock_timestamp()
+RETURNING slug;
+
+-- name: FindProofObservationReview :one
+SELECT review.encrypted_review
+FROM proof_observation_reviews review
+JOIN organizations o ON o.id = review.organization_id
+JOIN projects p ON p.id = review.project_id AND p.organization_id = o.id
+JOIN project_environments pe ON pe.id = review.project_environment_id AND pe.project_id = p.id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+JOIN users u ON u.id = review.user_id AND u.deleted_at IS NULL AND u.verified_at IS NOT NULL
+JOIN proof_observation_policies policy ON (policy.organization_id, policy.project_environment_id) = (review.organization_id, review.project_environment_id)
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
+    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    AND policy.enabled AND policy.version = review.policy_version AND review.expires_at > clock_timestamp()
+    AND u.slug = sqlc.arg('user_slug') AND review.slug = sqlc.arg('review_slug');
+
+-- name: DeleteExpiredProofObservationReviews :execrows
+WITH expired AS (
+    SELECT organization_id, slug FROM proof_observation_reviews
+    WHERE expires_at <= statement_timestamp()
+    ORDER BY expires_at, organization_id, slug LIMIT 100 FOR UPDATE SKIP LOCKED
+)
+DELETE FROM proof_observation_reviews review USING expired
+WHERE (review.organization_id, review.slug) = (expired.organization_id, expired.slug);
+
 -- name: FindProofObservationJob :one
 SELECT job.* FROM proof_observation_jobs job
 JOIN organizations o ON o.id = job.organization_id

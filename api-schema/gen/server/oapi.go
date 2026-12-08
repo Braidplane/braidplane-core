@@ -31183,6 +31183,12 @@ type ServerInterface interface {
 	// PrepareProofObservation Preview an exact read-only observation
 	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-previews)
 	PrepareProofObservation(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam) error
+	// GetProofObservationReview Read the exact Proof observation prepared for browser review
+	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug})
+	GetProofObservationReview(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug) error
+	// ConfirmProofObservationReview Confirm the exact Proof observation prepared for browser review
+	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug})
+	ConfirmProofObservationReview(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug) error
 	// AuthorizeProofObservation Confirm a reviewed read-only observation
 	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations)
 	AuthorizeProofObservation(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam) error
@@ -40297,6 +40303,112 @@ func (siw *ServerInterfaceWrapper) PrepareProofObservation(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// GetProofObservationReview operation middleware
+func (siw *ServerInterfaceWrapper) GetProofObservationReview(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "project_slug" -------------
+	var projectSlug ProjectSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_slug", c.Params("project_slug"), &projectSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter project_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "environment_slug" -------------
+	var environmentSlug EnvironmentSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment_slug", c.Params("environment_slug"), &environmentSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter environment_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "review_slug" -------------
+	var reviewSlug Slug
+
+	err = runtime.BindStyledParameterWithOptions("simple", "review_slug", c.Params("review_slug"), &reviewSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter review_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.GetProofObservationReview(c, slug, projectSlug, environmentSlug, reviewSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ConfirmProofObservationReview operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmProofObservationReview(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "project_slug" -------------
+	var projectSlug ProjectSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_slug", c.Params("project_slug"), &projectSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter project_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "environment_slug" -------------
+	var environmentSlug EnvironmentSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment_slug", c.Params("environment_slug"), &environmentSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter environment_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "review_slug" -------------
+	var reviewSlug Slug
+
+	err = runtime.BindStyledParameterWithOptions("simple", "review_slug", c.Params("review_slug"), &reviewSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter review_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ConfirmProofObservationReview(c, slug, projectSlug, environmentSlug, reviewSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // AuthorizeProofObservation operation middleware
 func (siw *ServerInterfaceWrapper) AuthorizeProofObservation(c fiber.Ctx) error {
 
@@ -44511,6 +44623,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Put(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/proof-observation-policy", wrapper.SetProofObservationPolicy)
 
 	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/proof-observation-previews", wrapper.PrepareProofObservation)
+
+	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/proof-observation-reviews/:review_slug", wrapper.GetProofObservationReview)
+
+	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/proof-observation-reviews/:review_slug", wrapper.ConfirmProofObservationReview)
 
 	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/proof-observations", wrapper.AuthorizeProofObservation)
 
@@ -53678,6 +53794,70 @@ func (response PrepareProofObservation503JSONResponse) VisitPrepareProofObservat
 	return ctx.JSON(&response)
 }
 
+type GetProofObservationReviewRequestObject struct {
+	Slug            SlugParam            `json:"slug"`
+	ProjectSlug     ProjectSlugParam     `json:"project_slug"`
+	EnvironmentSlug EnvironmentSlugParam `json:"environment_slug"`
+	ReviewSlug      Slug                 `json:"review_slug"`
+}
+
+type GetProofObservationReviewResponseObject interface {
+	VisitGetProofObservationReviewResponse(ctx fiber.Ctx) error
+}
+
+type GetProofObservationReview200JSONResponse ProofObservationPreviewMetadata
+
+func (response GetProofObservationReview200JSONResponse) VisitGetProofObservationReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type GetProofObservationReviewdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response GetProofObservationReviewdefaultJSONResponse) VisitGetProofObservationReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
+type ConfirmProofObservationReviewRequestObject struct {
+	Slug            SlugParam            `json:"slug"`
+	ProjectSlug     ProjectSlugParam     `json:"project_slug"`
+	EnvironmentSlug EnvironmentSlugParam `json:"environment_slug"`
+	ReviewSlug      Slug                 `json:"review_slug"`
+}
+
+type ConfirmProofObservationReviewResponseObject interface {
+	VisitConfirmProofObservationReviewResponse(ctx fiber.Ctx) error
+}
+
+type ConfirmProofObservationReview200JSONResponse ProofObservationJob
+
+func (response ConfirmProofObservationReview200JSONResponse) VisitConfirmProofObservationReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ConfirmProofObservationReviewdefaultJSONResponse struct {
+	Body       ErrorResponse
+	StatusCode int
+}
+
+func (response ConfirmProofObservationReviewdefaultJSONResponse) VisitConfirmProofObservationReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(response.StatusCode)
+
+	return ctx.JSON(&response.Body)
+}
+
 type AuthorizeProofObservationRequestObject struct {
 	Slug            SlugParam            `json:"slug"`
 	ProjectSlug     ProjectSlugParam     `json:"project_slug"`
@@ -58232,6 +58412,12 @@ type StrictServerInterface interface {
 	// PrepareProofObservation Preview an exact read-only observation
 	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-previews)
 	PrepareProofObservation(ctx context.Context, request PrepareProofObservationRequestObject) (PrepareProofObservationResponseObject, error)
+	// GetProofObservationReview Read the exact Proof observation prepared for browser review
+	// (GET /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug})
+	GetProofObservationReview(ctx context.Context, request GetProofObservationReviewRequestObject) (GetProofObservationReviewResponseObject, error)
+	// ConfirmProofObservationReview Confirm the exact Proof observation prepared for browser review
+	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observation-reviews/{review_slug})
+	ConfirmProofObservationReview(ctx context.Context, request ConfirmProofObservationReviewRequestObject) (ConfirmProofObservationReviewResponseObject, error)
 	// AuthorizeProofObservation Confirm a reviewed read-only observation
 	// (POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/proof-observations)
 	AuthorizeProofObservation(ctx context.Context, request AuthorizeProofObservationRequestObject) (AuthorizeProofObservationResponseObject, error)
@@ -64583,6 +64769,66 @@ func (sh *strictHandler) PrepareProofObservation(ctx fiber.Ctx, slug SlugParam, 
 		return err
 	} else if validResponse, ok := response.(PrepareProofObservationResponseObject); ok {
 		if err := validResponse.VisitPrepareProofObservationResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetProofObservationReview operation middleware
+func (sh *strictHandler) GetProofObservationReview(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug) error {
+	var request GetProofObservationReviewRequestObject
+
+	request.Slug = slug
+	request.ProjectSlug = projectSlug
+	request.EnvironmentSlug = environmentSlug
+	request.ReviewSlug = reviewSlug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.GetProofObservationReview(ctx.Context(), request.(GetProofObservationReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProofObservationReview")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetProofObservationReviewResponseObject); ok {
+		if err := validResponse.VisitGetProofObservationReviewResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ConfirmProofObservationReview operation middleware
+func (sh *strictHandler) ConfirmProofObservationReview(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, environmentSlug EnvironmentSlugParam, reviewSlug Slug) error {
+	var request ConfirmProofObservationReviewRequestObject
+
+	request.Slug = slug
+	request.ProjectSlug = projectSlug
+	request.EnvironmentSlug = environmentSlug
+	request.ReviewSlug = reviewSlug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.ConfirmProofObservationReview(ctx.Context(), request.(ConfirmProofObservationReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmProofObservationReview")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ConfirmProofObservationReviewResponseObject); ok {
+		if err := validResponse.VisitConfirmProofObservationReviewResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {
