@@ -618,5 +618,5 @@ func (provider gitRepoProvider) push(ctx context.Context) error {
 	if providercall.HasCheck(ctx) {
 		return repostore.PushGuardedFile(ctx, provider.repoDir, provider.repoURL, provider.branch, provider.env)
 	}
-	return repostore.PushRemote(ctx, provider.repoDir, provider.repoURL, provider.env, repostore.PushOptions{})
+	return repostore.PushRemote(ctx, provider.repoDir, provider.repoURL, provider.env, repostore.PushOptions{ReportUnconfirmed: true})
 }

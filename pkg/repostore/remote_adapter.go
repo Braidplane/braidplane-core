@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"sort"
 	"strings"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -363,6 +365,12 @@ func (gitRemoteAdapter) PushRemote(
 	if strings.TrimSpace(opts.Refspec) != "" {
 		args = append(args, opts.Refspec)
 	}
+	if opts.ReportUnconfirmed {
+		env = withGitEnvOverrides(env, "LC_ALL=C")
+		var cancel context.CancelFunc
+		ctx, cancel = gitCommandContext(ctx)
+		defer cancel()
+	}
 
 	stderrMsg, err := runGitCommand(ctx, repoDir, env, args...)
 	if err != nil {
@@ -370,14 +378,37 @@ func (gitRemoteAdapter) PushRemote(
 			stderrMsg = err.Error()
 		}
 		publicDetail := gitRemoteCommandPublicDetail("push", stderrMsg)
-		return ErrRepositorySetup.Detailf(
+		pushErr := ErrRepositorySetup.Detailf(
 			"git push %q: %s",
 			safeRepoURL,
 			sanitizeGitOutput(stderrMsg),
 		).WithPublicDetail(publicDetail)
+		if opts.ReportUnconfirmed {
+			var exit *exec.ExitError
+			interrupted := ctx.Err() != nil && xerror.As(err, &exit) && exit.ExitCode() == -1
+			if interrupted || xerror.Is(err, errGitCommandOutputExceeded) || pushReplyUnconfirmed(stderrMsg) {
+				return writegate.ErrAcknowledgementUncertain.With(pushErr).
+					WithPublicDetail("Git could not confirm the push. Check the destination branch and file before retrying.")
+			}
+		}
+		return pushErr
 	}
 
 	return nil
+}
+
+func pushReplyUnconfirmed(stderr string) bool {
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "send-pack: unexpected disconnect while reading sideband packet" {
+			return true
+		}
+		// A native HTTP retry can get a stale-ref rejection after the first update landed.
+		if strings.HasPrefix(line, "! [remote rejected] ") && strings.HasSuffix(line, " (incorrect old value provided)") {
+			return true
+		}
+	}
+	return false
 }
 
 func (a githubRemoteAdapter) CheckRemote(ctx context.Context, repoURL string, env []string) error {

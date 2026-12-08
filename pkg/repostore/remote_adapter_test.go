@@ -13,6 +13,20 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
+func TestPushReplyUnconfirmed(t *testing.T) {
+	for _, tc := range []struct {
+		stderr string
+		want   bool
+	}{
+		{"send-pack: unexpected disconnect while reading sideband packet", true},
+		{" ! [remote rejected] main -> main (incorrect old value provided)", true},
+		{"remote: ! [remote rejected] main -> main (incorrect old value provided)", false},
+		{" ! [remote rejected] main -> main (pre-receive hook declined)", false},
+	} {
+		require.Equal(t, tc.want, pushReplyUnconfirmed(tc.stderr), tc.stderr)
+	}
+}
+
 func TestFileReadFetchAndCheckoutHaveSeparateLimits(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
