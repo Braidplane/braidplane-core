@@ -294,6 +294,11 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
 	},
 	{
+		"prepare_project_repository_setup", "createProjectRepository", "200", "saves one private repository target for first-party review without contacting the provider", "organization update, exact project update, data source create, and independent browser authorization", []apischema.MCPFieldOmission{
+			{Component: "ProjectRepositorySetup", Property: "authorization_url"}, {QueryParameter: "more_time"},
+		},
+	},
+	{
 		"get_project_repository_setup_attempt", "getProjectRepositorySetupAttempt", "200", "reads one retained repository setup attempt", "exact setup scope and redacted provider URLs",
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
 	},
@@ -598,7 +603,11 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"listQueryExecutions":                 {s.prepareMCPListQueryExecutions, queriesAvailable},
 		"listQueries":                         {s.prepareMCPListQueries, queriesAvailable},
 
-		"getProjectRepositorySetup":          {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
+		"getProjectRepositorySetup": {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
+		"createProjectRepository": {s.prepareMCPRepositorySetupCreate, func() bool {
+			_, ok := s.repositorySetupReviewAuthority()
+			return ok
+		}},
 		"getProjectRepositorySetupAttempt":   {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
 		"abandonProjectRepositorySetup":      {s.prepareMCPRepositorySetupAbandon, func() bool { return repositorySetupAvailable() && s.admissionService != nil }},
 		"listDriftImpactReports":             {s.prepareMCPListDriftImpactReports, pipelinesAvailable},

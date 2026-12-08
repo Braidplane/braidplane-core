@@ -1481,9 +1481,12 @@
     },
     {
       "id": "createProjectRepository",
-      "status": "pending_policy",
-      "effects": "provider contact",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "saves one private repository target for first-party review without contacting the provider",
+      "sensitiveChannel": "first-party Core browser",
+      "acceptance": "organization update, exact project update, data source create, and independent browser authorization",
+      "pendingVariant": "Resume in an independently authorized Core browser. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.",
+      "tool": "prepare_project_repository_setup",
       "policy": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/repository-setup",
@@ -1491,7 +1494,9 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
           "organizations:update",
@@ -1502,7 +1507,8 @@
           "organizations:update=organization",
           "projects:update=projects",
           "datasources:create=organization"
-        ]
+        ],
+        "conditions": "Delegated setup saves the target for first-party review without provider contact"
       }
     },
     {
@@ -27488,6 +27494,11 @@
                 "request": {
                   "$ref": "#/$defs/CreateProjectRepositoryRequest"
                 },
+                "review_url": {
+                  "description": "First-party Core URL for an authorized browser to review and resume a delegated setup.",
+                  "format": "uri",
+                  "type": "string"
+                },
                 "slug": {
                   "$ref": "#/$defs/Slug"
                 },
@@ -27533,6 +27544,269 @@
           {
             "status": "404",
             "description": "Project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_project_repository_setup",
+      "operation": "createProjectRepository",
+      "successStatus": "200",
+      "effect": "saves one private repository target for first-party review without contacting the provider",
+      "acceptance": "organization update, exact project update, data source create, and independent browser authorization",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/repository-setup",
+        "description": "Explicitly creates a private customer-owned GitHub or GitLab repository, initializes the\nversioned template, creates a managed connection and attaches it to this project.\nGitHub starts the App authorization flow and returns an authorization URL before creation.\nGitLab returns its existing organization OAuth consent flow when API write access is missing or revoked.\nComplete provider consent in a browser, then use the callback or GitHub authorization operation.\nRepeating the same request resumes the same setup and preserves created resources.\nRequires organization update, project update and data source create permissions.\nA different target or an existing unrelated backend is never replaced.\nDelegated callers save the reviewed target and receive a first-party review URL. An authorized Core browser session must resume setup before provider contact.\n",
+        "inputSchema": {
+          "$defs": {
+            "CreateProjectRepositoryRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "create_private_repository": {
+                  "description": "Explicit consent to create and initialize this private repository.",
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "owner": {
+                  "description": "Customer-owned user or nested group namespace.",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "pipeline_dir": {
+                  "default": "pipelines",
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "provider": {
+                  "enum": [
+                    "github",
+                    "gitlab"
+                  ],
+                  "type": "string"
+                },
+                "repository_name": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "default": "main",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider",
+                "owner",
+                "repository_name",
+                "create_private_repository"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/CreateProjectRepositoryRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CreateProjectRepositoryRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "create_private_repository": {
+                  "description": "Explicit consent to create and initialize this private repository.",
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "owner": {
+                  "description": "Customer-owned user or nested group namespace.",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "pipeline_dir": {
+                  "default": "pipelines",
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "provider": {
+                  "enum": [
+                    "github",
+                    "gitlab"
+                  ],
+                  "type": "string"
+                },
+                "repository_name": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "default": "main",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider",
+                "owner",
+                "repository_name",
+                "create_private_repository"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "abandoned_at": {
+              "description": "Present only for an archived attempt; it cannot resume or authorize provider work.",
+              "format": "date-time",
+              "readOnly": true,
+              "type": "string"
+            },
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "failure_code": {
+              "description": "Last incomplete stage. source_test_required means test the saved data source connection successfully before resubmitting the same request; other stages may require correcting provider access.",
+              "type": "string"
+            },
+            "first_commit_sha": {
+              "description": "Initial complete template head, which may follow multiple provider bootstrap commits.",
+              "type": "string"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "repository_id": {
+              "description": "Immutable provider identity, never a Braidplane database ID.",
+              "type": "string"
+            },
+            "repository_url": {
+              "type": "string"
+            },
+            "request": {
+              "$ref": "#/$defs/CreateProjectRepositoryRequest"
+            },
+            "review_url": {
+              "description": "First-party Core URL for an authorized browser to review and resume a delegated setup.",
+              "format": "uri",
+              "type": "string"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "repository_created",
+                "source_created",
+                "attached"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "project_slug",
+            "request",
+            "status",
+            "data_source_slug"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Durable setup progress, with a GitHub authorization URL when user consent is needed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid target or missing explicit creation consent",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Missing Braidplane or provider creation permission",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Project not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Another setup is running, the target differs, or a repository already exists",
             "mediaTypes": [
               "application/json"
             ]
@@ -27687,6 +27961,11 @@
             },
             "request": {
               "$ref": "#/$defs/CreateProjectRepositoryRequest"
+            },
+            "review_url": {
+              "description": "First-party Core URL for an authorized browser to review and resume a delegated setup.",
+              "format": "uri",
+              "type": "string"
             },
             "slug": {
               "$ref": "#/$defs/Slug"
@@ -29136,6 +29415,11 @@
             },
             "request": {
               "$ref": "#/$defs/CreateProjectRepositoryRequest"
+            },
+            "review_url": {
+              "description": "First-party Core URL for an authorized browser to review and resume a delegated setup.",
+              "format": "uri",
+              "type": "string"
             },
             "slug": {
               "$ref": "#/$defs/Slug"

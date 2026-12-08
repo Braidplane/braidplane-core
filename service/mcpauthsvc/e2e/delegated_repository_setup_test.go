@@ -17,7 +17,10 @@ import (
 
 type unavailableRepositorySetupPolicy struct{}
 
-func (unavailableRepositorySetupPolicy) CheckSetup(context.Context, slug.Slug, slug.Slug) error {
+func (unavailableRepositorySetupPolicy) CheckSetup(_ context.Context, org, project slug.Slug) error {
+	if org == "first" && (project == "repo-prepare-user" || project == "repo-prepare-machine") {
+		return nil
+	}
 	panic("a setup read must not start setup")
 }
 
@@ -131,4 +134,68 @@ FROM project_repository_setups WHERE organization_id=10 AND project_id=11 AND sl
 	require.Contains(t, machineResult, `"slug":"fixture-machine"`)
 	require.NotContains(t, machineResult, "synthetic-secret")
 	request(t, http.MethodGet, org+current, machine, "", http.StatusNoContent)
+}
+
+func checkRepositorySetupPreparation(t *testing.T, db *pgxpool.Pool, user, machine string,
+	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
+) {
+	t.Helper()
+	ctx := t.Context()
+	exec := func(statement string) {
+		t.Helper()
+		_, err := db.Exec(ctx, statement)
+		require.NoError(t, err)
+	}
+	exec(`
+INSERT INTO projects(organization_id,name,slug) VALUES
+(10,'Repository setup user','repo-prepare-user'),(10,'Repository setup machine','repo-prepare-machine');
+INSERT INTO roles(organization_id,name,slug) VALUES(10,'Repository preparation','repo-prepare');
+INSERT INTO permissions(resource,action) VALUES ('organizations','update'),('datasources','create') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE (r.organization_id,r.slug)=(10,'repo-prepare')
+AND (p.resource,p.action) IN (('organizations','update'),('projects','update'));
+INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, actor.member_id,actor.key_id,r.id,'organization','organizations',10 FROM roles r
+CROSS JOIN (VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,key_id)
+WHERE (r.organization_id,r.slug)=(10,'repo-prepare');`)
+	defer func() {
+		_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM authorization_scoped_grants
+WHERE role_id=(SELECT id FROM roles WHERE organization_id=10 AND slug='repo-prepare');
+DELETE FROM projects WHERE organization_id=10 AND slug IN ('repo-prepare-user','repo-prepare-machine');
+DELETE FROM roles WHERE organization_id=10 AND slug='repo-prepare';`)
+		require.NoError(t, err)
+	}()
+	const tool = "prepare_project_repository_setup"
+	payload := func(provider string) string {
+		return `{"provider":"` + provider + `","owner":"sample","repository_name":"pipeline-catalog","tracked_branch":"main","pipeline_dir":"team/pipelines","create_private_repository":true}`
+	}
+	args := func(project, body string) string {
+		return `{"path":{"project_slug":"` + project + `"},"body":` + body + "}"
+	}
+	userProject, machineProject := "repo-prepare-user", "repo-prepare-machine"
+	denied := modern(user, tool, args(userProject, payload("github")), http.StatusOK)
+	require.Contains(t, denied, "AUTH_FORBIDDEN")
+	exec(`INSERT INTO role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE (r.organization_id,r.slug)=(10,'repo-prepare')
+AND (p.resource,p.action)=('datasources','create')`)
+	require.Contains(t, legacy(machine, tool, args(machineProject, payload("github")), http.StatusOK), "VALIDATION_FAILED")
+	for _, tc := range []struct {
+		project, token, provider string
+		call                     mcpFixtureCall
+	}{{userProject, user, "github", modern}, {machineProject, machine, "gitlab", legacy}} {
+		body := payload(tc.provider)
+		path := "/organizations/first/projects/" + tc.project + "/repository-setup"
+		rest := request(t, http.MethodPost, path, tc.token, body, http.StatusOK)
+		mcp := mcpStructuredResult(t, tc.call(tc.token, tool, args(tc.project, body), http.StatusOK))
+		require.JSONEq(t, rest, mcp)
+		require.Contains(t, mcp, `"status":"pending"`)
+		require.Contains(t, mcp, "https://api.example.test/organizations/first/projects/"+tc.project)
+		require.NotContains(t, mcp, `"authorization_url"`)
+		require.NotContains(t, mcp, `"repository_url"`)
+	}
+	var pending int
+	err := db.QueryRow(ctx, `SELECT count(*) FROM project_repository_setups setup JOIN projects p ON p.id=setup.project_id
+WHERE p.slug IN ('repo-prepare-user','repo-prepare-machine') AND setup.status='pending'`).Scan(&pending)
+	require.NoError(t, err)
+	require.Equal(t, 2, pending)
 }

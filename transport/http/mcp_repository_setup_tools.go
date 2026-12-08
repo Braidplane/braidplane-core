@@ -11,6 +11,31 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
+func (s *server) prepareMCPRepositorySetupCreate(raw json.RawMessage) (MCPInvocation, error) {
+	args, err := parseMCPPipelineArgs[api.CreateProjectRepositoryRequest, struct{}](raw)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	request, err := projectRepositorySetupRequest(args.Body, false)
+	if err != nil {
+		return MCPInvocation{}, err
+	}
+	project := args.Path.Project
+	return MCPInvocation{
+		Action: model.Update, Resource: model.ResourceOrganizations,
+		AdditionalChecks: []MCPAdditionalCheck{
+			{Resource: model.ResourceProjects, Target: model.AuthorizationTarget{Kind: "projects", ProjectSlug: project, Slug: project}},
+			{Action: model.Create, Resource: model.ResourceDataSources},
+		},
+		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
+			if err := chargeMCPOrganizationAbuseControl(ctx, org.String(), "pipeline.reconcile"); err != nil {
+				return nil, err
+			}
+			return s.prepareProjectRepositorySetup(ctx, org, project, request, reqctx.AuditActor(ctx))
+		},
+	}, nil
+}
+
 func (s *server) prepareMCPRepositorySetupRead(raw json.RawMessage) (MCPInvocation, error) {
 	var args struct {
 		Path struct {

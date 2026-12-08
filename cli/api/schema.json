@@ -16743,6 +16743,11 @@
           "request": {
             "$ref": "#/components/schemas/CreateProjectRepositoryRequest"
           },
+          "review_url": {
+            "description": "",
+            "format": "uri",
+            "type": "string"
+          },
           "slug": {
             "$ref": "#/components/schemas/Slug"
           },
