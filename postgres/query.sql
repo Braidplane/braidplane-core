@@ -4439,11 +4439,18 @@ WHERE
 FOR UPDATE;
 
 -- name: LockProjectGitDataSource :one
+-- Credential lifecycle operations lock the credential before updating attached sources.
+WITH locked_credential AS MATERIALIZED (
+    SELECT c.organization_id, c.id FROM credentials c
+    JOIN organizations o ON o.id = c.organization_id
+    JOIN data_sources ds ON (ds.organization_id, ds.credential_id) = (c.organization_id, c.id)
+    WHERE o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('ds_slug') AND ds.deleted_at IS NULL
+    FOR SHARE OF c
+)
 SELECT ds.id FROM data_sources ds
-JOIN organizations o ON o.id = ds.organization_id
-JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
-WHERE o.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('ds_slug') AND ds.deleted_at IS NULL
-FOR UPDATE OF ds FOR SHARE OF c;
+JOIN locked_credential c ON (ds.organization_id, ds.credential_id) = (c.organization_id, c.id)
+WHERE ds.slug = sqlc.arg('ds_slug') AND ds.deleted_at IS NULL
+FOR UPDATE OF ds;
 
 -- name: DeleteDataSource :execresult
 UPDATE data_sources ds
