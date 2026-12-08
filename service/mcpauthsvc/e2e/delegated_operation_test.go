@@ -373,7 +373,9 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	})
 	notificationBatchQueue, ok := enqueuer.(queue.BatchEnqueuer)
 	require.True(t, ok)
-	notificationService := newNotificationCatalog(txm, reversedNotificationQueue{notificationBatchQueue}, slackTest.adapter, notificationAudit)
+	notificationDeliveries, err := workerproducer.NewNotificationDeliveryProducer(enqueuer)
+	require.NoError(t, err)
+	notificationService := newNotificationCatalog(txm, reversedNotificationQueue{notificationBatchQueue}, slackTest.adapter, notificationAudit, notificationDeliveries)
 	gitJobs, err := workerproducer.NewPipelineGitProducer(enqueuer)
 	require.NoError(t, err)
 	runJobs, err := workerproducer.NewPipelineRunProducer(enqueuer, pipelineruns.New())
@@ -1589,7 +1591,7 @@ AND (entity_slug,actor_type,actor_slug) IN (
 	})
 	t.Run("pipeline catalog uses project, pipeline and organization authority", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
-		checkPipelineCatalog(t, db, bindingService, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens, admission, notificationService)
+		checkPipelineCatalog(t, db, bindingService, readOnly.AccessToken, userToken, machineToken, nativeKey, request, server, tokens, admission, notificationService, slackTest)
 	})
 	t.Run("readiness requires each bound source, environment and operation", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken

@@ -12,7 +12,8 @@ import (
 
 func (*repository) ClaimConnectionDelivery(ctx context.Context, db postgres.DBTX, params ClaimConnectionDeliveryParams) (ConnectionDeliveryClaim, error) {
 	row, err := dbgen.New(db).ClaimConnectionDelivery(ctx, dbgen.ClaimConnectionDeliveryParams{
-		OrgSlug: params.OrgSlug, RecordSlug: params.RecordSlug, DestinationSlug: params.DestinationSlug,
+		RetryOnlyAfterRefusal: params.RetryOnlyAfterRefusal,
+		OrgSlug:               params.OrgSlug, RecordSlug: params.RecordSlug, DestinationSlug: params.DestinationSlug,
 		AlertPolicySlug: params.AlertPolicySlug, AttemptSlug: params.AttemptSlug,
 		Now: postgres.ToTimestamptz(params.Now), LeaseUntil: postgres.ToTimestamptz(params.LeaseUntil),
 	})

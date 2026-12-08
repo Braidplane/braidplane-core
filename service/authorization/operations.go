@@ -28,11 +28,12 @@ const (
 )
 
 const (
-	OperationRegisterMCPMachineClient      = "registerMCPMachineClient"
-	OperationDisconnectMCPMachineClient    = "disconnectMCPMachineClient"
-	OperationRecordPipelineValidation      = "recordPipelineValidation"
-	OperationPublishValidationNotification = "publishValidationNotification"
-	OperationUpdatePipeline                = "updatePipeline"
+	OperationRegisterMCPMachineClient           = "registerMCPMachineClient"
+	OperationDisconnectMCPMachineClient         = "disconnectMCPMachineClient"
+	OperationRecordPipelineValidation           = "recordPipelineValidation"
+	OperationPublishValidationNotification      = "publishValidationNotification"
+	OperationDeliverValidationSlackNotification = "deliverValidationSlackNotification"
+	OperationUpdatePipeline                     = "updatePipeline"
 )
 
 type operation struct {
@@ -105,6 +106,14 @@ var operationRoutes, operationRules = func() (map[string]string, map[string]oper
 		class: "tenant", route: rules["revalidatePipeline"].route,
 		sources:   []string{string(SourceDelegatedUser)},
 		selectors: parseSelectors("pipelines:update=deployment_targets pipelines:read=pipelines environments:read=project_environments datasources:read=organization"),
+	}
+	if _, duplicate := rules[OperationDeliverValidationSlackNotification]; duplicate {
+		panic("duplicate authorization operation " + OperationDeliverValidationSlackNotification)
+	}
+	rules[OperationDeliverValidationSlackNotification] = operation{
+		class: "tenant", route: rules["revalidatePipeline"].route,
+		sources:   []string{string(SourceDelegatedUser)},
+		selectors: parseSelectors("pipelines:update=deployment_targets pipelines:read=pipelines environments:read=project_environments datasources:read=organization alert_policies:read=alert_policies alert_destinations:read=alert_destinations"),
 	}
 	return routes, rules
 }()

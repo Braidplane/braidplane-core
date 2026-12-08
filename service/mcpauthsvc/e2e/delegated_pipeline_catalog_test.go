@@ -66,7 +66,7 @@ func newPipelineCatalog(t *testing.T, db *pgxpool.Pool, txm postgres.Transaction
 	return service, store
 }
 
-func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, bindingService proofreceiptsvc.BindingResolver, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService, admission *observedAdmission, notificationService notificationsvc.Service) {
+func checkPipelineCatalog(t *testing.T, db *pgxpool.Pool, bindingService proofreceiptsvc.BindingResolver, user, writer, machine, native string, request func(*testing.T, string, string, string, string, int) string, server *transport.Server, tokens *mcpauthsvc.TokenService, admission *observedAdmission, notificationService notificationsvc.Service, slack *queuedSlackTest) {
 	t.Helper()
 	const (
 		org              = "/organizations/first"
@@ -266,8 +266,8 @@ VALUES (10,19,NULL,72,'resource','pipelines',71)`)
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_validation_results
 WHERE project_id=11 AND pipeline_slug='catalog' AND validation_slug<>'local-validation' AND jsonb_array_length(diagnostics)>0`).Scan(&detailed))
 		require.Equal(t, 3, detailed)
-		t.Run("in-app validation alerts recheck their queued origin", func(t *testing.T) {
-			checkDelegatedValidationNotification(t, db, writer, path, deploymentArgs, request, calls, notificationService)
+		t.Run("validation alerts recheck the queued origin and Slack destination", func(t *testing.T) {
+			checkDelegatedValidationNotification(t, db, writer, path, deploymentArgs, request, calls, notificationService, slack)
 		})
 	})
 	t.Run("recency expectation writes retain deployment scope and revision", func(t *testing.T) {

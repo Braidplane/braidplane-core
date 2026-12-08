@@ -260,7 +260,7 @@ resolveNotification,tool,,,,
 restoreDataSource,tool,,,,
 restoreQuery,tool,,,,
 restoreRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
-revalidatePipeline,partial_tool,,revalidates a saved pipeline and records diagnostics and separately authorized in-app alerts,,Automatic email and Slack delivery requires retained delegated dispatch authority.
+revalidatePipeline,partial_tool,,revalidates a saved pipeline and records diagnostics with separately authorized in-app and Slack alerts,,Automatic email delivery requires retained delegated dispatch authority.
 revokeDataSourceProviderGrant,workflow_stage,Provider grant revocation,revokes local access and requests provider revocation when supported,first-party browser,Verify independent source update permission and reject a changed grant before provider contact
 revokeMemberInvitation,tool,,product state change,,
 revokeRoleGrant,tool,,,audited revocation of one existing role grant,

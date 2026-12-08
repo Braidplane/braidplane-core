@@ -2794,6 +2794,8 @@ WITH claimed AS (
         status='queued', provider_attempt=alert_delivery_attempts.provider_attempt+1,
         delivery_lease_until=EXCLUDED.delivery_lease_until, job_state='running', updated_at=NOW()
     WHERE alert_delivery_attempts.status<>'sent' AND alert_delivery_attempts.job_state<>'cancelled'
+        AND (NOT $8::boolean OR
+            (alert_delivery_attempts.status='failed' AND alert_delivery_attempts.job_state='retryable'))
         AND (alert_delivery_attempts.delivery_lease_until IS NULL OR alert_delivery_attempts.delivery_lease_until <= $2::timestamptz)
         AND (alert_delivery_attempts.retry_after_at IS NULL OR alert_delivery_attempts.retry_after_at <= $2::timestamptz)
     RETURNING slug, provider_attempt, status, job_state, delivery_lease_until, retry_after_at
@@ -2812,13 +2814,14 @@ LIMIT 1
 `
 
 type ClaimConnectionDeliveryParams struct {
-	AttemptSlug     slug.Slug
-	Now             pgtype.Timestamptz
-	LeaseUntil      pgtype.Timestamptz
-	RecordSlug      slug.Slug
-	DestinationSlug slug.Slug
-	AlertPolicySlug slug.Slug
-	OrgSlug         slug.Slug
+	AttemptSlug           slug.Slug
+	Now                   pgtype.Timestamptz
+	LeaseUntil            pgtype.Timestamptz
+	RecordSlug            slug.Slug
+	DestinationSlug       slug.Slug
+	AlertPolicySlug       slug.Slug
+	OrgSlug               slug.Slug
+	RetryOnlyAfterRefusal bool
 }
 
 type ClaimConnectionDeliveryRow struct {
@@ -2840,6 +2843,7 @@ func (q *Queries) ClaimConnectionDelivery(ctx context.Context, arg ClaimConnecti
 		arg.DestinationSlug,
 		arg.AlertPolicySlug,
 		arg.OrgSlug,
+		arg.RetryOnlyAfterRefusal,
 	)
 	var i ClaimConnectionDeliveryRow
 	err := row.Scan(

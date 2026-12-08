@@ -2,6 +2,7 @@ package notificationsvc
 
 import (
 	"context"
+	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -27,33 +28,37 @@ func ValidationCandidateAuthorization(args jobs.NotificationCandidateArgs) (auth
 		candidate.SourceRefs["run_slug"] != "" {
 		return authorization.Input{}, nil, authorization.ErrQueuedDelegationDenied
 	}
-	pipeline := slug.Slug(candidate.SourceRefs["pipeline_slug"])
+	input, reads := validationNotificationAuthority(args.OrganizationSlug, *candidate.ProjectSlug, *candidate.EnvironmentSlug,
+		slug.Slug(candidate.SourceRefs["pipeline_slug"]), *args.DelegatedActor, authorization.OperationPublishValidationNotification)
+	return input, reads, nil
+}
+
+func validationNotificationAuthority(org, project, environment, pipeline slug.Slug, actor model.EventActor, operation string) (authorization.Input, []authorization.Input) {
 	input := authorization.QueuedActorInput(authorization.Input{
-		Operation: authorization.OperationPublishValidationNotification, OrgSlug: &args.OrganizationSlug,
-		Action: model.Update, Resource: model.ResourcePipelines,
+		Operation: operation, OrgSlug: &org, Action: model.Update, Resource: model.ResourcePipelines,
 		Target: model.AuthorizationTarget{
-			Kind: "deployment_targets", ProjectSlug: *candidate.ProjectSlug, EnvironmentSlug: *candidate.EnvironmentSlug, Slug: pipeline,
+			Kind: "deployment_targets", ProjectSlug: project, EnvironmentSlug: environment, Slug: pipeline,
 		},
-	}, *args.DelegatedActor)
+	}, actor)
 	reads := []authorization.Input{
 		{
 			Action: model.Read, Resource: model.ResourcePipelines,
-			Target: model.AuthorizationTarget{Kind: "pipelines", ProjectSlug: *candidate.ProjectSlug, Slug: pipeline},
+			Target: model.AuthorizationTarget{Kind: "pipelines", ProjectSlug: project, Slug: pipeline},
 		},
 		{
 			Action: model.Read, Resource: model.ResourceEnvironments,
-			Target: model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: *candidate.ProjectSlug, EnvironmentSlug: *candidate.EnvironmentSlug},
+			Target: model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: project, EnvironmentSlug: environment},
 		},
 		{Action: model.Read, Resource: model.ResourceDataSources},
 	}
-	return input, reads, nil
+	return input, reads
 }
 
 // ProcessQueuedCandidate rechecks a validation alert's origin before creating its in-app record.
 func (s *service) ProcessQueuedCandidate(ctx context.Context, jobID int64, args jobs.NotificationCandidateArgs) error {
 	var input authorization.Input
 	var additional []authorization.Input
-	if args.Delegated != (args.DelegatedActor != nil) {
+	if args.Delegated != (args.DelegatedActor != nil) || (args.AllowSlack && !args.Delegated) {
 		return authorization.ErrQueuedDelegationDenied
 	}
 	if args.Delegated {
@@ -68,19 +73,27 @@ func (s *service) ProcessQueuedCandidate(ctx context.Context, jobID int64, args 
 		if args.Delegated {
 			candidate := args.Candidate
 			if err := s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
-				result, err := pipelinevalidations.New().FindBySlug(ctx, db, args.OrganizationSlug,
-					*candidate.ProjectSlug, *candidate.EnvironmentSlug, slug.Slug(candidate.SourceRefs["validation_result_slug"]))
-				if xerror.Is(err, pipelinevalidations.ErrResultNotFound) || (err == nil &&
-					(result.PipelineSlug.String() != candidate.SourceRefs["pipeline_slug"] || result.Source != "revalidate" ||
-						result.Valid || !result.CreatedAt.Equal(candidate.ObservedAt))) {
-					return authorization.ErrQueuedAuthorityLost
-				}
-				return err
+				return checkRetainedValidation(ctx, db, args.OrganizationSlug, *candidate.ProjectSlug, *candidate.EnvironmentSlug,
+					slug.Slug(candidate.SourceRefs["pipeline_slug"]), slug.Slug(candidate.SourceRefs["validation_result_slug"]), candidate.ObservedAt)
 			}); err != nil {
 				return err
 			}
 		}
-		_, err := s.createCandidateWithDelivery(ctx, args.Candidate, !args.Delegated)
-		return err
+		result, err := s.createCandidateWithDelivery(ctx, args.Candidate, !args.Delegated)
+		if err != nil || !args.Delegated || !args.AllowSlack || result == nil || !result.created {
+			return err
+		}
+		return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+			return s.enqueueValidationSlackDeliveries(ctx, tx, args, result.Record.Slug)
+		})
 	}, additional...)
+}
+
+func checkRetainedValidation(ctx context.Context, db postgres.DBTX, org, project, environment, pipeline, validation slug.Slug, observedAt time.Time) error {
+	result, err := pipelinevalidations.New().FindBySlug(ctx, db, org, project, environment, validation)
+	if xerror.Is(err, pipelinevalidations.ErrResultNotFound) || (err == nil &&
+		(result.PipelineSlug != pipeline || result.Source != "revalidate" || result.Valid || !result.CreatedAt.Equal(observedAt))) {
+		return authorization.ErrQueuedAuthorityLost
+	}
+	return err
 }

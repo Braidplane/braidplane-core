@@ -392,12 +392,12 @@ REST responses
 
 ## `revalidate_pipeline`
 
-Revalidates the current canonical pipeline against one project runtime target and stores a validation history record. Delegated users require Read and change consent, update access to the selected deployment target, and read access to the current authored pipeline, data sources, and the saved inputs used in validation. Delegated revalidation stores diagnostics and returns the verdict and validation record identifier. In-app alerts for blocking contract failures require separate consent and current pipeline authorization. External email and Slack delivery require separate dispatch authority. With separate permission to record validation impact, the request can update saved contract impact reports. View diagnostic details in the signed-in Core validation history.
+Revalidates the current canonical pipeline against one project runtime target and stores a validation history record. Delegated users require Read and change consent, update access to the selected deployment target, and read access to the current authored pipeline, data sources, and the saved inputs used in validation. Delegated revalidation stores diagnostics and returns the verdict and validation record identifier. In-app alerts for blocking contract failures require separate consent and current pipeline authorization. Configured Slack delivery also requires separate consent and current read access to the matching alert policy and destination. Delegated email delivery requires a separate dispatch path. With separate permission to record validation impact, the request can update saved contract impact reports. View diagnostic details in the signed-in Core validation history.
 
 
 OpenAPI operation `revalidatePipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:revalidate`.
 
-**Not covered:** Automatic email and Slack delivery requires retained delegated dispatch authority.
+**Not covered:** Automatic email delivery requires retained delegated dispatch authority.
 
 REST responses
 

@@ -12,6 +12,7 @@ import (
 // safe diagnostics. Rendered messages, credentials and provider data stay out.
 type NotificationCandidateArgs struct {
 	Delegated        bool                        `json:"delegated,omitempty"`
+	AllowSlack       bool                        `json:"allow_slack,omitempty"`
 	OrganizationSlug slug.Slug                   `json:"organization_slug" river:"unique"`
 	ObservationSlug  slug.Slug                   `json:"observation_slug" river:"unique"`
 	Candidate        model.NotificationCandidate `json:"candidate"`

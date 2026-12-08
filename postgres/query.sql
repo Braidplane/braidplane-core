@@ -13763,6 +13763,8 @@ WITH claimed AS (
         status='queued', provider_attempt=alert_delivery_attempts.provider_attempt+1,
         delivery_lease_until=EXCLUDED.delivery_lease_until, job_state='running', updated_at=NOW()
     WHERE alert_delivery_attempts.status<>'sent' AND alert_delivery_attempts.job_state<>'cancelled'
+        AND (NOT sqlc.arg('retry_only_after_refusal')::boolean OR
+            (alert_delivery_attempts.status='failed' AND alert_delivery_attempts.job_state='retryable'))
         AND (alert_delivery_attempts.delivery_lease_until IS NULL OR alert_delivery_attempts.delivery_lease_until <= sqlc.arg('now')::timestamptz)
         AND (alert_delivery_attempts.retry_after_at IS NULL OR alert_delivery_attempts.retry_after_at <= sqlc.arg('now')::timestamptz)
     RETURNING slug, provider_attempt, status, job_state, delivery_lease_until, retry_after_at

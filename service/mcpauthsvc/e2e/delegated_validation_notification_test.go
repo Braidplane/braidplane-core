@@ -22,7 +22,7 @@ import (
 
 func checkDelegatedValidationNotification(t *testing.T, db *pgxpool.Pool, writer, path, deploymentArgs string,
 	request func(*testing.T, string, string, string, string, int) string, calls []mcpFixtureCall,
-	notificationService notificationsvc.Service,
+	notificationService notificationsvc.Service, slack *queuedSlackTest,
 ) {
 	t.Helper()
 	ctx := t.Context()
@@ -121,4 +121,7 @@ DELETE FROM role_permissions rp USING permissions p WHERE rp.permission_id=p.id
 	require.ErrorIs(t, worker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
 	_, err = notifications.New().FindRecordBySlug(ctx, db, "first", job.Args.ObservationSlug)
 	require.ErrorIs(t, err, notificationsvc.ErrRecordNotFound)
+	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=NULL WHERE grant_id=$1", grantID)
+	require.NoError(t, err)
+	checkDelegatedValidationSlack(t, db, writer, path, deploymentArgs, request, calls, notificationService, slack, grantID, originalScopes, validation, loadJob)
 }

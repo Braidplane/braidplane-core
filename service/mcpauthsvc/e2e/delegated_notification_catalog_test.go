@@ -37,9 +37,10 @@ func (q reversedNotificationQueue) EnqueueBatchTx(ctx context.Context, tx postgr
 	return jobs, err
 }
 
-func newNotificationCatalog(txm postgres.TransactionManager, enqueuer queue.Enqueuer, slack notificationsvc.ConnectionProvider, audit notificationsvc.LifecycleEventProducer) notificationsvc.Service {
-	effects := unavailableNotificationEffects{}
-	return notificationsvc.New(txm, notifications.New(), clock.New(), effects, effects, audit,
+func newNotificationCatalog(txm postgres.TransactionManager, enqueuer queue.Enqueuer, slack notificationsvc.ConnectionProvider,
+	audit notificationsvc.LifecycleEventProducer, deliveries notificationsvc.NotificationDeliveryProducer,
+) notificationsvc.Service {
+	return notificationsvc.New(txm, notifications.New(), clock.New(), deliveries, unavailableNotificationEffects{}, audit,
 		notificationsvc.ConnectionProviders{model.AlertDestinationTypeSlack: slack}, "", notificationsvc.WithDelegatedAlertTestQueue(enqueuer))
 }
 

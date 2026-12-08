@@ -1,9 +1,12 @@
 package jobs
 
 import (
+	"time"
+
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 )
 
@@ -13,11 +16,27 @@ const NotificationDeliveryQueue = "notification_delivery"
 // dispatch. It intentionally carries only slugs; renderable message data,
 // recipients, provider responses, configs, and credentials stay out of River args.
 type NotificationDeliveryArgs struct {
-	Test             bool      `json:"test,omitempty"`
-	OrganizationSlug slug.Slug `json:"organization_slug" river:"unique"`
-	RecordSlug       slug.Slug `json:"record_slug" river:"unique"`
-	DestinationSlug  slug.Slug `json:"destination_slug" river:"unique"`
-	AlertPolicySlug  slug.Slug `json:"alert_policy_slug"`
+	Delegated        bool                     `json:"delegated,omitempty"`
+	ValidationSlack  *ValidationSlackDelivery `json:"validation_slack,omitempty"`
+	Test             bool                     `json:"test,omitempty"`
+	OrganizationSlug slug.Slug                `json:"organization_slug" river:"unique"`
+	RecordSlug       slug.Slug                `json:"record_slug" river:"unique"`
+	DestinationSlug  slug.Slug                `json:"destination_slug" river:"unique"`
+	AlertPolicySlug  slug.Slug                `json:"alert_policy_slug"`
+}
+
+// ValidationSlackDelivery pins a delegated validation alert to the selected Slack target.
+type ValidationSlackDelivery struct {
+	Actor              model.EventActor `json:"actor"`
+	ProjectSlug        slug.Slug        `json:"project_slug"`
+	EnvironmentSlug    slug.Slug        `json:"environment_slug"`
+	PipelineSlug       slug.Slug        `json:"pipeline_slug"`
+	ValidationSlug     slug.Slug        `json:"validation_slug"`
+	ObservedAt         time.Time        `json:"observed_at"`
+	DestinationDigest  string           `json:"destination_digest"`
+	PolicyRevision     int64            `json:"policy_revision"`
+	CredentialRevision string           `json:"credential_revision"`
+	ObservationDigest  string           `json:"observation_digest"`
 }
 
 // Kind returns the stable River job kind for notification delivery.

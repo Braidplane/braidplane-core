@@ -526,6 +526,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Save pipeline validation history and contract impact reports"
 		case OperationPublishValidationNotification:
 			operation = "Publish an in-app alert for a blocking saved pipeline validation result"
+		case OperationDeliverValidationSlackNotification:
+			operation = "Send blocking pipeline validation alerts to Slack destinations allowed by alert policy"
 		case "getPipelineValidationResult":
 			operation = "View the status of one retained validation result"
 		case "listQueries":

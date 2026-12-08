@@ -43,13 +43,7 @@ func (p *notificationDeliveryProducer) EnqueueNotificationDelivery(
 	params notificationsvc.NotificationDeliveryJobParams,
 ) (queue.QueuedJob, error) {
 	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
-		Args: jobs.NotificationDeliveryArgs{
-			Test:             params.Test,
-			OrganizationSlug: params.OrgSlug,
-			RecordSlug:       params.RecordSlug,
-			DestinationSlug:  params.DestinationSlug,
-			AlertPolicySlug:  params.AlertPolicySlug,
-		},
+		Args:  params.JobArgs(),
 		Queue: p.queue,
 	})
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
@@ -65,7 +66,17 @@ func (w *notificationDeliveryWorker) Work(
 		slog.String("destination_slug", args.DestinationSlug.String()),
 		slog.String("alert_policy_slug", args.AlertPolicySlug.String()),
 	)
-	if err := w.service.DeliverNotification(ctx, params); err != nil {
+	var err error
+	if processor, ok := w.service.(interface {
+		ProcessQueuedDelivery(context.Context, int64, jobs.NotificationDeliveryArgs) error
+	}); ok {
+		err = processor.ProcessQueuedDelivery(ctx, job.ID, args)
+	} else if args.Delegated || args.ValidationSlack != nil {
+		err = authorization.ErrQueuedDelegationDenied
+	} else {
+		err = w.service.DeliverNotification(ctx, params)
+	}
+	if err != nil {
 		if disposition := notificationDeliveryJobDisposition(err); disposition != nil {
 			return disposition
 		}
@@ -78,6 +89,9 @@ func (w *notificationDeliveryWorker) Work(
 }
 
 func notificationDeliveryJobDisposition(err error) error {
+	if xerror.Is(err, authorization.ErrQueuedDelegationDenied) || xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+		return xerror.Wrapf("cancel notification delivery: %w", river.JobCancel(err))
+	}
 	var deliveryErr *notificationsvc.DeliveryError
 	if xerror.As(err, &deliveryErr) {
 		if !deliveryErr.Retryable {
