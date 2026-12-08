@@ -99,6 +99,41 @@ VALUES (10,19,NULL,4001,'resource','project_environments',4001),(10,NULL,15,4001
 	require.Contains(t, request(t, http.MethodPost, producer, native,
 		`{"run_slug":"native-standing-artifact-producer"}`, http.StatusAccepted), "native-standing-artifact-producer")
 
+	const producerArgs = `{"path":{"project_slug":"visible","environment_slug":"artifact-deployment-qa","pipeline_slug":"artifact-deployment-producer"},"body":{"run_slug":%q}}`
+	exec(`DELETE FROM authorization_scoped_grants WHERE role_id=4003 AND member_id=19 AND target_id=4002`)
+	requireMCPErrorCode(t, modern(user, "execute_pipeline", fmt.Sprintf(producerArgs, "producer-without-write-query"),
+		http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
+	exec(`INSERT INTO authorization_scoped_grants(organization_id,member_id,role_id,scope,target_kind,target_id)
+ VALUES(10,19,4003,'resource','queries',4002)`)
+
+	for _, test := range []struct {
+		run, token string
+		source     authorization.Source
+		call       mcpFixtureCall
+	}{
+		{"modern-delegated-artifact-producer", user, authorization.SourceDelegatedUser, modern},
+		{"legacy-delegated-artifact-producer", machine, authorization.SourceDelegatedMachine, legacy},
+		{"rest-delegated-artifact-producer", user, authorization.SourceDelegatedUser, nil},
+	} {
+		if test.call == nil {
+			require.Contains(t, request(t, http.MethodPost, producer, test.token,
+				fmt.Sprintf(`{"run_slug":%q}`, test.run), http.StatusAccepted), test.run)
+		} else {
+			require.Contains(t, mcpStructuredResult(t, test.call(test.token, "execute_pipeline",
+				fmt.Sprintf(producerArgs, test.run), http.StatusOK)), test.run)
+		}
+		var jobBound bool
+		scope := authorization.DelegationScopeKey(test.source, authorization.OperationPublishPipelineFTPArtifact)
+		require.NoError(t, db.QueryRow(ctx, `SELECT EXISTS (
+ SELECT 1 FROM river_job job JOIN queued_delegated_authorizations binding ON binding.job_id=job.id
+ JOIN mcp_oauth_credentials credentials ON (credentials.grant_id,credentials.credential_hash)=(binding.grant_id,binding.credential_hash)
+ WHERE job.args->>'run_slug'=$1 AND job.queue='pipeline_run_delegated_v2'
+ AND job.args->'ftp_artifact_producer' @> jsonb_build_object('scope',$2::text,'write_query_id',4002)
+ AND credentials.credential_hash=$3
+ )`, test.run, scope, oauthflow.HashState(test.token)).Scan(&jobBound))
+		require.True(t, jobBound)
+	}
+
 	closeProducer := func(run string, delivered bool) (state, reason string, receipt bool) {
 		t.Helper()
 		exec(`INSERT INTO pipeline_runs(project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,

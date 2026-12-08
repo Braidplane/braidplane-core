@@ -1122,7 +1122,8 @@ func (b *Broker) submitAndWait(
 	id := uuid.New()
 	artifact, isArtifact := payload.(FTPArtifactRequest)
 	publishing := isArtifact && kind == kindFTPArtifactPublish
-	standingArtifactRead := isArtifact && kind == kindFTPArtifactRead && artifact.QueuedSource != nil
+	queuedArtifact := isArtifact && artifact.QueuedSource != nil
+	standingArtifactRead := queuedArtifact && kind == kindFTPArtifactRead
 	if publishing {
 		id = artifact.PublishRequestID
 	}
@@ -1141,7 +1142,7 @@ func (b *Broker) submitAndWait(
 	canCancel := true
 	commitAttempted := false
 	submit := b.txm.RunInTx
-	if isQueryRequest(kind) || isS3PreparationRequest(kind) || standingArtifactRead {
+	if isQueryRequest(kind) || isS3PreparationRequest(kind) || queuedArtifact {
 		submit = func(ctx context.Context, enqueue func(context.Context, postgres.DBTX) error) error {
 			return authorization.RunQueuedPublication(ctx, b.txm, enqueue)
 		}

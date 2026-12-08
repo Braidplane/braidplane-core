@@ -9705,8 +9705,10 @@ paths:
         protected-environment confirmation. Delegated users also need change
         consent, and registered machines need an active grant. Each delegated
         worker attempt and result write rechecks the initiating grant and
-        original access credential. Delegated calls to this operation cannot produce
-        FTP handoff artifacts. A completion trigger is required to consume a handoff artifact.
+        original access credential. A delegated manual run can publish an FTP handoff artifact
+        with dedicated consent, an unprotected environment, qualified storage, read permission on
+        the bound data source and execute permission on the saved write query.
+        Backfills cannot publish handoff artifacts. A completion trigger is required to consume an artifact.
         Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
       tags:
         - pipelines

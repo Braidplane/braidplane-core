@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -19,9 +20,11 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/postgres/pipelinesinkeffects"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
 func requireArtifactGate(ctx context.Context, db postgres.DBTX) error {
@@ -142,6 +145,90 @@ func (s *service) artifactTargetQualification(ctx context.Context, plan *deploym
 		}
 	}
 	return storage, nil
+}
+
+func (s *service) delegatedArtifactProducer(
+	ctx context.Context, db postgres.DBTX, org, project, env, pipeline slug.Slug,
+	digest *string, caller authorization.Input,
+) (*jobs.FTPArtifactProducer, error) {
+	if digest == nil || caller.OrgSlug == nil {
+		return nil, ErrDeploymentPreviewDenied
+	}
+	raw, err := s.resolutions.Find(ctx, db, org, project, env, pipeline, *digest)
+	if err != nil {
+		return nil, ErrDeploymentPreviewDenied.With(err)
+	}
+	plan, err := deploymentplan.Read(raw, *digest)
+	if err != nil || !plan.Matches(org, project, env, pipeline) {
+		return nil, ErrDeploymentPreviewDenied.With(err)
+	}
+	compiled, err := contractplan.Read(plan.CompiledPlan, plan.CompiledDigest)
+	if err != nil {
+		return nil, ErrDeploymentPreviewDenied.With(err)
+	}
+	for _, step := range plan.Pipeline.Steps {
+		if step.Sink == nil || !step.Sink.ArtifactDelivery {
+			continue
+		}
+		var target deploymentplan.Target
+		for _, candidate := range plan.Targets {
+			if candidate.Step == step.Slug && candidate.Role == "sink" {
+				target = candidate
+				break
+			}
+		}
+		for _, operation := range compiled.Operations {
+			if operation.Step != step.Slug || operation.Role != "sink" || operation.Slug != step.Sink.OperationRef {
+				continue
+			}
+			binding, err := dbgen.New(db).LockFTPArtifactQualificationBinding(ctx, dbgen.LockFTPArtifactQualificationBindingParams{
+				OrgSlug: org, ProjectSlug: project, EnvironmentSlug: env, PipelineSlug: pipeline, DataSourceRefSlug: target.Reference,
+			})
+			if err != nil || binding.SourceSlug != target.DataSource || binding.BindingUpdatedAt.Time.UTC().Format(time.RFC3339Nano) != target.BindingRevision {
+				return nil, ErrDeploymentPreviewDenied.With(err)
+			}
+			if _, err := s.artifactTargetQualification(ctx, plan, step, operation, target, true); err != nil {
+				return nil, ErrDeploymentPreviewDenied.With(err)
+			}
+			query, err := pipelinesinkeffects.FindArtifactQuery(ctx, db, org, target.DataSource, operation.Slug)
+			if err != nil || !query.UpdatedAt.Valid || query.UpdatedAt.Time.UTC().Format(time.RFC3339Nano) != operation.Revision {
+				return nil, ErrDeploymentPreviewDenied.With(err)
+			}
+			allowed, err := canPublishArtifactToSource(ctx, db, caller, target.DataSource, operation.Slug, int64(query.ID))
+			if err != nil {
+				return nil, err
+			}
+			if !allowed {
+				return nil, ErrDeploymentPreviewDenied
+			}
+			return &jobs.FTPArtifactProducer{
+				Scope:      authorization.DelegationScopeKey(caller.Source, authorization.OperationPublishPipelineFTPArtifact),
+				DataSource: target.DataSource, WriteQuery: operation.Slug, WriteQueryID: int64(query.ID), BindingRevision: target.BindingRevision,
+			}, nil
+		}
+	}
+	return nil, ErrDeploymentPreviewDenied
+}
+
+func canPublishArtifactToSource(ctx context.Context, db postgres.DBTX, caller authorization.Input, source, query slug.Slug, queryID int64) (bool, error) {
+	caller.Action, caller.Resource = model.Read, model.ResourceDataSources
+	caller.Target = model.AuthorizationTarget{Kind: "datasources", Slug: source}
+	sourceFacts, err := authstore.Resolve(ctx, db, *caller.OrgSlug, caller.UserSlug, caller.APIKeySlug, caller.Target)
+	if err != nil {
+		return false, err
+	}
+	allowed, err := authorization.CanWithResolvedOperationFacts(ctx, caller, sourceFacts)
+	if err != nil || !allowed {
+		return false, err
+	}
+	caller.Action, caller.Resource = model.Execute, model.ResourceQueries
+	caller.Target = model.AuthorizationTarget{Kind: "queries", Slug: query, DataSourceSlug: source}
+	caller.ExpectedTargetID = fmt.Sprintf("queries:%d", queryID)
+	queryFacts, err := authstore.Resolve(ctx, db, *caller.OrgSlug, caller.UserSlug, caller.APIKeySlug, caller.Target)
+	if err != nil || queryFacts.PrincipalID != sourceFacts.PrincipalID {
+		return false, err
+	}
+	return authorization.CanWithResolvedOperationFacts(ctx, caller, queryFacts)
 }
 
 type artifactProducerKey struct{}

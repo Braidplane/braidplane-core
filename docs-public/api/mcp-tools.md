@@ -3788,12 +3788,10 @@ REST responses
 
 ## `execute_pipeline`
 
-Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. Delegated calls to this operation cannot produce FTP handoff artifacts. A completion trigger is required to consume a handoff artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
+Accepts a pipeline run for durable background execution. Requires pipelines:execute on the selected deployed pipeline and any required protected-environment confirmation. Delegated users also need change consent, and registered machines need an active grant. Each delegated worker attempt and result write rechecks the initiating grant and original access credential. A delegated manual run can publish an FTP handoff artifact with dedicated consent, an unprotected environment, qualified storage, read permission on the bound data source and execute permission on the saved write query. Backfills cannot publish handoff artifacts. A completion trigger is required to consume an artifact. Callers with pipelines:read on the run can poll the run detail until it reaches a terminal state.
  Pass a stable run_slug to recover its identity if the response is interrupted. With pipeline read permission, use read_run_progress or get_pipeline_run to follow the returned run.
 
 OpenAPI operation `executePipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:execute`.
-
-**Not covered:** Delegated manual FTP artifact production requires dedicated retained authority.
 
 REST responses
 

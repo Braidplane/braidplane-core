@@ -20,8 +20,18 @@ const (
 	StandingCompletionRunQueue      = "pipeline_run_completion_standing_v1"
 )
 
+// FTPArtifactProducer binds a delegated manual run to one qualified saved write.
+type FTPArtifactProducer struct {
+	Scope           string    `json:"scope"`
+	DataSource      slug.Slug `json:"data_source"`
+	WriteQuery      slug.Slug `json:"write_query"`
+	WriteQueryID    int64     `json:"write_query_id"`
+	BindingRevision string    `json:"binding_revision"`
+}
+
 // PipelineRunExecutionArgs is the durable River payload for one manually started run.
 type PipelineRunExecutionArgs struct {
+	FTPArtifactProducer        *FTPArtifactProducer              `json:"ftp_artifact_producer,omitempty"`
 	Delegated                  bool                              `json:"delegated,omitempty"`
 	StandingCompletion         bool                              `json:"standing_completion,omitempty"`
 	CompletionSnapshotID       int                               `json:"completion_snapshot_id,omitempty"`
@@ -55,6 +65,9 @@ func (a PipelineRunExecutionArgs) InsertOpts() river.InsertOpts {
 			ByArgs:  true,
 			ByState: rivertype.UniqueOptsByStateDefault(),
 		},
+	}
+	if a.FTPArtifactProducer != nil {
+		opts.MaxAttempts = 1
 	}
 	if a.StandingCompletion {
 		// River finalizes by job ID. Pristine repairs must use a fresh ID after a rescue.

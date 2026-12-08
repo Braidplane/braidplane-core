@@ -67,6 +67,7 @@ GRANT EXECUTE ON FUNCTION
     public.spend_ftp_artifact_permit(uuid, uuid, uuid, text, text, jsonb, text, text, timestamptz, jsonb, text, text, bigint, text),
     public.check_ftp_artifact_read(uuid, uuid, uuid, bigint, bigint, timestamptz, jsonb, text, text, bigint, text),
     public.check_ftp_artifact_read(uuid, uuid, uuid, bigint, bigint, timestamptz, jsonb, text, text, bigint, text, bigint),
-    public.ftp_artifact_completion_authority(uuid, uuid, bigint, text, uuid, bigint)
+    public.ftp_artifact_completion_authority(uuid, uuid, bigint, text, uuid, bigint),
+    public.ftp_artifact_producer_authority(uuid, uuid, bigint, text, text)
 TO :"executor_role";
 COMMIT;
