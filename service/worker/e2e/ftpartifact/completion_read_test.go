@@ -52,9 +52,9 @@ func testCompletionReadFence(
         VALUES($1,'orders','fixture','synthetic-version',1,'fixture')`, project)
 	exec(`INSERT INTO pipeline_deployment_resolutions(project_id,project_environment_id,pipeline_slug,compiled_digest,digest,materialization)
         SELECT $1,$2,'orders','fixture','resolution',convert_to(jsonb_build_object('targets',jsonb_build_array(jsonb_build_object(
-            'role','sink','step','sink','data_source',src.slug,'reference','files','binding_revision',b.updated_at)))::text,'UTF8')
+            'role','sink','step','sink','data_source',src.slug,'reference','files','binding_revision',b.updated_at,'config_digest',$3::text)))::text,'UTF8')
         FROM data_source_bindings b JOIN pipeline_specs ps ON ps.id=b.pipeline_spec_id AND ps.slug='orders'
-        JOIN data_sources src ON src.id=b.data_source_id WHERE b.project_environment_id=$2`, project, environment)
+        JOIN data_sources src ON src.id=b.data_source_id WHERE b.project_environment_id=$2`, project, environment, req.PinnedConfigDigest)
 	var version, deployment int64
 	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO pipeline_versions(project_id,pipeline_slug,spec_hash)
         VALUES($1,'consumer','consumer-version') RETURNING id`, project).Scan(&version))

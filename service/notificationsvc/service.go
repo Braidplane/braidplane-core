@@ -57,6 +57,7 @@ type Service interface {
 	UpdateAlertPolicy(ctx context.Context, principal AlertManagementPrincipal, params UpdateAlertPolicyParams) (*model.AlertPolicy, error)
 	DeleteAlertPolicy(ctx context.Context, principal AlertManagementPrincipal, orgSlug, policySlug slug.Slug) error
 	CreateCandidate(ctx context.Context, params CreateCandidateParams) (*CreateCandidateResult, error)
+	ProcessQueuedCandidate(context.Context, int64, jobs.NotificationCandidateArgs) error
 	UpsertRecord(ctx context.Context, params UpsertRecordParams) (*model.NotificationRecord, error)
 	ListNotifications(
 		ctx context.Context,

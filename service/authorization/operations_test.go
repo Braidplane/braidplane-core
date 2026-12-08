@@ -342,3 +342,17 @@ func TestDataSourceCredentialOperationsExcludeDelegatedScope(t *testing.T) {
 		}
 	}
 }
+
+func TestFTPArtifactConsentPreservesOrdinaryManualRunConsent(t *testing.T) {
+	op := operationRules["executePipeline"]
+	legacy := op
+	legacy.selectors = map[string][]string{"pipelines:execute": {"deployed_pipelines"}}
+	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine} {
+		ordinary := delegationScopeKey(source, "executePipeline", legacy)
+		require.Equal(t, ordinary, DelegationScopeKey(source, "executePipeline"))
+		artifact := DelegationScopeKey(source, OperationPublishPipelineFTPArtifact)
+		require.NotEmpty(t, artifact)
+		require.NotEqual(t, ordinary, artifact)
+		require.NotEqual(t, delegationScopeKey(source, OperationPublishPipelineFTPArtifact, legacy), artifact)
+	}
+}

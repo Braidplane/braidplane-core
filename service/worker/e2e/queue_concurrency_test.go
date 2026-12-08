@@ -33,3 +33,7 @@ func (noopNotificationDeliveryService) CreateCandidate(context.Context, notifica
 func (noopNotificationDeliveryService) ProcessQueuedDelivery(context.Context, int64, jobs.NotificationDeliveryArgs) error {
 	return nil
 }
+
+func (noopNotificationDeliveryService) ProcessQueuedCandidate(context.Context, int64, jobs.NotificationCandidateArgs) error {
+	return nil
+}

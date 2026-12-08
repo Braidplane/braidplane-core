@@ -86,24 +86,27 @@ DELETE FROM role_permissions rp USING permissions p WHERE rp.permission_id=p.id
 	require.NoError(t, err)
 	withoutConsent := validation(request(t, http.MethodPost, path, writer, "", http.StatusOK))
 	var count int
-	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind='notification_candidate'
+	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind='notification_candidate_delegated' AND queue='notification_candidate_delegated'
     AND args#>>'{candidate,SourceRefs,validation_result_slug}'=$1`, withoutConsent).Scan(&count))
 	require.Zero(t, count)
 	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET operation_scope_keys=$2 WHERE grant_id=$1", grantID, originalScopes)
 	require.NoError(t, err)
 
-	loadJob := func(slug string) *river.Job[jobs.NotificationCandidateArgs] {
+	loadJob := func(slug string) *river.Job[jobs.DelegatedNotificationCandidateArgs] {
 		t.Helper()
-		job := &river.Job[jobs.NotificationCandidateArgs]{JobRow: &rivertype.JobRow{}}
+		job := &river.Job[jobs.DelegatedNotificationCandidateArgs]{JobRow: &rivertype.JobRow{}}
 		var payload []byte
-		require.NoError(t, db.QueryRow(ctx, `SELECT id,args FROM river_job WHERE kind='notification_candidate'
+		require.NoError(t, db.QueryRow(ctx, `SELECT id,args FROM river_job WHERE kind='notification_candidate_delegated' AND queue='notification_candidate_delegated'
     AND args#>>'{candidate,SourceRefs,validation_result_slug}'=$1`, slug).Scan(&job.ID, &payload))
 		require.NoError(t, json.Unmarshal(payload, &job.Args))
 		require.True(t, job.Args.Delegated)
 		require.NotNil(t, job.Args.DelegatedActor)
+		legacy := jobs.NotificationCandidateArgs(job.Args)
+		require.NotEqual(t, legacy.Kind(), job.Args.Kind())
+		require.NotEqual(t, legacy.InsertOpts().Queue, job.Args.InsertOpts().Queue)
 		return job
 	}
-	worker := consumer.NewNotificationCandidateWorker(notificationService)
+	worker := consumer.NewDelegatedNotificationCandidateWorker(notificationService)
 	for _, call := range calls {
 		job := loadJob(validation(mcpStructuredResult(t, call(writer, "revalidate_pipeline", deploymentArgs, http.StatusOK))))
 		changed := *job

@@ -105,6 +105,7 @@ class InstallationDatabaseTest(unittest.TestCase):
             "read_retained_file_chunk(uuid,uuid,text,uuid,integer)",
             "discard_retained_file(uuid,uuid,text)",
             "spend_ftp_artifact_permit(uuid,uuid,uuid,text,text,jsonb,text,text,timestamptz,jsonb,text,text,bigint,text)",
+            "ftp_artifact_producer_authority(uuid,uuid,bigint,text,text)",
             "check_ftp_artifact_read(uuid,uuid,uuid,bigint,bigint,timestamptz,jsonb,text,text,bigint,text)",
         ):
             result = self.psql("SELECT has_function_privilege('braidplane_executor', 'public." + capability + "', 'EXECUTE');")
@@ -113,6 +114,8 @@ class InstallationDatabaseTest(unittest.TestCase):
         self.assertEqual(submit.stdout.strip(), "f")
         intent = self.psql("SELECT has_table_privilege('braidplane_executor', 'public.pipeline_artifact_deliveries', 'SELECT');")
         self.assertEqual(intent.stdout.strip(), "f")
+        unclaimed_producer = self.psql("SET ROLE braidplane_executor; SELECT public.ftp_artifact_producer_authority(NULL,NULL,0,'','') IS NULL;")
+        self.assertEqual(unclaimed_producer.stdout.strip().splitlines()[-1], "t")
         for kind, scopes in (("schema", "'',''"), ("saved_query", "'',''"), ("git_branch", "'',''"), ("proposal_refresh", "''")):
             target = self.psql("SELECT has_table_privilege('braidplane_executor', 'public.execution_" + kind + "_targets', 'SELECT');")
             self.assertEqual(target.stdout.strip(), "f", kind)

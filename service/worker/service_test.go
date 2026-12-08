@@ -768,3 +768,7 @@ func (*recordingScheduleDispatcher) ExecuteTriggerRetryAttempt(
 ) error {
 	return nil
 }
+
+func (*recordingNotificationDeliveryService) ProcessQueuedCandidate(context.Context, int64, jobs.NotificationCandidateArgs) error {
+	return nil
+}

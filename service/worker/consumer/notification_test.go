@@ -117,3 +117,7 @@ func TestNotificationWorkerHonorsProviderRetryAndPermanentFailure(t *testing.T) 
 	var cancel *rivertype.JobCancelError
 	require.ErrorAs(t, err, &cancel)
 }
+
+func (*recordingNotificationDeliveryService) ProcessQueuedCandidate(context.Context, int64, jobs.NotificationCandidateArgs) error {
+	return nil
+}

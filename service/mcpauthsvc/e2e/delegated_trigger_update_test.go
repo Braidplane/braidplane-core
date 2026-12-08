@@ -458,5 +458,9 @@ WHERE tr.project_environment_id=71 AND tr.slug=$1 AND tr.enabled
 )`, principal.slug, oauthflow.HashState(principal.token)).Scan(&exactOrigin))
 			require.True(t, exactOrigin)
 		}
+		t.Run("pinned completion selects its retained authored resolution", func(t *testing.T) {
+			checkRetainedCompletionPin(t, db, writer, machine, path, activeCompletion,
+				authored, deployedHash, digest, parsed.Operations, request, call, legacyCall)
+		})
 	})
 }

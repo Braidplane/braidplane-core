@@ -146,11 +146,17 @@ func (b *Broker) submitFTPArtifact(ctx context.Context, kind string, req FTPArti
 	}
 	if queued := req.QueuedSource; authorization.HasQueuedPublication(ctx) || queued != nil {
 		jobID, webhookReplay, standing := authorization.QueuedConnectorJob(ctx)
-		claim, claimed := authorization.StandingCompletionClaimFromContext(ctx)
-		if kind != kindFTPArtifactRead || req.CompletionSnapshotID <= 0 || req.ConsumerAttempt == "" ||
-			jobID <= 0 || webhookReplay || !standing || !claimed || queued == nil || queued.JobID != jobID ||
-			queued.WebhookReplay || !queued.StandingSchedule || queued.CompletionClaim == nil ||
-			claim.Attempt != queued.CompletionClaim.Attempt || !claim.AttemptedAt.Equal(queued.CompletionClaim.AttemptedAt) {
+		if jobID <= 0 || webhookReplay || queued == nil || queued.JobID != jobID || queued.WebhookReplay {
+			return nil, authorization.ErrQueuedAuthorityLost
+		}
+		if kind == kindFTPArtifactRead {
+			claim, claimed := authorization.StandingCompletionClaimFromContext(ctx)
+			if req.CompletionSnapshotID <= 0 || req.ConsumerAttempt == "" || !standing || !claimed ||
+				!queued.StandingSchedule || queued.CompletionClaim == nil || claim.Attempt != queued.CompletionClaim.Attempt ||
+				!claim.AttemptedAt.Equal(queued.CompletionClaim.AttemptedAt) {
+				return nil, authorization.ErrQueuedAuthorityLost
+			}
+		} else if standing || queued.StandingSchedule || queued.CompletionClaim != nil || !authorization.IsQueuedFTPArtifactProducer(ctx) {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
 	}
@@ -330,6 +336,46 @@ func (b *Broker) openFTPArtifact(ctx context.Context, req FTPArtifactRequest) (*
 	return ftpConn, func() { _ = conn.Close() }, nil
 }
 
+func checkFTPArtifactProducer(ctx context.Context, db postgres.DBTX, request requestrepo.Request, req FTPArtifactRequest) error {
+	var jobID int64
+	if queued := req.QueuedSource; queued != nil {
+		if queued.JobID <= 0 || queued.WebhookReplay || queued.StandingSchedule || queued.CompletionClaim != nil {
+			return ErrFTPArtifactBindingRefused
+		}
+		jobID = queued.JobID
+	}
+	facts, err := requestrepo.New().FTPArtifactProducerAuthority(ctx, db, request.ID, request.ClaimToken, jobID,
+		authorization.DelegationScopeKey(authorization.SourceDelegatedUser, authorization.OperationPublishPipelineFTPArtifact),
+		authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, authorization.OperationPublishPipelineFTPArtifact))
+	if err != nil {
+		return err
+	}
+	if facts.Native && jobID == 0 {
+		return nil
+	}
+	if jobID == 0 || facts.Directory == "" || facts.Directory != req.Directory {
+		return ErrFTPArtifactBindingRefused
+	}
+	for _, check := range []struct {
+		facts    model.AuthorizationFacts
+		action   model.Action
+		resource model.Resource
+	}{
+		{facts.Pipeline, model.Execute, model.ResourcePipelines},
+		{facts.Source, model.Read, model.ResourceDataSources},
+		{facts.Query, model.Execute, model.ResourceQueries},
+	} {
+		allowed, err := authorization.CanWithResolvedFacts(ctx, check.action, check.resource, check.facts)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrFTPArtifactBindingRefused
+		}
+	}
+	return nil
+}
+
 func (b *Broker) publishFTPArtifact(ctx context.Context, request requestrepo.Request, req FTPArtifactRequest, body []byte) (encryptedResponse, bool) {
 	authority, err := artifactAuthority(request, req)
 	if err != nil {
@@ -337,10 +383,16 @@ func (b *Broker) publishFTPArtifact(ctx context.Context, request requestrepo.Req
 	}
 	var spent bool
 	err = b.txm.RunInTx(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
+		if err := checkFTPArtifactProducer(ctx, tx, request, req); err != nil {
+			return err
+		}
 		var err error
 		spent, err = requestrepo.New().SpendFTPArtifactPermit(ctx, tx, authority)
 		return err
 	})
+	if xerror.Is(err, ErrFTPArtifactBindingRefused) {
+		return encryptedResponse{ErrorCode: artifactBindingRefused}, false
+	}
 	if err != nil {
 		return encryptedResponse{ErrorCode: artifactPublishUncertain}, false
 	}
@@ -348,7 +400,20 @@ func (b *Broker) publishFTPArtifact(ctx context.Context, request requestrepo.Req
 		return encryptedResponse{ErrorCode: artifactBindingRefused}, false
 	}
 	check := func(ctx context.Context) error {
-		return b.checkFTPArtifactDispatch(ctx, authority, nil)
+		if req.QueuedSource == nil {
+			return b.checkFTPArtifactDispatch(ctx, authority, nil)
+		}
+		ctx = postgres.WithConsistentSnapshot(postgres.WithoutTransaction(ctx))
+		return b.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
+			allowed, err := b.repo.CheckDispatch(ctx, db, authority.DispatchAuthority)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return ErrFTPArtifactBindingRefused
+			}
+			return checkFTPArtifactProducer(ctx, db, request, req)
+		})
 	}
 	providerCtx, cancel := artifactProviderContext(providercall.WithCheck(ctx, check), req.Limits.ConnectorTimeout)
 	defer cancel()

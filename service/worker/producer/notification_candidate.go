@@ -47,9 +47,14 @@ func (p *notificationCandidateProducer) EnqueueCandidate(ctx context.Context, tx
 			return err
 		}
 	}
-	queued, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Queue: jobs.NotificationDeliveryQueue, Args: args})
-	if err != nil || args.DelegatedActor == nil {
+	if args.DelegatedActor == nil {
+		_, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Queue: jobs.NotificationDeliveryQueue, Args: args})
 		return err
 	}
-	return authorization.SaveQueuedDelegation(ctx, tx, queued.ID, input, args, reads...)
+	delegated := jobs.DelegatedNotificationCandidateArgs(args)
+	queued, err := p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{Queue: jobs.DelegatedNotificationCandidateQueue, Args: delegated})
+	if err != nil {
+		return err
+	}
+	return authorization.SaveQueuedDelegation(ctx, tx, queued.ID, input, delegated, reads...)
 }

@@ -26,3 +26,17 @@ func (NotificationCandidateArgs) InsertOpts() river.InsertOpts {
 		ByArgs: true, ByState: rivertype.UniqueOptsByStateDefault(),
 	}}
 }
+
+// DelegatedNotificationCandidateQueue is separate so older workers cannot consume delegated observations.
+const DelegatedNotificationCandidateQueue = "notification_candidate_delegated"
+
+// DelegatedNotificationCandidateArgs uses a distinct River kind during mixed-version upgrades.
+type DelegatedNotificationCandidateArgs NotificationCandidateArgs
+
+func (DelegatedNotificationCandidateArgs) Kind() string { return "notification_candidate_delegated" }
+
+func (a DelegatedNotificationCandidateArgs) InsertOpts() river.InsertOpts {
+	opts := NotificationCandidateArgs(a).InsertOpts()
+	opts.Queue = DelegatedNotificationCandidateQueue
+	return opts
+}

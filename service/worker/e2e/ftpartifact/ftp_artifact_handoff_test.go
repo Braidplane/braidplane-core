@@ -274,7 +274,7 @@ func TestFTPArtifactHandoff(t *testing.T) {
 			require.NoError(t, err)
 			require.Zero(t, providerConnections.Load())
 			req.ArtifactEvidence = evidence
-			seedIntent := func(req executionbroker.FTPArtifactRequest, runSlug string) {
+			seedIntentAt := func(req executionbroker.FTPArtifactRequest, runSlug string, deploymentID int64) {
 				t.Helper()
 				evidence := req.ArtifactEvidence
 				require.NoError(t, txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
@@ -282,12 +282,12 @@ func TestFTPArtifactHandoff(t *testing.T) {
 						WITH run AS (
 							INSERT INTO pipeline_runs (project_id,project_environment_id,pipeline_version_id,pipeline_version_spec_hash,api_version,
 								pipeline_slug,run_slug,source_environment_slug,status,duration_ms,step_slug,timeline,deployment_id,deployment_resolution_digest)
-							VALUES ($1,$2,$3,'synthetic-version','v1','orders',$4,'test','running',0,'sink','{}',9,'resolution')
+							VALUES ($1,$2,$3,'synthetic-version','v1','orders',$4,'test','running',0,'sink','{}',$5,'resolution')
 							RETURNING project_environment_id,run_slug
 						)
 						INSERT INTO pipeline_sink_effects (project_environment_id,run_slug,sink_step_slug,idempotency_key,idempotency_class,replay_method,replay_decision)
 						SELECT project_environment_id,run_slug,'sink','effect','none','none','refused' FROM run
-					`, projectID, envID, versionID, runSlug)
+					`, projectID, envID, versionID, runSlug, deploymentID)
 					if err != nil {
 						return err
 					}
@@ -305,6 +305,9 @@ func TestFTPArtifactHandoff(t *testing.T) {
 					}
 					return err
 				}))
+			}
+			seedIntent := func(req executionbroker.FTPArtifactRequest, runSlug string) {
+				seedIntentAt(req, runSlug, 9)
 			}
 			seedIntent(req, "produce")
 
@@ -669,6 +672,9 @@ func TestFTPArtifactHandoff(t *testing.T) {
 				require.Equal(t, confirmed, succeeded)
 			}
 			testCompletionReadFence(t, ctx, pool, api, org, projectID, envID, pinnedRead, priorTenantReceipt, &providerConnections, &proxy.renames, &failTransport, proxy, mode == "river")
+			t.Run("delegated artifact producer retains exact authority", func(t *testing.T) {
+				testDelegatedArtifactPublication(t, ctx, pool, api, org, envID, versionID, writeID, req, proxy, seedIntentAt, mode == "river")
+			})
 			priorTenantReceipt = pinnedRead.DeliveryID
 		})
 	}
