@@ -73,8 +73,12 @@ func hasGitLabFileReadScopes(scopes []string) bool {
 }
 
 func gitLabFileReadCredentialVersion(ds *repods.DataSource) string {
+	return gitLabFileReadVersion(ds, false)
+}
+
+func gitLabFileReadVersion(ds *repods.DataSource, allowInactive bool) string {
 	cred := ds.Credential
-	if !ds.IsActive || cred == nil || cred.Slug == "" ||
+	if (!ds.IsActive && !allowInactive) || cred == nil || cred.Slug == "" ||
 		cred.Kind != credentialssvc.CredentialKindOAuth2Grant.String() || cred.Provider != "gitlab" ||
 		cred.Status != credentialssvc.CredentialStatusActive.String() || cred.RevokedAt != nil ||
 		!positiveGitLabID(cred.Account.ID) || cred.AccessTokenExpiresAt == nil ||
@@ -96,16 +100,21 @@ type GitLabFileRead struct {
 type gitLabFileReadScopeKey struct{}
 
 type gitLabFileReadScope struct {
-	configDigest string
-	version      string
-	account      string
-	accept       func(context.Context, string) error
+	configDigest  string
+	version       string
+	account       string
+	accept        func(context.Context, string) error
+	allowInactive bool
 }
 
 // WithGitLabFileRead pins the saved source and binds an authorized credential renewal to it.
 func WithGitLabFileRead(ctx context.Context, config []byte, version, account string, accept func(context.Context, string) error) context.Context {
+	return withGitLabFileRead(ctx, config, version, account, accept, false)
+}
+
+func withGitLabFileRead(ctx context.Context, config []byte, version, account string, accept func(context.Context, string) error, allowInactive bool) context.Context {
 	return context.WithValue(ctx, gitLabFileReadScopeKey{}, gitLabFileReadScope{
-		configDigest: model.GitConfigurationHash(config), version: version, account: account, accept: accept,
+		configDigest: model.GitConfigurationHash(config), version: version, account: account, accept: accept, allowInactive: allowInactive,
 	})
 }
 
@@ -117,7 +126,7 @@ func (s *service) resolveScopedGitLabFileRead(ctx context.Context, org slug.Slug
 		return nil, err
 	}
 	var acceptedVersion string
-	credentials, access, err := s.resolveGitLabFileRead(ctx, org, ds, scope.version, scope.account, func(ctx context.Context, renewed string) error {
+	credentials, access, err := s.resolveGitLabFileRead(ctx, org, ds, scope.version, scope.account, scope.allowInactive, func(ctx context.Context, renewed string) error {
 		acceptedVersion = renewed
 		return scope.accept(ctx, renewed)
 	})
@@ -130,10 +139,10 @@ func (s *service) resolveScopedGitLabFileRead(ctx context.Context, org slug.Slug
 	}, nil
 }
 
-func (s *service) resolveGitLabFileRead(ctx context.Context, org slug.Slug, ds *repods.DataSource, version, account string, accept func(context.Context, string) error) ([]byte, *GitLabFileRead, error) {
+func (s *service) resolveGitLabFileRead(ctx context.Context, org slug.Slug, ds *repods.DataSource, version, account string, allowInactive bool, accept func(context.Context, string) error) ([]byte, *GitLabFileRead, error) {
 	saved, instance, valid := managedGitLabFileRepository(ds.Config)
 	if ds.Type != model.DataSourceTypeGitlab || !valid || account == "" || !providercall.HasCheck(ctx) ||
-		gitLabFileReadCredentialVersion(ds) != version || version == "" || ds.Credential.Account.ID != account {
+		gitLabFileReadVersion(ds, allowInactive) != version || version == "" || ds.Credential.Account.ID != account {
 		return nil, nil, authorization.ErrQueuedAuthorityLost
 	}
 	ctx = gitlaboauth.WithExpectedBaseURL(ctx, instance)

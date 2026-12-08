@@ -325,12 +325,16 @@ func (c *Connector) TestConnection(ctx context.Context) error {
 	if err != nil {
 		return xerror.Wrapf("build Git repo URL: %w", err)
 	}
-	repoURL, env, err = c.prepareRemote(ctx, repoURL, env)
+	ctx, repoURL, env, err = c.prepareFileRemote(ctx, repoURL, env)
 	if err != nil {
 		return xerror.Wrapf("prepare Git destination: %w", err)
 	}
 
-	if err := repostore.CheckRemote(ctx, repoURL, env); err != nil {
+	check := repostore.CheckRemote
+	if providercall.HasCheck(ctx) {
+		check = repostore.CheckGuardedRemote
+	}
+	if err := check(ctx, repoURL, env); err != nil {
 		return xerror.Wrapf("git ls-remote failed: %w", err)
 	}
 

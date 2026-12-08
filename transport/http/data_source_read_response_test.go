@@ -2,8 +2,11 @@ package http
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -193,4 +196,19 @@ func TestDelegatedDataSourceReadOmitsCachedSchemaDiagnostics(t *testing.T) {
 			require.Contains(t, string(data), diagnostic)
 		})
 	}
+}
+
+func TestBoundedMCPDataSourceOmitsOversizedRepositorySchema(t *testing.T) {
+	response := api.DataSource{Slug: "verified-source", IsActive: true, Type: "gitlab"}
+	require.NoError(t, response.Schema.FromFileSchemaResponse(api.FileSchemaResponse{
+		Type: "gitlab", Files: []api.FileInfo{{Name: strings.Repeat("x", mcpMaxToolResultBytes)}},
+	}))
+	result, err := boundedMCPDataSource(response)
+	require.NoError(t, err)
+	payload, err := json.Marshal(result)
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(payload), mcpMaxToolResultBytes)
+	require.Contains(t, string(payload), `"slug":"verified-source"`)
+	require.Contains(t, string(payload), `"is_active":true`)
+	require.Contains(t, string(payload), `"schema_included":false`)
 }

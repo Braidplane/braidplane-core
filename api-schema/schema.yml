@@ -5202,7 +5202,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/provider-repository:
     put:
       summary: Bind one verified provider repository to a data source
-      description: Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Operator-provided demo connections cannot select a different repository.
+      description: Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
       tags:
         - data-sources
       operationId: selectDataSourceProviderRepository
@@ -5221,15 +5221,45 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataSource'
+                $ref: '#/components/schemas/ProviderRepositorySelection'
         '400':
-          description: Invalid or inaccessible repository selection
+          description: Invalid or inaccessible repository selection, or unavailable provider configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Repository selection is outside the caller's current data-source authority
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Data source or repository not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The source or credential changed while verifying the selection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Connection test limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: The repository is saved before the worker tests it. If the test could not complete, reread the source before retrying. The new selection can remain inactive.
           content:
             application/json:
               schema:
@@ -16153,6 +16183,18 @@ components:
           description: Stable provider repository or project identifier returned by the repository list endpoint
       required:
         - repository_id
+
+    ProviderRepositorySelection:
+      description: Data source with a verified selected GitHub or GitLab repository.
+      allOf:
+        - $ref: '#/components/schemas/DataSource'
+        - type: object
+          properties:
+            type:
+              type: string
+              enum: [github, gitlab]
+            config:
+              $ref: '#/components/schemas/ProviderGitConfig'
 
     ProviderRepositoryListResponse:
       type: object

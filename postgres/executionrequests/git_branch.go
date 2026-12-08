@@ -18,6 +18,7 @@ import (
 
 type GitBranchTarget struct {
 	RequestID            uuid.UUID
+	Operation            string
 	Source               slug.Slug
 	SourceType           model.DataSourceType
 	Config               []byte
@@ -34,6 +35,7 @@ func (Repository) BindDelegatedGitBranch(ctx context.Context, tx postgres.DBTX, 
 	binding := target.Authority
 	rows, err := dbgen.New(tx).BindDelegatedGitBranch(ctx, dbgen.BindDelegatedGitBranchParams{
 		RequestID:  pgtype.UUID{Bytes: target.RequestID.UUID, Valid: true},
+		Operation:  target.Operation,
 		SourceSlug: target.Source.String(), SourceType: target.SourceType.String(),
 		Config: target.Config, ConnectionRevision: target.ConnectionRevision, CredentialSlug: target.Credential,
 		CredentialUpdatedAt: pgtype.Timestamptz{Time: target.CredentialUpdatedAt, Valid: true},
@@ -51,10 +53,10 @@ func (Repository) BindDelegatedGitBranch(ctx context.Context, tx postgres.DBTX, 
 	return rows == 1, nil
 }
 
-func (Repository) ClaimedGitBranchAuthorization(ctx context.Context, db postgres.DBTX, id, claim uuid.UUID, userScope, machineScope string) (model.AuthorizationFacts, error) {
+func (Repository) ClaimedGitBranchAuthorization(ctx context.Context, db postgres.DBTX, id, claim uuid.UUID, userScope, machineScope, operation string) (model.AuthorizationFacts, error) {
 	raw, err := dbgen.New(db).ClaimedGitBranchAuthorization(ctx, dbgen.ClaimedGitBranchAuthorizationParams{
 		RequestID: pgtype.UUID{Bytes: id.UUID, Valid: true}, ClaimToken: pgtype.UUID{Bytes: claim.UUID, Valid: true},
-		UserScope: userScope, MachineScope: machineScope,
+		UserScope: userScope, MachineScope: machineScope, Operation: operation,
 	})
 	var facts model.AuthorizationFacts
 	if err != nil {

@@ -42,8 +42,12 @@ func SupportsManagedGitHubFileRead(configJSON []byte) bool {
 }
 
 func gitHubFileReadCredentialVersion(ds *repods.DataSource) string {
+	return gitHubFileReadVersion(ds, false)
+}
+
+func gitHubFileReadVersion(ds *repods.DataSource, allowInactive bool) string {
 	credential := ds.Credential
-	if !ds.IsActive || credential == nil || credential.Slug == "" ||
+	if (!ds.IsActive && !allowInactive) || credential == nil || credential.Slug == "" ||
 		credential.Kind != credentialssvc.CredentialKindStaticSecret.String() ||
 		credential.Status != credentialssvc.CredentialStatusActive.String() || credential.RevokedAt != nil ||
 		!SupportsManagedGitHubFileRead(ds.Config) {
@@ -87,14 +91,19 @@ type GitHubFileReadAccess struct {
 type gitHubFileReadScopeKey struct{}
 
 type gitHubFileReadScope struct {
-	configDigest string
-	version      string
-	verify       func(context.Context) error
+	configDigest  string
+	version       string
+	verify        func(context.Context) error
+	allowInactive bool
 }
 
 // WithGitHubFileRead pins the saved source and keeps checking the selected App installation after token mint.
 func WithGitHubFileRead(ctx context.Context, config []byte, version string, authorize func(context.Context) error) context.Context {
-	scope := &gitHubFileReadScope{configDigest: model.GitConfigurationHash(config), version: version}
+	return withGitHubFileRead(ctx, config, version, authorize, false)
+}
+
+func withGitHubFileRead(ctx context.Context, config []byte, version string, authorize func(context.Context) error, allowInactive bool) context.Context {
+	scope := &gitHubFileReadScope{configDigest: model.GitConfigurationHash(config), version: version, allowInactive: allowInactive}
 	ctx = context.WithValue(ctx, gitHubFileReadScopeKey{}, scope)
 	return providercall.WithCheck(ctx, func(ctx context.Context) error {
 		if authorize == nil {
@@ -111,7 +120,7 @@ func WithGitHubFileRead(ctx context.Context, config []byte, version string, auth
 }
 
 func (s *service) resolveScopedGitHubFileRead(ctx context.Context, org slug.Slug, ds *repods.DataSource, scope *gitHubFileReadScope) (*GitExecutionAuth, error) {
-	if ds.Type != model.DataSourceTypeGithub || gitHubFileReadCredentialVersion(ds) != scope.version ||
+	if ds.Type != model.DataSourceTypeGithub || gitHubFileReadVersion(ds, scope.allowInactive) != scope.version ||
 		model.GitConfigurationHash(ds.Config) != scope.configDigest || scope.version == "" || scope.verify != nil {
 		return nil, authorization.ErrQueuedAuthorityLost
 	}

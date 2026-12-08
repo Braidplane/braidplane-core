@@ -237,7 +237,7 @@ func (s *service) introspectDelegatedSchema(
 	case args.Provider.GitHub != nil:
 		payload, githubToken, err = s.resolveGitHubFileRead(ctx, args.OrganizationSlug, ds.Config, *args.Provider.GitHub)
 	case args.IsDelegatedGitLab():
-		payload, gitlabRead, err = s.resolveGitLabFileRead(ctx, args.OrganizationSlug, ds, version, args.Provider.GitLabAccountID,
+		payload, gitlabRead, err = s.resolveGitLabFileRead(ctx, args.OrganizationSlug, ds, version, args.Provider.GitLabAccountID, false,
 			func(ctx context.Context, renewed string) error {
 				version = renewed
 				requireLiveToken = true

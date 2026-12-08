@@ -6401,9 +6401,11 @@
     },
     {
       "id": "selectDataSourceProviderRepository",
-      "status": "pending_policy",
-      "effects": "provider contact",
-      "acceptance": "Map delegated principals and targets and verify REST parity",
+      "status": "partial_tool",
+      "effects": "binds and verifies one saved provider repository selection",
+      "acceptance": "delegated datasources:read and datasources:update on the exact source with a guarded worker connection test",
+      "pendingVariant": "Verify delegated datasources:read and datasources:update on the exact source with both MCP versions. Expired GitLab credentials need authorized Core renewal before a retry.",
+      "tool": "select_data_source_provider_repository",
       "policy": {
         "method": "PUT",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-repository",
@@ -6411,14 +6413,19 @@
         "principals": [
           "session",
           "PAT",
-          "API key"
+          "API key",
+          "delegated user",
+          "delegated machine"
         ],
         "permissions": [
-          "datasources:update"
+          "datasources:update",
+          "datasources:read"
         ],
         "selectors": [
-          "datasources:update=datasources"
-        ]
+          "datasources:update=datasources",
+          "datasources:read=datasources"
+        ],
+        "conditions": "Delegated callers need update and read on the exact source across the guarded connection test"
       }
     },
     {
@@ -62761,6 +62768,2586 @@
           {
             "status": "default",
             "description": "Request failed",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "select_data_source_provider_repository",
+      "operation": "selectDataSourceProviderRepository",
+      "successStatus": "200",
+      "effect": "binds and verifies one saved provider repository selection",
+      "acceptance": "delegated datasources:read and datasources:update on the exact source with a guarded worker connection test",
+      "contract": {
+        "method": "PUT",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-repository",
+        "description": "Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.",
+        "inputSchema": {
+          "$defs": {
+            "SelectProviderRepositoryRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "repository_id": {
+                  "description": "Stable provider repository or project identifier returned by the repository list endpoint",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "repository_id"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/SelectProviderRepositoryRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "BigQueryConfig": {
+              "additionalProperties": false,
+              "description": "Google BigQuery connection configuration (no credentials)",
+              "properties": {
+                "default_dataset": {
+                  "description": "Optional BigQuery dataset namespace used when an operation omits dataset. Tables live inside datasets, and fully qualified tables use project.dataset.table.",
+                  "examples": [
+                    "analytics"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "location": {
+                  "description": "Optional BigQuery job location, such as US or EU. Set this when datasets are regional or multi-regional so query jobs and paged result reads run in the same location.",
+                  "examples": [
+                    "EU"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maximum_bytes_billed": {
+                  "description": "Per-job BigQuery maximumBytesBilled cost guard. BigQuery bills query jobs by bytes processed/scanned, so this caps provider-side query cost rather than response size.",
+                  "examples": [
+                    1000000000
+                  ],
+                  "format": "int64",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "project_id": {
+                  "description": "BigQuery project used for jobs, dataset discovery, and writes",
+                  "examples": [
+                    "analytics-prod"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "timeout_seconds": {
+                  "default": 5,
+                  "description": "Request/job timeout in seconds, capped by configured execution limits",
+                  "examples": [
+                    30
+                  ],
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "project_id"
+              ],
+              "type": "object"
+            },
+            "CollectionInfo": {
+              "description": "Schema information for a MongoDB collection",
+              "properties": {
+                "fields": {
+                  "description": "List of fields in the collection (inferred from samples)",
+                  "items": {
+                    "$ref": "#/$defs/FieldInfo"
+                  },
+                  "type": "array"
+                },
+                "name": {
+                  "description": "Collection name",
+                  "examples": [
+                    "users"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "fields"
+              ],
+              "type": "object"
+            },
+            "ColumnInfo": {
+              "description": "Schema information for a database column",
+              "properties": {
+                "name": {
+                  "description": "Column name",
+                  "examples": [
+                    "email"
+                  ],
+                  "type": "string"
+                },
+                "type": {
+                  "description": "Column data type",
+                  "examples": [
+                    "varchar"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "type"
+              ],
+              "type": "object"
+            },
+            "ConnectorAvailability": {
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "code": {
+                  "enum": [
+                    "available",
+                    "operator_disabled",
+                    "missing_operator_setup",
+                    "unsupported"
+                  ],
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code"
+              ],
+              "type": "object"
+            },
+            "CredentialKind": {
+              "description": "Credential storage and runtime resolution kind",
+              "enum": [
+                "static_secret",
+                "oauth2_grant"
+              ],
+              "examples": [
+                "oauth2_grant"
+              ],
+              "type": "string"
+            },
+            "CredentialMetadata": {
+              "additionalProperties": false,
+              "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+              "properties": {
+                "kind": {
+                  "$ref": "#/$defs/CredentialKind"
+                },
+                "oauth": {
+                  "$ref": "#/$defs/CredentialOAuthMetadata"
+                },
+                "status": {
+                  "$ref": "#/$defs/CredentialStatus"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "kind",
+                "status",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "CredentialOAuthMetadata": {
+              "additionalProperties": false,
+              "description": "Safe OAuth2 provider grant metadata",
+              "properties": {
+                "access_token_expires_at": {
+                  "anyOf": [
+                    {
+                      "description": "Access-token expiry. The token value is never returned.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "account": {
+                  "$ref": "#/$defs/OAuthProviderAccount"
+                },
+                "failure_code": {
+                  "anyOf": [
+                    {
+                      "description": "Safe machine-readable provider grant failure code",
+                      "examples": [
+                        "invalid_grant"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "failure_message": {
+                  "anyOf": [
+                    {
+                      "description": "Safe operator-facing provider grant failure summary",
+                      "examples": [
+                        "Provider grant was revoked"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_refreshed_at": {
+                  "anyOf": [
+                    {
+                      "description": "Last successful refresh timestamp",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "provider": {
+                  "$ref": "#/$defs/ProviderKey"
+                },
+                "revoked_at": {
+                  "anyOf": [
+                    {
+                      "description": "Provider grant revocation timestamp",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scopes": {
+                  "description": "Granted provider scope names",
+                  "examples": [
+                    [
+                      "contacts.read"
+                    ]
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "provider",
+                "scopes"
+              ],
+              "type": "object"
+            },
+            "CredentialStatus": {
+              "description": "Safe credential lifecycle state",
+              "enum": [
+                "pending",
+                "active",
+                "failed",
+                "revoked",
+                "rotated"
+              ],
+              "examples": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "DataSource": {
+              "description": "Data source entity. Secret credential material is never returned; the credential property may include safe, non-sensitive metadata. Detail responses may include cache-only schema status and cached schema metadata; retrieving a data source never performs live provider schema introspection.",
+              "properties": {
+                "availability": {
+                  "$ref": "#/$defs/ConnectorAvailability"
+                },
+                "config": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/PostgresConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/MySQLConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/BigQueryConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/GoogleWorkspaceConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/SnowflakeConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/HTTPConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/HubSpotConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/MongoDBConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/FTPConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/GitConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/UnavailableGitConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/ProviderGitConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/S3Config"
+                    },
+                    {
+                      "$ref": "#/$defs/StripeConfig"
+                    },
+                    {
+                      "$ref": "#/$defs/RegisteredConnectorConfig"
+                    }
+                  ]
+                },
+                "connection_revision": {
+                  "description": "Revision bound to selection and consent; changes invalidate old requests.",
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "connector_id": {
+                  "$ref": "#/$defs/RegisteredConnectorID"
+                },
+                "created_at": {
+                  "$ref": "#/$defs/Timestamp"
+                },
+                "credential": {
+                  "$ref": "#/$defs/CredentialMetadata"
+                },
+                "is_active": {
+                  "description": "Whether the data source is active",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "last_tested_at": {
+                  "anyOf": [
+                    {
+                      "description": "Timestamp of the last connection test",
+                      "examples": [
+                        "2025-10-04T10:30:00Z"
+                      ],
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "organization_gitlab_connection": {
+                  "description": "This source explicitly uses the shared organization GitLab OAuth connection.",
+                  "type": "boolean"
+                },
+                "read_only": {
+                  "description": "Whether the data source is read-only. Read-only data sources cannot be used as pipeline sinks.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "schema": {
+                  "$ref": "#/$defs/IntrospectSchemaResponse"
+                },
+                "schema_diagnostic": {
+                  "$ref": "#/$defs/DataSourceSchemaDiagnostic"
+                },
+                "schema_included": {
+                  "description": "False when the response omits the cached schema. Retrieve the retained schema through its read operation.",
+                  "type": "boolean"
+                },
+                "schema_status": {
+                  "$ref": "#/$defs/DataSourceSchemaStatus"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "test_error": {
+                  "anyOf": [
+                    {
+                      "description": "Error message from the last connection test (null if successful)",
+                      "examples": [
+                        null
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": {
+                  "$ref": "#/$defs/DataSourceType"
+                },
+                "updated_at": {
+                  "$ref": "#/$defs/Timestamp"
+                }
+              },
+              "required": [
+                "organization_gitlab_connection",
+                "slug",
+                "name",
+                "type",
+                "config",
+                "is_active",
+                "read_only",
+                "schema_status",
+                "schema",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "DataSourceSchemaDiagnostic": {
+              "description": "Safe operator-facing schema diagnostic from a failed import or local cached-schema rendering failure. Credentials and secret material must not be included.",
+              "properties": {
+                "code": {
+                  "description": "Stable diagnostic code. Current schema diagnostic codes are documented in DATA_SOURCES.md.",
+                  "examples": [
+                    "INVALID_OPENAPI"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "description": "Sanitized failure message safe to show in the API, UI, and CLI.",
+                  "examples": [
+                    "failed to parse OpenAPI spec"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "type": "object"
+            },
+            "DataSourceSchemaStatus": {
+              "description": "Cache/import state for schema metadata. Detail reads are cache-only; refresh/import operations move the data source toward ready or return failure diagnostics.",
+              "enum": [
+                "not_imported",
+                "importing",
+                "failed",
+                "ready"
+              ],
+              "examples": [
+                "ready"
+              ],
+              "type": "string"
+            },
+            "DataSourceType": {
+              "description": "Type of the data source",
+              "enum": [
+                "postgres",
+                "mysql",
+                "bigquery",
+                "google_workspace",
+                "snowflake",
+                "http",
+                "hubspot",
+                "mongodb",
+                "ftp",
+                "git",
+                "github",
+                "gitlab",
+                "s3",
+                "stripe",
+                "registered"
+              ],
+              "examples": [
+                "postgres"
+              ],
+              "type": "string"
+            },
+            "DocumentSchemaResponse": {
+              "description": "Document database schema introspection result (MongoDB, etc.)",
+              "properties": {
+                "collections": {
+                  "description": "List of collections in the database",
+                  "items": {
+                    "$ref": "#/$defs/CollectionInfo"
+                  },
+                  "type": "array"
+                },
+                "schema_type": {
+                  "description": "Schema category identifier",
+                  "enum": [
+                    "document"
+                  ],
+                  "examples": [
+                    "document"
+                  ],
+                  "type": "string"
+                },
+                "type": {
+                  "description": "Document database vendor type",
+                  "enum": [
+                    "mongodb"
+                  ],
+                  "examples": [
+                    "mongodb"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "schema_type",
+                "type",
+                "collections"
+              ],
+              "type": "object"
+            },
+            "FTPConfig": {
+              "additionalProperties": false,
+              "description": "Explicit FTPS connection configuration (no credentials). Control and passive data channels require verified TLS; raw FTP requires the explicit local development plaintext policy.",
+              "properties": {
+                "allow_private_hosts": {
+                  "description": "Allow connections to private, loopback, or internal network hosts when private host access is available for the deployment.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "base_path": {
+                  "description": "Optional base path used to resolve relative query paths",
+                  "examples": [
+                    "/exports"
+                  ],
+                  "type": "string"
+                },
+                "connect_timeout": {
+                  "description": "Connection timeout in seconds (optional, defaults to 5)",
+                  "examples": [
+                    10
+                  ],
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "host": {
+                  "description": "FTP server hostname or IP address",
+                  "examples": [
+                    "ftp.example.com"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "port": {
+                  "default": 21,
+                  "description": "FTP server port",
+                  "examples": [
+                    21
+                  ],
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "host",
+                "port"
+              ],
+              "type": "object"
+            },
+            "FieldInfo": {
+              "description": "Schema information for a MongoDB field",
+              "properties": {
+                "name": {
+                  "description": "Field name",
+                  "examples": [
+                    "_id"
+                  ],
+                  "type": "string"
+                },
+                "type": {
+                  "description": "Inferred field type",
+                  "examples": [
+                    "objectid"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "type"
+              ],
+              "type": "object"
+            },
+            "FileInfo": {
+              "description": "Discovered file object with optional inferred tabular fields",
+              "properties": {
+                "fields": {
+                  "description": "Inferred tabular fields; empty for raw files or unsuccessful inference. Raw file bytes are never included.",
+                  "items": {
+                    "$ref": "#/$defs/FieldInfo"
+                  },
+                  "type": "array"
+                },
+                "mime_type": {
+                  "type": "string"
+                },
+                "name": {
+                  "description": "File name or logical dataset identifier",
+                  "examples": [
+                    "users.csv"
+                  ],
+                  "type": "string"
+                },
+                "resource_id": {
+                  "description": "Stable provider resource ID when filenames are not unique.",
+                  "type": "string"
+                },
+                "size_bytes": {
+                  "description": "Listed object size when available.",
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name",
+                "fields"
+              ],
+              "type": "object"
+            },
+            "FileSchemaDiagnostic": {
+              "description": "Non-fatal file schema sampling diagnostic.",
+              "properties": {
+                "code": {
+                  "description": "Stable diagnostic code for the sampling outcome.",
+                  "examples": [
+                    "parse_failed"
+                  ],
+                  "type": "string"
+                },
+                "message": {
+                  "description": "Human-readable safe diagnostic summary.",
+                  "examples": [
+                    "Skipped file because fields could not be inferred from the sample."
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Listed file name or logical dataset identifier.",
+                  "examples": [
+                    "users.csv"
+                  ],
+                  "type": "string"
+                },
+                "severity": {
+                  "description": "Diagnostic severity.",
+                  "examples": [
+                    "warning"
+                  ],
+                  "type": "string"
+                },
+                "target": {
+                  "description": "Provider target that was sampled.",
+                  "examples": [
+                    "imports/users.csv"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "target",
+                "severity",
+                "code",
+                "message"
+              ],
+              "type": "object"
+            },
+            "FileSchemaResponse": {
+              "description": "File data source schema introspection result (FTP, storage, etc.)",
+              "properties": {
+                "diagnostics": {
+                  "description": "Non-fatal diagnostics for listed files that could not be sampled or parsed.",
+                  "items": {
+                    "$ref": "#/$defs/FileSchemaDiagnostic"
+                  },
+                  "type": "array"
+                },
+                "files": {
+                  "description": "List of discovered files or datasets",
+                  "items": {
+                    "$ref": "#/$defs/FileInfo"
+                  },
+                  "type": "array"
+                },
+                "schema_type": {
+                  "description": "Schema category identifier",
+                  "enum": [
+                    "file"
+                  ],
+                  "examples": [
+                    "file"
+                  ],
+                  "type": "string"
+                },
+                "type": {
+                  "description": "File source vendor type",
+                  "enum": [
+                    "ftp",
+                    "git",
+                    "github",
+                    "gitlab",
+                    "s3",
+                    "google_workspace"
+                  ],
+                  "examples": [
+                    "git"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "schema_type",
+                "type",
+                "files"
+              ],
+              "type": "object"
+            },
+            "GitConfig": {
+              "additionalProperties": false,
+              "description": "Git repository connection configuration (no credentials)",
+              "properties": {
+                "allow_private_hosts": {
+                  "description": "Allow connections to private, loopback, or internal network hosts when private host access is available for the deployment.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "base_path": {
+                  "description": "Optional base path within the repository for resolving relative file paths",
+                  "examples": [
+                    "data"
+                  ],
+                  "type": "string"
+                },
+                "default_branch": {
+                  "description": "Default branch to use when none is specified",
+                  "examples": [
+                    "main"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "repo_url": {
+                  "description": "Repository URL (HTTPS or SSH only; plain HTTP unsupported)",
+                  "examples": [
+                    "https://github.com/example/repo.git"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "repo_url"
+              ],
+              "type": "object"
+            },
+            "GoogleWorkspaceAccessMode": {
+              "description": "Files explicitly authorized to Braidplane or created by it, through drive.file. Braidplane enforces read_only independently of Google permission.",
+              "enum": [
+                "selected_files"
+              ],
+              "type": "string"
+            },
+            "GoogleWorkspaceConfig": {
+              "additionalProperties": false,
+              "description": "Connected Google account with managed OAuth credentials. Resource targets belong to statements.",
+              "properties": {
+                "access_mode": {
+                  "$ref": "#/$defs/GoogleWorkspaceAccessMode"
+                }
+              },
+              "type": "object"
+            },
+            "HTTPAcknowledgement": {
+              "additionalProperties": false,
+              "description": "Opt-in response acknowledgement. All status and JSON checks must pass before execution succeeds. Failed or missing evidence never proves a write had no effect.",
+              "properties": {
+                "empty_fields": {
+                  "description": "Field names checked recursively throughout the JSON response, including records in objects or arrays. Each occurrence must be null, an empty object or an empty array. Absent fields are allowed; nonempty or scalar values reject acknowledgement.",
+                  "items": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 8,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "status_codes": {
+                  "items": {
+                    "maximum": 299,
+                    "minimum": 200,
+                    "type": "integer"
+                  },
+                  "maxItems": 16,
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "success": {
+                  "description": "Use an empty array with no empty_fields to confirm delivery by status alone.",
+                  "items": {
+                    "$ref": "#/$defs/HTTPAcknowledgementCheck"
+                  },
+                  "maxItems": 8,
+                  "minItems": 0,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "status_codes",
+                "success"
+              ],
+              "type": "object"
+            },
+            "HTTPAcknowledgementCheck": {
+              "additionalProperties": false,
+              "properties": {
+                "equals": {
+                  "description": "Required non-null JSON string, boolean or number. Strings and booleans compare by type and value; numbers require the exact JSON number representation. Templates are not expanded.",
+                  "type": [
+                    "string",
+                    "boolean",
+                    "number"
+                  ]
+                },
+                "path": {
+                  "description": "Object-only dot path in the JSON response body; maximum 16 segments. Missing fields and non-object traversal fail acknowledgement.",
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "pattern": "^[^.*\\[\\]{}]+(\\.[^.*\\[\\]{}]+){0,15}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "equals"
+              ],
+              "type": "object"
+            },
+            "HTTPConfig": {
+              "additionalProperties": false,
+              "description": "HTTP endpoint configuration for connection checks",
+              "properties": {
+                "allow_private_hosts": {
+                  "description": "Allow connections to private, loopback, or internal network hosts when private host access is available for the deployment.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "base_url": {
+                  "description": "Base URL of the HTTP service. Requires HTTPS unless the explicit local development plaintext policy is enabled.",
+                  "examples": [
+                    "https://api.example.com"
+                  ],
+                  "format": "uri",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "health_path": {
+                  "description": "Health endpoint path (defaults to /)",
+                  "examples": [
+                    "/health"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "openapi_fetch_timeout_seconds": {
+                  "description": "OpenAPI document fetch timeout in seconds (optional, defaults to 10)",
+                  "examples": [
+                    10
+                  ],
+                  "maximum": 60,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "openapi_url": {
+                  "description": "Optional OpenAPI document URL used for schema import",
+                  "examples": [
+                    "https://api.example.com/openapi.json"
+                  ],
+                  "format": "uri",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "timeout_seconds": {
+                  "description": "Request timeout in seconds (optional, defaults to 5)",
+                  "examples": [
+                    10
+                  ],
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "base_url"
+              ],
+              "type": "object"
+            },
+            "HTTPOperationDraft": {
+              "description": "Reviewable HTTP query fields generated from imported metadata. No operation executes until explicitly requested. The configured data source base URL and credentials remain authoritative.",
+              "properties": {
+                "parameters": {
+                  "items": {
+                    "$ref": "#/$defs/QueryParameter"
+                  },
+                  "type": "array"
+                },
+                "statement": {
+                  "$ref": "#/$defs/HTTPStatement"
+                }
+              },
+              "required": [
+                "statement",
+                "parameters"
+              ],
+              "type": "object"
+            },
+            "HTTPPagination": {
+              "additionalProperties": false,
+              "description": "GET-only bounded cursor, page-number or next-link draining. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
+              "oneOf": [
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "page_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "total_pages_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_number_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "next_link_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  "required": [
+                    "cursor_param",
+                    "next_cursor_path"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "cursor_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "next_cursor_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "next_link_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  "required": [
+                    "page_param",
+                    "page_size_param",
+                    "page_size",
+                    "total_pages_path",
+                    "page_number_path"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "cursor_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "next_cursor_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "total_pages_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_number_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  "required": [
+                    "next_link_path"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              ],
+              "properties": {
+                "cursor_param": {
+                  "description": "Query parameter receiving the next opaque string cursor; an existing query_params value seeds the first request.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "max_pages": {
+                  "description": "Fail rather than return partial success when more pages remain.",
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "next_cursor_path": {
+                  "description": "Object-only dot path selecting the next string cursor; distinct from an incremental checkpoint.",
+                  "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
+                  "type": "string"
+                },
+                "next_link_path": {
+                  "description": "Object-only JSON dot path selecting a next URL string. Missing, null or empty ends traversal. Relative links resolve against the last response URL. Links must retain the original origin, contain no user information or fragment, and satisfy destination and OAuth restrictions. Link queries replace authored query parameters; preserve any fixed incremental window in provider links.",
+                  "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
+                  "type": "string"
+                },
+                "page_number_path": {
+                  "description": "Object-only dot path selecting the integer response page number; must equal the requested page, including for an empty result.",
+                  "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
+                  "type": "string"
+                },
+                "page_param": {
+                  "description": "Query parameter for page number; starts at 1 and advances by 1.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "page_size": {
+                  "maximum": 10000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "page_size_param": {
+                  "description": "Query parameter for the explicitly requested page size; distinct from page_param.",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "records_path": {
+                  "description": "Object-only dot path selecting a JSON array, without array indexing or wildcards.",
+                  "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
+                  "type": "string"
+                },
+                "timeout_seconds": {
+                  "description": "Whole drain deadline including response reads, retries, and backoff; an earlier execution deadline wins.",
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "total_pages_path": {
+                  "description": "Object-only dot path selecting the nonnegative integer total page count. Zero is valid only on an empty first page. Missing or changing totals fail without partial results.",
+                  "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "records_path",
+                "max_pages",
+                "timeout_seconds"
+              ],
+              "type": "object"
+            },
+            "HTTPSchemaResponse": {
+              "description": "HTTP/OpenAPI schema introspection result",
+              "properties": {
+                "operations": {
+                  "description": "List of API operations from OpenAPI spec",
+                  "items": {
+                    "$ref": "#/$defs/OperationInfo"
+                  },
+                  "type": "array"
+                },
+                "schema_type": {
+                  "description": "Schema category identifier",
+                  "enum": [
+                    "http"
+                  ],
+                  "examples": [
+                    "http"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "schema_type",
+                "operations"
+              ],
+              "type": "object"
+            },
+            "HTTPStatement": {
+              "description": "HTTP API request statement with {{paramName}} placeholders",
+              "not": {
+                "properties": {
+                  "method": {
+                    "not": {
+                      "enum": [
+                        "GET"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "pagination"
+                ],
+                "type": [
+                  "object",
+                  "array",
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "properties": {
+                "acknowledgement": {
+                  "$ref": "#/$defs/HTTPAcknowledgement"
+                },
+                "body": {
+                  "description": "Request body (JSON object or {{paramName}} placeholders)",
+                  "examples": [
+                    {
+                      "filter": "{{filter}}"
+                    }
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "headers": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Non-secret HTTP headers (supports {{paramName}} placeholders in values); keep authentication values in encrypted data-source credentials.",
+                  "examples": [
+                    {
+                      "Content-Type": "application/json"
+                    }
+                  ],
+                  "type": "object"
+                },
+                "method": {
+                  "description": "HTTP method",
+                  "enum": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE",
+                    "PATCH",
+                    "HEAD"
+                  ],
+                  "examples": [
+                    "GET"
+                  ],
+                  "type": "string"
+                },
+                "pagination": {
+                  "$ref": "#/$defs/HTTPPagination"
+                },
+                "path": {
+                  "description": "API endpoint path with {{paramName}} placeholders",
+                  "examples": [
+                    "/users/{{user_id}}/posts"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "query_params": {
+                  "additionalProperties": true,
+                  "description": "Query string parameters (supports {{paramName}} placeholders in values)",
+                  "examples": [
+                    {
+                      "limit": "{{limit}}",
+                      "offset": "{{offset}}"
+                    }
+                  ],
+                  "type": "object"
+                },
+                "type": {
+                  "description": "Data source type discriminator",
+                  "enum": [
+                    "http"
+                  ],
+                  "type": "string"
+                },
+                "write_retry": {
+                  "$ref": "#/$defs/HTTPWriteRetry"
+                }
+              },
+              "required": [
+                "type",
+                "method",
+                "path"
+              ],
+              "type": "object"
+            },
+            "HTTPWriteRetry": {
+              "additionalProperties": false,
+              "description": "Explicit operator attestation of a verified provider idempotency contract. Only saved pipeline sink operations with idempotent_with_key and a durable effect claim may use this policy. Requires the configured header to bind exactly to {{runtime.sink.idempotency_key}}. The provider must deduplicate the same destination, method, key and payload, return the original outcome, and reject changed payloads. Automatic repetition stops when retention from the original durable claim expires. This is not a universal exactly-once guarantee.",
+              "properties": {
+                "key_header": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "payload_conflict": {
+                  "enum": [
+                    "reject"
+                  ],
+                  "type": "string"
+                },
+                "provider_contract_url": {
+                  "description": "HTTPS documentation for the verified provider contract; recorded as a reference and never fetched by execution.",
+                  "format": "uri",
+                  "type": "string"
+                },
+                "retention_seconds": {
+                  "description": "Verified minimum provider key retention, from the first durable effect claim, within the same provider account and destination scope.",
+                  "maximum": 604800,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "verified": {
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "verified",
+                "provider_contract_url",
+                "key_header",
+                "retention_seconds",
+                "payload_conflict"
+              ],
+              "type": "object"
+            },
+            "HubSpotConfig": {
+              "additionalProperties": false,
+              "description": "HubSpot API configuration (base URL is fixed by the provider)",
+              "properties": {
+                "timeout_seconds": {
+                  "description": "Request timeout in seconds (optional, defaults to 5)",
+                  "examples": [
+                    10
+                  ],
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "IntrospectSchemaResponse": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/SQLSchemaResponse"
+                },
+                {
+                  "$ref": "#/$defs/HTTPSchemaResponse"
+                },
+                {
+                  "$ref": "#/$defs/ObjectAPISchemaResponse"
+                },
+                {
+                  "$ref": "#/$defs/DocumentSchemaResponse"
+                },
+                {
+                  "$ref": "#/$defs/FileSchemaResponse"
+                }
+              ]
+            },
+            "MongoDBConfig": {
+              "additionalProperties": false,
+              "description": "MongoDB connection configuration (no credentials). Uses certificate-verified TLS unless the explicit local development plaintext policy is enabled.",
+              "properties": {
+                "allow_private_hosts": {
+                  "description": "Allow connections to private, loopback, or internal network hosts when private host access is available for the deployment.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "auth_database": {
+                  "description": "Authentication database (optional, defaults to admin)",
+                  "examples": [
+                    "admin"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "connect_timeout": {
+                  "description": "Connection timeout in seconds (optional, defaults to 5)",
+                  "examples": [
+                    10
+                  ],
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "database": {
+                  "description": "Database name",
+                  "examples": [
+                    "app_data"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "host": {
+                  "description": "MongoDB server hostname or IP address",
+                  "examples": [
+                    "mongodb.example.com"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "port": {
+                  "default": 27017,
+                  "description": "MongoDB server port",
+                  "examples": [
+                    27017
+                  ],
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "host",
+                "port",
+                "database"
+              ],
+              "type": "object"
+            },
+            "MySQLConfig": {
+              "additionalProperties": false,
+              "description": "MySQL connection configuration (no credentials). Uses certificate-verified TLS unless the explicit local development plaintext policy is enabled.",
+              "properties": {
+                "allow_private_hosts": {
+                  "description": "Allow connections to private, loopback, or internal network hosts when private host access is available for the deployment.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "connect_timeout": {
+                  "description": "Connection timeout in seconds (optional, defaults to 5)",
+                  "examples": [
+                    10
+                  ],
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "database": {
+                  "description": "Database name",
+                  "examples": [
+                    "analytics"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "host": {
+                  "description": "MySQL server hostname or IP address",
+                  "examples": [
+                    "mysql.example.com"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "port": {
+                  "default": 3306,
+                  "description": "MySQL server port",
+                  "examples": [
+                    3306
+                  ],
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "host",
+                "port",
+                "database"
+              ],
+              "type": "object"
+            },
+            "Name": {
+              "description": "Human-readable display name",
+              "examples": [
+                "Acme Corp"
+              ],
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "OAuthProviderAccount": {
+              "additionalProperties": false,
+              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "properties": {
+                "email": {
+                  "description": "Provider account email when safe to expose",
+                  "examples": [
+                    "ops@example.com"
+                  ],
+                  "format": "email",
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "examples": [
+                    "acct-123"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Provider account display name when safe to expose",
+                  "examples": [
+                    "Acme CRM"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "ObjectAPIFieldInfo": {
+              "description": "Schema information for an object/API field or property",
+              "properties": {
+                "label": {
+                  "description": "Human-readable property label",
+                  "examples": [
+                    "Email"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Provider field or property API name",
+                  "examples": [
+                    "email"
+                  ],
+                  "type": "string"
+                },
+                "provider_metadata": {
+                  "additionalProperties": true,
+                  "description": "Provider-safe field metadata for diagnostics. Credentials, tokens, and secret values are never included.",
+                  "type": "object"
+                },
+                "type": {
+                  "description": "Provider field or property type",
+                  "examples": [
+                    "string"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "type"
+              ],
+              "type": "object"
+            },
+            "ObjectAPIObjectInfo": {
+              "description": "Schema information for an object/API object",
+              "properties": {
+                "fields": {
+                  "description": "Introspected object fields or properties",
+                  "items": {
+                    "$ref": "#/$defs/ObjectAPIFieldInfo"
+                  },
+                  "type": "array"
+                },
+                "label": {
+                  "description": "Human-readable object label",
+                  "examples": [
+                    "Contacts"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Provider object API name",
+                  "examples": [
+                    "contacts"
+                  ],
+                  "type": "string"
+                },
+                "operations": {
+                  "description": "Operations supported for this object by the connector adapter",
+                  "items": {
+                    "$ref": "#/$defs/ObjectAPIOperationInfo"
+                  },
+                  "type": "array"
+                },
+                "provider_metadata": {
+                  "additionalProperties": true,
+                  "description": "Provider-safe object metadata for diagnostics. Credentials, tokens, and secret values are never included.",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "name",
+                "fields"
+              ],
+              "type": "object"
+            },
+            "ObjectAPIOperationInfo": {
+              "description": "Supported operation for an object/API object",
+              "properties": {
+                "label": {
+                  "description": "Human-readable operation label",
+                  "examples": [
+                    "Search"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Operation API name",
+                  "examples": [
+                    "search"
+                  ],
+                  "type": "string"
+                },
+                "provider_metadata": {
+                  "additionalProperties": true,
+                  "description": "Provider-safe operation metadata for diagnostics. Credentials, tokens, and secret values are never included.",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            },
+            "ObjectAPISchemaResponse": {
+              "description": "Object/API schema introspection result",
+              "properties": {
+                "objects": {
+                  "description": "List of introspected provider objects",
+                  "items": {
+                    "$ref": "#/$defs/ObjectAPIObjectInfo"
+                  },
+                  "type": "array"
+                },
+                "schema_type": {
+                  "description": "Schema category identifier",
+                  "enum": [
+                    "object_api"
+                  ],
+                  "examples": [
+                    "object_api"
+                  ],
+                  "type": "string"
+                },
+                "type": {
+                  "description": "Object/API connector vendor type",
+                  "examples": [
+                    "hubspot"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "schema_type",
+                "type",
+                "objects"
+              ],
+              "type": "object"
+            },
+            "OperationInfo": {
+              "description": "Schema information for an HTTP API operation",
+              "properties": {
+                "description": {
+                  "description": "Operation description",
+                  "examples": [
+                    "List all users"
+                  ],
+                  "type": "string"
+                },
+                "diagnostics": {
+                  "description": "Reasons this operation cannot safely generate a query draft. Refresh older imports to generate draft metadata.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "draft": {
+                  "$ref": "#/$defs/HTTPOperationDraft"
+                },
+                "id": {
+                  "description": "Operation ID from OpenAPI spec",
+                  "examples": [
+                    "listUsers"
+                  ],
+                  "type": "string"
+                },
+                "method": {
+                  "description": "HTTP method",
+                  "enum": [
+                    "GET",
+                    "POST",
+                    "PUT",
+                    "DELETE",
+                    "PATCH",
+                    "HEAD",
+                    "OPTIONS",
+                    "TRACE"
+                  ],
+                  "examples": [
+                    "GET"
+                  ],
+                  "type": "string"
+                },
+                "path": {
+                  "description": "API endpoint path",
+                  "examples": [
+                    "/users"
+                  ],
+                  "type": "string"
+                },
+                "request_body": {
+                  "$ref": "#/$defs/OperationRequestBodyInfo"
+                },
+                "responses": {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/OperationResponseInfo"
+                  },
+                  "description": "Response metadata indexed by HTTP status code",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "path",
+                "method"
+              ],
+              "type": "object"
+            },
+            "OperationRequestBodyInfo": {
+              "description": "Request body metadata for an HTTP API operation",
+              "properties": {
+                "content": {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/OperationResponseContentInfo"
+                  },
+                  "description": "Request body content metadata indexed by media type",
+                  "type": "object"
+                },
+                "description": {
+                  "description": "Request body description from OpenAPI specification",
+                  "examples": [
+                    "Data source payload"
+                  ],
+                  "type": "string"
+                },
+                "required": {
+                  "description": "Whether the request body is required",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
+            "OperationResponseContentInfo": {
+              "description": "Response body metadata for a specific content type",
+              "properties": {
+                "schema_summary": {
+                  "additionalProperties": true,
+                  "description": "Best-effort JSON schema summary for this response body",
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "OperationResponseInfo": {
+              "description": "Response metadata for a specific HTTP status code",
+              "properties": {
+                "content": {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/OperationResponseContentInfo"
+                  },
+                  "description": "Response content metadata indexed by media type",
+                  "type": "object"
+                },
+                "description": {
+                  "description": "Response description from OpenAPI specification",
+                  "examples": [
+                    "Successful response"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "PostgresConfig": {
+              "additionalProperties": false,
+              "description": "PostgreSQL connection configuration (no credentials)",
+              "properties": {
+                "allow_private_hosts": {
+                  "description": "Allow connections to private, loopback, or internal network hosts when private host access is available for the deployment.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "connect_timeout": {
+                  "description": "Connection timeout in seconds (optional, defaults to 5)",
+                  "examples": [
+                    10
+                  ],
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "database": {
+                  "description": "Database name",
+                  "examples": [
+                    "app_production"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "host": {
+                  "description": "PostgreSQL server hostname or IP address",
+                  "examples": [
+                    "db.example.com"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "port": {
+                  "default": 5432,
+                  "description": "PostgreSQL server port",
+                  "examples": [
+                    5432
+                  ],
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "ssl_mode": {
+                  "description": "PostgreSQL SSL mode; defaults to verify-full. Other modes require the explicit local development plaintext connector policy.",
+                  "enum": [
+                    "disable",
+                    "allow",
+                    "prefer",
+                    "require",
+                    "verify-ca",
+                    "verify-full"
+                  ],
+                  "examples": [
+                    "verify-full"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "host",
+                "port",
+                "database"
+              ],
+              "type": "object"
+            },
+            "ProviderGitConfig": {
+              "additionalProperties": false,
+              "description": "Provider-managed Git repository selection. The native Git endpoint is resolved from the stable provider identity at runtime.",
+              "properties": {
+                "base_path": {
+                  "description": "Optional base path within the repository for resolving relative file paths",
+                  "examples": [
+                    "data"
+                  ],
+                  "type": "string"
+                },
+                "repository": {
+                  "$ref": "#/$defs/ProviderRepository"
+                }
+              },
+              "required": [
+                "repository"
+              ],
+              "type": "object"
+            },
+            "ProviderKey": {
+              "description": "Backend-registered provider key for connector OAuth2 flows",
+              "examples": [
+                "fakecrm"
+              ],
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "type": "string"
+            },
+            "ProviderRepository": {
+              "additionalProperties": false,
+              "description": "Stable provider repository identity and safe display metadata. Native Git endpoints and credentials are resolved internally and are never returned here.",
+              "properties": {
+                "default_branch": {
+                  "anyOf": [
+                    {
+                      "description": "Provider-reported default branch when available",
+                      "examples": [
+                        "main"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "full_name": {
+                  "description": "Provider namespace and repository display path",
+                  "examples": [
+                    "acme/pipelines"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "description": "Stable provider repository or project identifier",
+                  "examples": [
+                    "123456"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Repository display name",
+                  "examples": [
+                    "pipelines"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "web_url": {
+                  "description": "Safe provider web URL for display and navigation",
+                  "examples": [
+                    "https://gitlab.com/acme/pipelines"
+                  ],
+                  "format": "uri",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "full_name",
+                "web_url"
+              ],
+              "type": "object"
+            },
+            "QueryParameter": {
+              "description": "Parameter definition for a query. Parameters are referenced in query statements using {{paramName}} placeholders (case-sensitive)",
+              "properties": {
+                "data_type": {
+                  "description": "Data type of the parameter",
+                  "enum": [
+                    "text",
+                    "integer",
+                    "boolean",
+                    "date",
+                    "uuid"
+                  ],
+                  "examples": [
+                    "integer"
+                  ],
+                  "type": "string"
+                },
+                "default_value": {
+                  "description": "Default value supplied as text in the parameter's data type.",
+                  "examples": [
+                    "100"
+                  ],
+                  "type": "string"
+                },
+                "description": {
+                  "description": "Human-readable description of the parameter",
+                  "examples": [
+                    "Maximum number of results to return"
+                  ],
+                  "type": "string"
+                },
+                "is_required": {
+                  "default": false,
+                  "description": "Whether this parameter must be provided",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "name": {
+                  "description": "Parameter name (used as {{name}} placeholder in query; case-sensitive matching)",
+                  "examples": [
+                    "user_id"
+                  ],
+                  "type": "string"
+                },
+                "slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "name",
+                "data_type"
+              ],
+              "type": "object"
+            },
+            "RegisteredConnectorConfig": {
+              "additionalProperties": false,
+              "properties": {
+                "registered_fields": {
+                  "additionalProperties": true,
+                  "description": "Public setup fields declared by this installation for the connector.",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "registered_fields"
+              ],
+              "type": "object"
+            },
+            "RegisteredConnectorID": {
+              "examples": [
+                "example-co/token-feed"
+              ],
+              "maxLength": 96,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "S3Config": {
+              "additionalProperties": false,
+              "description": "S3-compatible object store connection configuration (no credentials)",
+              "properties": {
+                "allow_private_hosts": {
+                  "description": "Allow endpoint hosts that resolve to private, loopback, or internal network addresses when private host access is available for the deployment.",
+                  "examples": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "bucket": {
+                  "description": "Default bucket used by connection tests, introspection, and operations that omit bucket",
+                  "examples": [
+                    "braidplane-fixtures"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "endpoint": {
+                  "description": "Optional S3-compatible endpoint URL. Omit for AWS S3; custom endpoints require HTTPS unless the explicit local development plaintext policy is enabled.",
+                  "examples": [
+                    "https://s3.example.com"
+                  ],
+                  "format": "uri",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "force_path_style": {
+                  "description": "Force path-style addressing for S3-compatible providers such as MinIO",
+                  "examples": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "prefix": {
+                  "description": "Optional key prefix used for schema introspection and relative operation keys",
+                  "examples": [
+                    "exports/"
+                  ],
+                  "type": "string"
+                },
+                "region": {
+                  "description": "AWS region or S3-compatible signing region",
+                  "examples": [
+                    "us-east-1"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "timeout_seconds": {
+                  "default": 5,
+                  "description": "Request timeout in seconds, capped by configured execution limits",
+                  "examples": [
+                    10
+                  ],
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "region",
+                "bucket"
+              ],
+              "type": "object"
+            },
+            "SQLSchemaResponse": {
+              "description": "SQL database schema introspection result (unified for PostgreSQL, MySQL, BigQuery, SQLite, etc.)",
+              "properties": {
+                "schema_type": {
+                  "description": "Schema category identifier",
+                  "enum": [
+                    "sql"
+                  ],
+                  "examples": [
+                    "sql"
+                  ],
+                  "type": "string"
+                },
+                "tables": {
+                  "description": "List of tables in the database",
+                  "items": {
+                    "$ref": "#/$defs/TableInfo"
+                  },
+                  "type": "array"
+                },
+                "type": {
+                  "description": "SQL database vendor type",
+                  "enum": [
+                    "postgres",
+                    "mysql",
+                    "bigquery",
+                    "snowflake",
+                    "sqlite"
+                  ],
+                  "examples": [
+                    "postgres"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "schema_type",
+                "type",
+                "tables"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "SnowflakeConfig": {
+              "additionalProperties": false,
+              "description": "Snowflake warehouse session configuration (no credentials)",
+              "properties": {
+                "account": {
+                  "description": "Snowflake account identifier",
+                  "examples": [
+                    "xy12345.eu-central-1"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "connect_timeout": {
+                  "description": "Timeout in seconds for session startup and, separately, connection verification. Defaults to 30 seconds.",
+                  "examples": [
+                    15
+                  ],
+                  "maximum": 300,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "database": {
+                  "description": "Snowflake database containing the configured schema",
+                  "examples": [
+                    "ANALYTICS"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "role": {
+                  "description": "Optional Snowflake role assumed for the session",
+                  "examples": [
+                    "BRAIDPLANE_READER"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "schema": {
+                  "description": "Snowflake schema used for the session and schema introspection",
+                  "examples": [
+                    "PUBLIC"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "warehouse": {
+                  "description": "Snowflake virtual warehouse used to execute queries and writes",
+                  "examples": [
+                    "BRAIDPLANE_WH"
+                  ],
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "wif_objects": {
+                  "description": "Explicit table privileges for self-service workload identity onboarding and verification. Requires a dedicated role. No future or wildcard grants.",
+                  "items": {
+                    "$ref": "#/$defs/SnowflakeObjectGrant"
+                  },
+                  "maxItems": 100,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "account",
+                "warehouse",
+                "database",
+                "schema"
+              ],
+              "type": "object"
+            },
+            "SnowflakeObjectGrant": {
+              "additionalProperties": false,
+              "description": "An existing table in the configured database and schema. Names are exact, case-sensitive identifiers without SQL quoting or qualification.",
+              "properties": {
+                "name": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "privilege": {
+                  "description": "SELECT for a source; INSERT for an append-only sink.",
+                  "enum": [
+                    "SELECT",
+                    "INSERT"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "privilege"
+              ],
+              "type": "object"
+            },
+            "StripeConfig": {
+              "additionalProperties": false,
+              "properties": {
+                "mode": {
+                  "description": "Stripe environment of the restricted key.",
+                  "enum": [
+                    "test",
+                    "live"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            },
+            "TableInfo": {
+              "description": "Schema information for a database table",
+              "properties": {
+                "columns": {
+                  "description": "List of columns in the table",
+                  "items": {
+                    "$ref": "#/$defs/ColumnInfo"
+                  },
+                  "type": "array"
+                },
+                "name": {
+                  "description": "Table name",
+                  "examples": [
+                    "users"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "columns"
+              ],
+              "type": "object"
+            },
+            "Timestamp": {
+              "examples": [
+                "2025-10-04T12:34:56Z"
+              ],
+              "format": "date-time",
+              "type": "string"
+            },
+            "UnavailableGitConfig": {
+              "additionalProperties": false,
+              "description": "Read-only configuration returned when a stored Git repository URL cannot be safely displayed.",
+              "properties": {
+                "allow_private_hosts": {
+                  "type": "boolean"
+                },
+                "base_path": {
+                  "type": "string"
+                },
+                "default_branch": {
+                  "type": "string"
+                },
+                "repo_url": {
+                  "enum": [
+                    ""
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "repo_url"
+              ],
+              "type": "object"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "allOf": [
+            {
+              "$ref": "#/$defs/DataSource"
+            },
+            {
+              "properties": {
+                "config": {
+                  "$ref": "#/$defs/ProviderGitConfig"
+                },
+                "type": {
+                  "enum": [
+                    "github",
+                    "gitlab"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Data source with a verified selected GitHub or GitLab repository.",
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "Provider repository selected and connection tested",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid or inaccessible repository selection, or unavailable provider configuration",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "Repository selection is outside the caller's current data-source authority",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "Data source or repository not found",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "The source or credential changed while verifying the selection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "422",
+            "description": "The repository is saved before the worker tests it. If the test could not complete, reread the source before retrying. The new selection can remain inactive.",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "Connection test limit exceeded",
             "mediaTypes": [
               "application/json"
             ]

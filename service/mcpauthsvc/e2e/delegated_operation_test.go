@@ -302,7 +302,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 			if delegatedBranchExecutor != nil {
 				return delegatedBranchExecutor.ListGitBranches(ctx, args)
 			}
-			return datasourcessvc.ExecuteGitBranchList(ctx, args)
+			return datasourcessvc.ExecuteGitBranchList(ctx, connector.NewConnector, args)
 		}),
 		EventProducer:        sourceUpdateAudit,
 		SchemaImportProducer: schemaJobs,
@@ -2841,7 +2841,12 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("isolated GitLab file provider authority", func(t *testing.T) {
+		registry, err := connector.NewRegistry([]string{"github", "gitlab"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(registry)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
 		checkDelegatedGitLabFileReads(t, db, sourceStack, providerFixtures, schemaJobs, queryService, &delegatedQueryExecutor, pipelineService, &queuedConnectorExecutor,
+			&delegatedBranchExecutor, newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"),
 			webhookService, webhookCipher, request, func(t *testing.T, machineActor bool) string {
 				if machineActor {
 					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)
@@ -3195,7 +3200,12 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 			})
 	})
 	t.Run("isolated GitHub file provider authority", func(t *testing.T) {
+		registry, err := connector.NewRegistry([]string{"github", "gitlab"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(registry)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
 		checkDelegatedGitHubFileReads(t, db, sourceStack, githubApps, githubReadProvider, schemaJobs, queryService, &delegatedQueryExecutor, pipelineService, &queuedConnectorExecutor,
+			&delegatedBranchExecutor, newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"),
 			webhookService, webhookCipher, request, func(t *testing.T, machineActor bool) string {
 				if machineActor {
 					grant, err := tokens.IssueMachineTokens(t.Context(), machine.MachineClientCredentials, resource)

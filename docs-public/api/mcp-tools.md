@@ -2257,6 +2257,25 @@ REST responses
 - `404` Organization or connection not found
 - `default` Request failed
 
+## `select_data_source_provider_repository`
+
+Verifies the stable repository identity through the active provider authorization, stores only safe repository metadata, derives the native Git endpoint internally, and tests the resulting connection. Delegated calls require the exact stored data source, an available isolated worker, and current provider authorization. Operator-provided demo connections cannot select a different repository.
+
+OpenAPI operation `selectDataSourceProviderRepository` uses `PUT /organizations/{slug}/data-sources/{ds_slug}/provider-repository`.
+
+**Not covered:** Verify delegated datasources:read and datasources:update on the exact source with both MCP versions. Expired GitLab credentials need authorized Core renewal before a retry.
+
+REST responses
+
+- `200` Provider repository selected and connection tested
+- `400` Invalid or inaccessible repository selection, or unavailable provider configuration
+- `401` Authentication required
+- `403` Repository selection is outside the caller's current data-source authority
+- `404` Data source or repository not found
+- `409` The source or credential changed while verifying the selection
+- `422` The repository is saved before the worker tests it. If the test could not complete, reread the source before retrying. The new selection can remain inactive.
+- `429` Connection test limit exceeded
+
 ## `list_data_source_branches`
 
 Lists remote branches for a git-compatible data source. Only git, GitHub, and GitLab data sources support this endpoint.

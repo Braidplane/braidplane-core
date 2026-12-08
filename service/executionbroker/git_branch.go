@@ -22,7 +22,7 @@ func bindDelegatedGitBranch(ctx context.Context, tx postgres.DBTX, id uuid.UUID,
 		return authorization.ErrQueuedAuthorityLost
 	}
 	target := requestrepo.GitBranchTarget{
-		RequestID: id, Source: request.Delegated.Source, SourceType: request.Auth.DataSourceType,
+		RequestID: id, Operation: request.Delegated.GitOperation(), Source: request.Delegated.Source, SourceType: request.Auth.DataSourceType,
 		Config: request.Delegated.Config, ConnectionRevision: request.Delegated.Revision,
 		Credential: credential, CredentialUpdatedAt: at, Authority: request.Delegated.Authorization,
 	}
@@ -42,21 +42,38 @@ func bindDelegatedGitBranch(ctx context.Context, tx postgres.DBTX, id uuid.UUID,
 	return nil
 }
 
-func (b *Broker) checkDelegatedGitBranch(ctx context.Context, id, claim uuid.UUID) error {
+func (b *Broker) checkDelegatedGitBranch(ctx context.Context, id, claim uuid.UUID, operation string) error {
+	action := model.Read
+	switch operation {
+	case datasourcessvc.ListDataSourceBranchesOperation:
+	case datasourcessvc.SelectProviderRepositoryOperation:
+		action = model.Update
+	default:
+		return authorization.ErrQueuedDelegationDenied
+	}
 	facts, err := postgres.InRead(postgres.WithoutTransaction(ctx), b.txm, func(ctx context.Context, db postgres.DBTX) (model.AuthorizationFacts, error) {
 		return requestrepo.New().ClaimedGitBranchAuthorization(ctx, db, id, claim,
-			authorization.DelegationScopeKey(authorization.SourceDelegatedUser, "listDataSourceBranches"),
-			authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, "listDataSourceBranches"))
+			authorization.DelegationScopeKey(authorization.SourceDelegatedUser, operation),
+			authorization.DelegationScopeKey(authorization.SourceDelegatedMachine, operation), operation)
 	})
 	if err != nil {
 		return err
 	}
-	allowed, err := authorization.CanWithResolvedFacts(ctx, model.Read, model.ResourceDataSources, facts)
+	allowed, err := authorization.CanWithResolvedFacts(ctx, action, model.ResourceDataSources, facts)
 	if err != nil {
 		return err
 	}
 	if !allowed {
 		return authorization.ErrQueuedAuthorityLost
+	}
+	if action == model.Update {
+		allowed, err = authorization.CanWithResolvedFacts(ctx, model.Read, model.ResourceDataSources, facts)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return authorization.ErrQueuedAuthorityLost
+		}
 	}
 	return nil
 }

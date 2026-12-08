@@ -79,6 +79,9 @@ func (s *service) ResolveProviderRepository(
 	if strings.TrimSpace(params.RepositoryID) == "" {
 		return ProviderRepository{}, ErrInvalidInput.Detail("provider repository ID is required")
 	}
+	if authorization.DelegatedSource(ctx) != "" {
+		return s.resolveDelegatedGitLabRepository(ctx, params)
+	}
 	provider, accessToken, err := s.repositoryProvider(ctx, params.Owner, params.Provider)
 	if err != nil {
 		return ProviderRepository{}, err

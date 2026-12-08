@@ -72,12 +72,15 @@ func TestGuardedGitHTTPSClone(t *testing.T) {
 		incomplete  bool
 		savedRead   bool
 		branches    bool
+		probe       bool
 		wantErr     string
 	}{
 		{name: "schema checkout", branch: "main"},
 		{name: "saved file checkout", branch: "main", savedRead: true},
 		{name: "branch listing", branches: true},
 		{name: "branch listing loses authority", branches: true, afterRefs: true},
+		{name: "connection test", probe: true},
+		{name: "connection test loses authority", probe: true, afterRefs: true},
 		{name: "denied before discovery", branch: "main", initialDeny: true},
 		{name: "revoked after discovery", branch: "main", afterRefs: true, savedRead: true},
 		{name: "provider redirect rejected", branch: "main", redirect: true, wantErr: "status 307"},
@@ -141,6 +144,18 @@ func TestGuardedGitHTTPSClone(t *testing.T) {
 			ctx = context.WithValue(ctx, guardedHTTPSReadKey{}, provider.Client().Transport)
 			repoURL := provider.URL + "/fixture.git"
 			env := HTTPSAuthEnv(nil, "fixture", "fixture-token")
+			if tc.probe {
+				err := CheckGuardedRemote(ctx, repoURL, env)
+				require.EqualValues(t, 1, discovery.Load())
+				require.Zero(t, unexpected.Load())
+				if tc.afterRefs {
+					require.ErrorIs(t, err, denial)
+					require.Zero(t, uploads.Load())
+					return
+				}
+				require.NoError(t, err)
+				return
+			}
 			if tc.branches {
 				branches, err := ListRemoteBranches(ctx, repoURL, env)
 				require.EqualValues(t, 1, discovery.Load())
