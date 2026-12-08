@@ -664,7 +664,7 @@ func (s *service) resolveRuntimeCredential(ctx context.Context, params ResolveRu
 				if params.ExpectedVersion != "" && RuntimeCredentialVersion(grant.Slug, grant.UpdatedAt) != params.ExpectedVersion {
 					return RuntimeCredential{}, ErrRuntimeCredentialChanged
 				}
-				runtime, err := s.resolveGrant(postgres.WithoutTransaction(ctx), grant, params.RequireUnexpired)
+				runtime, err := s.resolveGrant(postgres.WithoutTransaction(ctx), grant, params)
 				if xerror.Is(err, ErrOAuthGrantConflict) {
 					if attempt == 1 {
 						return runtime, err
@@ -680,6 +680,9 @@ func (s *service) resolveRuntimeCredential(ctx context.Context, params ResolveRu
 		}
 	}
 
+	if params.ExpectedGitLabInstance != "" {
+		return RuntimeCredential{}, ErrGitLabRepositoryGrantUnverified
+	}
 	if params.Owner.Kind == CredentialOwnerKindNotificationConnection {
 		return RuntimeCredential{}, ErrCredentialNotFound
 	}
@@ -1297,7 +1300,7 @@ func (s *service) startOAuthInstall(
 func (s *service) resolveGrant(
 	ctx context.Context,
 	grant CredentialGrant,
-	requireUnexpired bool,
+	params ResolveRuntimeCredentialParams,
 ) (RuntimeCredential, error) {
 	revision := RuntimeCredential{Version: RuntimeCredentialVersion(grant.Slug, grant.UpdatedAt)}
 	if grant.Status == CredentialStatusRevoked {
@@ -1316,12 +1319,15 @@ func (s *service) resolveGrant(
 		return revision, ErrOAuthIntentConflict.Detail("Google credential requires a bound account")
 	}
 
+	if !matchesGitLabRuntimeInstance(params.ExpectedGitLabInstance, grant, tokenSet) {
+		return revision, ErrGitLabRepositoryGrantUnverified
+	}
 	now := s.now()
-	if requireUnexpired && !grant.AccessTokenExpires.IsZero() && !grant.AccessTokenExpires.After(now) {
+	if params.RequireUnexpired && !grant.AccessTokenExpires.IsZero() && !grant.AccessTokenExpires.After(now) {
 		return revision, ErrGitLabRepositoryGrantExpired
 	}
 	refreshBefore := now
-	if !requireUnexpired && (grant.Provider == "http" || stripeOAuthMode(grant.Provider) != "") {
+	if !params.RequireUnexpired && (grant.Provider == "http" || stripeOAuthMode(grant.Provider) != "") {
 		refreshBefore = now.Add(30 * time.Second)
 	}
 	if grant.AccessTokenExpires.IsZero() || grant.AccessTokenExpires.After(refreshBefore) {
@@ -1342,12 +1348,20 @@ func (s *service) resolveGrant(
 	if err != nil {
 		return revision, err
 	}
+	if !matchesGitLabRuntimeInstance(params.ExpectedGitLabInstance, updated, refreshed) {
+		return revision, ErrGitLabRepositoryGrantUnverified
+	}
 	runtime, err := grantRuntimeCredential(updated, refreshed)
 	if err != nil {
 		return revision, err
 	}
 	runtime.Version = revision.Version
 	return runtime, nil
+}
+
+func matchesGitLabRuntimeInstance(expected string, grant CredentialGrant, tokens OAuthTokenSet) bool {
+	return expected == "" || (grant.Provider == "gitlab" && tokens.GitLabBaseURL == expected &&
+		grant.Account.ID != "" && tokens.Account.ID == grant.Account.ID)
 }
 
 func (s *service) refreshGrantUnlocked(

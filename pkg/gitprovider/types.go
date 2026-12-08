@@ -55,6 +55,8 @@ type RepositoryBootstrapRequest struct {
 	// Marker binds resumable creation to a durable, non-secret setup identity.
 	Marker               string
 	ExpectedRepositoryID string
+	// ExpectedInstance binds a retry to the GitLab instance that returned the repository ID.
+	ExpectedInstance string
 }
 
 // RepositoryBootstrapResult is safe provider provenance for a created repository.
@@ -62,8 +64,10 @@ type RepositoryBootstrapResult struct {
 	Repository   RepositoryRef
 	RepositoryID string
 	RemoteURL    string
-	HeadSHA      string
-	OwnerKind    string
+	// VerifiedInstance records the GitLab instance used by the bound OAuth credential.
+	VerifiedInstance string
+	HeadSHA          string
+	OwnerKind        string
 }
 
 // RepositoryClient validates, creates, and cleans up provider repositories.

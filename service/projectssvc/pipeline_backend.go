@@ -605,12 +605,20 @@ func (s *service) openRemoteProjectBackendRepo(
 		return nil, nil, nil, xerror.Wrapf("snapshot project pipeline backend remote: %w", err)
 	}
 	if snapshot == nil || snapshot.SourceRepo == nil ||
-		repostore.NormalizeRemoteURL(*snapshot.SourceRepo) != backend.repo {
+		!backend.matchesRepository(*snapshot.SourceRepo) {
 		return nil, nil, nil, ErrPipelineBackendDataSourceChanged.Detail(
 			"project pipeline backend snapshot source does not match the selected data source",
 		)
 	}
 	return pipelinegit.NewSnapshotRepoStore(snapshot.Files), snapshot.LastAppliedCommit, func() {}, nil
+}
+
+func (backend resolvedProjectPipelineBackend) matchesRepository(remote string) bool {
+	actual := repostore.NormalizeRemoteURL(remote)
+	if backend.provider == model.DataSourceTypeGitlab && strings.Contains(backend.repo, "://") && strings.HasSuffix(actual, ".git") {
+		return strings.TrimSuffix(actual, ".git") == backend.repo
+	}
+	return actual == backend.repo
 }
 
 func validateProjectBackendAuthRepo(
@@ -623,15 +631,14 @@ func validateProjectBackendAuthRepo(
 		)
 	}
 
-	actualRepo := repostore.NormalizeRemoteURL(auth.RepoURL)
-	if actualRepo == backend.repo || backend.createdRepoURL != "" {
+	if backend.matchesRepository(auth.RepoURL) || backend.createdRepoURL != "" {
 		return nil
 	}
 
 	return ErrPipelineBackendDataSourceChanged.Detailf(
 		"project pipeline backend data source repo changed during attach: expected %q, got %q",
 		backend.repo,
-		actualRepo,
+		repostore.NormalizeRemoteURL(auth.RepoURL),
 	)
 }
 

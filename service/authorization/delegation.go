@@ -72,6 +72,12 @@ func DelegatedSource(ctx context.Context) Source {
 	return identity.principal.Source()
 }
 
+// DelegatedForOrganization reports whether the verified tenant principal belongs to the requested organization.
+func DelegatedForOrganization(ctx context.Context, org slug.Slug) bool {
+	identity, _ := ctx.Value(delegatedPrincipalKey{}).(delegatedIdentity)
+	return org != "" && identity.principal.Organization == org
+}
+
 // DelegatedOperationInScope checks the verified grant before dispatching to an operation.
 // Callers still need Can for each action and target used by the operation.
 func DelegatedOperationInScope(ctx context.Context, operation string) bool {
