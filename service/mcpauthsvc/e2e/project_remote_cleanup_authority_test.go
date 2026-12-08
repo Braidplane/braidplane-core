@@ -745,6 +745,30 @@ func checkProjectGitCleanupWorker(t *testing.T, ctx context.Context, pool *pgxpo
 	}
 	if gitLab != nil {
 		exec("UPDATE credential_oauth_grants SET access_token_expires_at=now()-interval '1 minute' WHERE credential_id=81251")
+		advanceClaim := func() {
+			claim.Attempt++
+			require.NoError(t, pool.QueryRow(ctx, `UPDATE river_job SET attempt=$1, attempted_at=attempted_at+interval '1 second'
+WHERE id=$2 RETURNING attempted_at`, claim.Attempt, claim.JobID).Scan(&claim.AttemptedAt))
+		}
+		gitLab.afterRefresh = func() {
+			advanceClaim()
+			newRow := *job.JobRow
+			newRow.Attempt, newRow.AttemptedAt = int(claim.Attempt), &claim.AttemptedAt
+			err := cleanupWorker.Work(ctx, &river.Job[jobs.ProjectGitCleanupArgs]{JobRow: &newRow, Args: args})
+			require.Error(t, err, "a newer attempt must wait while the rotation is in progress")
+			var canceled *river.JobCancelError
+			require.NotErrorAs(t, err, &canceled)
+			advanceClaim()
+		}
+		require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
+		require.Zero(t, dispatched)
+		require.Equal(t, 1, gitLab.refreshCount)
+		require.Zero(t, gitLab.lookupCount, "the expired claim cannot use the rotated credential")
+		var connectionRevision int64
+		require.NoError(t, pool.QueryRow(ctx, "SELECT gitlab_connection_revision FROM execution_project_git_cleanup_targets WHERE job_id=$1", claim.JobID).Scan(&connectionRevision))
+		require.Equal(t, args.ConnectionRevision+1, connectionRevision)
+		job.Attempt, job.AttemptedAt = int(claim.Attempt), &claim.AttemptedAt
+
 		err := cleanupWorker.Work(ctx, job)
 		require.Error(t, err)
 		var canceled *river.JobCancelError
@@ -752,12 +776,7 @@ func checkProjectGitCleanupWorker(t *testing.T, ctx context.Context, pool *pgxpo
 		require.Zero(t, dispatched)
 		require.Equal(t, 1, gitLab.refreshCount)
 		require.Equal(t, 1, gitLab.lookupCount)
-		var connectionRevision int64
-		require.NoError(t, pool.QueryRow(ctx, "SELECT gitlab_connection_revision FROM execution_project_git_cleanup_targets WHERE job_id=$1", claim.JobID).Scan(&connectionRevision))
-		require.Equal(t, args.ConnectionRevision+1, connectionRevision)
-		claim.Attempt++
-		require.NoError(t, pool.QueryRow(ctx, `UPDATE river_job SET attempt=$1, attempted_at=attempted_at+interval '1 second'
-WHERE id=$2 RETURNING attempted_at`, claim.Attempt, claim.JobID).Scan(&claim.AttemptedAt))
+		advanceClaim()
 		job.Attempt, job.AttemptedAt = int(claim.Attempt), &claim.AttemptedAt
 	}
 	require.NoError(t, cleanupWorker.Work(ctx, job))
@@ -806,6 +825,7 @@ SET credential_preparation_reserved=false, provider_access_started_at=now() WHER
 type projectCleanupGitLabFixture struct {
 	gitLabSetupWriterFixture
 	refreshCount, lookupCount int
+	afterRefresh              func()
 }
 
 func (f *projectCleanupGitLabFixture) ExchangeCode(context.Context, credentialssvc.ExchangeCodeParams) (credentialssvc.OAuthTokenSet, error) {
@@ -823,6 +843,9 @@ func (f *projectCleanupGitLabFixture) Refresh(ctx context.Context, args credenti
 		return credentialssvc.OAuthTokenSet{}, fmt.Errorf("unexpected fixture refresh credential")
 	}
 	f.refreshCount++
+	if f.afterRefresh != nil {
+		f.afterRefresh()
+	}
 	return credentialssvc.OAuthTokenSet{
 		AccessToken: "renewed-cleanup-access", RefreshToken: "renewed-cleanup-refresh",
 		ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"read_user", "api", "write_repository"}, Account: credentialssvc.ProviderAccount{ID: "922"},

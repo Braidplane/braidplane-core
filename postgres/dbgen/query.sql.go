@@ -18113,7 +18113,9 @@ SELECT ds.type AS source_type, ds.config, ds.connection_test_revision, c.slug AS
     COALESCE(github.account_id, 0)::bigint AS github_account_id,
     COALESCE(github.repository_id, gitlab.repository_id, '')::text AS provider_repository_id,
     COALESCE(gitlab.account_id, '')::text AS gitlab_account_id,
-    COALESCE(github.repository_name, '')::text AS github_repository_name
+    COALESCE(github.repository_name, '')::text AS github_repository_name,
+    EXISTS (SELECT 1 FROM credential_oauth_grants g WHERE g.credential_id = c.id AND g.provider = 'gitlab'
+        AND g.refresh_claim_id IS NOT NULL AND g.refresh_claim_expires_at > now()) AS gitlab_refresh_in_progress
 FROM data_sources ds
 JOIN organizations org ON org.id = ds.organization_id
 JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
@@ -18136,16 +18138,17 @@ type FindQueuedProjectGitCleanupSourceParams struct {
 }
 
 type FindQueuedProjectGitCleanupSourceRow struct {
-	SourceType             string
-	Config                 []byte
-	ConnectionTestRevision int64
-	CredentialSlug         slug.Slug
-	CredentialUpdatedAt    pgtype.Timestamptz
-	GithubInstallationID   int64
-	GithubAccountID        int64
-	ProviderRepositoryID   string
-	GitlabAccountID        string
-	GithubRepositoryName   string
+	SourceType              string
+	Config                  []byte
+	ConnectionTestRevision  int64
+	CredentialSlug          slug.Slug
+	CredentialUpdatedAt     pgtype.Timestamptz
+	GithubInstallationID    int64
+	GithubAccountID         int64
+	ProviderRepositoryID    string
+	GitlabAccountID         string
+	GithubRepositoryName    string
+	GitlabRefreshInProgress bool
 }
 
 func (q *Queries) FindQueuedProjectGitCleanupSource(ctx context.Context, arg FindQueuedProjectGitCleanupSourceParams) (FindQueuedProjectGitCleanupSourceRow, error) {
@@ -18167,6 +18170,7 @@ func (q *Queries) FindQueuedProjectGitCleanupSource(ctx context.Context, arg Fin
 		&i.ProviderRepositoryID,
 		&i.GitlabAccountID,
 		&i.GithubRepositoryName,
+		&i.GitlabRefreshInProgress,
 	)
 	return i, err
 }

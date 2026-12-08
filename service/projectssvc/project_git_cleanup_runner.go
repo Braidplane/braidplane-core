@@ -102,6 +102,10 @@ func (r *ProjectGitCleanupRunner) Execute(ctx context.Context, claim authorizati
 			if err != nil {
 				return "", err
 			}
+			if reserve && managedGitLab && source.GitlabRefreshInProgress {
+				// Keep the previous attempt's reservation until the rotation records its provenance.
+				return "", xerror.ExecutionUnavailable().Detail("GitLab credential renewal is in progress")
+			}
 			if reserve && managed {
 				rows, err := queries.ReserveProjectGitCleanupCredential(ctx, dbgen.ReserveProjectGitCleanupCredentialParams{
 					JobID: claim.JobID, Attempt: claim.Attempt, AttemptedAt: attemptedAt, CredentialUpdatedAt: source.CredentialUpdatedAt,
@@ -127,7 +131,7 @@ func (r *ProjectGitCleanupRunner) Execute(ctx context.Context, claim authorizati
 	})
 	if managedGitLab {
 		ctx = credentialssvc.WithGitLabRenewalRecorder(ctx, func(ctx context.Context, tx postgres.DBTX, previousAt, renewedAt time.Time) error {
-			return recordProjectGitLabCleanupRenewal(ctx, tx, claim, input, args, reservationKey, previousAt, renewedAt)
+			return recordProjectGitLabCleanupRenewal(ctx, tx, args, reservationKey, previousAt, renewedAt)
 		})
 		binding := args.Provider
 		binding.CredentialVersion = version
@@ -169,14 +173,9 @@ func checkQueuedProjectGitCleanupSource(ctx context.Context, queries *dbgen.Quer
 	return source, nil
 }
 
-func recordProjectGitLabCleanupRenewal(ctx context.Context, tx postgres.DBTX, claim authorization.DeletedProjectCleanupClaim, input authorization.Input, args jobs.ProjectGitCleanupArgs, key dbgen.FindProjectGitCleanupCredentialReservationParams, previousAt, renewedAt time.Time) error {
-	// Keep the provider's rotation even if authority for this job was lost during the exchange.
-	if err := authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, claim, input, model.ProjectGitCleanupArgs(args)); err != nil {
-		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) || xerror.Is(err, authorization.ErrQueuedDelegationDenied) {
-			return nil
-		}
-		return err
-	}
+func recordProjectGitLabCleanupRenewal(ctx context.Context, tx postgres.DBTX, args jobs.ProjectGitCleanupArgs, key dbgen.FindProjectGitCleanupCredentialReservationParams, previousAt, renewedAt time.Time) error {
+	// An exchange started under this reservation can finish after the claim expires.
+	// Record its provenance so a later claim can reauthorize and use that exact rotation.
 	queries := dbgen.New(tx)
 	reservation, err := queries.FindProjectGitCleanupCredentialReservation(ctx, key)
 	if xerror.Is(err, pgx.ErrNoRows) {
@@ -198,7 +197,7 @@ func recordProjectGitLabCleanupRenewal(ctx context.Context, tx postgres.DBTX, cl
 		return err
 	}
 	_, err = queries.AdvanceProjectGitCleanupGitLabCredential(ctx, dbgen.AdvanceProjectGitCleanupGitLabCredentialParams{
-		JobID: claim.JobID, Attempt: claim.Attempt, AttemptedAt: key.AttemptedAt,
+		JobID: key.JobID, Attempt: key.Attempt, AttemptedAt: key.AttemptedAt,
 		PreviousAt:                 reservation.CredentialUpdatedAt,
 		RenewedAt:                  pgtype.Timestamptz{Time: renewedAt, Valid: true},
 		PreviousConnectionRevision: revision,
