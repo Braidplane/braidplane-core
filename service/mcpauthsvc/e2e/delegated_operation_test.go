@@ -3270,7 +3270,7 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 	})
 	t.Run("reviews and deploys a qualified FTP artifact", func(t *testing.T) {
 		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
-		checkReviewedArtifactDeployment(t, db, writer, machineToken, request,
+		checkReviewedArtifactDeployment(t, db, writer, machineToken, nativeKey, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("checkpoint bootstrap checks production source resolution", func(t *testing.T) {

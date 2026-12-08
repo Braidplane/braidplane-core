@@ -17,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	authstore "github.com/Braidplane/braidplane-core/postgres/authorization"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -172,9 +173,16 @@ func (s *service) admitArtifactProducer(ctx context.Context, org, project, env s
 				return xerror.Unexpected().With(err)
 			}
 			var endpoints struct {
-				Authority     model.CompletionAuthoritySnapshot `json:"authority"`
-				WriterContent json.RawMessage                   `json:"writer_content"`
-				ReaderContent json.RawMessage                   `json:"reader_content"`
+				Authority        model.CompletionAuthoritySnapshot `json:"authority"`
+				StandingOrigin   *model.StandingCompletionOrigin   `json:"standing_origin"`
+				TriggerSlug      slug.Slug                         `json:"trigger_slug"`
+				TriggerRevision  int64                             `json:"trigger_revision"`
+				ConsumerPipeline slug.Slug                         `json:"consumer_pipeline"`
+				ReadQuery        slug.Slug                         `json:"read_query"`
+				ReadQueryID      int64                             `json:"read_query_id"`
+				DataSource       slug.Slug                         `json:"data_source"`
+				WriterContent    json.RawMessage                   `json:"writer_content"`
+				ReaderContent    json.RawMessage                   `json:"reader_content"`
 			}
 			if err := json.Unmarshal(raw, &endpoints); err != nil {
 				return xerror.Unexpected().With(err)
@@ -182,7 +190,32 @@ func (s *service) admitArtifactProducer(ctx context.Context, org, project, env s
 			if !queriessvc.MatchFTPArtifactCSVDialects(endpoints.WriterContent, endpoints.ReaderContent) {
 				return errArtifactBinding
 			}
-			allowed, err := authorization.CanCapturedCompletionAuthority(ctx, endpoints.Authority)
+			var allowed bool
+			if endpoints.StandingOrigin == nil {
+				allowed, err = authorization.CanCapturedCompletionAuthority(ctx, endpoints.Authority)
+			} else {
+				target := authorization.StandingTriggerTarget{
+					Org: org, Project: project, Environment: env, Trigger: endpoints.TriggerSlug,
+					Revision: endpoints.TriggerRevision, Pipeline: endpoints.ConsumerPipeline,
+				}
+				principal, checkErr := authorization.CheckStandingCompletionDelegation(ctx, db, target, *endpoints.StandingOrigin)
+				if xerror.Is(checkErr, authorization.ErrQueuedAuthorityLost) {
+					return errArtifactBinding
+				}
+				if checkErr != nil {
+					return checkErr
+				}
+				facts, resolveErr := authstore.Resolve(ctx, db, org, principal.User, principal.APIKey, model.AuthorizationTarget{
+					Kind: "queries", Slug: endpoints.ReadQuery, DataSourceSlug: endpoints.DataSource,
+				})
+				if resolveErr != nil {
+					return resolveErr
+				}
+				if facts.PrincipalID != principal.PrincipalID || facts.TargetID != fmt.Sprintf("queries:%d", endpoints.ReadQueryID) {
+					return errArtifactBinding
+				}
+				allowed, err = authorization.CanWithResolvedFacts(ctx, model.Execute, model.ResourceQueries, facts)
+			}
 			if err != nil {
 				return err
 			}

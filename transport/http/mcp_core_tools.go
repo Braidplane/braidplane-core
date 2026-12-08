@@ -342,12 +342,12 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_pipeline_triggers", "listPipelineTriggers", "200", "lists the selected environment's trigger definitions", "environment scope and read authority on both endpoints of completion triggers", nil},
 	{"get_pipeline_trigger", "getPipelineTrigger", "200", "reads a trigger definition without issuing credentials", "exact trigger scope and read authority on both endpoints of completion triggers", nil},
 	{
-		"create_pipeline_trigger", "createPipelineTrigger", "201", "creates a schedule, ordinary completion trigger or disabled webhook. For a webhook, use prepare_pipeline_webhook_secret_rotation to open first-party signing-key review before enabling it", "exact environment and pipeline authority and a rechecked originating grant for enabled triggers",
+		"create_pipeline_trigger", "createPipelineTrigger", "201", "creates a schedule, completion trigger or disabled webhook. An artifact handoff requires dedicated consent, a pinned consumer and qualified storage. Use prepare_pipeline_webhook_secret_rotation to open first-party signing-key review before enabling a webhook", "exact environment and pipeline authority and a rechecked originating grant for enabled triggers",
 		[]apischema.MCPFieldOmission{
 			{Component: "PipelineTriggerIssuanceResponse", Property: "webhook_secret"},
 		},
 	},
-	{"update_pipeline_trigger", "updatePipelineTrigger", "200", "replaces a trigger definition and can enable a schedule, existing webhook, or ordinary completion trigger under the calling grant", "exact trigger and pipeline authority and a rechecked originating grant", nil},
+	{"update_pipeline_trigger", "updatePipelineTrigger", "200", "replaces a trigger definition and can enable a schedule, keyed webhook or completion trigger under the originating authorization. An artifact handoff requires dedicated consent, a pinned consumer and qualified storage", "exact trigger and pipeline authority and a rechecked originating grant", nil},
 	{"delete_pipeline_trigger", "deletePipelineTrigger", "204", "deletes a trigger, its schedule fires, webhook deliveries and directly attached retries; revokes webhook credentials and retained completion revisions; fails if a retained run references a delivery", "exact trigger authority with write consent and required webhook audit", nil},
 	{"list_pipeline_schedule_fires", "listPipelineScheduleFires", "200", "lists retained schedule outcomes and upcoming preflight status", "history scope and diagnostic redaction", nil},
 	{"list_pipeline_webhook_deliveries", "listPipelineWebhookDeliveries", "200", "lists authorized webhook delivery diagnostics", "separate authority for deliveries from older trigger revisions", nil},
