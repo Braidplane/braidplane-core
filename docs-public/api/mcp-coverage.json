@@ -2130,7 +2130,7 @@
     {
       "id": "deleteProject",
       "status": "tool",
-      "effects": "permanently deletes a project and optionally queues removal of its tracked pipeline files from a saved static Git source or GitHub App repository",
+      "effects": "permanently deletes a project and optionally queues removal of its tracked pipeline files from a saved static Git source, a GitHub App repository, or a GitLab repository with a verified organization connection",
       "acceptance": "exact project scope and audit. Optional remote cleanup requires separate consent, saved source read permission, and live authorization at worker dispatch",
       "tool": "delete_project",
       "policy": {
@@ -70070,7 +70070,7 @@
       "name": "delete_project",
       "operation": "deleteProject",
       "successStatus": "204",
-      "effect": "permanently deletes a project and optionally queues removal of its tracked pipeline files from a saved static Git source or GitHub App repository",
+      "effect": "permanently deletes a project and optionally queues removal of its tracked pipeline files from a saved static Git source, a GitHub App repository, or a GitLab repository with a verified organization connection",
       "acceptance": "exact project scope and audit. Optional remote cleanup requires separate consent, saved source read permission, and live authorization at worker dispatch",
       "contract": {
         "method": "DELETE",

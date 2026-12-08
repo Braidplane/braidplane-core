@@ -131,6 +131,12 @@ func TestManagedGitLabProjectCleanupVerifiesCredentialAndSavedDestination(t *tes
 			}
 			require.NoError(t, err)
 			require.Equal(t, renewedVersion, auth.CredentialReference)
+			require.Equal(t, model.DataSourceTypeGitlab, auth.DataSourceType)
+			require.Equal(t, binding.ConfigDigest, auth.GitConfigurationHash)
+			require.True(t, auth.GitWritable)
+			require.Equal(t, source.Slug.String(), auth.GitDataSourceSlug)
+			require.Equal(t, source.Credential.Slug.String(), auth.GitCredentialSlug)
+			require.Equal(t, after.UTC().Format(time.RFC3339Nano), auth.GitCredentialRevision)
 			require.Equal(t, &GitProviderAPIAccess{RepositoryPath: "73", APIBaseURL: instance + "/api/v4", OAuth: true, ExpiresAt: expiry}, auth.ProviderAPI)
 			require.JSONEq(t, `{"auth_type":"https","username":"oauth2","token":"fixture-token"}`, string(auth.CredentialsJSON))
 		})
