@@ -229,7 +229,7 @@ listRoleGrants,tool,,,,
 listRolePermissionCatalog,tool,,read,,
 listRoles,tool,,,,
 listSecurityAuditEvents,tool,,read,,
-patchUsersProfile,partial_tool,,updates the consenting user’s ordinary profile details,prepare_email_mfa_change opens first-party security review,Use prepare_email_mfa_change to confirm an email MFA change with recent authentication in the browser.
+patchUsersProfile,tool,Email MFA change,updates the consenting user’s profile details,prepare_email_mfa_change opens first-party confirmation for the same account,
 prepareDataSourceProviderGrantRevocation,tool,,returns a link to first-party revocation review,,
 prepareDataSourceSetup,tool,,,,
 prepareProofObservation,tool,,previews the exact observation and provides a link without scheduling or contacting a provider,Same-account first-party confirmation receives only a review locator,Verify the original preview is used and only the preparing account can confirm it

@@ -184,6 +184,14 @@ func TestMCPAccountCatalogFiltersByGrantAndInstallation(t *testing.T) {
 	require.Len(t, list.Tools, 2)
 	require.Equal(t, "get_user_profile", list.Tools[0].Name)
 	require.Equal(t, "update_user_profile", list.Tools[1].Name)
+	s.frontendURL = "https://core.example.test"
+	list, err = listMCPTools(writer, entries, "", mcpMaxResultBytes)
+	require.NoError(t, err)
+	require.Len(t, list.Tools, 3)
+	require.Equal(t, "prepare_email_mfa_change", list.Tools[1].Name)
+	require.Equal(t, "update_user_profile", list.Tools[2].Name)
+	require.Contains(t, list.Tools[2].Description, list.Tools[1].Name)
+	require.Contains(t, list.Tools[2].Description, "browser session for the same account")
 }
 
 func TestMCPStreamableHTTP(t *testing.T) {
