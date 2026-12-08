@@ -216,54 +216,47 @@ func (s *server) prepareMCPImportODCSArtifacts(raw json.RawMessage) (MCPInvocati
 	if err != nil {
 		return MCPInvocation{}, err
 	}
-	var body api.ImportODCSArtifactsJSONRequestBody
+	var body odcsArtifactImportRequest
 	if err := decodeODCSBody(context.Background(), args.Body, &body); err != nil {
 		return MCPInvocation{}, err
 	}
 	return args.Path.invocation(model.Create, func(ctx context.Context, org slug.Slug) (any, error) {
-		result, err := s.importODCSArtifacts(ctx, org, args.Path.Project, body)
+		result, preview, err := s.importODCSArtifacts(ctx, org, args.Path.Project, body)
 		if err != nil {
 			return nil, err
+		}
+		if preview != nil {
+			return mcpODCSImportReceipt{
+				Commit: result.Commit, ArtifactCount: preview.ArtifactCount, ArtifactPreview: preview, SourceFingerprint: result.SourceFingerprint,
+			}, nil
 		}
 		return odcsArtifactImportReceipt(result)
 	}), nil
 }
 
 type mcpODCSImportReceipt struct {
-	Commit           string               `json:"commit"`
-	Applied          bool                 `json:"applied"`
-	ArtifactCount    int                  `json:"artifact_count"`
-	DetailsTruncated bool                 `json:"details_truncated"`
-	SourceRepo       string               `json:"source_repo,omitempty"`
-	Artifacts        []mcpODCSImportEntry `json:"artifacts,omitempty"`
-}
-
-type mcpODCSImportEntry struct {
-	ContractSlug   slug.Slug `json:"contract_slug"`
-	RevisionSlug   slug.Slug `json:"revision_slug"`
-	Path           string    `json:"path"`
-	Format         string    `json:"format"`
-	Digest         string    `json:"digest"`
-	ArtifactDigest string    `json:"artifact_digest"`
+	Commit            string                           `json:"commit"`
+	Applied           bool                             `json:"applied"`
+	ArtifactCount     int                              `json:"artifact_count"`
+	DetailsTruncated  bool                             `json:"details_truncated"`
+	SourceRepo        string                           `json:"source_repo,omitempty"`
+	SourceFingerprint string                           `json:"source_fingerprint,omitempty"`
+	Artifacts         []api.ODCSArtifactImportMCPEntry `json:"artifacts,omitempty"`
+	ArtifactPreview   *api.ODCSArtifactPreview         `json:"artifact_preview,omitempty"`
 }
 
 func odcsArtifactImportReceipt(result *model.ODCSArtifactImport) (mcpODCSImportReceipt, error) {
 	receipt := mcpODCSImportReceipt{
-		Applied: result.Applied, Commit: result.Commit, ArtifactCount: len(result.Artifacts),
+		Applied: result.Applied, Commit: result.Commit, ArtifactCount: len(result.Artifacts), SourceFingerprint: result.SourceFingerprint,
 	}
 	if len(result.Artifacts) == 0 {
 		return receipt, nil
 	}
 	receipt.SourceRepo = result.Artifacts[0].SourceRepo
-	artifacts := make([]mcpODCSImportEntry, 0, len(result.Artifacts))
+	receipt.Artifacts = make([]api.ODCSArtifactImportMCPEntry, 0, len(result.Artifacts))
 	for _, artifact := range result.Artifacts {
-		artifacts = append(artifacts, mcpODCSImportEntry{
-			ContractSlug: artifact.ContractSlug, RevisionSlug: artifact.RevisionSlug,
-			Path: artifact.Path, Format: artifact.Format,
-			Digest: artifact.Digest, ArtifactDigest: artifact.ArtifactDigest,
-		})
+		receipt.Artifacts = append(receipt.Artifacts, odcsImportEntry(artifact))
 	}
-	receipt.Artifacts = artifacts
 	if encoded, err := json.Marshal(receipt); err != nil {
 		return mcpODCSImportReceipt{}, err
 	} else if len(encoded) > mcpMaxToolResultBytes {

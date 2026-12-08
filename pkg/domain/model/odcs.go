@@ -82,7 +82,8 @@ type ODCSArtifact struct {
 }
 
 type ODCSArtifactImport struct {
-	Commit    string         `json:"commit"`
-	Applied   bool           `json:"applied"`
-	Artifacts []ODCSArtifact `json:"artifacts"`
+	Commit            string         `json:"commit"`
+	Applied           bool           `json:"applied"`
+	Artifacts         []ODCSArtifact `json:"artifacts"`
+	SourceFingerprint string         `json:"source_fingerprint,omitempty"`
 }

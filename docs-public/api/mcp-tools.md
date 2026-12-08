@@ -3477,15 +3477,18 @@ REST responses
 
 ## `import_odcs_artifacts`
 
-Preview or explicitly apply contracts/ YAML and JSON artifacts from the configured project Git backend. Apply requires the exact previewed commit. No pipeline references are upgraded. Requires projects:create on the project and datasources:read on its saved Git data source, along with delegated user change consent or an active machine scope. Returns the commit and artifact count with metadata when it fits the MCP result limit. Use the authorized Core REST import preview for the complete manifest.
+Preview or explicitly apply contracts/ YAML and JSON artifacts from the configured project Git backend.
+Apply requires the exact previewed commit. No pipeline references are upgraded.
+Use the commit and source_fingerprint from an initial preview to inspect one artifact at a time
+in repository path order. The fingerprint binds each selection to the saved repository, source and branch. Each result includes a bounded segment of the original bytes and
+the next byte offset when more bytes remain. The same selection works through REST and MCP.
+ Requires projects:create on the project and datasources:read on its saved Git data source, along with delegated user change consent or an active machine scope. Start with a preview to get the commit, source fingerprint and artifact count. Read each artifact by its zero-based index and follow next_byte_offset for more original bytes. Apply must repeat the exact previewed commit.
 
 OpenAPI operation `importODCSArtifacts` uses `POST /organizations/{slug}/projects/{project_slug}/contracts/import`.
 
-**Not covered:** MCP returns bounded metadata. Use the authorized REST preview for the complete manifest and original bytes.
-
 REST responses
 
-- `200` Complete immutable import manifest; original bytes are base64 encoded.
+- `200` Complete immutable import manifest, or one selected artifact preview. Original bytes are base64 encoded.
 - `400` Invalid artifact or request
 - `401` Authentication required
 - `403` Forbidden

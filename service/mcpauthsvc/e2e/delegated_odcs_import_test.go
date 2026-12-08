@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -130,7 +131,8 @@ func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, projectService *pr
 		return strings.TrimSpace(string(output))
 	}
 	runGit("init", "--initial-branch=main")
-	require.NoError(t, os.WriteFile(filepath.Join(repo, "contracts", "sample.json"), []byte(syntheticODCS), 0o600))
+	originalArtifact := []byte(syntheticODCS + strings.Repeat("\n", 50<<10))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "contracts", "sample.json"), originalArtifact, 0o600))
 	require.NoError(t, os.MkdirAll(filepath.Join(repo, pipelineDirectory), 0o700))
 	revision, err := odcs.Record(json.RawMessage(syntheticODCS), "import-fixture")
 	require.NoError(t, err)
@@ -227,8 +229,13 @@ JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-import-fixture')
 JOIN users u ON u.slug='odcs-project-only'
 JOIN organization_members m ON (m.organization_id,m.user_id)=(10,u.id)
 WHERE (p.organization_id,p.slug)=(10,'odcs-import-fixture');`)
-	withoutSourceRead := call(modern, issueUser(t, "odcs-project-only"), preview)
+	projectOnly := issueUser(t, "odcs-project-only")
+	withoutSourceRead := call(modern, projectOnly, preview)
 	require.Contains(t, withoutSourceRead, `"isError":true`, withoutSourceRead)
+	excerptArgs := func(commit, fingerprint string, offset int) string {
+		return fmt.Sprintf(`{"apply":false,"expected_commit":%q,"artifact_preview":{"index":0,"byte_offset":%d,"source_fingerprint":%q}}`, commit, offset, fingerprint)
+	}
+	requireMCPErrorCode(t, call(modern, projectOnly, excerptArgs(commit, "sha256:"+strings.Repeat("0", 64), 0)), "AUTH_FORBIDDEN")
 	require.Zero(t, contacts.Load())
 	require.Empty(t, dispatch)
 
@@ -262,6 +269,10 @@ WHERE (ds.organization_id,ds.slug)=(10,'odcs-import-git')`)
 	rest := execute(func() string { return request(t, http.MethodPost, path, userToken, preview, http.StatusOK) })
 	require.Contains(t, rest, `"original":`)
 	require.Contains(t, rest, commit)
+	var initial api.ODCSArtifactImport
+	require.NoError(t, json.Unmarshal([]byte(rest), &initial))
+	require.NotNil(t, initial.SourceFingerprint)
+	fingerprint := *initial.SourceFingerprint
 	artifactCount := func() int {
 		t.Helper()
 		var count int
@@ -281,7 +292,72 @@ WHERE p.organization_id=10 AND p.slug=$1`, slug.Slug(project)).Scan(&count)
 		require.Contains(t, result, `"artifact_count":1`)
 		require.Contains(t, result, "contracts/sample.json")
 		require.NotContains(t, result, `"original":`)
+		var receipt api.ODCSArtifactImport
+		require.NoError(t, json.Unmarshal([]byte(result), &receipt))
+		require.Equal(t, initial.SourceFingerprint, receipt.SourceFingerprint)
 	}
+	t.Run("read the original preview at an exact commit through REST and MCP", func(t *testing.T) {
+		readPreview := func(raw string) *api.ODCSArtifactPreview {
+			t.Helper()
+			var envelope struct {
+				Commit            string                   `json:"commit"`
+				Applied           bool                     `json:"applied"`
+				SourceFingerprint string                   `json:"source_fingerprint"`
+				ArtifactPreview   *api.ODCSArtifactPreview `json:"artifact_preview"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(raw), &envelope))
+			require.Equal(t, commit, envelope.Commit)
+			require.False(t, envelope.Applied)
+			require.Equal(t, fingerprint, envelope.SourceFingerprint)
+			part := envelope.ArtifactPreview
+			require.NotNil(t, part)
+			require.Equal(t, 0, part.Index)
+			require.Equal(t, 1, part.ArtifactCount)
+			require.Equal(t, "contracts/sample.json", part.Artifact.Path)
+			require.Equal(t, len(originalArtifact), part.OriginalSize)
+			require.Equal(t, fmt.Sprintf("sha256:%x", sha256.Sum256(originalArtifact)), part.Artifact.ArtifactDigest)
+			return part
+		}
+		first := readPreview(mcpStructuredResult(t, execute(func() string {
+			return call(modern, userToken, excerptArgs(commit, fingerprint, 0))
+		})))
+		require.Zero(t, first.ByteOffset)
+		require.NotNil(t, first.NextByteOffset)
+		require.Equal(t, len(first.Original), *first.NextByteOffset)
+		last := readPreview(mcpStructuredResult(t, execute(func() string {
+			return call(legacy, machineToken, excerptArgs(commit, fingerprint, *first.NextByteOffset))
+		})))
+		require.Equal(t, *first.NextByteOffset, last.ByteOffset)
+		require.Nil(t, last.NextByteOffset)
+		complete := make([]byte, 0, len(originalArtifact))
+		complete = append(append(complete, first.Original...), last.Original...)
+		require.True(t, bytes.Equal(originalArtifact, complete), "original bytes must match across both protocol revisions")
+		rest := readPreview(execute(func() string {
+			return request(t, http.MethodPost, path, userToken, excerptArgs(commit, fingerprint, last.ByteOffset), http.StatusOK)
+		}))
+		require.Equal(t, last, rest)
+		requireMCPErrorCode(t, execute(func() string {
+			return call(legacy, machineToken, excerptArgs(strings.Repeat("0", 40), fingerprint, last.ByteOffset))
+		}), "ODCS_IMPORT_CONFLICT")
+
+		runGit("branch", "preview-mirror")
+		execSQL("UPDATE projects SET pipeline_backend_tracked_branch='preview-mirror' WHERE organization_id=10 AND slug=$1", project)
+		requireMCPErrorCode(t, execute(func() string {
+			return call(legacy, machineToken, excerptArgs(commit, fingerprint, last.ByteOffset))
+		}), "ODCS_IMPORT_CONFLICT")
+		execSQL("UPDATE projects SET pipeline_backend_tracked_branch='main' WHERE organization_id=10 AND slug=$1", project)
+
+		contactsBefore := contacts.Load()
+		invalid := strings.Replace(excerptArgs(commit, fingerprint, 0), `"apply":false`, `"apply":true`, 1)
+		requireMCPErrorCode(t, call(modern, userToken, invalid), "VALIDATION_FAILED")
+		request(t, http.MethodPost, path, userToken, invalid, http.StatusBadRequest)
+		nullSelection := fmt.Sprintf(`{"apply":true,"expected_commit":%q,"artifact_preview":null}`, commit)
+		request(t, http.MethodPost, path, userToken, nullSelection, http.StatusBadRequest)
+		requireMCPErrorCode(t, call(legacy, machineToken, nullSelection), "VALIDATION_FAILED")
+		require.Equal(t, contactsBefore, contacts.Load())
+		require.Empty(t, dispatch)
+		require.Zero(t, artifactCount())
+	})
 	require.Zero(t, artifactCount())
 
 	apply := fmt.Sprintf(`{"apply":true,"expected_commit":%q}`, commit)
@@ -342,7 +418,7 @@ WHERE role_id=(SELECT id FROM roles WHERE organization_id=10 AND slug=$1) AND ap
 JOIN projects p ON (p.organization_id,p.id)=(a.organization_id,a.project_id)
 WHERE (p.organization_id,p.slug)=(10,$1) AND a.source_commit=$2 AND a.source_path='contracts/sample.json'`, project, commit).Scan(&original)
 	require.NoError(t, err)
-	require.Equal(t, sha256.Sum256([]byte(syntheticODCS)), sha256.Sum256(original))
+	require.Equal(t, sha256.Sum256(originalArtifact), sha256.Sum256(original))
 
 	t.Run("catalog waits for credential changes before locking the source", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

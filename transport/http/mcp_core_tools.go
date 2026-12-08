@@ -93,7 +93,7 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			if err != nil {
 				return nil, err
 			}
-			contract.Description += " Requires projects:create on the project and datasources:read on its saved Git data source, along with delegated user change consent or an active machine scope. Returns the commit and artifact count with metadata when it fits the MCP result limit. Use the authorized Core REST import preview for the complete manifest."
+			contract.Description += " Requires projects:create on the project and datasources:read on its saved Git data source, along with delegated user change consent or an active machine scope. Start with a preview to get the commit, source fingerprint and artifact count. Read each artifact by its zero-based index and follow next_byte_offset for more original bytes. Apply must repeat the exact previewed commit."
 		}
 		if tool.Operation == "setProjectPipelineBackend" {
 			contract.InputSchema, err = delegatedProjectBackendToolSchema(contract.InputSchema)
