@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io/fs"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -20,6 +21,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
@@ -67,32 +69,47 @@ func (s *service) enqueueDelegatedProjectGitCleanup(ctx context.Context, tx post
 	}
 	source, err := queries.LockProjectGitCleanupSource(ctx, dbgen.LockProjectGitCleanupSourceParams{OrgSlug: org, ProjectSlug: project})
 	if xerror.Is(err, pgx.ErrNoRows) {
-		return ErrDelegatedProjectGitCleanupUnavailable.WithPublicDetail("The saved writable static Git source is unavailable for delegated cleanup")
+		return ErrDelegatedProjectGitCleanupUnavailable.WithPublicDetail("The saved writable Git source is unavailable for delegated cleanup")
 	}
 	if err != nil {
 		return xerror.Unexpected().With(err)
 	}
 	kind, err := model.DataSourceTypeString(source.SourceType)
-	if err != nil || !executor.SupportsDelegatedProjectGitCleanupSource(kind) {
+	if err != nil || !executor.SupportsDelegatedProjectGitCleanupSource(kind, source.GithubInstallationID > 0) {
 		return ErrDelegatedProjectGitCleanupUnavailable
 	}
-	var config gitconnector.Config
-	if err := json.Unmarshal(source.Config, &config); err != nil {
-		return xerror.Unexpected().With(err)
+	binding := model.GitProviderBinding{
+		Provider: source.SourceType, ConfigDigest: model.GitConfigurationHash(source.Config),
+		CredentialVersion:    credentialssvc.RuntimeCredentialVersion(source.CredentialSlug, source.CredentialUpdatedAt.Time),
+		GitHubInstallationID: source.GithubInstallationID, GitHubAccountID: source.GithubAccountID,
+		ProviderRepositoryID: source.GithubRepositoryID, GitHubRepositoryName: source.GithubRepositoryName,
 	}
-	repository := repostore.NormalizeRemoteURL(config.RepoURL)
-	if repository == "" || repostore.NormalizeRemoteURL(ptr.Value(saved.PipelineBackendRepo)) != repository || ptr.Value(saved.PipelineBackendDataSourceSlug) != source.SourceSlug {
+	if binding.GitHubInstallationID > 0 {
+		repositoryID, err := strconv.ParseInt(binding.ProviderRepositoryID, 10, 64)
+		if err != nil {
+			return ErrDelegatedProjectGitCleanupUnavailable
+		}
+		_, err = queries.LockGitHubAppRepositoryBinding(ctx, dbgen.LockGitHubAppRepositoryBindingParams{
+			OrganizationSlug: org, ProviderInstallationID: binding.GitHubInstallationID, AccountID: binding.GitHubAccountID,
+			RepositoryID: repositoryID, FullName: binding.GitHubRepositoryName,
+		})
+		if xerror.Is(err, pgx.ErrNoRows) {
+			return ErrDelegatedProjectGitCleanupUnavailable
+		}
+		if err != nil {
+			return xerror.Unexpected().With(err)
+		}
+	}
+	repository, err := projectGitCleanupRepository(source.Config, binding)
+	if err != nil || repository == "" || repostore.NormalizeRemoteURL(ptr.Value(saved.PipelineBackendRepo)) != repository ||
+		ptr.Value(saved.PipelineBackendDataSourceSlug) != source.SourceSlug {
 		return ErrPipelineBackendDataSourceChanged
 	}
 	actor := authorization.DelegatedActor(ctx)
 	args := jobs.ProjectGitCleanupArgs{
 		OrganizationSlug: org, ProjectSlug: project, DataSourceSlug: source.SourceSlug,
 		SourceID: source.SourceID, CredentialID: source.CredentialID, ConnectionRevision: source.ConnectionTestRevision,
-		Provider: model.GitProviderBinding{
-			Provider: kind.String(), ConfigDigest: model.GitConfigurationHash(source.Config),
-			CredentialVersion: credentialssvc.RuntimeCredentialVersion(source.CredentialSlug, source.CredentialUpdatedAt.Time),
-		},
-		Repository: repository, Branch: branch, PipelineDir: dir, Files: files, Actor: actor, Delegated: true,
+		Provider: binding, Repository: repository, Branch: branch, PipelineDir: dir, Files: files, Actor: actor, Delegated: true,
 	}
 	queued, err := producer.EnqueueProjectGitCleanup(ctx, tx, args)
 	if err != nil {
@@ -102,6 +119,21 @@ func (s *service) enqueueDelegatedProjectGitCleanup(ctx context.Context, tx post
 		Action: model.Read, Resource: model.ResourceDataSources,
 		Target: model.AuthorizationTarget{Kind: "datasources", Slug: source.SourceSlug},
 	})
+}
+
+func projectGitCleanupRepository(configJSON []byte, binding model.GitProviderBinding) (string, error) {
+	if binding.GitHubInstallationID > 0 {
+		raw, err := datasourcessvc.GitHubProjectCleanupConfig(configJSON, binding)
+		if err != nil {
+			return "", err
+		}
+		configJSON = raw
+	}
+	var config gitconnector.Config
+	if err := json.Unmarshal(configJSON, &config); err != nil {
+		return "", err
+	}
+	return repostore.NormalizeRemoteURL(config.RepoURL), nil
 }
 
 func ownedProjectGitCleanupFiles(rows []dbgen.ListOwnedProjectGitCleanupFilesRow, dir, branch string) ([]model.ProjectGitCleanupFile, error) {

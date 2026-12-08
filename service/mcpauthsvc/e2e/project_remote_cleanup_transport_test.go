@@ -44,6 +44,22 @@ VALUES (10,19,NULL,81260,'resource','projects',81261),(10,19,NULL,81260,'resourc
        (10,NULL,15,81260,'resource','projects',81263),(10,19,NULL,81260,'resource','projects',81264),
        (10,19,NULL,81260,'resource','projects',81265),(10,19,NULL,81261,'resource','datasources',81260),
        (10,19,NULL,81261,'resource','datasources',81261),(10,NULL,15,81261,'resource','datasources',81262);
+INSERT INTO github_app_installations (id, organization_id, installation_id, account_id, account_login, account_type, repository_selection)
+VALUES (81263,10,91263,91264,'transport-fixture','Organization','selected');
+INSERT INTO github_app_repositories (id, organization_id, installation_id, repository_id, full_name, owner_login, name)
+VALUES (81263,10,81263,91265,'transport-fixture/pipelines','transport-fixture','pipelines');
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active)
+VALUES (81263,10,81260,'remote-fixture-managed-github','Managed fixture GitHub source','github',
+    '{"repository":{"id":"91265","name":"pipelines","full_name":"transport-fixture/pipelines","web_url":"https://github.com/transport-fixture/pipelines"}}',true);
+INSERT INTO projects (id,organization_id,name,slug,pipeline_backend_data_source_id,pipeline_backend_repo,pipeline_backend_tracked_branch,pipeline_backend_pipeline_dir)
+SELECT id,10,slug,slug,81263,'github.com/transport-fixture/pipelines',slug,slug
+FROM (VALUES (81266,'remote-fixture-managed-rest'),(81267,'remote-fixture-managed-modern'),(81268,'remote-fixture-managed-legacy')) AS fixture(id,slug);
+INSERT INTO pipeline_specs (id,project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit)
+SELECT id,id,'pipe','{}',slug || '/pipe.yml','refs/heads/' || slug,repeat('a',40) FROM projects WHERE id BETWEEN 81266 AND 81268;
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,81260,'resource','projects',81266),(10,19,NULL,81260,'resource','projects',81267),
+       (10,NULL,15,81260,'resource','projects',81268),(10,19,NULL,81261,'resource','datasources',81263),
+       (10,NULL,15,81261,'resource','datasources',81263);
 `)
 	require.NoError(t, err)
 	baseActors, baseRecords := len(audit.actors), len(audit.records)
@@ -51,10 +67,12 @@ VALUES (10,19,NULL,81260,'resource','projects',81261),(10,19,NULL,81260,'resourc
 		audit.actors = audit.actors[:baseActors]
 		audit.records = audit.records[:baseRecords]
 		_, err := db.Exec(context.WithoutCancel(ctx), `
-DELETE FROM river_job WHERE kind='project_git_cleanup' AND args->>'project_slug' IN ('remote-fixture-rest','remote-fixture-modern','remote-fixture-legacy');
+DELETE FROM river_job WHERE kind='project_git_cleanup' AND args->>'project_slug' LIKE 'remote-fixture-%';
 DELETE FROM authorization_scoped_grants WHERE role_id IN (81260,81261);
-DELETE FROM projects WHERE id BETWEEN 81261 AND 81265;
-DELETE FROM data_sources WHERE id BETWEEN 81260 AND 81262;
+DELETE FROM projects WHERE id BETWEEN 81261 AND 81268;
+DELETE FROM data_sources WHERE id BETWEEN 81260 AND 81263;
+DELETE FROM github_app_repositories WHERE id=81263;
+DELETE FROM github_app_installations WHERE id=81263;
 DELETE FROM credentials WHERE id=81260;
 DELETE FROM roles WHERE id IN (81260,81261);
 `)
@@ -86,6 +104,18 @@ WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash
 	require.JSONEq(t, "{}", mcpStructuredResult(t, legacy(machine, "delete_project", args("remote-fixture-legacy"), http.StatusOK)))
 	require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.UserEventActor("member"), model.APIKeyEventActor("worker")}, audit.actors[baseActors:])
 
+	_, err = db.Exec(ctx, "UPDATE github_app_installations SET suspended_at=now() WHERE id=81263")
+	require.NoError(t, err)
+	require.Contains(t, request(t, http.MethodDelete, projects+"remote-fixture-managed-rest"+remoteQuery, user, "", http.StatusUnprocessableEntity), "PROJECT_REMOTE_CLEANUP_UNAVAILABLE")
+	requireMCPErrorCode(t, modern(user, "delete_project", args("remote-fixture-managed-modern"), http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+	_, err = db.Exec(ctx, "UPDATE github_app_installations SET suspended_at=NULL WHERE id=81263")
+	require.NoError(t, err)
+	request(t, http.MethodDelete, projects+"remote-fixture-managed-rest"+remoteQuery, user, "", http.StatusNoContent)
+	require.JSONEq(t, "{}", mcpStructuredResult(t, modern(user, "delete_project", args("remote-fixture-managed-modern"), http.StatusOK)))
+	require.JSONEq(t, "{}", mcpStructuredResult(t, legacy(machine, "delete_project", args("remote-fixture-managed-legacy"), http.StatusOK)))
+	require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.UserEventActor("member"), model.APIKeyEventActor("worker")},
+		audit.actors[baseActors+3:])
+
 	_, err = db.Exec(ctx, "DELETE FROM authorization_scoped_grants WHERE role_id=81261 AND member_id=19")
 	require.NoError(t, err)
 	requireMCPErrorCode(t, modern(user, "delete_project", args("remote-fixture-no-source-access"), http.StatusOK), "AUTH_FORBIDDEN")
@@ -103,6 +133,17 @@ WHERE job.kind='project_git_cleanup' AND job.queue='project_git_cleanup_delegate
     WHEN 'remote-fixture-rest' THEN 'git' WHEN 'remote-fixture-modern' THEN 'github' WHEN 'remote-fixture-legacy' THEN 'gitlab' END
   AND job.args->>'data_source_slug'='remote-fixture-source-' || (job.args #>> '{provider,provider}')
   AND job.args #>> '{files,0,path}'=(job.args->>'project_slug') || '/pipe.yml'
+  AND binding.target_id='projects:' || binding.project_id AND binding.additional_targets_digest <> ''`).Scan(&exact))
+	require.Equal(t, 3, exact)
+	require.NoError(t, db.QueryRow(ctx, `
+SELECT count(*) FROM river_job job JOIN queued_delegated_authorizations binding ON binding.cleanup_job_id=job.id
+WHERE job.kind='project_git_cleanup' AND job.queue='project_git_cleanup_delegated'
+  AND job.args->>'project_slug' LIKE 'remote-fixture-managed-%'
+  AND job.args->>'data_source_slug'='remote-fixture-managed-github'
+  AND job.args #>> '{provider,github_installation_id}'='91263'
+  AND job.args #>> '{provider,github_account_id}'='91264'
+  AND job.args #>> '{provider,provider_repository_id}'='91265'
+  AND job.args #>> '{provider,github_repository_name}'='transport-fixture/pipelines'
   AND binding.target_id='projects:' || binding.project_id AND binding.additional_targets_digest <> ''`).Scan(&exact))
 	require.Equal(t, 3, exact)
 }

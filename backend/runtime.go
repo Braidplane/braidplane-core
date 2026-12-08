@@ -984,7 +984,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 	queriesService = queriessvc.NewServiceWithLogging(queriesService, backendLogger)
 
 	projectOptions := make([]projectssvc.Option, 0, 1)
-	projectGitCleanup := executionRequestBroker.ProjectGitCleanupExecutor(datasourcesService)
+	projectGitCleanup := executionRequestBroker.ProjectGitCleanupExecutor(datasourcesService, cfg.GitHubProof.AppID > 0)
 
 	projectOptions = append(projectOptions, projectssvc.WithRemotePipelineBackendExecution(
 		projectGitCleanup,

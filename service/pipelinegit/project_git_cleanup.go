@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"strings"
+	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -28,12 +29,25 @@ func ExecuteResolvedProjectGitCleanup(ctx context.Context, request RemoteProject
 		repostore.ValidateRepositoryPath(args.PipelineDir) != nil || strings.Contains(args.PipelineDir, "\\") || len(args.Files) == 0 {
 		return authorization.ErrQueuedDelegationDenied
 	}
-	kind := args.StaticGitSourceType()
+	kind := args.GitSourceType()
 	if kind == model.DataSourceTypeUnknown || authRequest.DataSourceType != kind ||
 		!authRequest.GitWritable || authRequest.GitDataSourceSlug != args.DataSourceSlug.String() ||
 		authRequest.GitConfigurationHash != args.Provider.ConfigDigest || model.GitConfigurationHash(authRequest.ConfigJSON) != args.Provider.ConfigDigest ||
 		authRequest.CredentialReference != args.Provider.CredentialVersion || authRequest.GitHubProposalAuthority != nil ||
 		authRequest.ProviderAPI != nil || authRequest.GitHubFileRead != nil || authRequest.GitLabFileRead != nil {
+		return authorization.ErrQueuedAuthorityLost
+	}
+	if args.Provider.GitHubInstallationID > 0 {
+		if authRequest.GitHubCleanupExpiresAt == nil || !authRequest.GitHubCleanupExpiresAt.After(time.Now()) ||
+			authRequest.GitHubContentsPermission == nil || *authRequest.GitHubContentsPermission != "write" {
+			return authorization.ErrQueuedAuthorityLost
+		}
+		config, err := datasourcessvc.GitHubProjectCleanupConfig(authRequest.ConfigJSON, args.Provider)
+		if err != nil {
+			return err
+		}
+		authRequest.ConfigJSON = config
+	} else if authRequest.GitHubCleanupExpiresAt != nil {
 		return authorization.ErrQueuedAuthorityLost
 	}
 	files := make([]repostore.GitCleanupFile, 0, len(args.Files))
@@ -44,7 +58,12 @@ func ExecuteResolvedProjectGitCleanup(ctx context.Context, request RemoteProject
 		}
 		files = append(files, repostore.GitCleanupFile{Path: file.Path, Commit: file.Commit})
 	}
-	ctx = providercall.WithCheck(ctx, check)
+	ctx = providercall.WithCheck(ctx, func(ctx context.Context) error {
+		if expiry := authRequest.GitHubCleanupExpiresAt; expiry != nil && !expiry.After(time.Now()) {
+			return authorization.ErrQueuedAuthorityLost
+		}
+		return check(ctx)
+	})
 	if err := providercall.Check(ctx); err != nil {
 		return err
 	}

@@ -1016,24 +1016,34 @@ WHERE
 
 -- name: LockProjectGitCleanupSource :one
 SELECT ds.id AS source_id, c.id AS credential_id, ds.slug AS source_slug,
-    ds.type AS source_type, ds.config, ds.connection_test_revision, c.slug AS credential_slug, c.updated_at AS credential_updated_at
+    ds.type AS source_type, ds.config, ds.connection_test_revision, c.slug AS credential_slug, c.updated_at AS credential_updated_at,
+    COALESCE(github.installation_id, 0)::bigint AS github_installation_id,
+    COALESCE(github.account_id, 0)::bigint AS github_account_id,
+    COALESCE(github.repository_id, '')::text AS github_repository_id,
+    COALESCE(github.repository_name, '')::text AS github_repository_name
 FROM projects p
 JOIN organizations org ON org.id = p.organization_id
 JOIN data_sources ds ON (ds.organization_id, ds.id) = (p.organization_id, p.pipeline_backend_data_source_id)
 JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
+LEFT JOIN LATERAL public.project_git_cleanup_github_binding(org.id, ds.config) AS github ON ds.type = 'github'
 WHERE org.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug')
-    AND public.project_git_cleanup_static_remote(ds.type::text, ds.config) AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+    AND (public.project_git_cleanup_static_remote(ds.type::text, ds.config) OR github.installation_id IS NOT NULL) AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
     AND c.kind = 'static_secret' AND c.credential_type = 'git' AND c.status = 'active' AND c.revoked_at IS NULL
 FOR SHARE OF ds, c;
 
 -- name: FindQueuedProjectGitCleanupSource :one
-SELECT ds.type AS source_type, ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at
+SELECT ds.type AS source_type, ds.config, c.slug AS credential_slug, c.updated_at AS credential_updated_at,
+    COALESCE(github.installation_id, 0)::bigint AS github_installation_id,
+    COALESCE(github.account_id, 0)::bigint AS github_account_id,
+    COALESCE(github.repository_id, '')::text AS github_repository_id,
+    COALESCE(github.repository_name, '')::text AS github_repository_name
 FROM data_sources ds
 JOIN organizations org ON org.id = ds.organization_id
 JOIN credentials c ON (c.organization_id, c.id) = (ds.organization_id, ds.credential_id)
+LEFT JOIN LATERAL public.project_git_cleanup_github_binding(org.id, ds.config) AS github ON ds.type = 'github'
 WHERE org.slug = sqlc.arg('org_slug') AND ds.slug = sqlc.arg('source_slug') AND ds.id = sqlc.arg('source_id')
     AND c.id = sqlc.arg('credential_id') AND ds.connection_test_revision = sqlc.arg('connection_revision')
-    AND public.project_git_cleanup_static_remote(ds.type::text, ds.config) AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
+    AND (public.project_git_cleanup_static_remote(ds.type::text, ds.config) OR github.installation_id IS NOT NULL) AND ds.deleted_at IS NULL AND ds.is_active AND NOT ds.read_only
     AND c.kind = 'static_secret' AND c.credential_type = 'git' AND c.status = 'active' AND c.revoked_at IS NULL;
 
 -- name: ListOwnedProjectGitCleanupFiles :many
@@ -15746,9 +15756,38 @@ SELECT public.queued_deleted_project_git_cleanup_facts(sqlc.arg('job_id')::bigin
     sqlc.arg('attempt')::integer, sqlc.arg('attempted_at')::timestamptz, sqlc.arg('org_slug')::text,
     sqlc.arg('project_slug')::text, sqlc.arg('user_slug')::text, sqlc.arg('key_slug')::text, sqlc.arg('operation_scope_key')::text)::jsonb AS facts;
 
+-- name: ReserveProjectGitCleanupCredential :execrows
+INSERT INTO execution_project_git_cleanup_targets (job_id, attempt, attempted_at, credential_updated_at, credential_preparation_reserved)
+SELECT job.id, job.attempt, job.attempted_at, sqlc.arg('credential_updated_at')::timestamptz, true
+FROM river_job job
+JOIN queued_delegated_authorizations binding ON binding.job_id = job.id AND binding.cleanup_job_id = job.id
+WHERE job.id = sqlc.arg('job_id')::bigint
+    AND (job.attempt, job.attempted_at) = (sqlc.arg('attempt')::integer, sqlc.arg('attempted_at')::timestamptz)
+    AND job.kind = 'project_git_cleanup' AND job.queue = 'project_git_cleanup_delegated' AND job.state = 'running'
+    AND NOT (job.metadata ? 'cancel_attempted_at') AND job.args->>'delegated' = 'true'
+    AND job.args #>> '{provider,github_installation_id}' IS NOT NULL
+    AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
+ON CONFLICT (job_id) DO UPDATE SET
+    request_id = NULL,
+    attempt = EXCLUDED.attempt,
+    attempted_at = EXCLUDED.attempted_at,
+    credential_updated_at = EXCLUDED.credential_updated_at,
+    github_token_expires_at = NULL,
+    credential_preparation_reserved = true
+WHERE execution_project_git_cleanup_targets.attempt < EXCLUDED.attempt
+    AND execution_project_git_cleanup_targets.provider_access_started_at IS NULL;
+
+-- name: HasProjectGitCleanupCredentialReservation :one
+SELECT EXISTS (
+    SELECT 1 FROM execution_project_git_cleanup_targets target
+    WHERE (target.job_id, target.attempt, target.attempted_at) =
+        (sqlc.arg('job_id')::bigint, sqlc.arg('attempt')::integer, sqlc.arg('attempted_at')::timestamptz)
+        AND target.credential_preparation_reserved AND target.request_id IS NULL AND target.provider_access_started_at IS NULL
+)::boolean;
+
 -- name: BindDelegatedProjectGitCleanup :execrows
-INSERT INTO execution_project_git_cleanup_targets (job_id, request_id, attempt, attempted_at, credential_updated_at)
-SELECT job.id, req.id, job.attempt, job.attempted_at, credential.updated_at
+INSERT INTO execution_project_git_cleanup_targets (job_id, request_id, attempt, attempted_at, credential_updated_at, github_token_expires_at)
+SELECT job.id, req.id, job.attempt, job.attempted_at, credential.updated_at, sqlc.narg('github_token_expires_at')::timestamptz
 FROM execution_requests req
 JOIN river_job job ON job.id = sqlc.arg('job_id')::bigint
 JOIN queued_delegated_authorizations binding ON binding.job_id = job.id AND binding.cleanup_job_id = job.id
@@ -15763,7 +15802,13 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_project_gi
     AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
     AND binding.additional_targets_digest <> '' AND source.slug = job.args->>'data_source_slug'
     AND source.type = job.args #>> '{provider,provider}'
-    AND public.project_git_cleanup_static_remote(source.type::text, source.config)
+    AND public.project_git_cleanup_provider_matches(source.type::text, source.config, org.id, job.args->'provider')
+    AND CASE WHEN job.args #>> '{provider,github_installation_id}' IS NULL THEN sqlc.narg('github_token_expires_at')::timestamptz IS NULL
+        ELSE sqlc.narg('github_token_expires_at')::timestamptz > clock_timestamp()
+            AND EXISTS (SELECT 1 FROM execution_project_git_cleanup_targets reservation
+                WHERE (reservation.job_id, reservation.attempt, reservation.attempted_at) = (job.id, job.attempt, job.attempted_at)
+                    AND reservation.credential_preparation_reserved AND reservation.request_id IS NULL
+                    AND reservation.provider_access_started_at IS NULL) END
     AND source.deleted_at IS NULL AND source.is_active AND NOT source.read_only
     AND source.connection_test_revision::text = job.args->>'connection_revision'
     AND encode(sha256(convert_to(source.config::text, 'UTF8')), 'hex') = job.args #>> '{provider,config_digest}'
@@ -15778,9 +15823,16 @@ ON CONFLICT (job_id) DO UPDATE SET
     request_id = EXCLUDED.request_id,
     attempt = EXCLUDED.attempt,
     attempted_at = EXCLUDED.attempted_at,
-    credential_updated_at = EXCLUDED.credential_updated_at
-WHERE execution_project_git_cleanup_targets.attempt < EXCLUDED.attempt
-    AND execution_project_git_cleanup_targets.provider_access_started_at IS NULL;
+    credential_updated_at = EXCLUDED.credential_updated_at,
+    github_token_expires_at = EXCLUDED.github_token_expires_at,
+    credential_preparation_reserved = false
+WHERE execution_project_git_cleanup_targets.provider_access_started_at IS NULL AND (
+    execution_project_git_cleanup_targets.attempt < EXCLUDED.attempt OR
+    ((execution_project_git_cleanup_targets.attempt, execution_project_git_cleanup_targets.attempted_at) = (EXCLUDED.attempt, EXCLUDED.attempted_at)
+        AND execution_project_git_cleanup_targets.credential_preparation_reserved
+        AND execution_project_git_cleanup_targets.request_id IS NULL
+        AND EXCLUDED.github_token_expires_at IS NOT NULL)
+);
 
 -- name: ClaimedProjectGitCleanupAuthorization :one
 SELECT public.claimed_project_git_cleanup_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,

@@ -2130,9 +2130,9 @@
     {
       "id": "deleteProject",
       "status": "partial_tool",
-      "effects": "permanently deletes a project and optionally queues removal of its tracked pipeline files from a saved static Git source",
+      "effects": "permanently deletes a project and optionally queues removal of its tracked pipeline files from a saved static Git source or GitHub App repository",
       "acceptance": "exact project scope and audit. Optional remote cleanup requires separate consent, saved source read permission, and live authorization at worker dispatch",
-      "pendingVariant": "Native REST remains available for managed GitHub and GitLab cleanup. Delegated cleanup requires separate consent and source read permission.",
+      "pendingVariant": "Native REST remains available for managed GitLab cleanup. Delegated cleanup requires separate consent and source read permission.",
       "tool": "delete_project",
       "policy": {
         "method": "DELETE",
@@ -70071,12 +70071,12 @@
       "name": "delete_project",
       "operation": "deleteProject",
       "successStatus": "204",
-      "effect": "permanently deletes a project and optionally queues removal of its tracked pipeline files from a saved static Git source",
+      "effect": "permanently deletes a project and optionally queues removal of its tracked pipeline files from a saved static Git source or GitHub App repository",
       "acceptance": "exact project scope and audit. Optional remote cleanup requires separate consent, saved source read permission, and live authorization at worker dispatch",
       "contract": {
         "method": "DELETE",
         "path": "/organizations/{slug}/projects/{project_slug}",
-        "description": "Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials, including saved GitHub and GitLab remotes.\n",
+        "description": "Permanently deletes a project and its owned project-scoped resources. Set cleanup_remote to queue removal of the project's tracked Git pipeline files. Delegated REST and MCP cleanup requires separate consent, read permission on the saved Git source, and an installation with isolated Git cleanup. It supports saved writable Git remotes with static credentials and saved GitHub App repositories with an active installation.\n",
         "inputSchema": {
           "$defs": {
             "Slug": {

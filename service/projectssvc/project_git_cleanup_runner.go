@@ -2,14 +2,12 @@ package projectssvc
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
-	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
-	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
@@ -21,7 +19,7 @@ import (
 // RemoteProjectGitCleanupExecutor carries a checked claim to isolated Git execution.
 type RemoteProjectGitCleanupExecutor interface {
 	SupportsDelegatedProjectGitCleanup() bool
-	SupportsDelegatedProjectGitCleanupSource(model.DataSourceType) bool
+	SupportsDelegatedProjectGitCleanupSource(kind model.DataSourceType, managedGitHub bool) bool
 	ExecuteDelegatedProjectGitCleanup(context.Context, authorization.DeletedProjectCleanupClaim, model.ProjectGitCleanupArgs) error
 }
 
@@ -47,18 +45,19 @@ func projectGitCleanupAuthorization(args jobs.ProjectGitCleanupArgs) authorizati
 
 // Execute binds dispatch to the exact River claim, original grant and saved Git source.
 func (r *ProjectGitCleanupRunner) Execute(ctx context.Context, claim authorization.DeletedProjectCleanupClaim, args jobs.ProjectGitCleanupArgs) error {
-	kind := model.ProjectGitCleanupArgs(args).StaticGitSourceType()
-	if !args.Delegated || !r.remote.SupportsDelegatedProjectGitCleanupSource(kind) || args.SourceID <= 0 ||
+	kind := model.ProjectGitCleanupArgs(args).GitSourceType()
+	if !args.Delegated || !r.remote.SupportsDelegatedProjectGitCleanupSource(kind, args.Provider.GitHubInstallationID > 0) || args.SourceID <= 0 ||
 		args.CredentialID <= 0 || args.Repository == "" || len(args.Files) == 0 {
 		return authorization.ErrQueuedDelegationDenied
 	}
 	input := projectGitCleanupAuthorization(args)
-	check := func(ctx context.Context) error {
+	check := func(ctx context.Context, reserve bool) error {
 		return r.txm.RunInTx(postgres.WithConsistentSnapshot(postgres.WithoutTransaction(ctx)), func(ctx context.Context, tx postgres.DBTX) error {
 			if err := authorization.CheckQueuedDeletedProjectCleanup(ctx, tx, claim, input, model.ProjectGitCleanupArgs(args)); err != nil {
 				return err
 			}
-			source, err := dbgen.New(tx).FindQueuedProjectGitCleanupSource(ctx, dbgen.FindQueuedProjectGitCleanupSourceParams{
+			queries := dbgen.New(tx)
+			source, err := queries.FindQueuedProjectGitCleanupSource(ctx, dbgen.FindQueuedProjectGitCleanupSourceParams{
 				OrgSlug: args.OrganizationSlug, SourceSlug: args.DataSourceSlug, SourceID: args.SourceID,
 				CredentialID: args.CredentialID, ConnectionRevision: args.ConnectionRevision,
 			})
@@ -68,19 +67,48 @@ func (r *ProjectGitCleanupRunner) Execute(ctx context.Context, claim authorizati
 			if err != nil {
 				return xerror.Unexpected().With(err)
 			}
-			if source.SourceType != kind.String() || model.GitConfigurationHash(source.Config) != args.Provider.ConfigDigest ||
-				credentialssvc.RuntimeCredentialVersion(source.CredentialSlug, source.CredentialUpdatedAt.Time) != args.Provider.CredentialVersion {
+			current := model.GitProviderBinding{
+				Provider: source.SourceType, ConfigDigest: model.GitConfigurationHash(source.Config),
+				CredentialVersion:    credentialssvc.RuntimeCredentialVersion(source.CredentialSlug, source.CredentialUpdatedAt.Time),
+				GitHubInstallationID: source.GithubInstallationID, GitHubAccountID: source.GithubAccountID,
+				ProviderRepositoryID: source.GithubRepositoryID, GitHubRepositoryName: source.GithubRepositoryName,
+			}
+			if current != args.Provider {
 				return authorization.ErrQueuedAuthorityLost
 			}
-			var config gitconnector.Config
-			if err := json.Unmarshal(source.Config, &config); err != nil || repostore.NormalizeRemoteURL(config.RepoURL) != args.Repository {
+			repository, err := projectGitCleanupRepository(source.Config, current)
+			if err != nil || repository != args.Repository {
 				return authorization.ErrQueuedAuthorityLost
+			}
+			if current.GitHubInstallationID > 0 {
+				attemptedAt := pgtype.Timestamptz{Time: claim.AttemptedAt, Valid: true}
+				var reserved bool
+				if reserve {
+					rows, err := queries.ReserveProjectGitCleanupCredential(ctx, dbgen.ReserveProjectGitCleanupCredentialParams{
+						JobID: claim.JobID, Attempt: claim.Attempt, AttemptedAt: attemptedAt, CredentialUpdatedAt: source.CredentialUpdatedAt,
+					})
+					if err != nil {
+						return xerror.Unexpected().With(err)
+					}
+					reserved = rows == 1
+				} else {
+					reserved, err = queries.HasProjectGitCleanupCredentialReservation(ctx, dbgen.HasProjectGitCleanupCredentialReservationParams{
+						JobID: claim.JobID, Attempt: claim.Attempt, AttemptedAt: attemptedAt,
+					})
+					if err != nil {
+						return xerror.Unexpected().With(err)
+					}
+				}
+				if !reserved {
+					return authorization.ErrQueuedAuthorityLost
+				}
 			}
 			return nil
 		})
 	}
-	if err := check(ctx); err != nil {
+	if err := check(ctx, true); err != nil {
 		return err
 	}
-	return r.remote.ExecuteDelegatedProjectGitCleanup(providercall.WithCheck(ctx, check), claim, model.ProjectGitCleanupArgs(args))
+	ctx = providercall.WithCheck(ctx, func(ctx context.Context) error { return check(ctx, false) })
+	return r.remote.ExecuteDelegatedProjectGitCleanup(ctx, claim, model.ProjectGitCleanupArgs(args))
 }

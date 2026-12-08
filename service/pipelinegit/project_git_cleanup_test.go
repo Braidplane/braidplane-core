@@ -60,3 +60,49 @@ func TestResolvedProjectGitCleanupRequiresBoundSourceAndClaim(t *testing.T) {
 		})
 	}
 }
+
+func TestResolvedManagedGitHubProjectCleanupRequiresExactUnexpiredScope(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		change  func(*RemoteProjectGitCleanupRequest)
+		checked bool
+	}{
+		{name: "valid scope reaches authorization fence", checked: true},
+		{name: "missing expiry", change: func(r *RemoteProjectGitCleanupRequest) { r.Auth.GitHubCleanupExpiresAt = nil }},
+		{name: "expired token", change: func(r *RemoteProjectGitCleanupRequest) { r.Auth.GitHubCleanupExpiresAt = new(time.Unix(1, 0)) }},
+		{name: "read-only token", change: func(r *RemoteProjectGitCleanupRequest) { r.Auth.GitHubContentsPermission = new("read") }},
+		{name: "different GitHub repository", change: func(r *RemoteProjectGitCleanupRequest) { r.Args.Provider.GitHubRepositoryName = "fixture/other" }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config := []byte(`{"repository":{"id":"42","name":"pipelines","full_name":"fixture/pipelines","web_url":"https://github.com/fixture/pipelines"}}`)
+			digest := model.GitConfigurationHash(config)
+			request := RemoteProjectGitCleanupRequest{
+				Claim: authorization.DeletedProjectCleanupClaim{JobID: 1, Attempt: 1, AttemptedAt: time.Unix(1, 0)},
+				Args: model.ProjectGitCleanupArgs{
+					Delegated: true, DataSourceSlug: "fixture-github", Repository: "github.com/fixture/pipelines", Branch: "main", PipelineDir: "pipelines",
+					Provider: model.GitProviderBinding{
+						Provider: "github", ConfigDigest: digest, CredentialVersion: "fixture-credential", ProviderRepositoryID: "42",
+						GitHubInstallationID: 9, GitHubAccountID: 2, GitHubRepositoryName: "fixture/pipelines",
+					},
+					Files: []model.ProjectGitCleanupFile{{Path: "pipelines/pipeline.yaml", Commit: strings.Repeat("a", 40)}},
+				},
+				Auth: datasourcessvc.GitExecutionAuth{
+					DataSourceType: model.DataSourceTypeGithub, GitWritable: true, GitDataSourceSlug: "fixture-github",
+					GitConfigurationHash: digest, CredentialReference: "fixture-credential", ConfigJSON: config,
+					GitHubCleanupExpiresAt: new(time.Now().Add(time.Hour)), GitHubContentsPermission: new("write"),
+				},
+			}
+			if test.change != nil {
+				test.change(&request)
+			}
+			checked := false
+			err := ExecuteResolvedProjectGitCleanup(t.Context(), request, func(context.Context) error {
+				checked = true
+				return authorization.ErrQueuedAuthorityLost
+			})
+			require.ErrorIs(t, err, authorization.ErrQueuedAuthorityLost)
+			require.Equal(t, test.checked, checked)
+		})
+	}
+}
