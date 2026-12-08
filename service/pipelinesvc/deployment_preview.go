@@ -533,7 +533,10 @@ func (s *service) bindReviewedDeploymentProof(ctx context.Context, db postgres.D
 }
 
 func (candidate *deploymentPreviewCandidate) digest(org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, baseline deploymentPreviewComparison) (string, error) {
-	type inputRevision struct{ Key, Type, Revision string }
+	type inputRevision struct {
+		Key, Type, Revision string
+		AuthorityDigest     string `json:"authorityDigest,omitempty"`
+	}
 	guard := struct {
 		Scope                 [4]slug.Slug
 		Version               string
@@ -561,7 +564,7 @@ func (candidate *deploymentPreviewCandidate) digest(org, project, environment sl
 		inputs = candidate.resolved.Inputs
 	}
 	for _, input := range inputs {
-		guard.Inputs = append(guard.Inputs, inputRevision{input.Key, input.Type.String(), input.Revision})
+		guard.Inputs = append(guard.Inputs, inputRevision{input.Key, input.Type.String(), input.Revision, input.AuthorityDigest})
 	}
 	raw, err := json.Marshal(guard)
 	if err != nil {

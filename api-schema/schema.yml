@@ -9358,8 +9358,10 @@ paths:
         retained resolution details and does not project capability expansions
         across environments. Preview of a saved operation requires its current
         definition to match the compiled snapshot. Delegated callers can
-        review a retained resolution with unchanged bindings and no stored
-        runtime or specialization values. This includes a scoped S3 plan when
+        review a retained resolution when bindings still match. Any saved
+        runtime input must have a retained identity and a currently readable,
+        matching revision. Resolutions with stored specialization values need a
+        native preview. Delegated review includes a scoped S3 plan when
         the saved source matches the pinned object scope. FTP artifact
         deployments need an enabled artifact capability and operator-qualified
         storage. Delegated FTP rollback also needs the same retained storage

@@ -20,6 +20,7 @@ const (
 )
 
 type RuntimeVariable struct {
+	AuthorizationID int64 `json:"-"`
 	EnvironmentSlug slug.Slug
 	Key             string
 	ValueType       RuntimeVariableValueType
