@@ -74179,12 +74179,18 @@
             },
             "StripeStatement": {
               "additionalProperties": false,
-              "description": "Read one page of Stripe revenue records.",
+              "description": "Read one page of Stripe revenue records or the pages within a bounded invoice window.",
               "properties": {
                 "created": {
                   "$ref": "#/$defs/StripeInvoiceCreatedWindow"
                 },
                 "limit": {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_pages": {
+                  "description": "Finish a fixed invoice creation window within this many pages. Set created and leave starting_after empty.",
                   "maximum": 100,
                   "minimum": 1,
                   "type": "integer"
@@ -83025,12 +83031,18 @@
             },
             "StripeStatement": {
               "additionalProperties": false,
-              "description": "Read one page of Stripe revenue records.",
+              "description": "Read one page of Stripe revenue records or the pages within a bounded invoice window.",
               "properties": {
                 "created": {
                   "$ref": "#/$defs/StripeInvoiceCreatedWindow"
                 },
                 "limit": {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_pages": {
+                  "description": "Finish a fixed invoice creation window within this many pages. Set created and leave starting_after empty.",
                   "maximum": 100,
                   "minimum": 1,
                   "type": "integer"
@@ -85862,12 +85874,18 @@
             },
             "StripeStatement": {
               "additionalProperties": false,
-              "description": "Read one page of Stripe revenue records.",
+              "description": "Read one page of Stripe revenue records or the pages within a bounded invoice window.",
               "properties": {
                 "created": {
                   "$ref": "#/$defs/StripeInvoiceCreatedWindow"
                 },
                 "limit": {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_pages": {
+                  "description": "Finish a fixed invoice creation window within this many pages. Set created and leave starting_after empty.",
                   "maximum": 100,
                   "minimum": 1,
                   "type": "integer"
@@ -102456,12 +102474,18 @@
             },
             "StripeStatement": {
               "additionalProperties": false,
-              "description": "Read one page of Stripe revenue records.",
+              "description": "Read one page of Stripe revenue records or the pages within a bounded invoice window.",
               "properties": {
                 "created": {
                   "$ref": "#/$defs/StripeInvoiceCreatedWindow"
                 },
                 "limit": {
+                  "maximum": 100,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_pages": {
+                  "description": "Finish a fixed invoice creation window within this many pages. Set created and leave starting_after empty.",
                   "maximum": 100,
                   "minimum": 1,
                   "type": "integer"

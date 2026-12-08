@@ -19,7 +19,11 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
-const maxResponseBytes = 10 << 20
+const (
+	maxResponseBytes = 10 << 20
+	maxInvoicePages  = 100
+	requestTimeout   = 30 * time.Second
+)
 
 type Config struct {
 	Mode string `json:"mode" validate:"required,oneof=test live"`
@@ -94,7 +98,9 @@ type statement struct {
 	Operation     string                `json:"operation"`
 	StartingAfter string                `json:"starting_after"`
 	Limit         *int                  `json:"limit"`
+	MaxPages      json.RawMessage       `json:"max_pages"`
 	Created       *invoiceCreatedWindow `json:"created"`
+	pageCap       int
 }
 
 type invoiceCreatedWindow struct {
@@ -114,6 +120,12 @@ func parseStatement(raw json.RawMessage) (statement, resource, error) {
 	}
 	if s.Created != nil && (s.ObjectType != "invoices" || !s.Created.valid()) {
 		return statement{}, resource{}, invalidInvoiceCreatedWindow()
+	}
+	if s.MaxPages != nil {
+		if json.Unmarshal(s.MaxPages, &s.pageCap) != nil || s.Created == nil || s.StartingAfter != "" || s.pageCap < 1 || s.pageCap > maxInvoicePages {
+			return statement{}, resource{}, xerror.InvalidInput(xerror.Query).
+				WithPublicDetail("Set max_pages to 1 through 100 for a fixed Stripe invoice window. Leave starting_after empty.")
+		}
 	}
 	_, binding := param.ExactParamName(s.StartingAfter)
 	for _, r := range resources {
@@ -228,7 +240,60 @@ func (c *Connector) executeList(ctx context.Context, s statement, r resource, pa
 			return nil, err
 		}
 	}
-	return c.list(ctx, r, cursor, limit, budget, created)
+	if s.pageCap != 0 {
+		return c.listInvoiceWindow(ctx, r, created, limit, s.pageCap, exec.MaxResultRows, budget)
+	}
+	page, err := c.list(ctx, r, cursor, limit, budget, created)
+	if err != nil {
+		return nil, err
+	}
+	return page.rows, nil
+}
+
+func (c *Connector) listInvoiceWindow(ctx context.Context, r resource, created *sdk.RangeQueryParams, pageSize, maxPages, maxRows int, budget int64) (*result.ObjectRowsResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	if maxRows <= 0 {
+		maxRows = pageSize * maxPages
+	}
+	var rows *result.ObjectRowsResult
+	seen := make(map[string]bool)
+	cursor := ""
+	for i := 0; i < maxPages; i++ {
+		page, err := c.list(ctx, r, cursor, min(pageSize, maxRows-len(seen)), budget, created)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range page.rows.Rows {
+			id := row["id"].(string) // list validates every object ID before returning a page.
+			if seen[id] {
+				return nil, xerror.ConnectionFailed(xerror.DataSource).WithPublicDetail("Stripe returned a duplicate invoice in the same window.")
+			}
+			seen[id] = true
+		}
+		if rows == nil {
+			rows = page.rows
+		} else {
+			rows.Rows = append(rows.Rows, page.rows.Rows...)
+			rows.RowCount = len(rows.Rows)
+		}
+		if !page.rows.HasMore {
+			rows.HasMore, rows.NextCursor = false, nil
+			return rows, nil
+		}
+		if i+1 == maxPages {
+			break
+		}
+		cursor = *page.rows.NextCursor
+		budget -= page.bytes
+		if len(seen) == maxRows {
+			return nil, xerror.ExecutionRowLimitExceeded().WithPublicDetail("The Stripe invoice window exceeds the row limit. Use a smaller window.")
+		}
+		if budget <= 0 {
+			return nil, xerror.ExecutionResponseSizeExceeded().WithPublicDetail("The Stripe invoice window exceeds the response limit. Use a smaller window.")
+		}
+	}
+	return nil, xerror.ExecutionFailed().WithPublicDetail("The Stripe invoice window has more pages than max_pages. Use a smaller window or raise max_pages.")
 }
 
 type boundedTransport struct {
@@ -269,13 +334,18 @@ type listPage struct {
 	HasMore *bool                        `json:"has_more"`
 }
 
-func (c *Connector) list(ctx context.Context, r resource, cursor string, limit int, budget int64, created *sdk.RangeQueryParams) (*result.ObjectRowsResult, error) {
+type fetchedPage struct {
+	rows  *result.ObjectRowsResult
+	bytes int64
+}
+
+func (c *Connector) list(ctx context.Context, r resource, cursor string, limit int, budget int64, created *sdk.RangeQueryParams) (*fetchedPage, error) {
 	if providercall.HasCheck(ctx) && c.apiURL != nil {
 		return nil, xerror.Forbidden(xerror.DataSource).Detail("guarded Stripe reads require the official Stripe API origin")
 	}
 	client := &http.Client{
 		Transport:     providercall.HTTPTransport{Base: boundedTransport{c.transport, budget}},
-		Timeout:       30 * time.Second,
+		Timeout:       requestTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	backend := sdk.GetBackendWithConfig(sdk.APIBackend, &sdk.BackendConfig{
@@ -316,7 +386,7 @@ func (c *Connector) list(ctx context.Context, r resource, cursor string, limit i
 		return nil, xerror.ConnectionFailed(xerror.DataSource).Detail("Stripe list request failed")
 	}
 	invalidPage := xerror.ConnectionFailed(xerror.DataSource).Detail("Stripe returned an invalid list page")
-	if page.Object != "list" || page.Data == nil || page.HasMore == nil || (*page.HasMore && len(page.Data) == 0) {
+	if page.LastResponse == nil || page.Object != "list" || page.Data == nil || page.HasMore == nil || (*page.HasMore && len(page.Data) == 0) {
 		return nil, invalidPage
 	}
 	if len(page.Data) > limit {
@@ -360,7 +430,7 @@ func (c *Connector) list(ctx context.Context, r resource, cursor string, limit i
 		}
 	}
 	rows.RowCount = len(rows.Rows)
-	return rows, nil
+	return &fetchedPage{rows: rows, bytes: int64(len(page.LastResponse.RawJSON))}, nil
 }
 
 func fieldValue(raw json.RawMessage, kind string) (any, error) {

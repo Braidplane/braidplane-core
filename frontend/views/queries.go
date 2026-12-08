@@ -122,6 +122,7 @@ type QueryEditorFormData struct {
 	StripeStartingAfter string
 	StripeCreatedFrom   string
 	StripeCreatedBefore string
+	StripeMaxPages      string
 
 	// HubSpot-specific fields (for hubspot type)
 	HubSpotObjectType   string
@@ -690,6 +691,9 @@ func QueryEditorFormDataFromQuery(query api.Query) QueryEditorFormData {
 				}
 				if stmt.Limit != nil {
 					result.StripeLimit = fmt.Sprint(*stmt.Limit)
+				}
+				if stmt.MaxPages != nil {
+					result.StripeMaxPages = fmt.Sprint(*stmt.MaxPages)
 				}
 			}
 		case queryStatementTypeHubSpot:

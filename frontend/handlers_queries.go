@@ -1380,6 +1380,7 @@ func queryEditorFormDataFromRequest(c fiber.Ctx) views.QueryEditorFormData {
 	formData.StripeStartingAfter = strings.TrimSpace(c.FormValue("stripe_starting_after"))
 	formData.StripeCreatedFrom = strings.TrimSpace(c.FormValue("stripe_created_from"))
 	formData.StripeCreatedBefore = strings.TrimSpace(c.FormValue("stripe_created_before"))
+	formData.StripeMaxPages = strings.TrimSpace(c.FormValue("stripe_max_pages"))
 	formData.HubSpotObjectType = strings.TrimSpace(c.FormValue("hubspot_object_type"))
 	formData.HubSpotOperation = strings.TrimSpace(c.FormValue("hubspot_operation"))
 	formData.HubSpotProperties = strings.TrimSpace(c.FormValue("hubspot_properties"))
@@ -1920,6 +1921,16 @@ func buildQueryStatementFromRequest(
 				return api.QueryStatement{}, "Select invoices and enter both creation bounds."
 			}
 			stmt.Created = &api.StripeInvoiceCreatedWindow{From: from, Before: before}
+		}
+		if raw := strings.TrimSpace(c.FormValue("stripe_max_pages")); raw != "" {
+			maximum, message := parsePositiveInt(raw, 0, 100, "Page cap")
+			if message != "" {
+				return api.QueryStatement{}, message
+			}
+			if stmt.Created == nil || stmt.StartingAfter != nil {
+				return api.QueryStatement{}, "Enter both invoice creation bounds and clear the start-after cursor before setting the page cap."
+			}
+			stmt.MaxPages = &maximum
 		}
 		if err := statement.FromStripeStatement(stmt); err != nil {
 			return api.QueryStatement{}, "Query statement could not be encoded for Stripe."

@@ -775,6 +775,11 @@ templ stripeQueryFields(form QueryEditorFormData) {
 			<span class="label-text text-xs">Created before</span>
 			<input class="input input-bordered input-sm w-full" type="text" name="stripe_created_before" value={ form.StripeCreatedBefore } data-param-source-input/>
 		</label>
+		<label class="form-control w-full">
+			<span class="label-text text-xs">Page cap (optional)</span>
+			<input class="input input-bordered input-sm w-full" type="number" min="1" max="100" name="stripe_max_pages" value={ form.StripeMaxPages }/>
+		</label>
 		<p class="text-xs text-base-content/60">For invoices, enter both bounds as whole-second RFC 3339 timestamps or text parameters.</p>
+		<p class="text-xs text-base-content/60">Set a page cap to read the entire window. Clear the start-after cursor first.</p>
 	</fieldset>
 }

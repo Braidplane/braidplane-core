@@ -13664,6 +13664,7 @@ type StripeInvoiceCreatedWindow struct {
 type StripeStatement struct {
 	Created       *StripeInvoiceCreatedWindow `json:"created,omitempty"`
 	Limit         *int                        `json:"limit,omitempty"`
+	MaxPages      *int                        `json:"max_pages,omitempty"`
 	ObjectType    StripeStatementObjectType   `json:"object_type"`
 	Operation     *StripeStatementOperation   `json:"operation,omitempty"`
 	StartingAfter *string                     `json:"starting_after,omitempty"`

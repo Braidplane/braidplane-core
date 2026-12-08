@@ -3144,7 +3144,20 @@ func stripeQueryFields(form QueryEditorFormData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 310, "\" data-param-source-input></label><p class=\"text-xs text-base-content/60\">For invoices, enter both bounds as whole-second RFC 3339 timestamps or text parameters.</p></fieldset>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 310, "\" data-param-source-input></label> <label class=\"form-control w-full\"><span class=\"label-text text-xs\">Page cap (optional)</span> <input class=\"input input-bordered input-sm w-full\" type=\"number\" min=\"1\" max=\"100\" name=\"stripe_max_pages\" value=\"")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var157 string
+		templ_7745c5c3_Var157, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.StripeMaxPages)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/queries.templ`, Line: 780, Col: 138}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var157)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 311, "\"></label><p class=\"text-xs text-base-content/60\">For invoices, enter both bounds as whole-second RFC 3339 timestamps or text parameters.</p><p class=\"text-xs text-base-content/60\">Set a page cap to read the entire window. Clear the start-after cursor first.</p></fieldset>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
