@@ -8,6 +8,16 @@ test("creates Stripe revenue sources with a restricted key and read-only OAuth",
         expect((await page.request.get(`${fixture.url}/_test/session`)).ok()).toBe(true);
         await page.goto(`${fixture.url}/orgs/acme/data-sources?create=true`);
         const form = page.locator("#create-data-source");
+        const postgres = form.getByRole("button", { name: "Postgres", exact: true });
+        const previewHelp = form.getByRole("button", { name: "Maturity details for Postgres" });
+        await expect(postgres).toHaveAccessibleDescription(/Preview$/);
+        await postgres.hover();
+        await expect(previewHelp).toHaveCSS("opacity", "1");
+        await previewHelp.click();
+        await expect(form.locator("#picker-maturity-postgres")).toContainText("One bounded query result");
+        await expect(form.locator("#picker-maturity-postgres")).toBeVisible();
+        await page.keyboard.press("Escape");
+
         await form.getByRole("searchbox", { name: "Search connectors" }).fill("Stripe");
         const stripe = page.getByRole("button", { name: "Stripe", exact: true });
         const card = form.getByRole("listitem").filter({ has: stripe });
@@ -29,7 +39,7 @@ test("creates Stripe revenue sources with a restricted key and read-only OAuth",
         await page.keyboard.press("Escape");
         await expect(pageLimit).toBeHidden();
         await stripe.click();
-        const setup = form.locator("#data-source-connector-setup");
+        const setup = form.locator("[data-ds-setup-header]");
         const workflow = setup.getByText("Stripe invoice sync to PostgreSQL (Beta)", { exact: true });
         const setupHelp = setup.getByRole("button", { name: "Maturity details for Stripe" });
         await expect(setup.getByText("Beta", { exact: true })).toBeVisible();

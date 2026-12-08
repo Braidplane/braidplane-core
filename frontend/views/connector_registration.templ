@@ -66,20 +66,22 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 						<li class="relative flex min-w-0 items-start gap-3 rounded-lg border border-base-300 p-3 hover:bg-base-200/50 has-[[aria-pressed=true]]:border-primary has-[[aria-pressed=true]]:bg-primary/10" data-ds-search-text={ choice.SearchText() } data-connector-maturity-hover>
 							@DataSourceIcon(choice.ID, "sm")
 							<div class="min-w-0 break-words">
-								<button
-									class="block text-left text-sm font-semibold after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-primary"
-									type="button"
-									aria-describedby={ "connector-summary-" + choice.ID + " level-" + maturityID }
-									aria-pressed={ fmt.Sprint(form.Type == choice.ID) }
-									data-ds-choice={ choice.ID }
-								>{ choice.Name }</button>
+								<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+									<button
+										class="min-w-0 break-words text-left text-sm font-semibold after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-primary"
+										type="button"
+										aria-describedby={ "connector-summary-" + choice.ID + " level-" + maturityID }
+										aria-pressed={ fmt.Sprint(form.Type == choice.ID) }
+										data-ds-choice={ choice.ID }
+									>{ choice.Name }</button>
+									@connectorMaturityHelp(maturityID, choice.Name, maturity, "")
+								</div>
 								<p id={ "connector-summary-" + choice.ID } class="mt-1 text-xs text-base-content/80">
 									{ choice.Summary }
 									if capability := form.connectorCapability(choice.ID); capability != "" {
 										<span class="mt-1 block">{ capability }.</span>
 									}
 								</p>
-								@connectorMaturityHelp(maturityID, choice.Name, maturity, "")
 								<span class="badge badge-sm badge-outline mt-2" aria-hidden="true" data-ds-selected hidden?={ form.Type != choice.ID }>Selected</span>
 							</div>
 						</li>
@@ -94,9 +96,12 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 						if reason := form.connectorUnavailableReason(choice.ID); reason != "" {
 							{{ maturity := ConnectorMaturity(choice.ID, form.Connector(choice.ID)) }}
 							<li class="min-w-0 break-words rounded-lg border border-base-300 p-3" data-ds-search-text={ choice.SearchText() } data-connector-maturity-hover>
-								<p class="font-semibold">{ choice.Name } <span class="badge badge-sm badge-outline">Unavailable</span></p>
+								<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+									<span class="font-semibold">{ choice.Name }</span>
+									@connectorMaturityHelp("picker-maturity-" + choice.ID, choice.Name, maturity, "")
+									<span class="badge badge-sm badge-outline">Unavailable</span>
+								</div>
 								<p class="mt-1 text-xs text-base-content/80">{ choice.Summary }</p>
-								@connectorMaturityHelp("picker-maturity-" + choice.ID, choice.Name, maturity, "")
 								<p class="mt-2 text-sm">{ reason }</p>
 								if descriptor := form.Connector(choice.ID); descriptor == nil || ConnectorAvailable(descriptor.Availability) {
 									if choice.ID == "github" {
@@ -116,7 +121,7 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 }
 
 templ connectorMaturityHelp(id, name string, maturity model.ConnectorMaturity, sourceObjectType string) {
-	<div class="mt-1 flex w-fit items-center gap-1" data-connector-maturity>
+	<div class="flex w-fit items-center gap-1" data-connector-maturity>
 		<span id={ "level-" + id } class="badge badge-sm badge-outline">{ maturity.Label() }</span>
 		<button class="connector-maturity-trigger relative z-10 inline-flex size-6 items-center justify-center rounded-full text-base-content/70 hover:text-base-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="button" aria-label={ "Maturity details for " + name } aria-describedby={ "level-" + id } popovertarget={ id }>
 			<span class="inline-flex size-4 items-center justify-center rounded-full border border-current text-[11px] leading-none font-semibold" aria-hidden="true">?</span>

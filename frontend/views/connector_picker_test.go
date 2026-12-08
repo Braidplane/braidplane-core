@@ -75,10 +75,11 @@ func TestStripeMaturityAppearsBeforeAuthentication(t *testing.T) {
 	require.NoError(t, DataSourceCreateForm("acme", "dev", form).Render(t.Context(), &out))
 	html := out.String()
 
-	_, picker, found := strings.Cut(html, `id="connector-summary-stripe"`)
+	_, picker, found := strings.Cut(html, `data-ds-choice="stripe"`)
 	require.True(t, found)
-	summary, picker, found := strings.Cut(picker, "</p>")
+	picker, summary, found := strings.Cut(picker, `id="connector-summary-stripe"`)
 	require.True(t, found)
+	summary, _, _ = strings.Cut(summary, "</p>")
 	require.NotContains(t, summary, "Each read returns one page")
 	trigger, popover, found := strings.Cut(picker, `id="picker-maturity-stripe"`)
 	require.True(t, found)
@@ -90,7 +91,7 @@ func TestStripeMaturityAppearsBeforeAuthentication(t *testing.T) {
 	require.Contains(t, popover, "No automatic incremental checkpoint")
 	require.Contains(t, popover, "Provider modes: test, live")
 
-	_, setup, found := strings.Cut(html, `id="data-source-connector-setup"`)
+	_, setup, found := strings.Cut(html, "data-ds-setup-header")
 	require.True(t, found)
 	notice, mode, found := strings.Cut(setup, `name="stripe_mode"`)
 	require.True(t, found)
