@@ -419,13 +419,20 @@ func (c *Connector) fileExists(path string) (bool, error) {
 
 	reader, err := c.conn.Retr(path)
 	if err != nil {
-		errMessage := strings.ToLower(err.Error())
-		if strings.Contains(errMessage, "550") ||
-			strings.Contains(errMessage, "not found") ||
-			strings.Contains(errMessage, "no such file") {
-			return false, nil
+		c.mu.Lock()
+		dataConnected := c.data != nil
+		c.mu.Unlock()
+		if dataConnected && xerror.As(err, &reply) && reply.Code == ftpclient.StatusFileUnavailable {
+			// A generic 550 can mean either a missing file or denied access.
+			message := strings.TrimPrefix(strings.TrimSpace(reply.Msg), path+": ")
+			switch strings.ToLower(strings.TrimSuffix(message, ".")) {
+			case "file not found", "no such file", "no such file or directory", "the system cannot find the file specified":
+				return false, nil
+			}
 		}
-		return false, xerror.Unexpected().With(err)
+		return false, xerror.Unexpected().With(err).WithPublicDetail(
+			"Core could not confirm the FTP target is absent. Check the writer's inspection permissions and the server's reply.",
+		)
 	}
 	// RETR proved existence. Close the session before Close waits for a transfer reply.
 	_ = c.closeSockets()

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 func TestFTPOperationCancellationInterruptsStalledIO(t *testing.T) {
@@ -185,13 +186,29 @@ func TestFTPExistenceProbeDoesNotWaitForTransferReply(t *testing.T) {
 }
 
 func TestFTPExistenceProbeAllowsWritingMissingFile(t *testing.T) {
-	connector, _, release := newCancellationFTP(t, t.Context(), "missing")
+	connector, _, release := newCancellationFTP(t, t.Context(), "550 /fixture: No such file or directory.")
 	defer func() { _ = connector.Close() }()
 	defer release()
 	content := []byte("new file")
 	got, err := (ftpProvider{connector}).WriteFile(t.Context(), remotefile.WriteRequest{Target: "/fixture", Content: content})
 	require.NoError(t, err)
 	require.Equal(t, len(content), got.WrittenBytes)
+}
+
+func TestFTPExistenceProbeDoesNotWriteAfterAmbiguousRefusal(t *testing.T) {
+	for _, response := range []string{"550 File unavailable.", "550 Permission denied: file not found", "passive-refusal"} {
+		t.Run(response, func(t *testing.T) {
+			connector, _, release := newCancellationFTP(t, t.Context(), response)
+			defer func() { _ = connector.Close() }()
+			defer release()
+			got, err := (ftpProvider{connector}).WriteFile(t.Context(), remotefile.WriteRequest{
+				Target: "/fixture", Content: []byte("replacement"),
+			})
+			require.Error(t, err)
+			require.Contains(t, xerror.PublicDetail(err), "could not confirm")
+			require.Nil(t, got)
+		})
+	}
 }
 
 // newCancellationFTP owns a minimal loopback server with a releasable protocol stall.
@@ -237,6 +254,7 @@ func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*
 		_, _ = io.WriteString(control, "220 synthetic FTP\r\n")
 		reader := bufio.NewReader(control)
 		var passive net.Listener
+		passiveRefused := false
 		defer func() {
 			if passive != nil {
 				_ = passive.Close()
@@ -261,6 +279,10 @@ func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*
 					_, _ = io.WriteString(control, "502 SIZE unavailable\r\n")
 				}
 			case "EPSV":
+				if stall == "passive-refusal" {
+					_, _ = io.WriteString(control, "500 EPSV unavailable\r\n")
+					continue
+				}
 				if stall == "SIZE-exists" {
 					t.Error("existence check opened a data channel despite available metadata")
 					return
@@ -271,6 +293,13 @@ func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*
 				}
 				_, port, _ := net.SplitHostPort(passive.Addr().String())
 				_, _ = fmt.Fprintf(control, "229 passive (|||%s|)\r\n", port)
+			case "PASV":
+				if stall != "passive-refusal" || passiveRefused {
+					t.Error("unexpected passive setup request")
+					return
+				}
+				passiveRefused = true
+				_, _ = io.WriteString(control, "550 File not found\r\n")
 			case "RETR", "STOR", "LIST":
 				if passive == nil {
 					return
@@ -281,10 +310,15 @@ func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*
 				if err != nil {
 					return
 				}
-				if command == "RETR" && stall == "missing" {
+				if strings.HasPrefix(stall, "550 ") && command == "RETR" {
 					_ = data.Close()
-					_, _ = io.WriteString(control, "550 file not found\r\n")
+					_, _ = io.WriteString(control, stall+"\r\n")
 					continue
+				}
+				if command == "STOR" && (stall == "550 File unavailable." || stall == "550 Permission denied: file not found") {
+					t.Error("attempted to write after an ambiguous FTP refusal")
+					_ = data.Close()
+					return
 				}
 				stopData := context.AfterFunc(ctx, func() { _ = data.Close() })
 				_ = data.SetDeadline(time.Now().Add(10 * time.Second))
