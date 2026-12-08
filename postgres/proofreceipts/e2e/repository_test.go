@@ -115,6 +115,12 @@ func TestRepositoryEnforcesTenantScopedIdempotentSupersession(t *testing.T) {
 	require.Equal(t, "40001", concurrent.Code, "confirmation must reject a receipt superseded since its snapshot")
 	require.NoError(t, stale.Rollback(ctx))
 
+	stale, err = pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	require.NoError(t, err)
+	defer func() { _ = stale.Rollback(ctx) }()
+	seen, err = repo.FindBySlug(ctx, stale, orgA, "data", "staging", second.ID)
+	require.NoError(t, err)
+	require.False(t, seen.Superseded)
 	tx, err = pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(ctx) }()
@@ -124,6 +130,16 @@ func TestRepositoryEnforcesTenantScopedIdempotentSupersession(t *testing.T) {
 		SpecHash: specHash, CanonicalSpec: canonical, SupersedesCandidateID: &candidate.ID,
 	})
 	require.NoError(t, err)
+	require.NoError(t, tx.Commit(ctx))
+	_, err = dbgen.New(stale).LockReviewedDeploymentProof(ctx, dbgen.LockReviewedDeploymentProofParams{
+		OrgSlug: orgA, ReceiptSlug: second.ID, SourceID: seen.SourceID,
+	})
+	require.ErrorAs(t, err, &concurrent)
+	require.Equal(t, "40001", concurrent.Code, "a new candidate makes the original baseline receipt stale before a new receipt is compiled")
+	require.NoError(t, stale.Rollback(ctx))
+	tx, err = pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
 	newerTarget, err := repo.FindCandidateTarget(ctx, tx, orgA, "candidate-2")
 	require.NoError(t, err)
 	newerEvidence, err := repo.CreateEvidence(ctx, tx, newerTarget, proofreceipts.EvidenceParams{

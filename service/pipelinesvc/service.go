@@ -2405,7 +2405,7 @@ func (s *service) Deploy(
 				return baselineErr
 			}
 			scope := ExecutionScope{Org: orgSlug, Project: projectSlug, Environment: environmentSlug, Pipeline: pipelineSlug}
-			if err := s.bindReviewedDeploymentProof(ctx, tx, scope, version, req, candidate); err != nil {
+			if err := s.bindReviewedDeploymentProof(ctx, tx, scope, version, current, req, candidate); err != nil {
 				return err
 			}
 			digest, digestErr := candidate.digest(orgSlug, projectSlug, environmentSlug, version, req, baseline)

@@ -110,7 +110,7 @@ func (s *service) PreviewDeployment(ctx context.Context, org, project, environme
 		if err != nil {
 			return nil, previewResolutionError(err)
 		}
-		if err := s.bindReviewedDeploymentProof(ctx, db, ExecutionScope{Org: org, Project: project, Environment: environment, Pipeline: pipeline}, version, req, candidate); err != nil {
+		if err := s.bindReviewedDeploymentProof(ctx, db, ExecutionScope{Org: org, Project: project, Environment: environment, Pipeline: pipeline}, version, current, req, candidate); err != nil {
 			return nil, err
 		}
 		baseline, err := s.deploymentPreviewBaseline(ctx, db, org, project, environment, pipeline, current, req)
@@ -466,7 +466,7 @@ func (s *service) resolveDeploymentPreviewBaseline(ctx context.Context, db postg
 	return deploymentPreviewComparison{Status: "live", Targets: baseline.targets}, nil
 }
 
-func (s *service) bindReviewedDeploymentProof(ctx context.Context, db postgres.DBTX, scope ExecutionScope, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, candidate *deploymentPreviewCandidate) error {
+func (s *service) bindReviewedDeploymentProof(ctx context.Context, db postgres.DBTX, scope ExecutionScope, version *pipelinesrepo.PipelineVersion, current *pipelinesrepo.PipelineDeployment, req DeployPipelineRequest, candidate *deploymentPreviewCandidate) error {
 	if authorization.DelegatedSource(ctx) == "" || req.ProofReceiptSlug == nil {
 		return nil
 	}
@@ -496,8 +496,15 @@ func (s *service) bindReviewedDeploymentProof(ctx context.Context, db postgres.D
 	}); err != nil {
 		return err
 	}
-	if receipt.Value.Operational != nil || receipt.Value.DeployedCompatibility != nil {
+	if receipt.Value.Operational != nil {
 		return ErrProofReceiptLinkMismatch
+	}
+	if comparison := receipt.Value.DeployedCompatibility; comparison != nil {
+		if current == nil || comparison.Impact == nil || comparison.PipelineSlug != scope.Pipeline ||
+			current.PipelineSourcePath != receipt.Value.Candidate.PipelinePath ||
+			!comparison.MatchesDeployment(current.Revision, current.CurrentVersionSpecHash, current.DeployedAt) {
+			return ErrProofReceiptLinkMismatch
+		}
 	}
 	if req.PreviewDigest != nil {
 		if _, err := dbgen.New(db).LockReviewedDeploymentProof(ctx, dbgen.LockReviewedDeploymentProofParams{

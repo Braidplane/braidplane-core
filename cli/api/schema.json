@@ -10574,7 +10574,12 @@
             "type": "string"
           },
           "proof_receipt_slug": {
-            "$ref": "#/components/schemas/NullableSlug"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NullableSlug"
+              }
+            ],
+            "description": ""
           },
           "protected_environment_confirmation": {
             "$ref": "#/components/schemas/NullableSlug"

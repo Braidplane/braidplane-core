@@ -2148,7 +2148,7 @@
       "status": "partial_tool",
       "effects": "deploys the reviewed flat or compiled pipeline version without running it and supports a reviewed Proof receipt for flat deployments",
       "acceptance": "exact target and input authorization, protected confirmation and stale preview rejection",
-      "pendingVariant": "Retained resolutions with stored runtime or specialization values, FTP artifact rollback without a matching retained storage qualification, deployed-compatibility Proof receipts, and reference reconciliation require separate delegated authorization",
+      "pendingVariant": "Retained resolutions with stored runtime or specialization values, FTP artifact rollback without a matching retained storage qualification, and reference reconciliation require separate delegated authorization",
       "tool": "confirm_pipeline_deployment",
       "policy": {
         "method": "POST",
@@ -101667,7 +101667,7 @@
                       "$ref": "#/$defs/Slug"
                     }
                   ],
-                  "description": "For delegated callers, bind a retained static Proof receipt to the reviewed flat deployment. The same receipt is required at confirmation."
+                  "description": "For delegated callers, bind a retained static Proof receipt to the reviewed flat deployment. Deployed-compatibility evidence must match the current baseline. Use the same receipt at confirmation."
                 },
                 "resolution_digest": {
                   "pattern": "^sha256:[0-9a-f]{64}$",
@@ -101924,7 +101924,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy",
-        "description": "Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. For an FTP artifact deployment, the reviewed storage qualification must still match. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.\n",
+        "description": "Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. For a scoped S3 plan, the saved source must still match the pinned scope. For an FTP artifact deployment, the reviewed storage qualification must still match. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. Repeat any Proof receipt selected at preview. Its deployed-compatibility evidence must still match the current baseline. Use preview_deployment_targets in MCP. This operation does not run the pipeline.\n",
         "inputSchema": {
           "$defs": {
             "DeploymentResolutionInput": {
@@ -102091,7 +102091,12 @@
                   "type": "string"
                 },
                 "proof_receipt_slug": {
-                  "$ref": "#/$defs/NullableSlug"
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/NullableSlug"
+                    }
+                  ],
+                  "description": "The same Proof receipt supplied for delegated preview. Its deployed-compatibility evidence must still match the current baseline."
                 },
                 "protected_environment_confirmation": {
                   "$ref": "#/$defs/NullableSlug"
