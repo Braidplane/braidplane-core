@@ -497,10 +497,9 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_queries", "listQueries", "200", "lists saved query definitions for one source", "source scope and separate restore permission for deleted definitions", nil},
 	{
 		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
-		[]apischema.MCPFieldOmission{{Component: "PipelineDeploymentPreviewRequest", Property: "resolution_digest", FromInput: true}},
+		nil,
 	},
 	{"confirm_pipeline_deployment", "deployPipeline", "200", "deploys the reviewed flat or compiled pipeline version without running it and supports a reviewed Proof receipt for flat deployments", "exact target and input authorization, protected confirmation and stale preview rejection", []apischema.MCPFieldOmission{
-		{Component: "PipelineDeploymentRequest", Property: "resolution_digest", FromInput: true},
 		{Component: "PipelineDeploymentRequest", Property: "source_environment_slug", FromInput: true},
 	}},
 	{"bootstrap_pipeline_checkpoints", "bootstrapPipelineCheckpoints", "204", "initializes incremental source checkpoints without starting a run", "exact deployed pipeline, protected environment and initial-only commit", nil},

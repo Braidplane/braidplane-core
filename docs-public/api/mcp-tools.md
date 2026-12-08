@@ -3692,7 +3692,7 @@ REST responses
 
 ## `preview_deployment_targets`
 
-Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. For rollback, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
+Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details and does not project capability expansions across environments. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution with unchanged bindings and no stored runtime or specialization values. For other retained resolutions, artifact handoff, or compiled provider scopes, use a native preview. Obtain the confirmation digest with the principal that will authorize deployment.
 
 
 OpenAPI operation `previewPipelineDeployment` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview`.
@@ -3706,12 +3706,12 @@ REST responses
 
 ## `confirm_pipeline_deployment`
 
-Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. Send the same compiled plan digest and resolution inputs used for preview. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
+Points one project environment at an existing immutable pipeline version. Promotion between environments is modeled by deploying the same version hash to another environment; deployment does not reread source files or create a new pipeline version. Deployment rejects disconnected data-flow groups, including in previously stored versions, before updating the deployment. Independent flows must be split into separate pipelines or connected by an actual data dependency. Delegated calls, including the MCP tool, require the digest and matching revision from deployment preview. They can confirm a flat deployment with existing bindings or a compiled plan whose contract revisions and saved operations are still current and readable. Send the same compiled plan digest and resolution inputs used for preview. To reselect a retained resolution, send the resolution digest used for preview. The same delegated eligibility checks apply at confirmation. Use preview_deployment_targets in MCP. This operation does not run the pipeline.
 
 
 OpenAPI operation `deployPipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy`.
 
-**Not covered:** Retained rollback, resource-scoped plans, artifact handoff, deployed-compatibility Proof receipts, and reference reconciliation require separate delegated authorization
+**Not covered:** Retained resolutions with stored runtime or specialization values, resource-scoped plans, artifact handoff, deployed-compatibility Proof receipts, and reference reconciliation require separate delegated authorization
 
 REST responses
 

@@ -2284,8 +2284,7 @@ func (s *service) Deploy(
 	req DeployPipelineRequest,
 ) (*PipelineDeploymentDetail, error) {
 	delegated := authorization.DelegatedSource(ctx) != ""
-	if delegated && (req.PreviewDigest == nil || req.ExpectedRevision == nil || req.ResolutionDigest != nil ||
-		req.SourceEnvironmentSlug != nil) {
+	if delegated && (req.PreviewDigest == nil || req.ExpectedRevision == nil || req.SourceEnvironmentSlug != nil) {
 		return nil, ErrDelegatedDeploymentReviewRequired
 	}
 	if req.ExpectedRevision != nil && *req.ExpectedRevision < 0 {

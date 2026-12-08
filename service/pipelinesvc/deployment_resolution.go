@@ -92,15 +92,23 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		return nil, deploymentplan.ErrInvalid
 	}
 	var old *deploymentplan.Plan
+	delegatedRollback := req.ResolutionDigest != nil && authorization.DelegatedSource(ctx) != "" && !revalidateOnly
 	compiledID := req.CompiledPlanDigest
 	if req.ResolutionDigest != nil {
 		raw, err := s.resolutions.Find(ctx, db, org, project, environment, version.PipelineSlug, *req.ResolutionDigest)
 		if err != nil {
+			if delegatedRollback && xerror.Is(err, deploymentresolutions.ErrNotFound) {
+				return nil, ErrDeploymentPreviewDenied
+			}
 			return nil, deploymentplan.ErrInvalid.With(err)
 		}
 		old, err = deploymentplan.Read(raw, *req.ResolutionDigest)
 		if err != nil || !old.Matches(org, project, environment, version.PipelineSlug) {
 			return nil, deploymentplan.ErrInvalid.With(err)
+		}
+		// Older resolutions do not retain authorization identities for stored values.
+		if delegatedRollback && (len(old.Inputs) != 0 || len(old.ResolutionInputs) != 0 || old.CompiledDigest != old.TemplateDigest) {
+			return nil, ErrDeploymentPreviewDenied
 		}
 		compiledID = &old.TemplateDigest
 	}
@@ -200,7 +208,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		if revalidateOnly {
 			plan.RevalidatedFrom = old.RevalidatedFrom
 		} else {
-			if !sameExecutableResolution(old, &plan) {
+			if !sameExecutableResolution(old, &plan, delegatedRollback) {
 				return nil, deploymentplan.ErrInvalid
 			}
 			plan.RevalidatedFrom = *req.ResolutionDigest
@@ -299,7 +307,7 @@ func (s *service) executionResolution(ctx context.Context, org, project, environ
 	return raw, err
 }
 
-func sameExecutableResolution(old, current *deploymentplan.Plan) bool {
+func sameExecutableResolution(old, current *deploymentplan.Plan, exactBinding bool) bool {
 	before, err := json.Marshal(old.Pipeline)
 	if err != nil {
 		return false
@@ -311,7 +319,8 @@ func sameExecutableResolution(old, current *deploymentplan.Plan) bool {
 	for _, a := range old.Targets {
 		found := false
 		for _, b := range current.Targets {
-			if a.Step == b.Step && a.Role == b.Role && a.Reference == b.Reference && a.DataSource == b.DataSource && a.ConfigDigest == b.ConfigDigest {
+			if a.Step == b.Step && a.Role == b.Role && a.Reference == b.Reference && a.DataSource == b.DataSource &&
+				a.ConfigDigest == b.ConfigDigest && (!exactBinding || a.BindingRevision == b.BindingRevision) {
 				found = true
 				break
 			}

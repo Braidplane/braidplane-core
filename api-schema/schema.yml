@@ -9357,9 +9357,11 @@ paths:
         current bindings and compiled inputs they can read. The preview omits
         retained resolution details and does not project capability expansions
         across environments. Preview of a saved operation requires its current
-        definition to match the compiled snapshot. For rollback, artifact
-        handoff, or compiled provider scopes, use a native preview. Obtain the
-        confirmation digest with the principal that will authorize deployment.
+        definition to match the compiled snapshot. Delegated callers can
+        review a retained resolution with unchanged bindings and no stored
+        runtime or specialization values. For other retained resolutions,
+        artifact handoff, or compiled provider scopes, use a native preview.
+        Obtain the confirmation digest with the principal that will authorize deployment.
       tags: [pipelines]
       operationId: previewPipelineDeployment
       parameters:
@@ -9414,7 +9416,9 @@ paths:
         preview. They can confirm a flat deployment with existing bindings or a
         compiled plan whose contract revisions and saved operations are still
         current and readable. Send the same compiled plan digest and resolution
-        inputs used for preview. Use preview_deployment_targets in MCP.
+        inputs used for preview. To reselect a retained resolution, send the
+        resolution digest used for preview. The same delegated eligibility
+        checks apply at confirmation. Use preview_deployment_targets in MCP.
         This operation does not run the pipeline.
       tags:
         - pipelines

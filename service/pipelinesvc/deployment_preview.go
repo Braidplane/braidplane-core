@@ -86,9 +86,7 @@ type deploymentPreviewComparison struct {
 }
 
 func (s *service) PreviewDeployment(ctx context.Context, org, project, environment, pipeline slug.Slug, req DeployPipelineRequest) (*PipelineDeploymentPreview, error) {
-	// A stored resolution carries old runtime values without stable value identities.
-	if req.PreviewAccess == nil || (authorization.DelegatedSource(ctx) != "" && req.ResolutionDigest != nil) ||
-		(authorization.DelegatedSource(ctx) == "" && req.ProofReceiptSlug != nil) {
+	if req.PreviewAccess == nil || (authorization.DelegatedSource(ctx) == "" && req.ProofReceiptSlug != nil) {
 		return nil, ErrDeploymentPreviewDenied
 	}
 	return postgres.InTx(postgres.WithConsistentSnapshot(ctx), s.txm, func(ctx context.Context, db postgres.DBTX) (*PipelineDeploymentPreview, error) {
