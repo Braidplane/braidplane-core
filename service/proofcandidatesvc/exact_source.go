@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider/providerclient"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
@@ -44,6 +45,9 @@ func (v *exactSourceVerifier) VerifySource(
 	mapping proofrepo.Mapping,
 	change gitprovider.VerifiedChange,
 ) ([]byte, error) {
+	if err := providercall.Check(ctx); err != nil {
+		return nil, gitprovider.ErrChangePermissionLost.With(err)
+	}
 	auth, err := v.auth.ResolveGitAuth(ctx, mapping.OrganizationSlug, mapping.ProviderConnectionSlug)
 	if err != nil {
 		return nil, gitprovider.ErrChangePermissionLost.With(err)
@@ -58,6 +62,9 @@ func (v *exactSourceVerifier) VerifySource(
 	client, err := v.newProvider(ctx, provider, auth.RepoURL, auth.Env)
 	if err != nil {
 		return nil, changeProviderError(err)
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return nil, gitprovider.ErrChangePermissionLost.With(err)
 	}
 	proposal, err := client.GetProposal(ctx, gitprovider.ProposalGetRequest{ProposalID: change.ChangeRequestID})
 	if err != nil {

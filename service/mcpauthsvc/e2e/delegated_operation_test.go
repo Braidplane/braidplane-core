@@ -409,7 +409,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	server := transport.NewServer(usersService, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, apiKeyService, personalTokens, sourceStack.Credentials, dataSources,
 		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofReceiptService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
-		"https://api.example.test", "", false, false, nil).WithSnowflakeWorkloadIdentity(true).WithInventoryService(inventorysvc.New(txm))
+		"https://api.example.test", "", false, false, nil).WithSnowflakeWorkloadIdentity(true).WithInventoryService(inventorysvc.New(txm)).WithGitHubProofActivation(true)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
@@ -480,6 +480,15 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 		}
 		return string(data)
 	}
+	t.Run("Proof activation uses exact targets and retains the initiating authority", func(t *testing.T) {
+		auditStart := len(audit.actors)
+		t.Cleanup(func() { audit.actors = audit.actors[:auditStart] })
+		checkDelegatedProofActivation(t, db, userToken, machineToken, nativeKey, request,
+			func(enabled bool) { server.WithGitHubProofActivation(enabled) }, newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+		require.Equal(t, []model.EventActor{
+			model.UserEventActor("member"), model.UserEventActor("member"), model.UserEventActor("member"), model.APIKeyEventActor("worker"),
+		}, audit.actors[auditStart:])
+	})
 	t.Run("instance organization inventory uses explicit read-only consent and live role", func(t *testing.T) {
 		ctx := t.Context()
 		browser := mcpauthsvc.BrowserIdentity{User: "member", InstanceInventory: true, SessionID: "synthetic-session", AuthenticationVersion: 1}

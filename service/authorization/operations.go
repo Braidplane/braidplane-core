@@ -33,6 +33,7 @@ const (
 	OperationRecordPipelineValidation      = "recordPipelineValidation"
 	OperationPublishValidationNotification = "publishValidationNotification"
 	OperationUpdatePipeline                = "updatePipeline"
+	OperationEnableDataSourceProof         = "enableDataSourceProof"
 )
 
 type operation struct {

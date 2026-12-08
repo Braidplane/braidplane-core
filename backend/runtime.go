@@ -801,6 +801,8 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		return xerror.Wrapf("failed to initialize GitLab Proof webhook service: %w", err)
 	}
 	gitLabWebhookManager := gitLabProofWebhookService
+	githubProofWebhookSecret := strings.TrimSpace(cfg.GitHubProof.WebhookSecret)
+	githubProofActivationConfigured := cfg.GitHubProof.AppID > 0 && githubProofWebhookSecret != ""
 	githubProvider, err := githubappsvc.NewGitHubProvider(
 		cfg.GitHubProof.AppID, cfg.GitHubProof.ClientID, cfg.GitHubProof.ClientSecret,
 		cfg.GitHubProof.CallbackURL, cfg.GitHubProof.PrivateKeyFile,
@@ -1192,9 +1194,13 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 	if err != nil {
 		return xerror.Wrapf("failed to initialize proof status service: %w", err)
 	}
+	var proofInputPolicy authorization.Service
+	if githubProofActivationConfigured {
+		proofInputPolicy = authorizationService
+	}
 	proofWebhookService, err = proofwebhooksvc.New(
 		txm, proofCandidatesRepo, proofrepo.NewDeliveryClaimer(), proofCandidatesService,
-		proofReceiptService, proofWebhookProducer, githubAppService, proofStatusService, cfg.Proof.GitChecksEnabled,
+		proofReceiptService, proofWebhookProducer, githubAppService, proofStatusService, cfg.Proof.GitChecksEnabled, proofInputPolicy,
 	)
 	if err != nil {
 		return xerror.Wrapf("failed to initialize proof webhook service: %w", err)
@@ -1434,7 +1440,8 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				accountPolicy.RegistrationEnabled,
 				extension,
 			).WithInventoryService(inventorysvc.New(txm)).WithConnectorRegistry(connectorRegistry).
-				WithSnowflakeWorkloadIdentity(datasourceConfig.SnowflakeWIFIssuer != "")
+				WithSnowflakeWorkloadIdentity(datasourceConfig.SnowflakeWIFIssuer != "").
+				WithGitHubProofActivation(githubProofActivationConfigured)
 
 			swagger, err := extension.Document()
 			if err != nil {
@@ -1456,9 +1463,8 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				Migrations: migrationPreflight,
 			}, metricsMeter)
 			http.RegisterOpenAPIRoute(app, publicOpenAPIDocument)
-			secret := strings.TrimSpace(cfg.GitHubProof.WebhookSecret)
-			if secret != "" {
-				if err := http.RegisterGitHubProofWebhookRoute(app, proofWebhookService, githubAppService, []byte(secret), backendLogger); err != nil {
+			if githubProofWebhookSecret != "" {
+				if err := http.RegisterGitHubProofWebhookRoute(app, proofWebhookService, githubAppService, []byte(githubProofWebhookSecret), backendLogger); err != nil {
 					return xerror.Wrapf("register GitHub Proof webhook route: %w", err)
 				}
 			}

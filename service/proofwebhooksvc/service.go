@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
@@ -14,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	proofrepo "github.com/Braidplane/braidplane-core/postgres/proofcandidates"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/proofcandidatesvc"
 )
 
@@ -56,13 +58,14 @@ type Service struct {
 	githubBindings   GitHubBindingResolver
 	statusPublisher  ProofStatusPublisher
 	gitChecksEnabled bool
+	inputPolicy      authorization.Service
 }
 
-func New(txm postgres.TransactionManager, mappings MappingResolver, deliveries DeliveryClaimer, candidates proofcandidatesvc.Service, compiler ProofCompiler, producer DeliveryProducer, githubBindings GitHubBindingResolver, statusPublisher ProofStatusPublisher, gitChecksEnabled bool) (*Service, error) {
+func New(txm postgres.TransactionManager, mappings MappingResolver, deliveries DeliveryClaimer, candidates proofcandidatesvc.Service, compiler ProofCompiler, producer DeliveryProducer, githubBindings GitHubBindingResolver, statusPublisher ProofStatusPublisher, gitChecksEnabled bool, inputPolicy authorization.Service) (*Service, error) {
 	if txm == nil || mappings == nil || deliveries == nil || candidates == nil || compiler == nil || producer == nil || githubBindings == nil || statusPublisher == nil {
 		return nil, xerror.Unexpected().Detail("proof webhook dependencies are required")
 	}
-	return &Service{txm: txm, mappings: mappings, deliveries: deliveries, candidates: candidates, compiler: compiler, producer: producer, githubBindings: githubBindings, statusPublisher: statusPublisher, gitChecksEnabled: gitChecksEnabled}, nil
+	return &Service{txm: txm, mappings: mappings, deliveries: deliveries, candidates: candidates, compiler: compiler, producer: producer, githubBindings: githubBindings, statusPublisher: statusPublisher, gitChecksEnabled: gitChecksEnabled, inputPolicy: inputPolicy}, nil
 }
 
 func (s *Service) Accept(ctx context.Context, event gitprovider.VerifiedChangeEvent) (queue.QueuedJob, error) {
@@ -142,13 +145,25 @@ func (s *Service) Process(ctx context.Context, event gitprovider.VerifiedChangeE
 		}
 		return mappings[i].ID < mappings[j].ID
 	})
-	compileTargets := make([]slug.Slug, 0, len(mappings))
+	type compilationTarget struct {
+		mapping   proofrepo.Mapping
+		candidate slug.Slug
+	}
+	compileTargets := make([]compilationTarget, 0, len(mappings))
 	var invalidSources []error
 	for _, mapping := range mappings {
+		mappingCtx, actor, err := s.mappingAuthority(ctx, mapping)
+		if xerror.Is(err, authorization.ErrQueuedAuthorityLost) {
+			invalidSources = append(invalidSources, ErrDeliveryRejected.With(err))
+			continue
+		}
+		if err != nil {
+			return err
+		}
 		change := event.Change(mapping.PipelinePath)
 		switch event.Action {
 		case gitprovider.ChangeActionUpsert:
-			candidate, err := s.candidates.IngestTarget(ctx, mapping, model.ExternalEventActor(), change)
+			candidate, err := s.candidates.IngestTarget(mappingCtx, mapping, actor, change)
 			if xerror.Is(err, gitprovider.ErrChangePathMissing) {
 				continue
 			}
@@ -159,9 +174,9 @@ func (s *Service) Process(ctx context.Context, event gitprovider.VerifiedChangeE
 			if err != nil {
 				return err
 			}
-			compileTargets = append(compileTargets, candidate.CandidateSlug)
+			compileTargets = append(compileTargets, compilationTarget{mapping: mapping, candidate: candidate.CandidateSlug})
 		case gitprovider.ChangeActionClose:
-			if err := s.candidates.CloseTarget(ctx, mapping, model.ExternalEventActor(), change); err != nil {
+			if err := s.candidates.CloseTarget(mappingCtx, mapping, actor, change); err != nil {
 				return err
 			}
 		case gitprovider.ChangeActionUnknown:
@@ -171,15 +186,53 @@ func (s *Service) Process(ctx context.Context, event gitprovider.VerifiedChangeE
 		}
 	}
 	compileErrs := make([]error, 0, len(compileTargets))
-	for _, candidateSlug := range compileTargets {
-		receipt, err := s.compiler.Compile(ctx, organization, candidateSlug)
+	for _, target := range compileTargets {
+		mappingCtx, _, err := s.mappingAuthority(ctx, target.mapping)
 		if err != nil {
 			compileErrs = append(compileErrs, err)
-		} else if s.gitChecksEnabled {
+			continue
+		}
+		receipt, err := s.compiler.Compile(mappingCtx, organization, target.candidate)
+		if err != nil {
+			compileErrs = append(compileErrs, err)
+		} else if s.gitChecksEnabled && !target.mapping.Delegated {
 			if err := s.statusPublisher.Publish(ctx, receipt.Value); err != nil {
 				compileErrs = append(compileErrs, err)
 			}
 		}
 	}
 	return xerror.Join(append(compileErrs, invalidSources...)...)
+}
+
+func (s *Service) mappingAuthority(ctx context.Context, mapping proofrepo.Mapping) (context.Context, model.EventActor, error) {
+	if !mapping.Delegated {
+		return ctx, model.ExternalEventActor(), nil
+	}
+	if s.inputPolicy == nil {
+		return ctx, model.EventActor{}, authorization.ErrQueuedAuthorityLost
+	}
+	org, mappingID := mapping.OrganizationSlug, mapping.ID
+	current := func(ctx context.Context) (authorization.DelegatedPrincipal, error) {
+		ctx = postgres.WithoutTransactionChecks(postgres.WithoutTransaction(ctx))
+		return postgres.InRead(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (authorization.DelegatedPrincipal, error) {
+			return authorization.CheckStandingProofMapping(ctx, db, org, mappingID)
+		})
+	}
+	principal, err := current(ctx)
+	if err != nil {
+		return ctx, model.EventActor{}, err
+	}
+	ctx = authorization.WithDelegatedPrincipal(postgres.WithoutTransactionChecks(ctx), principal,
+		[]string{authorization.DelegationScopeKey(principal.Source(), authorization.OperationEnableDataSourceProof)},
+		func(ctx context.Context, db postgres.DBTX) error {
+			_, err := authorization.CheckStandingProofMapping(ctx, db, org, mappingID)
+			return err
+		})
+	ctx = authorization.WithPipelineInputAuthorization(ctx, s.inputPolicy, authorization.OperationEnableDataSourceProof)
+	ctx = proofrepo.WithAdmittedMapping(ctx, org, mappingID)
+	ctx = providercall.WithCheck(ctx, func(ctx context.Context) error {
+		_, err := current(ctx)
+		return err
+	})
+	return ctx, principal.EventActor(), nil
 }

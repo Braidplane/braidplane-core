@@ -246,7 +246,7 @@ func newFixtureWithIdentity(t *testing.T, provider repostore.Provider, connectio
 	proofQueue := "proof_webhook_" + strconv.FormatInt(unique, 10)
 	proofProducer, err := workerproducer.NewProofWebhookProducer(queueOverrideEnqueuer{delegate: enqueuer, queue: proofQueue})
 	require.NoError(t, err)
-	service, err := proofwebhooksvc.New(txm, repo, proofrepo.NewDeliveryClaimer(), candidates, noopCompiler{}, proofProducer, bindings, noopPublisher{}, false)
+	service, err := proofwebhooksvc.New(txm, repo, proofrepo.NewDeliveryClaimer(), candidates, noopCompiler{}, proofProducer, bindings, noopPublisher{}, false, nil)
 	require.NoError(t, err)
 	registrar, err := backgroundworker.NewProofWebhookRegistrar(service, logger)
 	require.NoError(t, err)

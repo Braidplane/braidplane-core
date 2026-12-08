@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/dbgen"
+	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
 )
 
 type Repository interface {
@@ -108,7 +109,7 @@ func (*repository) FindLatestForCandidate(ctx context.Context, db postgres.DBTX,
 
 func (*repository) FindCandidateTarget(ctx context.Context, db postgres.DBTX, orgSlug, candidateSlug slug.Slug) (*CandidateTarget, error) {
 	row, err := dbgen.New(db).FindProofCandidateReceiptTarget(ctx, dbgen.FindProofCandidateReceiptTargetParams{
-		OrgSlug: orgSlug, CandidateSlug: candidateSlug,
+		OrgSlug: orgSlug, CandidateSlug: candidateSlug, AdmittedMappingID: proofcandidates.AdmittedMappingID(ctx, orgSlug),
 	})
 	if err != nil {
 		if xerror.Is(err, pgx.ErrNoRows) {

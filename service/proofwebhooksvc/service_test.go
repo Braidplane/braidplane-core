@@ -32,7 +32,7 @@ func TestProcessResolvesTrustedTargetsAndDispatchesLifecycle(t *testing.T) {
 	resolver.mappings[2].EnvironmentSlug = "production"
 	candidates := &fakeCandidates{}
 	compiler := &fakeCompiler{}
-	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, candidates, compiler, &fakeDeliveryProducer{}, githubBinding("acme"), fakeStatusPublisher{}, false)
+	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, candidates, compiler, &fakeDeliveryProducer{}, githubBinding("acme"), fakeStatusPublisher{}, false, nil)
 	require.NoError(t, err)
 
 	event := webhookEvent(gitprovider.ChangeActionUpsert)
@@ -61,7 +61,7 @@ func TestProcessIngestsAndAttemptsEveryCandidateBeforeReturningCompileFailures(t
 	}}
 	candidates := &fakeCandidates{}
 	compiler := &fakeCompiler{errors: map[slug.Slug]error{"candidate-1": firstErr, "candidate-2": secondErr}}
-	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, candidates, compiler, &fakeDeliveryProducer{}, githubBinding("acme"), fakeStatusPublisher{}, false)
+	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, candidates, compiler, &fakeDeliveryProducer{}, githubBinding("acme"), fakeStatusPublisher{}, false, nil)
 	require.NoError(t, err)
 
 	err = svc.Process(t.Context(), webhookEvent(gitprovider.ChangeActionUpsert))
@@ -75,7 +75,7 @@ func TestProcessPublishesCompiledReceiptOnlyWhenEnabled(t *testing.T) {
 	t.Parallel()
 	resolver := &fakeMappingResolver{mappings: []proofrepo.Mapping{webhookMapping("acme", "pipelines/proof.yaml")}}
 	publisher := &recordingStatusPublisher{}
-	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, &fakeCandidates{}, &fakeCompiler{}, &fakeDeliveryProducer{}, githubBinding("acme"), publisher, true)
+	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, &fakeCandidates{}, &fakeCompiler{}, &fakeDeliveryProducer{}, githubBinding("acme"), publisher, true, nil)
 	require.NoError(t, err)
 	require.NoError(t, svc.Process(t.Context(), webhookEvent(gitprovider.ChangeActionUpsert)))
 	require.Len(t, publisher.receipts, 1)
@@ -93,7 +93,7 @@ func TestProcessAssessesValidTargetsDespiteInvalidPipelineSources(t *testing.T) 
 		"pipelines/c-oversized.yaml": proofcandidatesvc.ErrSourceTooLarge,
 	}}
 	compiler, publisher := &fakeCompiler{}, &recordingStatusPublisher{}
-	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, candidates, compiler, &fakeDeliveryProducer{}, githubBinding("acme"), publisher, true)
+	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, candidates, compiler, &fakeDeliveryProducer{}, githubBinding("acme"), publisher, true, nil)
 	require.NoError(t, err)
 
 	err = svc.Process(t.Context(), webhookEvent(gitprovider.ChangeActionUpsert))
@@ -111,7 +111,7 @@ func TestProcessAttemptsEveryPublicationBeforeReturningFailures(t *testing.T) {
 		webhookMapping("acme", "pipelines/a.yaml"), webhookMapping("acme", "pipelines/b.yaml"),
 	}}
 	publisher := &recordingStatusPublisher{err: publishErr}
-	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, &fakeCandidates{}, &fakeCompiler{}, &fakeDeliveryProducer{}, githubBinding("acme"), publisher, true)
+	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, &fakeCandidates{}, &fakeCompiler{}, &fakeDeliveryProducer{}, githubBinding("acme"), publisher, true, nil)
 	require.NoError(t, err)
 	err = svc.Process(t.Context(), webhookEvent(gitprovider.ChangeActionUpsert))
 	require.ErrorIs(t, err, publishErr)
@@ -141,7 +141,7 @@ func TestProcessFailsClosedForProviderAndTenantSubstitution(t *testing.T) {
 			}
 			candidates := &fakeCandidates{}
 			resolver := &fakeMappingResolver{mappings: tc.mappings}
-			svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, candidates, &fakeCompiler{}, &fakeDeliveryProducer{}, githubBinding("acme"), fakeStatusPublisher{}, false)
+			svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, candidates, &fakeCompiler{}, &fakeDeliveryProducer{}, githubBinding("acme"), fakeStatusPublisher{}, false, nil)
 			require.NoError(t, err)
 			require.ErrorIs(t, svc.Process(t.Context(), event), ErrDeliveryRejected)
 			require.Empty(t, candidates.ingested)
@@ -158,7 +158,7 @@ func TestProcessRejectsGitHubBindingResolutionFailures(t *testing.T) {
 	} {
 		candidates := &fakeCandidates{}
 		mappings := &fakeMappingResolver{mappings: []proofrepo.Mapping{webhookMapping("acme", "pipelines/proof.yaml")}}
-		svc, err := New(testutil.FakeTransactionManager{}, mappings, mappings, candidates, &fakeCompiler{}, &fakeDeliveryProducer{}, resolver, fakeStatusPublisher{}, false)
+		svc, err := New(testutil.FakeTransactionManager{}, mappings, mappings, candidates, &fakeCompiler{}, &fakeDeliveryProducer{}, resolver, fakeStatusPublisher{}, false, nil)
 		require.NoError(t, err)
 		require.ErrorIs(t, svc.Process(t.Context(), webhookEvent(gitprovider.ChangeActionUpsert)), ErrDeliveryRejected)
 		require.Empty(t, candidates.ingested)
@@ -170,7 +170,7 @@ func TestAcceptHandsOnlyVerifiedIdentityToDurableProducer(t *testing.T) {
 	t.Parallel()
 	producer := &fakeDeliveryProducer{}
 	resolver := &fakeMappingResolver{}
-	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, &fakeCandidates{}, &fakeCompiler{}, producer, githubBinding("acme"), fakeStatusPublisher{}, false)
+	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, &fakeCandidates{}, &fakeCompiler{}, producer, githubBinding("acme"), fakeStatusPublisher{}, false, nil)
 	require.NoError(t, err)
 	event := webhookEvent(gitprovider.ChangeActionUpsert)
 	queued, err := svc.Accept(t.Context(), event)
@@ -183,7 +183,7 @@ func TestAcceptRejectsDeliveryIdentityReusedWithDifferentBytes(t *testing.T) {
 	t.Parallel()
 	producer := &fakeDeliveryProducer{}
 	resolver := &fakeMappingResolver{claimErr: proofrepo.ErrWebhookDeliveryDigestMismatch}
-	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, &fakeCandidates{}, &fakeCompiler{}, producer, githubBinding("acme"), fakeStatusPublisher{}, false)
+	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, &fakeCandidates{}, &fakeCompiler{}, producer, githubBinding("acme"), fakeStatusPublisher{}, false, nil)
 	require.NoError(t, err)
 
 	_, err = svc.Accept(t.Context(), webhookEvent(gitprovider.ChangeActionUpsert))
@@ -195,7 +195,7 @@ func TestAcceptDoesNotEnqueueIdenticalReplay(t *testing.T) {
 	t.Parallel()
 	producer := &fakeDeliveryProducer{}
 	resolver := &fakeMappingResolver{duplicateDelivery: true}
-	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, &fakeCandidates{}, &fakeCompiler{}, producer, githubBinding("acme"), fakeStatusPublisher{}, false)
+	svc, err := New(testutil.FakeTransactionManager{}, resolver, resolver, &fakeCandidates{}, &fakeCompiler{}, producer, githubBinding("acme"), fakeStatusPublisher{}, false, nil)
 	require.NoError(t, err)
 
 	queued, err := svc.Accept(t.Context(), webhookEvent(gitprovider.ChangeActionUpsert))
@@ -207,7 +207,7 @@ func TestAcceptDoesNotEnqueueIdenticalReplay(t *testing.T) {
 func TestProofWebhookRequiresGitHubBindingResolver(t *testing.T) {
 	t.Parallel()
 	resolver := &fakeMappingResolver{}
-	_, err := New(testutil.FakeTransactionManager{}, resolver, resolver, &fakeCandidates{}, &fakeCompiler{}, &fakeDeliveryProducer{}, nil, fakeStatusPublisher{}, false)
+	_, err := New(testutil.FakeTransactionManager{}, resolver, resolver, &fakeCandidates{}, &fakeCompiler{}, &fakeDeliveryProducer{}, nil, fakeStatusPublisher{}, false, nil)
 	require.ErrorContains(t, err, "dependencies are required")
 }
 
