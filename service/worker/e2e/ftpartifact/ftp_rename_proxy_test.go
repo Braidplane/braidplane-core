@@ -21,6 +21,7 @@ type ftpRenameProxy struct {
 	port           int
 	dropNextRename atomic.Bool
 	renames        atomic.Int64
+	stores         atomic.Int64
 	retrievals     atomic.Int64
 	beforePassive  atomic.Pointer[func()]
 }
@@ -69,6 +70,9 @@ func (p *ftpRenameProxy) forward(ctx context.Context, client net.Conn, providerA
 			}
 			if strings.HasPrefix(line, "RETR ") {
 				p.retrievals.Add(1)
+			}
+			if strings.HasPrefix(line, "STOR ") {
+				p.stores.Add(1)
 			}
 			if verb := strings.TrimSpace(line); verb == "EPSV" || verb == "PASV" {
 				if before := p.beforePassive.Swap(nil); before != nil {
