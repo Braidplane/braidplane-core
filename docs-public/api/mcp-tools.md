@@ -2464,7 +2464,7 @@ REST responses
 
 ## `refresh_organization_gitlab_connection`
 
-Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails. With source update permission, use attach_data_source_organization_gitlab_connection after renewal to attach the shared grant to a saved source.
 
 OpenAPI operation `refreshOrganizationGitLabConnection` uses `POST /organizations/{slug}/gitlab-connection/refresh`.
 

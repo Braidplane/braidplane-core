@@ -31939,7 +31939,7 @@ type ClientInterface interface {
 
 	// RefreshOrganizationGitLabConnection Refresh the shared organization GitLab OAuth connection
 	//
-	// Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+	// Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails. With source update permission, use attach_data_source_organization_gitlab_connection after renewal to attach the shared grant to a saved source.
 	//
 	// Corresponds with POST /organizations/{slug}/gitlab-connection/refresh (the `RefreshOrganizationGitLabConnection` operationId).
 	RefreshOrganizationGitLabConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -36373,7 +36373,7 @@ func (c *Client) StartOrganizationGitLabAuthorization(ctx context.Context, slug 
 
 // RefreshOrganizationGitLabConnection Refresh the shared organization GitLab OAuth connection
 //
-// Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+// Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails. With source update permission, use attach_data_source_organization_gitlab_connection after renewal to attach the shared grant to a saved source.
 //
 // Corresponds with POST /organizations/{slug}/gitlab-connection/refresh (the `RefreshOrganizationGitLabConnection` operationId).
 func (c *Client) RefreshOrganizationGitLabConnection(ctx context.Context, slug SlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -58462,7 +58462,7 @@ type ClientWithResponsesInterface interface {
 
 	// RefreshOrganizationGitLabConnectionWithResponse Refresh the shared organization GitLab OAuth connection
 	//
-	// Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+	// Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails. With source update permission, use attach_data_source_organization_gitlab_connection after renewal to attach the shared grant to a saved source.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -79560,7 +79560,7 @@ func (c *ClientWithResponses) StartOrganizationGitLabAuthorizationWithResponse(c
 
 // RefreshOrganizationGitLabConnectionWithResponse Refresh the shared organization GitLab OAuth connection
 //
-// Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails.
+// Refreshes the existing connection for its verified GitLab instance and account. Requires organization update access and current change consent for delegated callers. Core retains the refreshed credential internally after verifying the account and scopes. Reconnect in the browser if verification fails. With source update permission, use attach_data_source_organization_gitlab_connection after renewal to attach the shared grant to a saved source.
 //
 // Returns a wrapper object for the known response body format(s).
 //
