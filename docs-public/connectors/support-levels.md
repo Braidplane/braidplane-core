@@ -37,8 +37,9 @@ for native-file and SQL-result streaming modes, limits and platform restrictions
 
 ## Shipped scope
 
-Use the question mark beside the maturity badge to see what the connector can
-do and how we've tested it. In Builder, open a source or sink to see its limits.
+Hover over the question mark next to the maturity badge to see what the
+connector can do and how we've tested it. You can also focus or tap the icon.
+In Builder, open a source or sink to see its limits.
 Check provider access separately for each saved connection.
 Run `braidplane data-source capabilities --output text` for the installed CLI
 build, which can differ from the server. Structured output includes

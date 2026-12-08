@@ -434,23 +434,6 @@ body.bg-base-200 {
     box-shadow: none;
 }
 
-@media (hover: hover) and (pointer: fine) {
-    .connector-maturity-trigger {
-        opacity: 0;
-    }
-
-    [data-connector-maturity-hover]:is(:hover, :focus-within) .connector-maturity-trigger,
-    [data-connector-maturity]:is(:hover, :focus-within) .connector-maturity-trigger {
-        opacity: 1;
-    }
-}
-
-@media (any-pointer: coarse) {
-    .connector-maturity-trigger {
-        opacity: 1;
-    }
-}
-
 .connector-maturity-popover {
     margin: auto;
 }

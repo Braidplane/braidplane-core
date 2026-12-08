@@ -82,7 +82,7 @@ func QueryPipelineSetupContent(data QueryPipelineSetupData) templ.Component {
 			}
 		}
 		if data.Query != nil {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<section class=\"space-y-2\" data-connector-maturity-hover><h2 class=\"text-lg font-semibold\">Build a pipeline from ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<section class=\"space-y-2\"><h2 class=\"text-lg font-semibold\">Build a pipeline from ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

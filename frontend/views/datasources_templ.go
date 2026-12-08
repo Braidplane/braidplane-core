@@ -951,7 +951,7 @@ func DataSourceCreateForm(orgSlug string, activeEnvironmentSlug string, formData
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 80, "><div class=\"flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1\" data-connector-maturity-hover><h2 id=\"data-source-connector-setup-heading\" class=\"min-w-0 break-words text-base font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary\" tabindex=\"-1\" data-ds-setup-heading>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 80, "><div class=\"flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1\"><h2 id=\"data-source-connector-setup-heading\" class=\"min-w-0 break-words text-base font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary\" tabindex=\"-1\" data-ds-setup-heading>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

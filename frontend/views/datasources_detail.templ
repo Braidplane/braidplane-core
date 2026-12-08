@@ -302,7 +302,7 @@ templ DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string,
 				</div>
 			}
 			if section == "settings" && permissions.Can("datasources", "update") {
-				<div class="rounded-xl border border-base-300 bg-base-100 p-5" data-connector-maturity-hover>
+				<div class="rounded-xl border border-base-300 bg-base-100 p-5">
 					<h3 id="data-source-settings" tabindex="-1" class="text-base font-semibold text-base-content">Update connection settings</h3>
 					<p class="mt-1 text-xs text-base-content/70">Update metadata and config separately from credentials.</p>
 					<div class="mt-3">

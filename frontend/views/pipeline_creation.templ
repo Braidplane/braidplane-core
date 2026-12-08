@@ -10,7 +10,7 @@ templ QueryPipelineSetupContent(data QueryPipelineSetupData) {
 			<p class="text-sm text-error" role="alert">{ data.Error }</p>
 		}
 		if data.Query != nil {
-			<section class="space-y-2" data-connector-maturity-hover>
+			<section class="space-y-2">
 				<h2 class="text-lg font-semibold">Build a pipeline from { data.Query.Name }</h2>
 				<p class="text-sm text-base-content/70">Use the current saved query as a repeatable pipeline. Its connection is { data.DataSource }.</p>
 				@connectorMaturityHelp("pipeline-source-maturity", data.DataSource, data.Maturity, data.SourceObjectType)

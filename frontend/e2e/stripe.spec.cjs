@@ -10,13 +10,33 @@ test("creates Stripe revenue sources with a restricted key and read-only OAuth",
         const form = page.locator("#create-data-source");
         const postgres = form.getByRole("button", { name: "Postgres", exact: true });
         const previewHelp = form.getByRole("button", { name: "Maturity details for Postgres" });
+        const previewDetails = form.locator("#picker-maturity-postgres");
         await expect(postgres).toHaveAccessibleDescription(/Preview$/);
-        await postgres.hover();
         await expect(previewHelp).toHaveCSS("opacity", "1");
-        await previewHelp.click();
-        await expect(form.locator("#picker-maturity-postgres")).toContainText("One bounded query result");
-        await expect(form.locator("#picker-maturity-postgres")).toBeVisible();
-        await page.keyboard.press("Escape");
+        await postgres.hover();
+        await expect(previewDetails).toBeHidden();
+        await previewHelp.hover();
+        await expect(previewDetails).toContainText("One bounded query result");
+        await expect(previewDetails).toBeVisible();
+        await previewDetails.hover();
+        await expect(previewDetails).toBeVisible();
+        await page.mouse.move(0, 0);
+        await expect(previewDetails).toBeHidden();
+
+        const desktopViewport = page.viewportSize();
+        await page.setViewportSize({ width: 500, height: 740 });
+        await previewHelp.hover();
+        await expect(previewDetails).toBeVisible();
+        await page.mouse.move(0, 0);
+        const stayedOpen = await previewDetails.evaluate(async (panel) => {
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            return panel.matches(":popover-open");
+        });
+        expect(stayedOpen).toBe(true);
+        await previewDetails.hover();
+        await page.mouse.move(0, 0);
+        await expect(previewDetails).toBeHidden();
+        await page.setViewportSize(desktopViewport);
 
         await form.getByRole("searchbox", { name: "Search connectors" }).fill("Stripe");
         const stripe = page.getByRole("button", { name: "Stripe", exact: true });
@@ -28,11 +48,11 @@ test("creates Stripe revenue sources with a restricted key and read-only OAuth",
         await expect(stripe).toHaveAccessibleDescription(/Beta$/);
         await expect(cardHelp).toHaveAccessibleDescription("Beta");
         await page.mouse.move(0, 0);
-        await expect(cardHelp).toHaveCSS("opacity", "0");
+        await expect(cardHelp).toHaveCSS("opacity", "1");
         await expect(pageLimit).toBeHidden();
         await stripe.hover();
-        await expect(cardHelp).toHaveCSS("opacity", "1");
-        await cardHelp.click();
+        await expect(pageLimit).toBeHidden();
+        await cardHelp.hover();
         await expect(pageLimit).toBeVisible();
         await expect(cardDetails.getByText("Provider modes: test, live.", { exact: true })).toBeVisible();
         await expect(stripe).toHaveAttribute("aria-pressed", "false");
@@ -46,9 +66,9 @@ test("creates Stripe revenue sources with a restricted key and read-only OAuth",
         await expect(setupHelp).toHaveAccessibleDescription("Beta");
         await expect(workflow).toBeHidden();
         await page.mouse.move(0, 0);
-        await setupHelp.focus();
-        await expect(setupHelp).toHaveCSS("opacity", "1");
-        await setupHelp.press("Enter");
+        await expect(setup.getByRole("heading", { name: "Set up Stripe" })).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(setupHelp).toBeFocused();
         await expect(workflow).toBeVisible();
         await expect(setup.getByText("Provider modes: test, live.", { exact: true })).toBeVisible();
         await expect(setup.getByText("Credential methods: OAuth, Restricted API key.", { exact: true })).toBeVisible();
@@ -66,7 +86,7 @@ test("creates Stripe revenue sources with a restricted key and read-only OAuth",
         await expect(mode).toHaveValue("test");
         await key.fill("rk_test_synthetic");
         await mode.selectOption("live");
-        await setupHelp.press("Enter");
+        await setupHelp.hover();
         await expect(workflow).toBeVisible();
         await page.keyboard.press("Escape");
         const check = form.getByRole("button", { name: "Test connection", exact: true });

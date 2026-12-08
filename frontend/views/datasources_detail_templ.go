@@ -1631,7 +1631,7 @@ func DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string, 
 				}
 			}
 			if section == "settings" && permissions.Can("datasources", "update") {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 134, "<div class=\"rounded-xl border border-base-300 bg-base-100 p-5\" data-connector-maturity-hover><h3 id=\"data-source-settings\" tabindex=\"-1\" class=\"text-base font-semibold text-base-content\">Update connection settings</h3><p class=\"mt-1 text-xs text-base-content/70\">Update metadata and config separately from credentials.</p><div class=\"mt-3\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 134, "<div class=\"rounded-xl border border-base-300 bg-base-100 p-5\"><h3 id=\"data-source-settings\" tabindex=\"-1\" class=\"text-base font-semibold text-base-content\">Update connection settings</h3><p class=\"mt-1 text-xs text-base-content/70\">Update metadata and config separately from credentials.</p><div class=\"mt-3\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

@@ -1090,7 +1090,65 @@ const braidplaneInitRegisteredQueries = (root) => {
     });
 };
 
+const braidplaneInitConnectorMaturityHelp = (root) => {
+    braidplaneSelectWithRoot(root, "[data-connector-maturity]").forEach((help) => {
+        const trigger = help.querySelector("button[popovertarget]");
+        const panel = help.querySelector("[popover]");
+        if (!(trigger instanceof HTMLButtonElement) || typeof panel?.showPopover !== "function") return;
+        if (trigger.dataset.maturityHelpBound === "true") return;
+        trigger.dataset.maturityHelpBound = "true";
+
+        let closeTimer;
+        const open = () => {
+            window.clearTimeout(closeTimer);
+            if (!panel.matches(":popover-open")) panel.showPopover({ source: trigger });
+        };
+        const scheduleClose = () => {
+            window.clearTimeout(closeTimer);
+            // Leave time for the pointer to cross the gap between the icon and the popover.
+            closeTimer = window.setTimeout(() => {
+                if (
+                    panel.matches(":popover-open") &&
+                    !trigger.matches(":hover, :focus-visible") &&
+                    !panel.matches(":hover, :focus-within")
+                ) {
+                    panel.hidePopover();
+                }
+            }, 200);
+        };
+        const panelIsNearTrigger = () => {
+            const icon = trigger.getBoundingClientRect();
+            const details = panel.getBoundingClientRect();
+            return (
+                Math.max(
+                    icon.top - details.bottom,
+                    details.top - icon.bottom,
+                    icon.left - details.right,
+                    details.left - icon.right,
+                ) <= 16
+            );
+        };
+        trigger.addEventListener("pointerenter", (event) => {
+            if (event.pointerType !== "touch") open();
+        });
+        trigger.addEventListener("focus", () => {
+            if (trigger.matches(":focus-visible")) open();
+        });
+        panel.addEventListener("pointerenter", () => window.clearTimeout(closeTimer));
+        for (const element of [trigger, panel]) {
+            element.addEventListener("pointerleave", (event) => {
+                if (event.pointerType === "touch" || !panel.matches(":popover-open")) return;
+                // In a narrow window the centered panel can be too far to reach before the timer fires.
+                if (element === trigger && !panelIsNearTrigger()) return;
+                scheduleClose();
+            });
+            element.addEventListener("focusout", scheduleClose);
+        }
+    });
+};
+
 const braidplaneInitSharedForms = (root) => {
+    braidplaneInitConnectorMaturityHelp(root);
     braidplaneInitRegisteredQueries(root);
     window.braidplaneDsInitCreateForms(root);
     window.braidplaneDsInitGitAuthForms(root);
