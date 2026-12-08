@@ -19,14 +19,10 @@ import (
 )
 
 func TestFTPOperationCancellationInterruptsStalledIO(t *testing.T) {
-	for _, stage := range []string{"NOOP", "RETR-start", "RETR-data", "RETR-final", "STOR-data", "STOR-final", "exists-final", "LIST-data"} {
+	for _, stage := range []string{"NOOP", "RETR-start", "RETR-data", "RETR-final", "STOR-data", "STOR-final", "SIZE", "LIST-data"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
-			stall := stage
-			if stage == "exists-final" {
-				stall = "RETR-final"
-			}
-			connector, reached, release := newCancellationFTP(t, t.Context(), stall)
+			connector, reached, release := newCancellationFTP(t, t.Context(), stage)
 			defer func() { _ = connector.Close() }()
 			defer release()
 			ctx, cancel := context.WithCancel(t.Context())
@@ -39,7 +35,7 @@ func TestFTPOperationCancellationInterruptsStalledIO(t *testing.T) {
 					err = connector.TestConnection(ctx)
 				case strings.HasPrefix(stage, "RETR"):
 					_, err = (ftpProvider{connector}).ReadFile(ctx, "/fixture", 64)
-				case stage == "exists-final":
+				case stage == "SIZE":
 					_, err = (ftpProvider{connector}).WriteFile(ctx, remotefile.WriteRequest{Target: "/fixture", Content: []byte("replacement")})
 				case strings.HasPrefix(stage, "STOR"):
 					content := []byte("fixture")
@@ -165,14 +161,37 @@ func TestFTPReadRejectsFailedFinalReply(t *testing.T) {
 	require.Error(t, connector.TestConnection(t.Context()))
 }
 
-func TestFTPExistenceProbeKeepsAlreadyExistsAfterAbortedTransfer(t *testing.T) {
-	connector, _, release := newCancellationFTP(t, t.Context(), "RETR-error")
+func TestFTPExistenceCheckUsesMetadataWhenAvailable(t *testing.T) {
+	connector, _, release := newCancellationFTP(t, t.Context(), "SIZE-exists")
 	defer func() { _ = connector.Close() }()
 	defer release()
 	got, err := (ftpProvider{connector}).WriteFile(t.Context(), remotefile.WriteRequest{Target: "/fixture", Content: []byte("replacement")})
 	require.ErrorContains(t, err, "already exists")
 	require.Nil(t, got)
+	require.NoError(t, connector.TestConnection(t.Context()), "checking metadata should leave the session usable")
+}
+
+func TestFTPExistenceProbeDoesNotWaitForTransferReply(t *testing.T) {
+	connector, _, release := newCancellationFTP(t, t.Context(), "RETR-final")
+	defer func() { _ = connector.Close() }()
+	defer release()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	got, err := (ftpProvider{connector}).WriteFile(ctx, remotefile.WriteRequest{Target: "/fixture", Content: []byte("replacement")})
+	require.ErrorContains(t, err, "already exists")
+	require.Nil(t, got)
+	require.NoError(t, ctx.Err())
 	require.Error(t, connector.TestConnection(t.Context()), "an unread final reply must not carry into another operation")
+}
+
+func TestFTPExistenceProbeAllowsWritingMissingFile(t *testing.T) {
+	connector, _, release := newCancellationFTP(t, t.Context(), "missing")
+	defer func() { _ = connector.Close() }()
+	defer release()
+	content := []byte("new file")
+	got, err := (ftpProvider{connector}).WriteFile(t.Context(), remotefile.WriteRequest{Target: "/fixture", Content: content})
+	require.NoError(t, err)
+	require.Equal(t, len(content), got.WrittenBytes)
 }
 
 // newCancellationFTP owns a minimal loopback server with a releasable protocol stall.
@@ -234,7 +253,18 @@ func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*
 				_, _ = io.WriteString(control, "230 logged in\r\n")
 			case "FEAT":
 				_, _ = io.WriteString(control, "211 no features\r\n")
+			case "SIZE":
+				wait("SIZE")
+				if stall == "SIZE-exists" {
+					_, _ = io.WriteString(control, "213 7\r\n")
+				} else {
+					_, _ = io.WriteString(control, "502 SIZE unavailable\r\n")
+				}
 			case "EPSV":
+				if stall == "SIZE-exists" {
+					t.Error("existence check opened a data channel despite available metadata")
+					return
+				}
 				passive, err = (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 				if err != nil {
 					return
@@ -250,6 +280,11 @@ func newCancellationFTP(t *testing.T, setupCtx context.Context, stall string) (*
 				passive = nil
 				if err != nil {
 					return
+				}
+				if command == "RETR" && stall == "missing" {
+					_ = data.Close()
+					_, _ = io.WriteString(control, "550 file not found\r\n")
+					continue
 				}
 				stopData := context.AfterFunc(ctx, func() { _ = data.Close() })
 				_ = data.SetDeadline(time.Now().Add(10 * time.Second))
