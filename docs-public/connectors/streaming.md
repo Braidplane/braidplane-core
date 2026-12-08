@@ -68,10 +68,14 @@ metadata and each BigQuery page (also capped by `http_max_response_bytes`). S3 u
 a 10,000-part bound (78.125 GiB). Provider limits also apply. Completed files wait
 for expiry and maintenance cleanup; active concurrency does not bound that storage.
 
-Cancellation releases source connections and execution slots. Partial source
-files are never published as complete. A lost destination acknowledgement needs
-independent destination inspection. Checkpoint replay cannot recover missing
-private file references or resume a SQL snapshot.
+Cancellation releases source connections and execution slots. Core publishes
+only complete source files. A timed-out SQL export can leave unsealed chunks
+in storage until they expire and maintenance removes them. Include these chunks
+when sizing storage for SQL exports. [Tagged SQL export checks](https://github.com/Braidplane/braidplane-core/issues/249#issuecomment-7531403306)
+
+A lost destination acknowledgement needs independent destination inspection.
+Checkpoint replay cannot recover missing private file references or resume a SQL
+snapshot.
 
 After upgrading, an old `max_result_rows` setting continues to bound materialized
 results. To keep that quota for SQL file exports, explicitly set `stream_max_rows`
