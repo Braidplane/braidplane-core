@@ -303,7 +303,10 @@ func TestMongoDBFindWithOrderedSortAndKeyset(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(transportsecurity.WithPlaintext(t.Context()), 20*time.Second)
 	defer cancel()
-	conn, err := mongoconnector.New(ctx, testMongoConfig(), testMongoCredentials())
+	config := testMongoConfig()
+	// Schema discovery samples every collection in the shared fixture database.
+	config.Database += "_ordered_sort"
+	conn, err := mongoconnector.New(ctx, config, testMongoCredentials())
 	require.NoError(t, err)
 	defer func() { _ = conn.Close() }()
 	collection := fmt.Sprintf("ordered_sort_%d", time.Now().UnixNano())
