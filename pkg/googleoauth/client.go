@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -203,20 +204,38 @@ func requestError(err error, detail string) error {
 	return xerror.Unavailable(xerror.DataSource).Detail(detail)
 }
 
+// SameScopes compares Google grants using the provider's equivalent email scope names.
+func SameScopes(expected, received []string) bool {
+	want := scopeSet(expected)
+	return len(want) != 0 && maps.Equal(want, scopeSet(received))
+}
+
 func hasRequiredScopes(scopes, required []string) bool {
-	got := make(map[string]bool, len(scopes))
-	for _, scope := range scopes {
-		got[strings.TrimSpace(scope)] = true
-	}
+	got := scopeSet(scopes)
 	for _, scope := range required {
-		if scope == "email" && got["https://www.googleapis.com/auth/userinfo.email"] {
-			continue
-		}
-		if strings.TrimSpace(scope) == "" || !got[scope] {
+		if !got[canonicalScope(scope)] {
 			return false
 		}
 	}
 	return true
+}
+
+func scopeSet(scopes []string) map[string]bool {
+	set := make(map[string]bool, len(scopes))
+	for _, scope := range scopes {
+		if canonical := canonicalScope(scope); canonical != "" {
+			set[canonical] = true
+		}
+	}
+	return set
+}
+
+func canonicalScope(scope string) string {
+	scope = strings.TrimSpace(scope)
+	if scope == "https://www.googleapis.com/auth/userinfo.email" {
+		return "email"
+	}
+	return scope
 }
 
 func providerError(status int, body io.Reader) error {

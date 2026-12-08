@@ -57,7 +57,9 @@ func (s *server) prepareMCPDataSourceProviderGrantRevocation(raw json.RawMessage
 
 func (s *server) mcpDataSourceGrantRefreshAvailable() bool {
 	return s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeGitlab) ||
-		s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeHubSpot)
+		s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeHubSpot) ||
+		s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeGoogleWorkspace) ||
+		s.delegatedDataSourceGrantRefreshAvailable(model.DataSourceTypeBigQuery)
 }
 
 func (s *server) delegatedDataSourceGrantRefreshAvailable(kind model.DataSourceType) bool {
@@ -70,6 +72,11 @@ func (s *server) delegatedDataSourceGrantRefreshAvailable(kind model.DataSourceT
 	case model.DataSourceTypeHubSpot:
 		capability, ok := s.credentialsService.(interface{ DelegatedHubSpotGrantRefreshAvailable() bool })
 		return ok && capability.DelegatedHubSpotGrantRefreshAvailable() && s.connectorRegistry.Availability(kind, "").Code == connector.Available
+	case model.DataSourceTypeBigQuery, model.DataSourceTypeGoogleWorkspace:
+		capability, ok := s.credentialsService.(interface {
+			DelegatedGoogleGrantRefreshAvailable(model.DataSourceType) bool
+		})
+		return ok && capability.DelegatedGoogleGrantRefreshAvailable(kind) && s.connectorRegistry.Availability(kind, connector.MethodOAuth).Code == connector.Available
 	default:
 		return false
 	}

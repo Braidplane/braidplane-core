@@ -39,6 +39,9 @@ func (a *Adapter) Refresh(ctx context.Context, params credentialssvc.RefreshPara
 	return tokenSet(a.client.Refresh(ctx, params.RefreshToken, params.Scopes, a.OAuthScopePlan().Required))
 }
 
+// SupportsGuardedRefresh reports whether the fixed Google OAuth transport is configured.
+func (a *Adapter) SupportsGuardedRefresh() bool { return a != nil && a.client != nil }
+
 func (a *Adapter) Revoke(ctx context.Context, params credentialssvc.RevokeProviderGrantParams) error {
 	token := params.RefreshToken
 	if strings.TrimSpace(token) == "" {

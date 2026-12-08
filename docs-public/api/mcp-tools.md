@@ -2114,11 +2114,11 @@ REST responses
 
 ## `refresh_data_source_provider_grant`
 
-Refreshes an existing OAuth grant. Delegated callers can refresh a saved GitLab or HubSpot grant owned by the authorized data source when its issuer, account and scopes can be verified. Existing OAuth clients must renew consent and machines must re-register to use this broadened operation. Reconnect in Core if the existing provider grant has no verified issuer or its renewal cannot be verified.
+Refreshes an existing OAuth grant. Delegated callers can refresh a saved BigQuery, GitLab, Google Workspace, or HubSpot grant owned by the authorized data source when its issuer, account and scopes can be verified. User grants require renewed consent and machines must re-register for the expanded provider set. Reconnect in Core if the saved issuer or renewed grant cannot be verified.
 
 OpenAPI operation `refreshDataSourceProviderGrant` uses `POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh`.
 
-**Not covered:** Other OAuth providers require their own delegated refresh checks
+**Not covered:** Stripe requires its own delegated refresh checks.
 
 REST responses
 
@@ -2128,7 +2128,7 @@ REST responses
 - `403` Not authorized to refresh this provider grant
 - `404` Data source or credential not found
 - `409` The OAuth grant is being refreshed or has been replaced
-- `422` The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED or HUBSPOT_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.
+- `422` The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED or HUBSPOT_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core.
 - `429` Credential refresh quota exceeded
 
 ## `prepare_stored_data_source_connection_test`
