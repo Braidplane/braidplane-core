@@ -102,11 +102,15 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			}
 		}
 		if tool.Operation == "reconcilePipelines" {
-			contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineReconcileMCPResult")
+			contract.InputSchema, err = apischema.MCPObjectSchema("PipelineReconcileMCPArguments")
 			if err != nil {
 				return nil, err
 			}
-			contract.Description += " Requires pipelines:update on the project and datasources:read on its saved Git data source. Delegated calls use the saved pipeline directory. Pass the complete preview source as expected_source and its pipeline_dir to apply. Saved ODCS references also require read access to each contract. Large reports return counts and source provenance."
+			contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineReconcileMCPToolResult")
+			if err != nil {
+				return nil, err
+			}
+			contract.Description += " Requires pipelines:update on the project and datasources:read on its saved Git data source. Delegated calls use the saved pipeline directory. Pass the complete preview source as expected_source and its pipeline_dir to apply. Saved ODCS references also require read access to each contract. If details_truncated is true, call this tool with report_chunk containing the returned report ID and a zero-based sequence. Decode and concatenate the bytes in sequence order and verify the receipt digest. The original grant and current read permissions are required for every chunk."
 		}
 		if tool.Operation == "executeQuery" {
 			contract.Description += " The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit."
@@ -560,7 +564,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	pipelinesAvailable := func() bool { return s.pipelinesService != nil }
 	reconcileAvailable := func() bool {
 		service, ok := s.pipelinesService.(interface{ SupportsDelegatedReconciliation() bool })
-		return ok && s.admissionService != nil && service.SupportsDelegatedReconciliation()
+		return ok && s.admissionService != nil && s.reconciliationReportService != nil && service.SupportsDelegatedReconciliation()
 	}
 	readinessAvailable := func() bool {
 		return pipelinesAvailable() && s.environmentsService != nil && s.dataSourceRefsService != nil && s.queriesService != nil

@@ -44,6 +44,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/proofconfigsvc"
 	"github.com/Braidplane/braidplane-core/service/proofreceiptsvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	"github.com/Braidplane/braidplane-core/service/reconciliationreportsvc"
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 	"github.com/Braidplane/braidplane-core/service/rolessvc"
 	"github.com/Braidplane/braidplane-core/service/userssvc"
@@ -205,6 +206,7 @@ type server struct {
 	notificationsService           notificationsvc.Service
 	retentionService               retentionsvc.Service
 	pipelinesService               pipelinesvc.Service
+	reconciliationReportService    *reconciliationreportsvc.Service
 	proofReceiptService            proofreceiptsvc.Service
 	proofObservationService        *proofreceiptsvc.LiveCompiler
 	pipelineTriggersService        pipelinetriggersvc.Service

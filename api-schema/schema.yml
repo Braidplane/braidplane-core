@@ -21724,7 +21724,85 @@ components:
           properties:
             details_truncated:
               type: boolean
-              description: The full reconciliation report exceeded the MCP result limit.
+              description: Details exceeded the inline result limit and can be retrieved through the retained report.
+            report:
+              $ref: '#/components/schemas/PipelineReconcileMCPReport'
+
+    PipelineReconcileMCPArguments:
+      type: object
+      additionalProperties: false
+      required: [path, body]
+      properties:
+        path:
+          type: object
+          additionalProperties: false
+          required: [project_slug]
+          properties:
+            project_slug:
+              $ref: '#/components/schemas/Slug'
+        body:
+          oneOf:
+            - $ref: '#/components/schemas/PipelineReconcileRequest'
+            - type: object
+              additionalProperties: false
+              required: [report_chunk]
+              properties:
+                report_chunk:
+                  type: object
+                  additionalProperties: false
+                  required: [id, sequence]
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                      description: Retained report ID from this project's preview or apply response.
+                    sequence:
+                      type: integer
+                      minimum: 0
+                      maximum: 2147483647
+                      description: Zero-based position in the retained report.
+
+    PipelineReconcileMCPReport:
+      type: object
+      additionalProperties: false
+      required: [id, size_bytes, chunk_bytes, sha256, expires_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        size_bytes:
+          type: integer
+          minimum: 1
+        chunk_bytes:
+          type: integer
+          enum: [49152]
+          description: The maximum decoded byte length of each chunk.
+        sha256:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+          description: SHA-256 digest of the complete JSON report as bytes.
+        expires_at:
+          type: string
+          format: date-time
+
+    PipelineReconcileMCPToolResult:
+      type: object
+      oneOf:
+        - $ref: '#/components/schemas/PipelineReconcileMCPResult'
+        - type: object
+          additionalProperties: false
+          required: [report, sequence, bytes]
+          properties:
+            report:
+              $ref: '#/components/schemas/PipelineReconcileMCPReport'
+            sequence:
+              type: integer
+              minimum: 0
+            bytes:
+              type: string
+              format: byte
+              maxLength: 65536
+              description: Base64-encoded bytes. Decode and concatenate chunks in sequence order.
 
     PipelineReconcileSourceMetadata:
       type: object

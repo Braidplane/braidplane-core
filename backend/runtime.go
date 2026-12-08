@@ -127,6 +127,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/proofstatussvc"
 	"github.com/Braidplane/braidplane-core/service/proofwebhooksvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	"github.com/Braidplane/braidplane-core/service/reconciliationreportsvc"
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 	"github.com/Braidplane/braidplane-core/service/rolessvc"
 	"github.com/Braidplane/braidplane-core/service/runrecencysvc"
@@ -1400,6 +1401,10 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 			}
 			oidcService = oidc.NewServiceWithLogging(oidcService, backendLogger)
 
+			reconciliationReports, err := reconciliationreportsvc.New(txm, authorizationService, credentialCipher)
+			if err != nil {
+				return xerror.Wrapf("initialize reconciliation reports: %w", err)
+			}
 			coreServer := http.NewServer(
 				usersService,
 				accountClosureService,
@@ -1443,7 +1448,8 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				WithSnowflakeWorkloadIdentity(datasourceConfig.SnowflakeWIFIssuer != "").
 				WithGitHubProofActivation(githubProofActivationConfigured).
 				WithGitLabProofActivation(providerRegistry["gitlab"] != nil).
-				WithStandingProofChecksActivation(cfg.Proof.GitChecksEnabled && cfg.MCPOAuth.Enabled)
+				WithStandingProofChecksActivation(cfg.Proof.GitChecksEnabled && cfg.MCPOAuth.Enabled).
+				WithReconciliationReportService(reconciliationReports)
 
 			swagger, err := extension.Document()
 			if err != nil {

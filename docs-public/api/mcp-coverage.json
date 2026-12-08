@@ -6056,10 +6056,9 @@
     },
     {
       "id": "reconcilePipelines",
-      "status": "partial_tool",
+      "status": "tool",
       "effects": "previews or applies the saved project's inbound Git pipeline reconciliation",
       "acceptance": "exact project and saved data source authority, immutable preview source and isolated provider reads",
-      "pendingVariant": "Delegated reconciliation uses the saved directory and a pinned preview source for apply. The authorized Core REST response can return larger reports.",
       "tool": "reconcile_pipelines",
       "policy": {
         "method": "POST",
@@ -16873,7 +16872,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/pipelines:reconcile",
-        "description": "Reconciles pipeline specs from the project's git pipeline source into DB-canonical storage.\nApply registers the imported logical data-source references for binding without deploying a runtime version.\nPreview does not change references or bindings. Existing references and bindings remain available to deployed versions.\nThe operation is synchronous for the MVP and returns a concrete per-pipeline reconciliation report.\n Requires pipelines:update on the project and datasources:read on its saved Git data source. Delegated calls use the saved pipeline directory. Pass the complete preview source as expected_source and its pipeline_dir to apply. Saved ODCS references also require read access to each contract. Large reports return counts and source provenance.",
+        "description": "Reconciles pipeline specs from the project's git pipeline source into DB-canonical storage.\nApply registers the imported logical data-source references for binding without deploying a runtime version.\nPreview does not change references or bindings. Existing references and bindings remain available to deployed versions.\nThe operation is synchronous for the MVP and returns a concrete per-pipeline reconciliation report.\n Requires pipelines:update on the project and datasources:read on its saved Git data source. Delegated calls use the saved pipeline directory. Pass the complete preview source as expected_source and its pipeline_dir to apply. Saved ODCS references also require read access to each contract. If details_truncated is true, call this tool with report_chunk containing the returned report ID and a zero-based sequence. Decode and concatenate the bytes in sequence order and verify the receipt digest. The original grant and current read permissions are required for every chunk.",
         "inputSchema": {
           "$defs": {
             "PipelineReconcileExpectedSource": {
@@ -16962,18 +16961,47 @@
           "additionalProperties": false,
           "properties": {
             "body": {
-              "$ref": "#/$defs/PipelineReconcileRequest"
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PipelineReconcileRequest"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "report_chunk": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "description": "Retained report ID from this project's preview or apply response.",
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "sequence": {
+                          "description": "Zero-based position in the retained report.",
+                          "maximum": 2147483647,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "sequence"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "report_chunk"
+                  ],
+                  "type": "object"
+                }
+              ]
             },
             "path": {
               "additionalProperties": false,
               "properties": {
                 "project_slug": {
-                  "allOf": [
-                    {
-                      "$ref": "#/$defs/Slug"
-                    }
-                  ],
-                  "description": "Slug of the project"
+                  "$ref": "#/$defs/Slug"
                 }
               },
               "required": [
@@ -17146,6 +17174,66 @@
               "required": [
                 "stage",
                 "message"
+              ],
+              "type": "object"
+            },
+            "PipelineReconcileMCPReport": {
+              "additionalProperties": false,
+              "properties": {
+                "chunk_bytes": {
+                  "description": "The maximum decoded byte length of each chunk.",
+                  "enum": [
+                    49152
+                  ],
+                  "type": "integer"
+                },
+                "expires_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "sha256": {
+                  "description": "SHA-256 digest of the complete JSON report as bytes.",
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "size_bytes": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "size_bytes",
+                "chunk_bytes",
+                "sha256",
+                "expires_at"
+              ],
+              "type": "object"
+            },
+            "PipelineReconcileMCPResult": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/PipelineReconcileResponse"
+                },
+                {
+                  "properties": {
+                    "details_truncated": {
+                      "description": "Details exceeded the inline result limit and can be retrieved through the retained report.",
+                      "type": "boolean"
+                    },
+                    "report": {
+                      "$ref": "#/$defs/PipelineReconcileMCPReport"
+                    }
+                  },
+                  "required": [
+                    "details_truncated"
+                  ],
+                  "type": "object"
+                }
               ],
               "type": "object"
             },
@@ -17645,19 +17733,36 @@
             }
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "allOf": [
+          "oneOf": [
             {
-              "$ref": "#/$defs/PipelineReconcileResponse"
+              "$ref": "#/$defs/PipelineReconcileMCPResult"
             },
             {
+              "additionalProperties": false,
               "properties": {
-                "details_truncated": {
-                  "description": "The full reconciliation report exceeded the MCP result limit.",
-                  "type": "boolean"
+                "bytes": {
+                  "allOf": [
+                    {
+                      "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$"
+                    }
+                  ],
+                  "contentEncoding": "base64",
+                  "description": "Base64-encoded bytes. Decode and concatenate chunks in sequence order.",
+                  "maxLength": 65536,
+                  "type": "string"
+                },
+                "report": {
+                  "$ref": "#/$defs/PipelineReconcileMCPReport"
+                },
+                "sequence": {
+                  "minimum": 0,
+                  "type": "integer"
                 }
               },
               "required": [
-                "details_truncated"
+                "report",
+                "sequence",
+                "bytes"
               ],
               "type": "object"
             }

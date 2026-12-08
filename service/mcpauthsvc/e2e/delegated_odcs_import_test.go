@@ -556,6 +556,84 @@ WHERE (c.organization_id,c.slug)=(10,$1)`, contractSlug)
 		applied := execute(func() string { return mcp(legacy, machineToken, apply) })
 		require.Contains(t, mcpStructuredResult(t, applied), "fixture-pipeline")
 		require.Equal(t, 1, pipelineCount())
+
+		t.Run("reads exact retained preview and apply reports", func(t *testing.T) {
+			const staleCount = 64
+			execSQL(`INSERT INTO pipeline_specs(project_id,slug,spec_jsonb,source_path,source_ref,last_applied_commit)
+SELECT p.id,'stale-'||n,'{}',$2||n||'.pipeline.json','refs/heads/main',$3
+FROM projects p CROSS JOIN generate_series(1,$4::integer) n WHERE p.organization_id=10 AND p.slug=$1`,
+				project, pipelineDirectory+"/"+strings.Repeat("synthetic-directory/", 100), commit, staleCount)
+			type retainedReceipt struct {
+				ID         string `json:"id"`
+				SizeBytes  int    `json:"size_bytes"`
+				ChunkBytes int    `json:"chunk_bytes"`
+				SHA256     string `json:"sha256"`
+			}
+			type result struct {
+				api.PipelineReconcileResponse
+				DetailsTruncated bool            `json:"details_truncated"`
+				Report           retainedReceipt `json:"report"`
+			}
+			capture := func(call mcpFixtureCall, token, body string) retainedReceipt {
+				t.Helper()
+				response := execute(func() string { return mcp(call, token, body) })
+				var inline result
+				require.NoError(t, json.Unmarshal([]byte(mcpStructuredResult(t, response)), &inline))
+				require.True(t, inline.DetailsTruncated)
+				require.NotEmpty(t, inline.Report.ID)
+				require.Greater(t, inline.Report.SizeBytes, 96*1024)
+				require.Equal(t, 48*1024, inline.Report.ChunkBytes)
+				require.Empty(t, inline.Deleted)
+				return inline.Report
+			}
+			previewReceipt := capture(modern, userToken, dryRun)
+			applyReceipt := capture(legacy, machineToken, apply)
+			require.NotEqual(t, previewReceipt.ID, applyReceipt.ID)
+			var remaining int
+			require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM pipeline_specs s JOIN projects p ON p.id=s.project_id
+WHERE p.organization_id=10 AND p.slug=$1 AND s.slug LIKE 'stale-%' AND s.deleted_at IS NULL`, project).Scan(&remaining))
+			require.Zero(t, remaining)
+			selector := func(id string, sequence int) string {
+				return fmt.Sprintf(`{"report_chunk":{"id":%q,"sequence":%de0}}`, id, sequence)
+			}
+			contactsAfterApply := contacts.Load()
+			for _, journey := range []struct {
+				call    mcpFixtureCall
+				token   string
+				receipt retainedReceipt
+				dryRun  bool
+			}{{modern, userToken, previewReceipt, true}, {legacy, machineToken, applyReceipt, false}} {
+				forbidden := mcp(journey.call, journey.token, fmt.Sprintf(`{"dry_run":true,"report_chunk":{"id":%q,"sequence":0}}`, journey.receipt.ID))
+				require.Contains(t, forbidden, `"isError":true`)
+				var reportBytes []byte
+				for sequence := 0; sequence*journey.receipt.ChunkBytes < journey.receipt.SizeBytes; sequence++ {
+					response := mcp(journey.call, journey.token, selector(journey.receipt.ID, sequence))
+					var chunk struct {
+						Report   retainedReceipt `json:"report"`
+						Sequence int             `json:"sequence"`
+						Bytes    []byte          `json:"bytes"`
+					}
+					require.NoError(t, json.Unmarshal([]byte(mcpStructuredResult(t, response)), &chunk))
+					require.Equal(t, journey.receipt, chunk.Report)
+					require.Equal(t, sequence, chunk.Sequence)
+					require.LessOrEqual(t, len(chunk.Bytes), journey.receipt.ChunkBytes)
+					reportBytes = append(reportBytes, chunk.Bytes...)
+				}
+				require.Len(t, reportBytes, journey.receipt.SizeBytes)
+				require.Equal(t, journey.receipt.SHA256, fmt.Sprintf("%x", sha256.Sum256(reportBytes)))
+				var full result
+				require.NoError(t, json.Unmarshal(reportBytes, &full))
+				require.Equal(t, journey.dryRun, full.DryRun)
+				require.False(t, full.DetailsTruncated)
+				require.Equal(t, report.Source, full.Source)
+				require.Len(t, full.Deleted, staleCount)
+			}
+			require.Contains(t, mcp(legacy, machineToken, selector(previewReceipt.ID, 0)), "NOT_FOUND")
+			execSQL(`DELETE FROM authorization_scoped_grants g USING odcs_contracts c WHERE g.organization_id=10
+AND g.member_id=19 AND g.target_kind='contracts' AND g.target_id=c.id AND c.slug=$1`, contractSlug)
+			require.Contains(t, mcp(modern, userToken, selector(previewReceipt.ID, 0)), "AUTH_FORBIDDEN")
+			require.Equal(t, contactsAfterApply, contacts.Load(), "reading a report does not reread the Git backend")
+		})
 	})
 	t.Run("adoption binds an unconfigured project and saved Git source", func(t *testing.T) {
 		const adoptionProject = "adopt-git-fixture"

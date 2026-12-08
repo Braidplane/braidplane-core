@@ -86,6 +86,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 	"github.com/Braidplane/braidplane-core/service/proofconfigsvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
+	"github.com/Braidplane/braidplane-core/service/reconciliationreportsvc"
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 	"github.com/Braidplane/braidplane-core/service/rolessvc"
 	"github.com/Braidplane/braidplane-core/service/runrecencysvc"
@@ -419,10 +420,13 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 		setupBootstrap, new(githubappsvc.Service), sourceStack.Credentials, setupAudit, unavailableRepositorySetupPolicy{})
 	require.NoError(t, err)
 	personalTokens := patssvc.New(txm, pats.NewRepository())
+	reconciliationReports, err := reconciliationreportsvc.New(txm, policy, webhookCipher)
+	require.NoError(t, err)
 	server := transport.NewServer(usersService, nil, nil, nil, policy, orgService, admission, projectService,
 		repositorySetupService, creations, contracts, compiledPlans, artifacts, environmentService, memberService, roleService, apiKeyService, personalTokens, sourceStack.Credentials, dataSources,
 		bindingService, queryService, eventsService, githubApps, notificationService, retentionService, pipelineService, proofReceiptService, proofConfigurationService, proofObservationService, triggerService, webhookService, runRecencyService,
-		"https://api.example.test", "", false, false, nil).WithSnowflakeWorkloadIdentity(true).WithInventoryService(inventorysvc.New(txm)).WithGitHubProofActivation(true)
+		"https://api.example.test", "", false, false, nil).WithSnowflakeWorkloadIdentity(true).WithInventoryService(inventorysvc.New(txm)).
+		WithGitHubProofActivation(true).WithReconciliationReportService(reconciliationReports)
 	authenticate, err := transport.NewMCPDelegatedOperationAuth(tokens)
 	require.NoError(t, err)
 	app := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
