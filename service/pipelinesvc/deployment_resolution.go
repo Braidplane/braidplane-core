@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/deploymentplan"
@@ -15,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/dbgen"
 	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -120,7 +123,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 		return nil, err
 	}
 
-	if err := authorizeDeploymentPreviewContractPins(ctx, org, project, compiled); err != nil {
+	if err := authorizeDeploymentPreviewContractPins(ctx, db, org, project, compiled, req.PreviewDigest != nil); err != nil {
 		return nil, err
 	}
 	portable, err := compiled.RuntimePipeline()
@@ -206,24 +209,41 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 	return &plan, nil
 }
 
-func authorizeDeploymentPreviewContractPins(ctx context.Context, org, project slug.Slug, plan *contractplan.Plan) error {
+func authorizeDeploymentPreviewContractPins(ctx context.Context, db postgres.DBTX, org, project slug.Slug, plan *contractplan.Plan, confirming bool) error {
 	if authorization.DelegatedSource(ctx) == "" {
 		return nil
 	}
-	checkContract := func(contract slug.Slug) error {
-		return authorization.CheckPipelineInputRead(ctx, org, authorization.Input{
+	checkContract := func(contract, revision slug.Slug, digest string) error {
+		if err := authorization.CheckPipelineInputRead(ctx, org, authorization.Input{
 			Resource: model.ResourceProjects,
 			Target:   model.AuthorizationTarget{Kind: "contracts", Slug: contract, ProjectSlug: project},
-		})
+		}); err != nil {
+			return err
+		}
+		q := dbgen.New(db)
+		params := dbgen.FindODCSRevisionParams{OrgSlug: org, ProjectSlug: project, ContractSlug: contract, RevisionSlug: revision}
+		var current string
+		var err error
+		if confirming {
+			current, err = q.LockReviewedODCSRevision(ctx, dbgen.LockReviewedODCSRevisionParams(params))
+		} else {
+			var row dbgen.OdcsContractRevision
+			row, err = q.FindODCSRevision(ctx, params)
+			current = row.Digest
+		}
+		if xerror.Is(err, pgx.ErrNoRows) || err == nil && current != digest {
+			return ErrDeploymentPreviewStale
+		}
+		return err
 	}
 	for _, pin := range plan.Pins {
-		if err := checkContract(pin.ContractSlug); err != nil {
+		if err := checkContract(pin.ContractSlug, pin.RevisionSlug, pin.Digest); err != nil {
 			return err
 		}
 	}
 	if plan.ProjectionInputs != nil {
 		for _, input := range plan.ProjectionInputs.Inputs {
-			if err := checkContract(slug.Slug(input.Contract)); err != nil {
+			if err := checkContract(slug.Slug(input.Contract), slug.Slug(input.Revision), input.Digest); err != nil {
 				return err
 			}
 		}
@@ -234,7 +254,7 @@ func authorizeDeploymentPreviewContractPins(ctx context.Context, org, project sl
 			return ErrDeploymentPreviewDenied
 		}
 		for _, pin := range content.ContractPins {
-			if err := checkContract(pin.ContractSlug); err != nil {
+			if err := checkContract(pin.ContractSlug, pin.RevisionSlug, pin.Digest); err != nil {
 				return err
 			}
 		}

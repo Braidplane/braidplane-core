@@ -234,6 +234,9 @@ UNION ALL SELECT 205,id FROM permissions WHERE (resource,action)=('environments'
 		t.Run("confirm the reviewed deployment with current authority", func(t *testing.T) {
 			checkReviewedDeployment(t, db, bindingService, readOnly, writer, machine, flatHash, request, modern, legacy, admission)
 		})
+		t.Run("confirms a compiled deployment with current authority", func(t *testing.T) {
+			checkReviewedCompiledDeployment(t, db, writer, machine, hash, digest, request, modern, legacy)
+		})
 		var revision int
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT revision FROM pipeline_deployments WHERE id=71`).Scan(&revision))
 		require.Equal(t, 2, revision)

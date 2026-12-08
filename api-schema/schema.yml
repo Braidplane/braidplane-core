@@ -9410,9 +9410,12 @@ paths:
         groups, including in previously stored versions, before updating the
         deployment. Independent flows must be split into separate pipelines or
         connected by an actual data dependency. Delegated calls, including the
-        MCP tool, confirm a flat deployment with existing bindings and require
-        the digest and matching revision from deployment preview. Use
-        preview_deployment_targets in MCP. This operation does not run the pipeline.
+        MCP tool, require the digest and matching revision from deployment
+        preview. They can confirm a flat deployment with existing bindings or a
+        compiled plan whose contract revisions and saved operations are still
+        current and readable. Send the same compiled plan digest and resolution
+        inputs used for preview. Use preview_deployment_targets in MCP.
+        This operation does not run the pipeline.
       tags:
         - pipelines
       operationId: deployPipeline

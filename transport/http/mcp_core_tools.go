@@ -499,10 +499,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
 		[]apischema.MCPFieldOmission{{Component: "PipelineDeploymentPreviewRequest", Property: "resolution_digest", FromInput: true}},
 	},
-	{"confirm_pipeline_deployment", "deployPipeline", "200", "deploys the reviewed flat pipeline version with its optional reviewed Proof receipt without running it", "exact target and input authorization, protected confirmation and stale preview rejection", []apischema.MCPFieldOmission{
-		{Component: "PipelineDeploymentRequest", Property: "compiled_plan_digest", FromInput: true},
+	{"confirm_pipeline_deployment", "deployPipeline", "200", "deploys the reviewed flat or compiled pipeline version without running it and supports a reviewed Proof receipt for flat deployments", "exact target and input authorization, protected confirmation and stale preview rejection", []apischema.MCPFieldOmission{
 		{Component: "PipelineDeploymentRequest", Property: "resolution_digest", FromInput: true},
-		{Component: "PipelineDeploymentRequest", Property: "resolution_inputs", FromInput: true},
 		{Component: "PipelineDeploymentRequest", Property: "source_environment_slug", FromInput: true},
 	}},
 	{"bootstrap_pipeline_checkpoints", "bootstrapPipelineCheckpoints", "204", "initializes incremental source checkpoints without starting a run", "exact deployed pipeline, protected environment and initial-only commit", nil},

@@ -31004,6 +31004,28 @@ func (q *Queries) LockProtectedBindingEnvironmentsForDataSourceRef(ctx context.C
 	return items, nil
 }
 
+const lockReviewedCompiledDeploymentCredential = `-- name: LockReviewedCompiledDeploymentCredential :one
+SELECT c.id
+FROM credentials c
+JOIN data_sources ds ON ds.credential_id = c.id AND ds.organization_id = c.organization_id
+JOIN organizations o ON o.id = ds.organization_id
+WHERE o.slug = $1 AND ds.slug = $2
+    AND ds.deleted_at IS NULL AND c.status = 'active'
+FOR SHARE OF c NOWAIT
+`
+
+type LockReviewedCompiledDeploymentCredentialParams struct {
+	OrgSlug        slug.Slug
+	DataSourceSlug slug.Slug
+}
+
+func (q *Queries) LockReviewedCompiledDeploymentCredential(ctx context.Context, arg LockReviewedCompiledDeploymentCredentialParams) (int, error) {
+	row := q.db.QueryRow(ctx, lockReviewedCompiledDeploymentCredential, arg.OrgSlug, arg.DataSourceSlug)
+	var id int
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockReviewedDeploymentProof = `-- name: LockReviewedDeploymentProof :one
 SELECT r.id
 FROM proof_receipts r
@@ -31026,6 +31048,35 @@ func (q *Queries) LockReviewedDeploymentProof(ctx context.Context, arg LockRevie
 	var id int
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockReviewedODCSRevision = `-- name: LockReviewedODCSRevision :one
+SELECT r.digest FROM odcs_contract_revisions r
+JOIN odcs_contracts c ON c.id = r.contract_id AND c.project_id = r.project_id AND c.organization_id = r.organization_id
+JOIN projects p ON p.id = c.project_id AND p.organization_id = c.organization_id
+JOIN organizations o ON o.id = c.organization_id
+WHERE o.slug = $1 AND p.slug = $2
+    AND c.slug = $3 AND r.slug = $4
+FOR SHARE OF c, r NOWAIT
+`
+
+type LockReviewedODCSRevisionParams struct {
+	OrgSlug      slug.Slug
+	ProjectSlug  slug.Slug
+	ContractSlug slug.Slug
+	RevisionSlug slug.Slug
+}
+
+func (q *Queries) LockReviewedODCSRevision(ctx context.Context, arg LockReviewedODCSRevisionParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockReviewedODCSRevision,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.ContractSlug,
+		arg.RevisionSlug,
+	)
+	var digest string
+	err := row.Scan(&digest)
+	return digest, err
 }
 
 const lockRunRecencyScope = `-- name: LockRunRecencyScope :exec
