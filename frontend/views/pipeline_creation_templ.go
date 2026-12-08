@@ -82,7 +82,7 @@ func QueryPipelineSetupContent(data QueryPipelineSetupData) templ.Component {
 			}
 		}
 		if data.Query != nil {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<section class=\"space-y-2\"><h2 class=\"text-lg font-semibold\">Build a pipeline from ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<section class=\"space-y-2\" data-connector-maturity-hover><h2 class=\"text-lg font-semibold\">Build a pipeline from ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -112,7 +112,7 @@ func QueryPipelineSetupContent(data QueryPipelineSetupData) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = connectorMaturityDisclosure(data.Maturity, data.SourceObjectType).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = connectorMaturityHelp("pipeline-source-maturity", data.DataSource, data.Maturity, data.SourceObjectType).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

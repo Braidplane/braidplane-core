@@ -975,8 +975,8 @@ full reads.
 
 ### Keep an invoice table current
 
-An invoice table for reconciliation needs new invoices, changes to earlier
-invoices and confirmed draft deletions. Consider a pipeline that reads
+A reconciliation table needs new invoices, updates to older invoices and
+confirmed draft deletions. This example reads
 [Stripe invoices](../connectors/stripe.md#read-a-page) and writes them to
 [PostgreSQL](../connectors/postgresql.md).
 

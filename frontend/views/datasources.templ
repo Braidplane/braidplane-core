@@ -247,11 +247,11 @@ templ DataSourceCreateForm(orgSlug string, activeEnvironmentSlug string, formDat
 }
 
 templ dataSourceConnectorSetup(orgSlug string, activeEnvironmentSlug string, formData DataSourceCreateFormData, choices []ConnectorChoice, active bool) {
-	<fieldset class="min-w-0" id="data-source-connector-setup" data-ds-setup aria-labelledby="data-source-connector-setup-heading" hidden?={ !active } disabled?={ !active }>
+	<fieldset class="min-w-0" id="data-source-connector-setup" data-ds-setup aria-labelledby="data-source-connector-setup-heading" hidden?={ !active } disabled?={ !active } data-connector-maturity-hover>
 		for _, choice := range choices {
 			if formData.connectorUnavailableReason(choice.ID) == "" {
 				<div class={ "mt-3", templ.KV("hidden", formData.Type != choice.ID) } data-ds-fields={ choice.ID }>
-					@connectorMaturityDisclosure(ConnectorMaturity(choice.ID, formData.Connector(choice.ID)), "")
+					@connectorMaturityHelp("setup-maturity-" + choice.ID, choice.Name, ConnectorMaturity(choice.ID, formData.Connector(choice.ID)), "")
 				</div>
 			}
 		}

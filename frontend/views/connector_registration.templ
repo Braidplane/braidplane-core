@@ -62,13 +62,14 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 				for _, choice := range choices {
 					if form.connectorUnavailableReason(choice.ID) == "" {
 						{{ maturity := ConnectorMaturity(choice.ID, form.Connector(choice.ID)) }}
-						<li class="relative flex min-w-0 items-start gap-3 rounded-lg border border-base-300 p-3 hover:bg-base-200/50 has-[[aria-pressed=true]]:border-primary has-[[aria-pressed=true]]:bg-primary/10" data-ds-search-text={ choice.SearchText() }>
+						{{ maturityID := "picker-maturity-" + choice.ID }}
+						<li class="relative flex min-w-0 items-start gap-3 rounded-lg border border-base-300 p-3 hover:bg-base-200/50 has-[[aria-pressed=true]]:border-primary has-[[aria-pressed=true]]:bg-primary/10" data-ds-search-text={ choice.SearchText() } data-connector-maturity-hover>
 							@DataSourceIcon(choice.ID, "sm")
 							<div class="min-w-0 break-words">
 								<button
 									class="block text-left text-sm font-semibold after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-primary"
 									type="button"
-									aria-describedby={ "connector-summary-" + choice.ID }
+									aria-describedby={ "connector-summary-" + choice.ID + " level-" + maturityID }
 									aria-pressed={ fmt.Sprint(form.Type == choice.ID) }
 									data-ds-choice={ choice.ID }
 								>{ choice.Name }</button>
@@ -78,7 +79,7 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 										<span class="mt-1 block">{ capability }.</span>
 									}
 								</p>
-								@connectorMaturityDisclosure(maturity, "")
+								@connectorMaturityHelp(maturityID, choice.Name, maturity, "")
 								<span class="badge badge-sm badge-outline mt-2" aria-hidden="true" data-ds-selected hidden?={ form.Type != choice.ID }>Selected</span>
 							</div>
 						</li>
@@ -92,10 +93,10 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 					for _, choice := range choices {
 						if reason := form.connectorUnavailableReason(choice.ID); reason != "" {
 							{{ maturity := ConnectorMaturity(choice.ID, form.Connector(choice.ID)) }}
-							<li class="min-w-0 break-words rounded-lg border border-base-300 p-3" data-ds-search-text={ choice.SearchText() }>
+							<li class="min-w-0 break-words rounded-lg border border-base-300 p-3" data-ds-search-text={ choice.SearchText() } data-connector-maturity-hover>
 								<p class="font-semibold">{ choice.Name } <span class="badge badge-sm badge-outline">Unavailable</span></p>
 								<p class="mt-1 text-xs text-base-content/80">{ choice.Summary }</p>
-								@connectorMaturityDisclosure(maturity, "")
+								@connectorMaturityHelp("picker-maturity-" + choice.ID, choice.Name, maturity, "")
 								<p class="mt-2 text-sm">{ reason }</p>
 								if descriptor := form.Connector(choice.ID); descriptor == nil || ConnectorAvailable(descriptor.Availability) {
 									if choice.ID == "github" {
@@ -114,12 +115,13 @@ templ connectorPicker(org string, form DataSourceCreateFormData, choices []Conne
 	</section>
 }
 
-templ connectorMaturityDisclosure(maturity model.ConnectorMaturity, sourceObjectType string) {
-	<details class="relative z-10 mt-2 w-fit max-w-full text-xs text-base-content/80" data-connector-maturity>
-		<summary class="w-fit cursor-pointer rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-			<span class="badge badge-sm badge-outline">{ maturity.Label() }</span> Workflow limits
-		</summary>
-		<div class="mt-2 space-y-1">
+templ connectorMaturityHelp(id, name string, maturity model.ConnectorMaturity, sourceObjectType string) {
+	<div class="mt-1 flex w-fit items-center gap-1" data-connector-maturity>
+		<span id={ "level-" + id } class="badge badge-sm badge-outline">{ maturity.Label() }</span>
+		<button class="connector-maturity-trigger relative z-10 inline-flex size-6 items-center justify-center rounded-full text-base-content/70 hover:text-base-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" type="button" aria-label={ "Maturity details for " + name } aria-describedby={ "level-" + id } popovertarget={ id }>
+			<span class="inline-flex size-4 items-center justify-center rounded-full border border-current text-[11px] leading-none font-semibold" aria-hidden="true">?</span>
+		</button>
+		<div id={ id } popover="auto" role="region" aria-label={ "Maturity details for " + name } aria-describedby={ "level-" + id } tabindex="0" class="connector-maturity-popover w-96 max-w-[calc(100vw-2rem)] max-h-[60vh] space-y-1 overflow-auto break-words rounded-lg border border-base-300 bg-base-100 p-3 text-xs text-base-content shadow-lg">
 			if maturity.Qualification != "" {
 				<p>{ maturity.Qualification }</p>
 			}
@@ -142,17 +144,20 @@ templ connectorMaturityDisclosure(maturity model.ConnectorMaturity, sourceObject
 				@connectorSourceWorkflow(workflow, sourceObjectType)
 			}
 		</div>
-	</details>
+	</div>
 }
 
 templ connectorSourceWorkflow(workflow model.ConnectorSourceWorkflow, sourceObjectType string) {
 	if workflow.ObjectType == "" || sourceObjectType == "" || workflow.ObjectType == sourceObjectType {
-		<span class="mt-1 block">
-			if workflow.ObjectType != "" && sourceObjectType == "" {
-				Example:
-			}
-			<strong>{ workflow.Name } ({ workflow.Level }).</strong> { workflow.Limitation }
-		</span>
+		<div class="mt-2">
+			<p>
+				<strong>{ workflow.Name } ({ workflow.Level })</strong>
+				if workflow.ObjectType != "" && sourceObjectType == "" {
+					<span class="text-base-content/70"> · Example</span>
+				}
+			</p>
+			<p>{ workflow.Limitation }</p>
+		</div>
 	}
 }
 

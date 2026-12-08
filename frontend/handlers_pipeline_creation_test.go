@@ -139,7 +139,7 @@ func TestQueryPipelineSetupShowsConcreteConnectorAndWorkflow(t *testing.T) {
 	}{
 		{"GitHub", "github", `{"type":"git","operation":"read"}`, "GitHub App installation", "HTTPS credentials"},
 		{"Stripe customer", "stripe", `{"type":"stripe","object_type":"customers"}`, "Each read returns one page", "Stripe invoice sync to PostgreSQL"},
-		{"Stripe invoice", "stripe", `{"type":"stripe","object_type":"invoices"}`, "Stripe invoice sync to PostgreSQL (Beta).", "Example:"},
+		{"Stripe invoice", "stripe", `{"type":"stripe","object_type":"invoices"}`, "Stripe invoice sync to PostgreSQL (Beta)", " · Example"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

@@ -1066,7 +1066,7 @@ func dataSourceConnectorSetup(orgSlug string, activeEnvironmentSlug string, form
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 92, ">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 92, " data-connector-maturity-hover>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1107,7 +1107,7 @@ func dataSourceConnectorSetup(orgSlug string, activeEnvironmentSlug string, form
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = connectorMaturityDisclosure(ConnectorMaturity(choice.ID, formData.Connector(choice.ID)), "").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = connectorMaturityHelp("setup-maturity-"+choice.ID, choice.Name, ConnectorMaturity(choice.ID, formData.Connector(choice.ID)), "").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

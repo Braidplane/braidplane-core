@@ -351,13 +351,13 @@ var descriptors = []Descriptor{
 		},
 		publicMaturity: model.ConnectorMaturity{
 			Level:         model.ConnectorMaturityBeta,
-			Qualification: "Tagged test-mode verification of Stripe Apps OAuth and restricted keys is pending. Live-mode qualification is unverified.",
+			Qualification: "Stripe Apps OAuth and restricted keys still need test-mode verification on a tagged release. Live mode remains unverified.",
 			ProviderModes: []string{"test", "live"},
 			SourceWorkflows: []model.ConnectorSourceWorkflow{{
 				Name:       "Stripe invoice sync to PostgreSQL",
 				Level:      model.ConnectorMaturityBeta,
 				ObjectType: "invoices",
-				Limitation: "Scheduled reads can miss new or changed invoices and draft deletions. Reconcile missed invoices separately. PostgreSQL upserts prevent duplicate rows only for invoices fetched.",
+				Limitation: "Scheduled reads can miss new invoices, updates to older invoices and deleted drafts. Reconcile those changes separately. Upsert fetched invoices by ID to avoid duplicate rows.",
 			}},
 		},
 		ProofMetadata:          ProofMetadataCapability{UnsupportedReason: "The schema describes the fixed revenue row projection."},

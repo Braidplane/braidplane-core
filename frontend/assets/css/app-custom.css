@@ -434,6 +434,39 @@ body.bg-base-200 {
     box-shadow: none;
 }
 
+@media (hover: hover) and (pointer: fine) {
+    .connector-maturity-trigger {
+        opacity: 0;
+    }
+
+    [data-connector-maturity-hover]:is(:hover, :focus-within) .connector-maturity-trigger,
+    [data-connector-maturity]:is(:hover, :focus-within) .connector-maturity-trigger {
+        opacity: 1;
+    }
+}
+
+@media (any-pointer: coarse) {
+    .connector-maturity-trigger {
+        opacity: 1;
+    }
+}
+
+.connector-maturity-popover {
+    margin: auto;
+}
+
+@supports (position-area: block-end) {
+    @media (min-width: 40rem) and (min-height: 30rem) {
+        .connector-maturity-popover {
+            inset: auto;
+            margin: 0.375rem 0;
+            position-area: block-end span-inline-end;
+            position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+            justify-self: start;
+        }
+    }
+}
+
 @media (max-height: 30rem) {
     #shell-organization-menu:popover-open {
         position-area: none;
