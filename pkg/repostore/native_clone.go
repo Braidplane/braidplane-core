@@ -55,7 +55,7 @@ func cloneRemoteFile(ctx context.Context, repoURL, branch string, env []string, 
 	}
 	defer cleanup()
 	checkout.path = target
-	return cloneRemote(ctx, repoURL, branch, env, &checkout)
+	return cloneRemote(ctx, repoURL, branch, env, &checkout, false)
 }
 
 var nativeFileCloneConfig = []string{
