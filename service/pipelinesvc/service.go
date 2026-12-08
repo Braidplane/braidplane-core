@@ -539,6 +539,7 @@ type DeployPipelineRequest struct {
 	PreviewDigest                    *string
 	PreviewAccess                    DeploymentPreviewAccess
 	ResolutionInputs                 map[string]odcs.ResolutionValue
+	RefreshRuntimeInputAuthority     bool
 	ExpectedRevision                 *int64
 	CompiledPlanDigest               *string
 	ResolutionDigest                 *string

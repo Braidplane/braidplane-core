@@ -14525,10 +14525,13 @@ type PipelineDeploymentPreviewRequest struct {
 	CompiledPlanDigest *string `json:"compiled_plan_digest,omitempty"`
 
 	// ProofReceiptSlug For delegated callers, bind a retained static Proof receipt to the reviewed flat deployment. Deployed-compatibility evidence must match the current baseline. Use the same receipt at confirmation.
-	ProofReceiptSlug *Slug                                 `json:"proof_receipt_slug,omitempty"`
-	ResolutionDigest *string                               `json:"resolution_digest,omitempty"`
-	ResolutionInputs *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
-	SpecHash         string                                `json:"spec_hash"`
+	ProofReceiptSlug *Slug `json:"proof_receipt_slug,omitempty"`
+
+	// RefreshRuntimeInputAuthority Opt in when reviewing a historical resolution with missing runtime input identities. Current authorization, values and revisions must match the review, and any identity already recorded must still match.
+	RefreshRuntimeInputAuthority *bool                                 `json:"refresh_runtime_input_authority,omitempty"`
+	ResolutionDigest             *string                               `json:"resolution_digest,omitempty"`
+	ResolutionInputs             *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
+	SpecHash                     string                                `json:"spec_hash"`
 }
 
 // PipelineDeploymentReferenceExpansion defines model for PipelineDeploymentReferenceExpansion.
@@ -14567,6 +14570,9 @@ type PipelineDeploymentRequest struct {
 	// ProofReceiptSlug The same Proof receipt supplied for delegated preview. Its deployed-compatibility evidence must still match the current baseline.
 	ProofReceiptSlug                 *NullableSlug `json:"proof_receipt_slug,omitempty"`
 	ProtectedEnvironmentConfirmation *NullableSlug `json:"protected_environment_confirmation,omitempty"`
+
+	// RefreshRuntimeInputAuthority Repeat the explicit opt-in from preview to pin current authorized identities for historical runtime inputs whose identities were absent.
+	RefreshRuntimeInputAuthority *bool `json:"refresh_runtime_input_authority,omitempty"`
 
 	// ResolutionDigest Exact stored resolution to revalidate and select for future work. Used for rollback; never rewinds writes, replay identity or checkpoints.
 	//

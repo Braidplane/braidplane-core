@@ -546,24 +546,26 @@ func (candidate *deploymentPreviewCandidate) digest(org, project, environment sl
 		AuthorityDigest     string `json:"authorityDigest,omitempty"`
 	}
 	guard := struct {
-		Scope                 [4]slug.Slug
-		Version               string
-		VersionID             int64
-		DeploymentRevision    int64
-		Compiled, Rollback    *string
-		Executable            string
-		Targets               []deploymentPreviewState
-		Inputs                []inputRevision
-		Baseline              deploymentPreviewComparison
-		RefSyncRequired       bool
-		ReviewedRefExpansions []datasourcerefssvc.ReviewedRefExpansion `json:"refExpansions,omitempty"`
-		Proof                 *deploymentPreviewProof                  `json:"proof,omitempty"`
-		ArtifactQualification string                                   `json:"artifactQualification,omitempty"`
+		Scope                        [4]slug.Slug
+		Version                      string
+		VersionID                    int64
+		DeploymentRevision           int64
+		Compiled, Rollback           *string
+		Executable                   string
+		Targets                      []deploymentPreviewState
+		Inputs                       []inputRevision
+		RefreshRuntimeInputAuthority bool `json:"refreshRuntimeInputAuthority,omitempty"`
+		Baseline                     deploymentPreviewComparison
+		RefSyncRequired              bool
+		ReviewedRefExpansions        []datasourcerefssvc.ReviewedRefExpansion `json:"refExpansions,omitempty"`
+		Proof                        *deploymentPreviewProof                  `json:"proof,omitempty"`
+		ArtifactQualification        string                                   `json:"artifactQualification,omitempty"`
 	}{
 		Scope:   [4]slug.Slug{org, project, environment, version.PipelineSlug},
 		Version: version.SpecHash, VersionID: version.ID, DeploymentRevision: *req.ExpectedRevision,
 		Compiled: req.CompiledPlanDigest, Rollback: req.ResolutionDigest, Targets: candidate.targets, Baseline: baseline,
-		RefSyncRequired: candidate.refSyncRequired, ReviewedRefExpansions: candidate.reviewedRefExpansions, Proof: candidate.proof,
+		RefreshRuntimeInputAuthority: req.RefreshRuntimeInputAuthority,
+		RefSyncRequired:              candidate.refSyncRequired, ReviewedRefExpansions: candidate.reviewedRefExpansions, Proof: candidate.proof,
 	}
 	var inputs []deploymentplan.Input
 	if candidate.plan != nil {

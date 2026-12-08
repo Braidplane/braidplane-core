@@ -9,6 +9,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/odcs"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -58,6 +59,7 @@ func (s *server) previewDeployment(ctx context.Context, org, project, environmen
 	preview, err := s.pipelinesService.PreviewDeployment(ctx, org, project, environment, pipeline, pipelinesvc.DeployPipelineRequest{
 		SpecHash: req.SpecHash, CompiledPlanDigest: req.CompiledPlanDigest, ResolutionDigest: req.ResolutionDigest,
 		ResolutionInputs: deploymentResolutionInputs(req.ResolutionInputs), PreviewAccess: access, ProofReceiptSlug: proof,
+		RefreshRuntimeInputAuthority: ptr.Value(req.RefreshRuntimeInputAuthority),
 	})
 	if err != nil {
 		return api.PipelineDeploymentPreview{}, err

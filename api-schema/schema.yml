@@ -9744,10 +9744,12 @@ paths:
         environment requires an explicit reference update before deployment.
         Preview of a saved operation requires its current
         definition to match the compiled snapshot. Delegated callers can
-        review a retained resolution when bindings still match. Any saved
-        runtime input must have a retained identity and a currently readable,
-        matching revision. A retained specialization must reproduce the same
-        executable from the pinned template and saved inputs. Delegated review
+        review a retained resolution when bindings still match. Saved runtime
+        inputs must have currently readable matching values and revisions. Use
+        refresh_runtime_input_authority to review current input identities in a
+        historical resolution that lacks them. Any retained identity must still
+        match. A retained specialization must reproduce the same executable from
+        the pinned template and saved inputs. Delegated review
         includes a scoped S3 plan when
         the saved source matches the pinned object scope. FTP artifact
         deployments need an enabled artifact capability and operator-qualified
@@ -9820,8 +9822,8 @@ paths:
         match the pinned scope. For an FTP artifact deployment, the reviewed
         storage qualification must still match. Send the same compiled plan digest and resolution
         inputs used for preview. To reselect a retained resolution, send the
-        resolution digest used for preview. Repeat any Proof receipt selected
-        at preview. Its deployed-compatibility evidence must still match the
+        resolution digest used for preview. Repeat refresh_runtime_input_authority
+        if it was set at preview. Repeat any Proof receipt selected at preview. Its deployed-compatibility evidence must still match the
         current baseline. Use preview_deployment_targets in MCP.
         This operation does not run the pipeline.
         Reviewed reference expansions also require update access to each changed
@@ -22348,6 +22350,9 @@ components:
           pattern: '^sha256:[0-9a-f]{64}$'
           example: sha256:6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8
           description: Exact stored resolution to revalidate and select for future work. Used for rollback; never rewinds writes, replay identity or checkpoints.
+        refresh_runtime_input_authority:
+          type: boolean
+          description: Repeat the explicit opt-in from preview to pin current authorized identities for historical runtime inputs whose identities were absent.
         source_environment_slug:
           $ref: '#/components/schemas/NullableSlug'
         protected_environment_confirmation:
@@ -22382,6 +22387,9 @@ components:
         resolution_digest:
           type: string
           pattern: '^sha256:[0-9a-f]{64}$'
+        refresh_runtime_input_authority:
+          type: boolean
+          description: Opt in when reviewing a historical resolution with missing runtime input identities. Current authorization, values and revisions must match the review, and any identity already recorded must still match.
         resolution_inputs:
           type: object
           maxProperties: 128

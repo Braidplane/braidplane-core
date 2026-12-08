@@ -88,6 +88,9 @@ VALUES (2161,11,'catalog',$1,$2,repeat('f',40),'pipelines/compiled-rollback.json
 	require.JSONEq(t, request(t, http.MethodPost, target+"/deployment:preview", writer, runtimeRollback, http.StatusOK),
 		mcpStructuredResult(t, modern(writer, previewTool, args(runtimeRollback), http.StatusOK)))
 	runtimeReview := parsePreview(mcpStructuredResult(t, legacy(machine, previewTool, args(runtimeRollback), http.StatusOK)))
+	historicalRollback := fmt.Sprintf(`{"spec_hash":%q,"resolution_digest":%q,"refresh_runtime_input_authority":true}`, version, historicalDigest)
+	historicalReview := parsePreview(mcpStructuredResult(t, legacy(machine, previewTool, args(historicalRollback), http.StatusOK)))
+	requireMCPErrorCode(t, legacy(machine, confirmTool, args(withPreview(ineligible, historicalReview)), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
 	var savedRevision time.Time
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT updated_at FROM runtime_variable_definitions WHERE organization_id=10 AND key='COMPILE_LABEL'`).Scan(&savedRevision))
 	restoreRevision := func() {
@@ -98,6 +101,7 @@ VALUES (2161,11,'catalog',$1,$2,repeat('f',40),'pipelines/compiled-rollback.json
 	_, err = db.Exec(t.Context(), `UPDATE runtime_variable_definitions SET updated_at=updated_at+interval '1 second' WHERE organization_id=10 AND key='COMPILE_LABEL'`)
 	require.NoError(t, err)
 	requireMCPErrorCode(t, legacy(machine, confirmTool, args(withPreview(runtimeRollback, runtimeReview)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+	requireMCPErrorCode(t, legacy(machine, confirmTool, args(withPreview(historicalRollback, historicalReview)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
 	restoreRevision()
 	restoreGrant := func() {
 		_, err := db.Exec(context.WithoutCancel(t.Context()), `INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scope,target_kind,target_id)
@@ -108,6 +112,7 @@ SELECT 10,15,205,'resource','runtime_variable_definitions',authorization_id FROM
 	_, err = db.Exec(t.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=205 AND api_key_id=15 AND target_kind='runtime_variable_definitions'`)
 	require.NoError(t, err)
 	requireMCPErrorCode(t, legacy(machine, confirmTool, args(withPreview(runtimeRollback, runtimeReview)), http.StatusOK), "AUTH_FORBIDDEN")
+	requireMCPErrorCode(t, legacy(machine, confirmTool, args(withPreview(historicalRollback, historicalReview)), http.StatusOK), "AUTH_FORBIDDEN")
 	restoreGrant()
 
 	var overrideID int64
@@ -124,12 +129,38 @@ SELECT 10,2160,key,value_type,default_value,updated_at FROM runtime_variable_def
 VALUES (10,15,205,'resource','environment_runtime_variables',$1)`, overrideID)
 	require.NoError(t, err)
 	requireMCPErrorCode(t, legacy(machine, confirmTool, args(withPreview(runtimeRollback, runtimeReview)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+	requireMCPErrorCode(t, legacy(machine, confirmTool, args(withPreview(historicalRollback, historicalReview)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
 	removeOverride()
 	var runtimeRestored api.PipelineDeployment
 	result := mcpStructuredResult(t, legacy(machine, confirmTool, args(withPreview(runtimeRollback, runtimeReview)), http.StatusOK))
 	require.NoError(t, json.Unmarshal([]byte(result), &runtimeRestored))
 	require.NotNil(t, runtimeRestored.CurrentResolutionDigest)
 	require.NotEqual(t, retained, *runtimeRestored.CurrentResolutionDigest)
+
+	for _, client := range []struct {
+		token string
+		call  mcpFixtureCall
+	}{{writer, modern}, {machine, legacy}} {
+		raw := request(t, http.MethodPost, target+"/deployment:preview", client.token, historicalRollback, http.StatusOK)
+		require.JSONEq(t, raw, mcpStructuredResult(t, client.call(client.token, previewTool, args(historicalRollback), http.StatusOK)))
+		review := parsePreview(raw)
+		raw = mcpStructuredResult(t, client.call(client.token, confirmTool, args(withPreview(historicalRollback, review)), http.StatusOK))
+		require.NoError(t, json.Unmarshal([]byte(raw), &runtimeRestored))
+		require.NotNil(t, runtimeRestored.CurrentResolutionDigest)
+	}
+	historicalDeployment := deploy(historicalRollback)
+	require.Equal(t, *runtimeRestored.CurrentResolutionDigest, *historicalDeployment.CurrentResolutionDigest)
+	var newMaterialization, unchangedHistory []byte
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT materialization FROM pipeline_deployment_resolutions
+WHERE project_environment_id=2160 AND digest=$1`, *historicalDeployment.CurrentResolutionDigest).Scan(&newMaterialization))
+	refreshed, err := deploymentplan.Read(newMaterialization, *historicalDeployment.CurrentResolutionDigest)
+	require.NoError(t, err)
+	require.Len(t, refreshed.Inputs, 1)
+	require.NotEmpty(t, refreshed.Inputs[0].AuthorityDigest)
+	require.Equal(t, historicalDigest, refreshed.RevalidatedFrom)
+	require.NoError(t, db.QueryRow(t.Context(), `SELECT materialization FROM pipeline_deployment_resolutions
+WHERE project_environment_id=2160 AND digest=$1`, historicalDigest).Scan(&unchangedHistory))
+	require.Equal(t, historical, unchangedHistory)
 
 	first := deploy(selectBody(eligibleVersion, "compiled_plan_digest", eligible.Digest))
 	require.Equal(t, eligibleVersion, first.CurrentVersionSpecHash)

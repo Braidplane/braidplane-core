@@ -11178,11 +11178,12 @@ type PipelineDeploymentPreviewCurrentTargetsStatus string
 
 // PipelineDeploymentPreviewRequest defines model for PipelineDeploymentPreviewRequest.
 type PipelineDeploymentPreviewRequest struct {
-	CompiledPlanDigest *string                               `json:"compiled_plan_digest,omitempty"`
-	ProofReceiptSlug   *Slug                                 `json:"proof_receipt_slug,omitempty"`
-	ResolutionDigest   *string                               `json:"resolution_digest,omitempty"`
-	ResolutionInputs   *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
-	SpecHash           string                                `json:"spec_hash"`
+	CompiledPlanDigest           *string                               `json:"compiled_plan_digest,omitempty"`
+	ProofReceiptSlug             *Slug                                 `json:"proof_receipt_slug,omitempty"`
+	RefreshRuntimeInputAuthority *bool                                 `json:"refresh_runtime_input_authority,omitempty"`
+	ResolutionDigest             *string                               `json:"resolution_digest,omitempty"`
+	ResolutionInputs             *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
+	SpecHash                     string                                `json:"spec_hash"`
 }
 
 // PipelineDeploymentReferenceExpansion defines model for PipelineDeploymentReferenceExpansion.
@@ -11202,6 +11203,7 @@ type PipelineDeploymentRequest struct {
 	PreviewDigest                    *string                               `json:"preview_digest,omitempty"`
 	ProofReceiptSlug                 *NullableSlug                         `json:"proof_receipt_slug,omitempty"`
 	ProtectedEnvironmentConfirmation *NullableSlug                         `json:"protected_environment_confirmation,omitempty"`
+	RefreshRuntimeInputAuthority     *bool                                 `json:"refresh_runtime_input_authority,omitempty"`
 	ResolutionDigest                 *string                               `json:"resolution_digest,omitempty"`
 	ResolutionInputs                 *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
 	SourceEnvironmentSlug            *NullableSlug                         `json:"source_environment_slug,omitempty"`

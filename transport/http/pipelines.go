@@ -1251,6 +1251,7 @@ func (s *server) deployPipeline(ctx context.Context, orgSlug, projectSlug, envir
 		actor,
 		pipelinesvc.DeployPipelineRequest{
 			ResolutionInputs:                 deploymentResolutionInputs(req.ResolutionInputs),
+			RefreshRuntimeInputAuthority:     ptr.Value(req.RefreshRuntimeInputAuthority),
 			PreviewDigest:                    req.PreviewDigest,
 			PreviewAccess:                    previewAccess,
 			SpecHash:                         req.SpecHash,
