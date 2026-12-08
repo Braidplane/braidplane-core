@@ -1428,9 +1428,10 @@
     {
       "id": "createPipelineTrigger",
       "status": "partial_tool",
-      "effects": "creates a schedule or ordinary completion trigger",
+      "effects": "creates a schedule, ordinary completion trigger or disabled webhook. For a webhook, use prepare_pipeline_webhook_secret_rotation to open first-party signing-key review before enabling it",
+      "sensitiveChannel": "prepare_pipeline_webhook_secret_rotation opens first-party signing-key review for a disabled webhook",
       "acceptance": "exact environment and pipeline authority and a rechecked originating grant for enabled triggers",
-      "pendingVariant": "Webhook creation needs first-party delivery of its one-time secret. Artifact handoff completion needs its own authorized execution path.",
+      "pendingVariant": "Artifact handoff completion needs its own authorized execution path.",
       "tool": "create_pipeline_trigger",
       "policy": {
         "method": "POST",
@@ -1455,7 +1456,7 @@
           "pipeline_triggers:update=project_environments",
           "pipelines:read=pipelines"
         ],
-        "conditions": "Delegated creation binds enabled schedule or ordinary completion revisions to their origin. Enabled completion creation also requires read on both pipelines."
+        "conditions": "Delegated creation binds enabled schedule or ordinary completion revisions to their origin. Enabled completion creation also requires read on both pipelines. Delegated webhooks are created disabled with no key and must use first-party issuance before activation."
       }
     },
     {
@@ -35004,12 +35005,12 @@
       "name": "create_pipeline_trigger",
       "operation": "createPipelineTrigger",
       "successStatus": "201",
-      "effect": "creates a schedule or ordinary completion trigger",
+      "effect": "creates a schedule, ordinary completion trigger or disabled webhook. For a webhook, use prepare_pipeline_webhook_secret_rotation to open first-party signing-key review before enabling it",
       "acceptance": "exact environment and pipeline authority and a rechecked originating grant for enabled triggers",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipeline-triggers",
-        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Webhook creation uses the first-party path that delivers the one-time verification secret.",
+        "description": "Creates an environment-scoped trigger definition. Schedule and webhook definitions require both pipeline_triggers:create and pipelines:execute, including disabled definitions. Delegated callers can enable a schedule in an unprotected environment using latest_deployed or by pinning the version currently deployed with a captured resolution. Pinned schedules retain that resolution after redeployment. Schedule preflight requires delegated schema refresh consent and current update permission on each selected data source. Automatic retries use the failed run's captured deployment. Each enabled revision uses the originating user grant or machine registration. Future runs stop when that authorization is revoked or loses permission. Delegated completion creation requires pipeline_triggers:create and pipeline_triggers:update on the project environment, pipelines:read on the upstream pipeline, and pipelines:execute on the downstream deployment. Creating an enabled completion trigger also requires read permission on the downstream pipeline. Enable its execution grant and use latest_deployed or pin the currently deployed authored version. Activation requires an unprotected environment and a captured resolution. Delegated completion activation supports ordinary runs without artifact handoff. Delegated callers create webhooks disabled without a signing key. An independently authorized operator can issue the key through the webhook secret rotation flow. A delegated update can enable the webhook in an unprotected environment with a captured deployment resolution. Native webhook creation delivers the one-time secret in the response.",
         "inputSchema": {
           "$defs": {
             "Name": {
@@ -35101,6 +35102,9 @@
                 },
                 "version_policy": {
                   "$ref": "#/$defs/PipelineTriggerVersionPolicy"
+                },
+                "webhook": {
+                  "$ref": "#/$defs/PipelineWebhookConfigInput"
                 }
               },
               "required": [
@@ -35593,6 +35597,44 @@
               },
               "required": [
                 "type"
+              ],
+              "type": "object"
+            },
+            "PipelineWebhookConfigInput": {
+              "additionalProperties": false,
+              "description": "Generic webhook configuration. Receiver identity and verification keys are product-issued.",
+              "properties": {
+                "input_mappings": {
+                  "items": {
+                    "$ref": "#/$defs/PipelineWebhookInputMapping"
+                  },
+                  "maxItems": 100,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "input_mappings"
+              ],
+              "type": "object"
+            },
+            "PipelineWebhookInputMapping": {
+              "additionalProperties": false,
+              "description": "Maps one JSON Pointer in a verified webhook body to one declared runtime input.",
+              "properties": {
+                "json_pointer": {
+                  "maxLength": 500,
+                  "pattern": "^(|/.*)$",
+                  "type": "string"
+                },
+                "runtime_input_key": {
+                  "maxLength": 100,
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "json_pointer",
+                "runtime_input_key"
               ],
               "type": "object"
             },
