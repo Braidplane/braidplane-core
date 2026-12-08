@@ -738,10 +738,7 @@ func (*recordingNotificationDeliveryService) CreateCandidate(context.Context, no
 	return &notificationsvc.CreateCandidateResult{}, nil
 }
 
-func (*recordingNotificationDeliveryService) DeliverNotification(
-	context.Context,
-	notificationsvc.DeliverNotificationParams,
-) error {
+func (*recordingNotificationDeliveryService) ProcessQueuedDelivery(context.Context, int64, jobs.NotificationDeliveryArgs) error {
 	return nil
 }
 

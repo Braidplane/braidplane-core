@@ -9,6 +9,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/postgres"
 	reponotifications "github.com/Braidplane/braidplane-core/postgres/notifications"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 )
 
 type Service interface {
@@ -93,6 +94,7 @@ type Service interface {
 		limitPerRecord int,
 	) ([]*model.AlertDeliveryAttempt, error)
 	DeliverNotification(ctx context.Context, params DeliverNotificationParams) error
+	ProcessQueuedDelivery(context.Context, int64, jobs.NotificationDeliveryArgs) error
 	MarkAlertDeliveryAttemptSent(ctx context.Context, params MarkAlertDeliveryAttemptSentParams) error
 	MarkAlertDeliveryAttemptFailed(ctx context.Context, params MarkAlertDeliveryAttemptFailedParams) error
 }

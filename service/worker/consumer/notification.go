@@ -17,7 +17,7 @@ import (
 // NotificationDeliveryService executes one notification dispatch.
 type NotificationDeliveryService interface {
 	CreateCandidate(context.Context, notificationsvc.CreateCandidateParams) (*notificationsvc.CreateCandidateResult, error)
-	DeliverNotification(ctx context.Context, params notificationsvc.DeliverNotificationParams) error
+	ProcessQueuedDelivery(context.Context, int64, jobs.NotificationDeliveryArgs) error
 }
 
 // NewNotificationDeliveryWorker creates the worker that executes queued notification delivery.
@@ -50,13 +50,6 @@ func (w *notificationDeliveryWorker) Work(
 	job *river.Job[jobs.NotificationDeliveryArgs],
 ) error {
 	args := job.Args
-	params := notificationsvc.DeliverNotificationParams{
-		Test:            args.Test,
-		OrgSlug:         args.OrganizationSlug,
-		RecordSlug:      args.RecordSlug,
-		DestinationSlug: args.DestinationSlug,
-		AlertPolicySlug: args.AlertPolicySlug,
-	}
 
 	w.logger.InfoContext(
 		ctx,
@@ -66,16 +59,11 @@ func (w *notificationDeliveryWorker) Work(
 		slog.String("destination_slug", args.DestinationSlug.String()),
 		slog.String("alert_policy_slug", args.AlertPolicySlug.String()),
 	)
-	var err error
-	if processor, ok := w.service.(interface {
-		ProcessQueuedDelivery(context.Context, int64, jobs.NotificationDeliveryArgs) error
-	}); ok {
-		err = processor.ProcessQueuedDelivery(ctx, job.ID, args)
-	} else if args.Delegated || args.ValidationSlack != nil {
-		err = authorization.ErrQueuedDelegationDenied
-	} else {
-		err = w.service.DeliverNotification(ctx, params)
+	var jobID int64
+	if job.JobRow != nil {
+		jobID = job.ID
 	}
+	err := w.service.ProcessQueuedDelivery(ctx, jobID, args)
 	if err != nil {
 		if disposition := notificationDeliveryJobDisposition(err); disposition != nil {
 			return disposition

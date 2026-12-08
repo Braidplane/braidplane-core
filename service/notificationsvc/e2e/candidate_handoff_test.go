@@ -58,8 +58,11 @@ type candidateHandoffDelivery struct {
 	delivered chan notificationsvc.DeliverNotificationParams
 }
 
-func (s candidateHandoffDelivery) DeliverNotification(_ context.Context, params notificationsvc.DeliverNotificationParams) error {
-	s.delivered <- params
+func (s candidateHandoffDelivery) ProcessQueuedDelivery(_ context.Context, _ int64, args jobs.NotificationDeliveryArgs) error {
+	s.delivered <- notificationsvc.DeliverNotificationParams{
+		Test: args.Test, OrgSlug: args.OrganizationSlug, RecordSlug: args.RecordSlug,
+		DestinationSlug: args.DestinationSlug, AlertPolicySlug: args.AlertPolicySlug,
+	}
 	return nil
 }
 

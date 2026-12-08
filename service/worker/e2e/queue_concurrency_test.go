@@ -28,10 +28,7 @@ func (noopNotificationDeliveryService) CreateCandidate(context.Context, notifica
 	return &notificationsvc.CreateCandidateResult{}, nil
 }
 
-// DeliverNotification satisfies the required worker dependency for tests that do not enqueue notification jobs.
-func (noopNotificationDeliveryService) DeliverNotification(
-	context.Context,
-	notificationsvc.DeliverNotificationParams,
-) error {
+// ProcessQueuedDelivery satisfies the required worker dependency for tests that do not enqueue notification jobs.
+func (noopNotificationDeliveryService) ProcessQueuedDelivery(context.Context, int64, jobs.NotificationDeliveryArgs) error {
 	return nil
 }

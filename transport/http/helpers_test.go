@@ -2281,6 +2281,13 @@ func (f *fakeNotificationsService) ListRecentAlertDeliveryAttemptsForRecords(
 	return nil, errFakeNotificationsServiceFnNotSet
 }
 
+func (f *fakeNotificationsService) ProcessQueuedDelivery(ctx context.Context, _ int64, args jobs.NotificationDeliveryArgs) error {
+	return f.DeliverNotification(ctx, notificationsvc.DeliverNotificationParams{
+		Test: args.Test, OrgSlug: args.OrganizationSlug, RecordSlug: args.RecordSlug,
+		DestinationSlug: args.DestinationSlug, AlertPolicySlug: args.AlertPolicySlug,
+	})
+}
+
 func (f *fakeNotificationsService) DeliverNotification(
 	context.Context,
 	notificationsvc.DeliverNotificationParams,
