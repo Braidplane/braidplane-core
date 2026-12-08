@@ -148,7 +148,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 	}
 	delegated := authorization.DelegatedSource(ctx) != ""
 	if portable.UsesArtifactHandoff() {
-		if delegated && (!reviewingPlan || (old != nil && old.ArtifactQualificationDigest == "")) {
+		if delegated && !reviewingPlan {
 			return nil, ErrDeploymentPreviewDenied
 		}
 		if !delegated {

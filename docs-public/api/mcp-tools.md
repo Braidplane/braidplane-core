@@ -3792,7 +3792,7 @@ Points one project environment at an existing immutable pipeline version. Promot
 
 OpenAPI operation `deployPipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy`.
 
-**Not covered:** Missing references require explicit creation and binding. References bound in protected environments require explicit protected reference updates. Runtime values without a matching retained identity and revision and FTP artifact rollback without a matching retained storage qualification require separate delegated authorization.
+**Not covered:** Missing references require explicit creation and binding. References bound in protected environments require explicit protected reference updates. Runtime values without a matching retained identity and revision require separate delegated authorization.
 
 REST responses
 

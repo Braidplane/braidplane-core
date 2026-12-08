@@ -271,7 +271,8 @@ INSERT INTO braidplane_admin.ftp_artifact_qualifications (project_environment_id
 WHERE project_environment_id=4001 AND pipeline_slug=$1 AND digest=$2`, rollback.pipeline, rollback.retained).Scan(&retained))
 		stored, err := deploymentplan.Read(retained, rollback.retained)
 		require.NoError(t, err)
-		require.NotEmpty(t, stored.ArtifactQualificationDigest)
+		qualification := stored.ArtifactQualificationDigest
+		require.NotEmpty(t, qualification)
 		stored.ArtifactQualificationDigest = ""
 		legacy, legacyDigest, err := deploymentplan.Encode(*stored)
 		require.NoError(t, err)
@@ -282,12 +283,38 @@ FROM pipeline_deployment_resolutions WHERE project_environment_id=4001 AND pipel
 			rollback.pipeline, legacyDigest, legacy, rollback.retained)
 		legacyRollback := rollback
 		legacyRollback.retained = legacyDigest
-		requireMCPErrorCode(t, c.invoke(c.token, previewTool, args(legacyRollback, requestBody(legacyRollback)), http.StatusOK), "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN")
 		confirmed := mcpStructuredResult(t, c.invoke(c.token, deployTool, args(rollback, confirmBody(rollback, review)), http.StatusOK))
 		require.JSONEq(t, confirmed, request(t, http.MethodGet, base+rollback.pipeline.String()+"/deployment", c.token, "", http.StatusOK))
+
+		exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled=false WHERE singleton`)
+		requireMCPErrorCode(t, c.invoke(c.token, previewTool, args(legacyRollback, requestBody(legacyRollback)), http.StatusOK), "DEPLOYMENT_ARTIFACT_UNAVAILABLE")
+		exec(`UPDATE braidplane_admin.pipeline_artifact_activation SET enabled=true WHERE singleton`)
+		legacyReview := preview(c.token, legacyRollback, c.invoke)
 		if rollback.pipeline == consumer {
-			require.NoError(t, json.Unmarshal([]byte(confirmed), &state))
-			require.NotNil(t, state.CurrentResolutionDigest)
+			exec(`UPDATE braidplane_admin.ftp_artifact_qualifications SET directory='alternate-nested' WHERE project_environment_id=4001`)
+			requireMCPErrorCode(t, c.invoke(c.token, deployTool, args(legacyRollback, confirmBody(legacyRollback, legacyReview)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+			exec(`UPDATE braidplane_admin.ftp_artifact_qualifications SET directory='qualified-nested' WHERE project_environment_id=4001`)
+		}
+		confirmed = mcpStructuredResult(t, c.invoke(c.token, deployTool, args(legacyRollback, confirmBody(legacyRollback, legacyReview)), http.StatusOK))
+		if rollback.pipeline == producer {
+			confirmed = request(t, http.MethodPost, base+producer+":deploy", c.token,
+				confirmBody(legacyRollback, preview(c.token, legacyRollback, c.invoke)), http.StatusOK)
+		}
+		require.JSONEq(t, confirmed, request(t, http.MethodGet, base+rollback.pipeline.String()+"/deployment", c.token, "", http.StatusOK))
+		require.NoError(t, json.Unmarshal([]byte(confirmed), &state))
+		require.NotNil(t, state.CurrentResolutionDigest)
+		var newMaterialization, originalMaterialization []byte
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT new.materialization, old.materialization
+FROM pipeline_deployment_resolutions new JOIN pipeline_deployment_resolutions old
+  ON old.project_environment_id = new.project_environment_id AND old.pipeline_slug = new.pipeline_slug
+WHERE new.project_environment_id=4001 AND new.pipeline_slug=$1 AND new.digest=$2 AND old.digest=$3`,
+			rollback.pipeline, *state.CurrentResolutionDigest, legacyDigest).Scan(&newMaterialization, &originalMaterialization))
+		requalified, err := deploymentplan.Read(newMaterialization, *state.CurrentResolutionDigest)
+		require.NoError(t, err)
+		require.Equal(t, legacyDigest, requalified.RevalidatedFrom)
+		require.Equal(t, qualification, requalified.ArtifactQualificationDigest)
+		require.JSONEq(t, string(legacy), string(originalMaterialization))
+		if rollback.pipeline == consumer {
 			reviewedConsumerDigest = *state.CurrentResolutionDigest
 		}
 	}
