@@ -72,7 +72,7 @@ createPersonalAccessToken,credential_boundary,Core authority management,product 
 createPipelineProposal,tool,,,,
 createPipelineTrigger,tool,Webhook secret rotation,creates schedules and completion triggers or disabled webhooks; active artifact handoffs need dedicated consent and qualified endpoints,prepare_pipeline_webhook_secret_rotation opens first-party signing-key review for a disabled webhook,Verify browser key issuance and retained authorization on activation without returning the key to MCP.
 createProject,tool,,,project admission and actor attribution,
-createProjectRepository,partial_tool,,saves the private repository target for first-party review,first-party Core browser,Provider setup continues through independently authorized native access. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.
+createProjectRepository,partial_tool,,saves the private repository target for first-party review,first-party Core browser,Use provision_project_gitlab_repository_setup with dedicated consent to initialize a saved GitLab target. Source binding and attachment require separate authorization. GitHub connection uses first-party provider consent.
 createQuery,tool,,,,
 createRole,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 createRoleGrant,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
@@ -240,6 +240,7 @@ prepareStoredDataSourceConnectionTest,tool,,,,
 prepareUserEmailMFAReview,tool,Email MFA change,returns a first-party link for the selected email MFA state,independent browser confirmation for the consenting account,Verify account change consent and the recent browser session guard
 previewODCSRevisionImpact,tool,,,,
 previewPipelineDeployment,tool,,,,
+provisionProjectGitLabRepositorySetup,tool,Private repository setup,initializes the exact saved GitLab target,,Verify dedicated delegated consent and an existing organization GitLab writer before each provider request and idempotent resume.
 publishPipelineDraft,tool,,,,
 purgeQuery,tool,,,,
 receivePipelineWebhook,workflow_stage,Pipeline trigger delivery,product state change,signed provider ingress,Verify receiver proof and queued authority

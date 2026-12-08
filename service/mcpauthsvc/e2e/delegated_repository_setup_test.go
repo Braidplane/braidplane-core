@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -9,7 +10,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
@@ -18,7 +21,7 @@ import (
 type unavailableRepositorySetupPolicy struct{}
 
 func (unavailableRepositorySetupPolicy) CheckSetup(_ context.Context, org, project slug.Slug) error {
-	if org == "first" && (project == "repo-prepare-user" || project == "repo-prepare-machine") {
+	if org == "first" && (project == "repo-prepare-user" || project == "repo-prepare-machine" || project == "repo-provision") {
 		return nil
 	}
 	panic("a setup read must not start setup")
@@ -198,4 +201,127 @@ AND (p.resource,p.action)=('datasources','create')`)
 WHERE p.slug IN ('repo-prepare-user','repo-prepare-machine') AND setup.status='pending'`).Scan(&pending)
 	require.NoError(t, err)
 	require.Equal(t, 2, pending)
+}
+
+type delegatedSetupBootstrap struct {
+	requests       []gitprovider.RepositoryBootstrapRequest
+	afterFirstCall func()
+	afterFinalCall func()
+}
+
+func (*delegatedSetupBootstrap) GitLabRepositoryInstance() (string, error) {
+	return "https://gitlab.example.test/scm", nil
+}
+
+func (b *delegatedSetupBootstrap) BootstrapGitLabRepository(ctx context.Context, _ slug.Slug, request gitprovider.RepositoryBootstrapRequest) (*gitprovider.RepositoryBootstrapResult, error) {
+	if err := providercall.Check(ctx); err != nil {
+		return nil, err
+	}
+	b.requests = append(b.requests, request)
+	result := &gitprovider.RepositoryBootstrapResult{
+		Repository:   gitprovider.RepositoryRef{Provider: "gitlab", Owner: request.Owner, Name: request.Name},
+		RepositoryID: "42", VerifiedInstance: "https://gitlab.example.test/scm",
+		RemoteURL: "https://gitlab.example.test/scm/sample/pipelines.git",
+	}
+	if b.afterFirstCall != nil {
+		b.afterFirstCall()
+	}
+	if err := providercall.Check(ctx); err != nil {
+		return result, err
+	}
+	result.HeadSHA = "0123456789abcdef0123456789abcdef01234567"
+	if b.afterFinalCall != nil {
+		b.afterFinalCall()
+	}
+	return result, nil
+}
+
+func checkGitLabRepositoryProvisioning(t *testing.T, db *pgxpool.Pool, bootstrap *delegatedSetupBootstrap, audit *projectAudit, reader, user, machine, native string,
+	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
+) {
+	t.Helper()
+	ctx := t.Context()
+	exec := func(statement string) {
+		t.Helper()
+		_, err := db.Exec(ctx, statement)
+		require.NoError(t, err)
+	}
+	exec(`
+INSERT INTO projects(organization_id,name,slug) VALUES(10,'Repository provisioning','repo-provision');
+INSERT INTO roles(organization_id,name,slug) VALUES(10,'Repository provisioning','repo-provision');
+INSERT INTO permissions(resource,action) VALUES ('organizations','update'),('projects','update'),('projects','read'),('datasources','create') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE (r.organization_id,r.slug)=(10,'repo-provision')
+AND (p.resource,p.action) IN (('organizations','update'),('projects','update'),('projects','read'),('datasources','create'));
+INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, actor.member_id,actor.key_id,r.id,'organization','organizations',10 FROM roles r
+CROSS JOIN (VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,key_id)
+WHERE (r.organization_id,r.slug)=(10,'repo-provision');`)
+	t.Cleanup(func() {
+		_, err := db.Exec(context.WithoutCancel(ctx), `DELETE FROM authorization_scoped_grants
+WHERE role_id=(SELECT id FROM roles WHERE organization_id=10 AND slug='repo-provision');
+DELETE FROM projects WHERE organization_id=10 AND slug='repo-provision';
+DELETE FROM roles WHERE organization_id=10 AND slug='repo-provision';`)
+		require.NoError(t, err)
+	})
+	const base = "/organizations/first/projects/repo-provision"
+	const setupPayload = `{"provider":"gitlab","owner":"sample","repository_name":"pipelines","create_private_repository":true}`
+	var setup struct {
+		Slug string `json:"slug"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(request(t, http.MethodPost, base+"/repository-setup", user, setupPayload, http.StatusOK)), &setup))
+	require.NotEmpty(t, setup.Slug)
+	const tool = "provision_project_gitlab_repository_setup"
+	args := `{"path":{"project_slug":"repo-provision","setup_slug":"` + setup.Slug + `"}}`
+	path := base + "/repository-setups/" + setup.Slug + "/provision-gitlab"
+	request(t, http.MethodPost, path, reader, "", http.StatusForbidden)
+	request(t, http.MethodPost, path, native, "", http.StatusForbidden)
+	request(t, http.MethodPost, path, user, `{"repository":"wrong"}`, http.StatusBadRequest)
+	requireMCPErrorCode(t, modern(user, tool, strings.Replace(args, "repo-provision", "hidden", 1), http.StatusOK), "AUTH_FORBIDDEN")
+	require.Empty(t, bootstrap.requests)
+
+	const dropCreate = `
+DELETE FROM role_permissions rp USING roles r, permissions p
+WHERE rp.role_id=r.id AND rp.permission_id=p.id AND (r.organization_id,r.slug)=(10,'repo-provision')
+AND (p.resource,p.action)=('datasources','create');`
+	bootstrap.afterFirstCall = func() { exec(dropCreate) }
+	requireMCPErrorCode(t, legacy(machine, tool, args, http.StatusOK), "AUTH_FORBIDDEN")
+	require.Len(t, bootstrap.requests, 1)
+	require.Equal(t, setup.Slug, bootstrap.requests[0].Marker)
+	var status, id string
+	require.NoError(t, db.QueryRow(ctx, `SELECT status, result->>'repository_id' FROM project_repository_setups
+WHERE organization_id=10 AND slug=$1`, setup.Slug).Scan(&status, &id))
+	require.Equal(t, "pending", status)
+	require.Equal(t, "42", id)
+	require.Equal(t, model.APIKeyEventActor("worker"), audit.actors[len(audit.actors)-1])
+	require.Equal(t, map[string]any{
+		"operation": "provisionProjectGitLabRepositorySetup", "setup_slug": setup.Slug, "status": "pending",
+	}, audit.records[len(audit.records)-1].Metadata)
+
+	const restoreCreate = `INSERT INTO role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE (r.organization_id,r.slug)=(10,'repo-provision')
+AND (p.resource,p.action)=('datasources','create');`
+	exec(restoreCreate)
+	bootstrap.afterFirstCall = nil
+	bootstrap.afterFinalCall = func() { exec(dropCreate) }
+	denied := request(t, http.MethodPost, path, user, "", http.StatusForbidden)
+	require.NotContains(t, denied, "gitlab.example.test")
+	require.NotContains(t, denied, "0123456789abcdef")
+
+	retained := request(t, http.MethodGet, base+"/repository-setup", reader, "", http.StatusOK)
+	require.Contains(t, retained, `"status":"repository_created"`)
+	require.Contains(t, retained, "gitlab.example.test/scm/sample/pipelines")
+	require.Equal(t, model.UserEventActor("member"), audit.actors[len(audit.actors)-1])
+
+	exec(restoreCreate)
+	bootstrap.afterFinalCall = nil
+	rest := request(t, http.MethodPost, path, user, "", http.StatusOK)
+	require.Contains(t, rest, `"status":"repository_created"`)
+	require.NotContains(t, rest, `"authorization_url"`)
+	require.JSONEq(t, rest, mcpStructuredResult(t, modern(user, tool, args, http.StatusOK)))
+	require.JSONEq(t, rest, mcpStructuredResult(t, legacy(machine, tool, args, http.StatusOK)))
+	require.Len(t, bootstrap.requests, 2)
+	require.Equal(t, "42", bootstrap.requests[1].ExpectedRepositoryID)
+	require.Equal(t, "https://gitlab.example.test/scm", bootstrap.requests[1].ExpectedInstance)
+	require.Equal(t, model.UserEventActor("member"), audit.actors[len(audit.actors)-1])
 }

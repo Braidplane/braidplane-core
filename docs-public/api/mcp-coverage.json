@@ -1593,7 +1593,7 @@
       "effects": "saves one private repository target for first-party review without contacting the provider",
       "sensitiveChannel": "first-party Core browser",
       "acceptance": "organization update, exact project update, and data source create",
-      "pendingVariant": "Provider setup continues through independently authorized native access. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.",
+      "pendingVariant": "Use provision_project_gitlab_repository_setup with dedicated consent to initialize a saved GitLab target. Source binding and attachment require separate authorization. GitHub connection uses first-party provider consent.",
       "tool": "prepare_project_repository_setup",
       "policy": {
         "method": "POST",
@@ -5929,6 +5929,35 @@
           "datasources:read@ref_expansion=binding.data_source_refs|binding.data_source_bindings|datasources"
         ],
         "conditions": "Delegated preview checks authored and deployment scope plus selected inputs and any selected Proof receipt and its source"
+      }
+    },
+    {
+      "id": "provisionProjectGitLabRepositorySetup",
+      "status": "tool",
+      "workflow": "Private repository setup",
+      "effects": "creates or initializes the selected saved private GitLab repository",
+      "acceptance": "exact setup, project, organization and data source permissions with dedicated consent and a verified GitLab writer checked before each provider request",
+      "tool": "provision_project_gitlab_repository_setup",
+      "policy": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/provision-gitlab",
+        "scope": "tenant",
+        "principals": [
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "projects:update",
+          "organizations:update",
+          "datasources:create"
+        ],
+        "selectors": [
+          "projects:update=project_repository_setups",
+          "projects:update@project=projects",
+          "organizations:update=organization",
+          "datasources:create=organization"
+        ],
+        "conditions": "Requires dedicated consent and an active verified GitLab writer"
       }
     },
     {
@@ -29356,7 +29385,7 @@
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/repository-setup",
-        "description": "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. Open the URL to review and resume in an independently authorized Core session.",
+        "description": "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. For GitLab, call provision_project_gitlab_repository_setup with the saved setup slug and dedicated consent. The review URL opens the separately authorized Core browser flow.",
         "inputSchema": {
           "$defs": {
             "CreateProjectRepositoryRequest": {
@@ -29603,6 +29632,234 @@
           {
             "status": "409",
             "description": "Another setup is running, the target differs, or a repository already exists",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "provision_project_gitlab_repository_setup",
+      "operation": "provisionProjectGitLabRepositorySetup",
+      "successStatus": "200",
+      "effect": "creates or initializes the selected saved private GitLab repository",
+      "acceptance": "exact setup, project, organization and data source permissions with dedicated consent and a verified GitLab writer checked before each provider request",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/repository-setups/{setup_slug}/provision-gitlab",
+        "description": "Use dedicated delegated consent and the organization's verified GitLab writer connection to create or finish initializing the exact saved repository. This reports the retained setup stage. Data-source creation and backend attachment are separate steps.\n",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                },
+                "setup_slug": {
+                  "$ref": "#/$defs/Slug"
+                }
+              },
+              "required": [
+                "project_slug",
+                "setup_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "CreateProjectRepositoryRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "create_private_repository": {
+                  "description": "Explicit consent to create and initialize this private repository.",
+                  "enum": [
+                    true
+                  ],
+                  "type": "boolean"
+                },
+                "owner": {
+                  "description": "Customer-owned user or nested group namespace.",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "pipeline_dir": {
+                  "default": "pipelines",
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "provider": {
+                  "enum": [
+                    "github",
+                    "gitlab"
+                  ],
+                  "type": "string"
+                },
+                "repository_name": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "default": "main",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider",
+                "owner",
+                "repository_name",
+                "create_private_repository"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "abandoned_at": {
+              "description": "Present only for an archived attempt; it cannot resume or authorize provider work.",
+              "format": "date-time",
+              "readOnly": true,
+              "type": "string"
+            },
+            "data_source_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "failure_code": {
+              "description": "Last incomplete stage. source_test_required means test the saved data source connection successfully before resubmitting the same request; other stages may require correcting provider access.",
+              "type": "string"
+            },
+            "first_commit_sha": {
+              "description": "Initial complete template head, which may follow multiple provider bootstrap commits.",
+              "type": "string"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "repository_id": {
+              "description": "Immutable provider identity, never a Braidplane database ID.",
+              "type": "string"
+            },
+            "repository_url": {
+              "type": "string"
+            },
+            "request": {
+              "$ref": "#/$defs/CreateProjectRepositoryRequest"
+            },
+            "review_url": {
+              "description": "First-party Core URL for an authorized browser to review and resume a delegated setup.",
+              "format": "uri",
+              "type": "string"
+            },
+            "slug": {
+              "$ref": "#/$defs/Slug"
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "repository_created",
+                "source_created",
+                "attached"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "project_slug",
+            "request",
+            "status",
+            "data_source_slug"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "The retained repository setup stage",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "The provider or saved connection could not provision the repository",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "A valid tenant delegated access token is required",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "403",
+            "description": "The delegated grant or permission does not allow this setup",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "404",
+            "description": "The repository setup is unavailable in this project",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "409",
+            "description": "Another operation is already changing this repository setup",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "429",
+            "description": "The organization provisioning request limit was reached",
             "mediaTypes": [
               "application/json"
             ]
