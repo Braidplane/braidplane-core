@@ -3242,6 +3242,7 @@
             "type": "boolean"
           },
           "targets": {
+            "description": "",
             "items": {
               "$ref": "#/components/schemas/ProofAssessmentTarget"
             },

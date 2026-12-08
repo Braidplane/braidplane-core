@@ -168,7 +168,7 @@ WHERE mapping.data_source_id=9571 AND mapping.disabled_at IS NULL`).Scan(&mappin
 	const settingsRoute = "/organizations/first/data-sources/proof-activation/proof"
 	const sourceArgs = `{"path":{"ds_slug":"proof-activation"}}`
 	const disabled = `{"data_source_slug":"proof-activation","enabled":false,"publish_checks":false}`
-	const disableBody = `{"enabled":false,"publish_checks":true,"expected_repository_id":"","targets":[]}`
+	const disableBody = `{"enabled":false,"publish_checks":true,"expected_repository_id":"9573","targets":[{"project_slug":"proof-activation","environment_slug":"catalog-qa","target_ref":"refs/heads/main","pipeline_path":"pipelines/ignored-while-disabled.yaml"}]}`
 	const retainedDisabled = `"publish_checks":false`
 	currentPath := "pipelines/runs.yaml"
 	for _, principal := range []struct {
@@ -192,6 +192,7 @@ WHERE mapping.data_source_id=9571 AND mapping.disabled_at IS NULL`).Scan(&mappin
 	require.Contains(t, retained, currentPath)
 	require.Contains(t, retained, retainedDisabled)
 	require.NotContains(t, retained, "pipelines/modern.yaml")
+	require.NotContains(t, retained, "pipelines/ignored-while-disabled.yaml")
 
 	setAvailable(false)
 	t.Cleanup(func() { setAvailable(true) })

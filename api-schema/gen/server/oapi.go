@@ -10198,9 +10198,11 @@ type DataSourceProofSettings struct {
 	Enabled bool `json:"enabled"`
 
 	// ExpectedRepositoryId Must match the data source's current repository when enabling Proof; may be empty when disabling. Does not change it.
-	ExpectedRepositoryId string                  `json:"expected_repository_id"`
-	PublishChecks        bool                    `json:"publish_checks"`
-	Targets              []ProofAssessmentTarget `json:"targets"`
+	ExpectedRepositoryId string `json:"expected_repository_id"`
+	PublishChecks        bool   `json:"publish_checks"`
+
+	// Targets Replaces saved targets only when enabled is true. Disabling retains the saved targets.
+	Targets []ProofAssessmentTarget `json:"targets"`
 }
 
 // DataSourceProviderGrantRevocationReview defines model for DataSourceProviderGrantRevocationReview.
