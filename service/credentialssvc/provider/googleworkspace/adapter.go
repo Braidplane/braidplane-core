@@ -84,7 +84,7 @@ func tokenSet(set googleoauth.TokenSet, err error) (credentialssvc.OAuthTokenSet
 		return credentialssvc.OAuthTokenSet{}, err
 	}
 	if !workspace.ValidFileScopes(set.Scopes) {
-		return credentialssvc.OAuthTokenSet{}, credentialssvc.ErrInvalidInput.Detail("Reconnect Google Workspace with selected-file access")
+		return credentialssvc.OAuthTokenSet{}, credentialssvc.ErrInvalidInput.With(googleoauth.ErrScopeMismatch).Detail("Reconnect Google Workspace with selected-file access")
 	}
 	return credentialssvc.OAuthTokenSet{AccessToken: set.AccessToken, RefreshToken: set.RefreshToken, ExpiresAt: set.ExpiresAt, Scopes: append([]string(nil), set.Scopes...), Account: credentialssvc.ProviderAccount{ID: set.Subject, Email: set.Email, Name: set.Name}}, nil
 }

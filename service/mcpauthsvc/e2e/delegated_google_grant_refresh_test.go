@@ -106,7 +106,7 @@ CROSS JOIN(VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id
 	})
 
 	var refreshCalls, identityCalls atomic.Int32
-	var revokeWriter, differentAccount, broaderScope atomic.Bool
+	var revokeWriter, differentAccount, broaderScope, narrowerScope atomic.Bool
 	previousTransport := http.DefaultTransport
 	http.DefaultTransport = googleGrantRefreshTransport(func(req *http.Request) (*http.Response, error) {
 		var body string
@@ -139,6 +139,9 @@ CROSS JOIN(VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id
 				scopes := baseScope + " " + emailScope + " openid"
 				if broaderScope.Load() {
 					scopes += " https://www.googleapis.com/auth/cloud-platform"
+				}
+				if narrowerScope.Load() {
+					scopes = emailScope + " openid"
 				}
 				body = fmt.Sprintf(`{"access_token":"synthetic-renewed-access","refresh_token":"synthetic-renewed-refresh","expires_in":3600,"token_type":"Bearer","scope":%q}`, scopes)
 			default:
@@ -203,15 +206,25 @@ WHERE ds.organization_id=10 AND ds.slug=$1`, source).Scan(&revision))
 		return revision
 	}
 	before := storedRevision()
-	differentAccount.Store(true)
-	require.Contains(t, request(t, http.MethodPost, path, writer, "", http.StatusUnprocessableEntity), "GOOGLE_GRANT_RECONNECT_REQUIRED")
-	differentAccount.Store(false)
-	require.Equal(t, before, storedRevision())
-	if kind == model.DataSourceTypeBigQuery {
-		broaderScope.Store(true)
-		require.Contains(t, request(t, http.MethodPost, path, writer, "", http.StatusUnprocessableEntity), "GOOGLE_GRANT_RECONNECT_REQUIRED")
-		broaderScope.Store(false)
-		require.Equal(t, before, storedRevision())
+	for _, invalid := range []struct {
+		name string
+		flag *atomic.Bool
+	}{
+		{"changed account", &differentAccount},
+		{"broader scope", &broaderScope},
+		{"narrower scope", &narrowerScope},
+	} {
+		t.Run(invalid.name, func(t *testing.T) {
+			invalid.flag.Store(true)
+			defer invalid.flag.Store(false)
+			const code = "GOOGLE_GRANT_RECONNECT_REQUIRED"
+			callModern := newMCPFixtureCall(t, server, tokens)
+			callLegacy := newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25")
+			require.Contains(t, request(t, http.MethodPost, path, writer, "", http.StatusUnprocessableEntity), code)
+			requireMCPErrorCode(t, callModern(writer, tool, args, http.StatusOK), code)
+			requireMCPErrorCode(t, callLegacy(machine, tool, args, http.StatusOK), code)
+			require.Equal(t, before, storedRevision())
+		})
 	}
 	identityBefore := identityCalls.Load()
 	revokeWriter.Store(true)

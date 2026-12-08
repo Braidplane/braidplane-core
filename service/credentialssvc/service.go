@@ -1388,11 +1388,15 @@ func (s *service) refreshGrantUnlocked(
 	}
 	verifiedGitLab := gitlaboauth.RequiresVerifiedRefresh(ctx)
 	verifiedHubSpot := hubspotoauth.RequiresVerifiedRefresh(ctx)
+	verifiedGoogle := ctx.Value(verifiedGoogleRefreshKey{}) != nil
 	refreshed, err := provider.Refresh(
 		postgres.WithoutTransaction(ctx),
 		RefreshParams{RefreshToken: tokenSet.RefreshToken, Scopes: append([]string(nil), grant.Scopes...)},
 	)
 	if err != nil {
+		if verifiedGoogle && xerror.Is(err, googleoauth.ErrScopeMismatch) {
+			return CredentialGrant{}, ErrGoogleGrantReconnectRequired
+		}
 		if verifiedGitLab && xerror.Is(err, gitlaboauth.ErrRefreshVerificationIncomplete) {
 			if blockErr := s.blockUnverifiedGrant(ctx, grant, now, actor, ErrGitLabGrantReconnectRequired); blockErr != nil {
 				return CredentialGrant{}, blockErr
@@ -1453,7 +1457,7 @@ func (s *service) refreshGrantUnlocked(
 		(!hubspotoauth.ValidAccountID(refreshed.Account.ID) || refreshed.Account.ID != grant.Account.ID || !refreshed.ExpiresAt.After(now)) {
 		return CredentialGrant{}, ErrOAuthIntentConflict.Detail("HubSpot refresh returned a different account or an expired credential")
 	}
-	if ctx.Value(verifiedGoogleRefreshKey{}) != nil &&
+	if verifiedGoogle &&
 		(refreshed.Account.ID != grant.Account.ID || !refreshed.ExpiresAt.After(s.now()) || !googleoauth.SameScopes(grant.Scopes, refreshed.Scopes)) {
 		return CredentialGrant{}, ErrGoogleGrantReconnectRequired
 	}

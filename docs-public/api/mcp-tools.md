@@ -2118,7 +2118,7 @@ Refreshes an existing OAuth grant. Delegated callers can refresh a saved BigQuer
 
 OpenAPI operation `refreshDataSourceProviderGrant` uses `POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh`.
 
-**Not covered:** Stripe requires its own delegated refresh checks.
+**Not covered:** HTTP OAuth and Stripe require their own delegated refresh checks.
 
 REST responses
 

@@ -6061,7 +6061,7 @@
       "effects": "refreshes an authorized saved BigQuery, GitLab, Google Workspace or HubSpot OAuth grant",
       "sensitiveChannel": "Core’s encrypted credential store and verified provider issuer",
       "acceptance": "exact source update and verified issuer, account and scopes for the renewed grant",
-      "pendingVariant": "Stripe requires its own delegated refresh checks.",
+      "pendingVariant": "HTTP OAuth and Stripe require their own delegated refresh checks.",
       "tool": "refresh_data_source_provider_grant",
       "policy": {
         "method": "POST",

@@ -27,7 +27,10 @@ const (
 	maxResponseBytes   = 64 * 1024
 )
 
-var ErrInvalidGrant = xerror.New(xerror.KindInvalidInput, "GOOGLE_INVALID_GRANT", "Google OAuth invalid grant")
+var (
+	ErrInvalidGrant  = xerror.New(xerror.KindInvalidInput, "GOOGLE_INVALID_GRANT", "Google OAuth invalid grant")
+	ErrScopeMismatch = xerror.New(xerror.KindUnavailable, "GOOGLE_OAUTH_SCOPE_MISMATCH", "Google OAuth response scopes do not match the grant")
+)
 
 type Config struct {
 	ClientID     string
@@ -158,8 +161,11 @@ func (c *Client) exchange(ctx context.Context, form url.Values, requireRefresh b
 	if !requireRefresh && len(scopes) == 0 {
 		scopes = append([]string(nil), grantedScopes...)
 	}
-	if strings.TrimSpace(token.AccessToken) == "" || (requireRefresh && strings.TrimSpace(token.RefreshToken) == "") || !hasRequiredScopes(scopes, requiredScopes) {
+	if strings.TrimSpace(token.AccessToken) == "" || (requireRefresh && strings.TrimSpace(token.RefreshToken) == "") {
 		return TokenSet{}, xerror.Unavailable(xerror.DataSource).Detail("Google OAuth response did not include required token material")
+	}
+	if !hasRequiredScopes(scopes, requiredScopes) {
+		return TokenSet{}, xerror.Unavailable(xerror.DataSource).With(ErrScopeMismatch).Detail("Google OAuth response did not include required token material")
 	}
 	set := TokenSet{AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, ExpiresAt: time.Now().UTC().Add(time.Duration(token.ExpiresIn) * time.Second), Scopes: scopes}
 	if err := c.populateIdentity(ctx, &set); err != nil {
