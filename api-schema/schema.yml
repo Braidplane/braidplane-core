@@ -9790,10 +9790,12 @@ paths:
         and read access to the current authored pipeline, data sources, and the
         saved inputs used in validation.
         Delegated revalidation stores diagnostics and returns the verdict and
-        validation record identifier without starting a run or sending validation
-        notifications. With separate permission to record validation impact, the
-        request can update saved contract impact reports. View diagnostic details
-        in the signed-in Core validation history.
+        validation record identifier. In-app alerts for blocking contract
+        failures require separate consent and current pipeline authorization.
+        External email and Slack delivery require separate dispatch authority.
+        With separate permission to record validation impact, the request can
+        update saved contract impact reports. View diagnostic details in the
+        signed-in Core validation history.
       tags:
         - pipelines
       operationId: revalidatePipeline

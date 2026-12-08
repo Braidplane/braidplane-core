@@ -11,9 +11,11 @@ import (
 // NotificationCandidateArgs carries only validated declaration identities and
 // safe diagnostics. Rendered messages, credentials and provider data stay out.
 type NotificationCandidateArgs struct {
+	Delegated        bool                        `json:"delegated,omitempty"`
 	OrganizationSlug slug.Slug                   `json:"organization_slug" river:"unique"`
 	ObservationSlug  slug.Slug                   `json:"observation_slug" river:"unique"`
 	Candidate        model.NotificationCandidate `json:"candidate"`
+	DelegatedActor   *model.EventActor           `json:"delegated_actor,omitempty"`
 }
 
 func (NotificationCandidateArgs) Kind() string { return "notification_candidate" }

@@ -3865,7 +3865,8 @@ func (s *service) recordValidationResultTx(
 	if err != nil {
 		return nil, err
 	}
-	if authorization.DelegatedSource(ctx) != "" {
+	if authorization.DelegatedSource(ctx) != "" &&
+		(source != PipelineValidationResultSourceRevalidate || !authorization.DelegatedOperationInScope(ctx, authorization.OperationPublishValidationNotification)) {
 		return record, nil
 	}
 	candidates, err := validationNotificationCandidates(orgSlug, pipeline, record)

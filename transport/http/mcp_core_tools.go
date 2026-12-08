@@ -272,7 +272,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"list_proof_configurations", "listProofConfigurations", "200", "lists saved Proof configurations in the organization", "organization scope for source and pipeline authority", nil},
 	{"get_project_readiness", "getProjectReadiness", "200", "evaluates readiness of saved pipelines across a project’s environments", "project scope and independent access to related saved operations", nil},
 	{"get_pipeline_readiness", "getPipelineReadiness", "200", "evaluates readiness of one saved pipeline across its project’s environments", "exact pipeline scope and independent access to related saved operations", nil},
-	{"revalidate_pipeline", "revalidatePipeline", "200", "revalidates the saved pipeline and records diagnostics for the selected environment", "exact deployment target, saved input authorization, retained validation record and no run or delivery", nil},
+	{"revalidate_pipeline", "revalidatePipeline", "200", "revalidates the saved pipeline and records diagnostics for the selected environment", "exact deployment target, saved input authorization, retained validation record and separately consented in-app alert", nil},
 	{"validate_pipeline", "validatePipeline", "200", "validates a candidate and may record failed validation or contract impact", "exact environment and saved input authority, with independent consent and policy for writes", nil},
 	{"adopt_project_pipeline_backend", "setProjectPipelineBackend", "200", "adopts an existing Git repository for an unconfigured project", "exact project and saved source authority", []apischema.MCPFieldOmission{
 		{Component: "SetProjectPipelineBackendRequest", Property: "provider_owner", FromInput: true},
