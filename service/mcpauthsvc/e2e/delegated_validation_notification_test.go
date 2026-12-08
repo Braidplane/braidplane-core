@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -116,7 +117,12 @@ DELETE FROM role_permissions rp USING permissions p WHERE rp.permission_id=p.id
 		require.NoError(t, worker.Work(ctx, job))
 		targets, err := notifications.New().ListDeliveryTargetsForRecord(ctx, db, "first", job.Args.ObservationSlug)
 		require.NoError(t, err)
-		require.Len(t, targets, 1, "an independently configured destination is eligible for the in-app alert")
+		require.True(t, slices.ContainsFunc(targets, func(target notifications.DeliveryTarget) bool {
+			return target.DestinationSlug == "fixture-validation-alert"
+		}), "the independently configured destination is eligible for the in-app alert")
+		require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind='notification_delivery' AND args->>'record_slug'=$1`,
+			job.Args.ObservationSlug).Scan(&count))
+		require.Zero(t, count)
 	}
 	job := loadJob(validation(request(t, http.MethodPost, path, writer, "", http.StatusOK)))
 	_, err = db.Exec(ctx, "UPDATE mcp_oauth_grants SET revoked_at=now() WHERE grant_id=$1", grantID)

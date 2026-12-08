@@ -33,7 +33,7 @@ func (w *notificationCandidateWorker) Work(ctx context.Context, job *river.Job[j
 		return xerror.Wrapf("cancel notification candidate: %w", river.JobCancel(xerror.InvalidInput(xerror.Notification).Detail("notification candidate identity mismatch")))
 	}
 	if args.Delegated || args.DelegatedActor != nil {
-		return river.JobCancel(authorization.ErrQueuedDelegationDenied)
+		return notificationCandidateDisposition(authorization.ErrQueuedDelegationDenied)
 	}
 	_, err := w.service.CreateCandidate(ctx, args.Candidate)
 	return notificationCandidateDisposition(err)
@@ -58,7 +58,7 @@ type delegatedNotificationCandidateWorker struct {
 func (w *delegatedNotificationCandidateWorker) Work(ctx context.Context, job *river.Job[jobs.DelegatedNotificationCandidateArgs]) error {
 	args := jobs.NotificationCandidateArgs(job.Args)
 	if job.JobRow == nil || !args.Delegated || args.DelegatedActor == nil {
-		return river.JobCancel(authorization.ErrQueuedDelegationDenied)
+		return notificationCandidateDisposition(authorization.ErrQueuedDelegationDenied)
 	}
 	return notificationCandidateDisposition(w.processor.ProcessQueuedCandidate(ctx, job.ID, args))
 }
