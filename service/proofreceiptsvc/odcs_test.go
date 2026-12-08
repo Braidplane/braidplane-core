@@ -20,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
+	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/stretchr/testify/require"
 )
@@ -212,6 +213,7 @@ func TestDelegatedProofChecksContractReadBeforeLoadingRevision(t *testing.T) {
 	operation := authorization.OperationEnableDataSourceProof
 	ctx := authorization.WithDelegatedPrincipal(t.Context(), principal,
 		[]string{authorization.DelegationScopeKey(principal.Source(), operation)}, func(context.Context, postgres.DBTX) error { return nil })
+	ctx = proofcandidates.WithAdmittedMapping(ctx, "acme", 1)
 	policy := proofContractInputPolicy{check: func(input authorization.Input) bool {
 		require.Equal(t, model.AuthorizationTarget{Kind: "contracts", ProjectSlug: "data", Slug: "orders"}, input.Target)
 		require.Equal(t, model.Read, input.Action)

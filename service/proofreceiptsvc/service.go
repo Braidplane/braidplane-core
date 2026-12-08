@@ -24,6 +24,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/datasources"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
+	"github.com/Braidplane/braidplane-core/postgres/proofcandidates"
 	"github.com/Braidplane/braidplane-core/postgres/proofreceipts"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
@@ -172,7 +173,7 @@ func (s *Compiler) compile(ctx context.Context, orgSlug, candidateSlug slug.Slug
 	}
 	resolved, resolveErr := s.bindings.ResolvePipelineDataSourceRefs(ctx, target.OrganizationSlug, target.ProjectSlug, target.EnvironmentSlug, pipeline)
 	var deniedInput *xerror.Error
-	if resolveErr != nil && (validation.Valid || (authorization.DelegatedSource(ctx) != "" &&
+	if resolveErr != nil && (validation.Valid || (proofcandidates.AdmittedMappingID(ctx, orgSlug) > 0 &&
 		xerror.As(resolveErr, &deniedInput) && deniedInput.Kind() == xerror.KindForbidden)) {
 		return nil, xerror.Wrapf("resolve proof candidate bindings: %w", resolveErr)
 	}
@@ -577,11 +578,13 @@ func (s *Compiler) readEvidenceState(ctx context.Context, target *proofreceipts.
 				continue
 			}
 			seen[resolution.DataSourceSlug] = struct{}{}
-			if err := authorization.CheckPipelineInputRead(ctx, target.OrganizationSlug, authorization.Input{
-				Resource: model.ResourceDataSources,
-				Target:   model.AuthorizationTarget{Kind: "datasources", Slug: resolution.DataSourceSlug},
-			}); err != nil {
-				return evidenceState{}, err
+			if proofcandidates.AdmittedMappingID(ctx, target.OrganizationSlug) > 0 {
+				if err := authorization.CheckPipelineInputRead(ctx, target.OrganizationSlug, authorization.Input{
+					Resource: model.ResourceDataSources,
+					Target:   model.AuthorizationTarget{Kind: "datasources", Slug: resolution.DataSourceSlug},
+				}); err != nil {
+					return evidenceState{}, err
+				}
 			}
 			metadata, err := s.schemas.FindByDataSourceSlug(ctx, db, target.OrganizationSlug, resolution.DataSourceSlug)
 			if err != nil {
