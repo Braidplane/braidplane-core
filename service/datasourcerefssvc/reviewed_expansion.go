@@ -13,9 +13,10 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/datasourcerefs"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/protectedenv"
 )
 
-func (s *service) previewDelegatedRefExpansions(ctx context.Context, tx postgres.DBTX, org, project, env slug.Slug, authored, executable *pipelinespec.Pipeline, confirm bool) (*ResolvedPipeline, error) {
+func (s *service) previewDelegatedRefExpansions(ctx context.Context, tx postgres.DBTX, org, project, env slug.Slug, authored, executable *pipelinespec.Pipeline, confirm bool, protectedConfirmation *slug.Slug) (*ResolvedPipeline, error) {
 	pipeline, err := pipelineSlugFromSpec(authored)
 	if err != nil {
 		return nil, err
@@ -43,7 +44,7 @@ func (s *service) previewDelegatedRefExpansions(ctx context.Context, tx postgres
 		if sameDataSourceRefCapabilities(ref.RequiredCapabilities, next) {
 			continue
 		}
-		expansion, err := s.reviewRefExpansion(ctx, tx, org, project, pipeline, ref, group, next, confirm)
+		expansion, err := s.reviewRefExpansion(ctx, tx, org, project, pipeline, env, ref, group, next, confirm, protectedConfirmation)
 		if err != nil {
 			return nil, err
 		}
@@ -58,7 +59,7 @@ func (s *service) previewDelegatedRefExpansions(ctx context.Context, tx postgres
 	return resolved, nil
 }
 
-func (s *service) reviewRefExpansion(ctx context.Context, tx postgres.DBTX, org, project, pipeline slug.Slug, ref *datasourcerefs.DataSourceRef, group pipelineDataSourceRefRequirementGroup, next []model.DataSourceRefCapability, confirm bool) (ReviewedRefExpansion, error) {
+func (s *service) reviewRefExpansion(ctx context.Context, tx postgres.DBTX, org, project, pipeline, env slug.Slug, ref *datasourcerefs.DataSourceRef, group pipelineDataSourceRefRequirementGroup, next []model.DataSourceRefCapability, confirm bool, protectedConfirmation *slug.Slug) (ReviewedRefExpansion, error) {
 	if err := checkRefExpansionRead(ctx, org, model.AuthorizationTarget{Kind: "data_source_refs", ProjectSlug: project, ParentSlug: pipeline, Slug: ref.Slug}); err != nil {
 		return ReviewedRefExpansion{}, err
 	}
@@ -95,8 +96,17 @@ func (s *service) reviewRefExpansion(ctx context.Context, tx postgres.DBTX, org,
 			return ReviewedRefExpansion{}, err
 		}
 	}
+	var protectedEnvironment slug.Slug
 	if len(protections) > 0 {
-		return ReviewedRefExpansion{}, ErrReviewedRefExpansionProtected
+		if len(protections) != 1 || protections[0].EnvironmentSlug != env {
+			return ReviewedRefExpansion{}, ErrReviewedRefExpansionProtected
+		}
+		protectedEnvironment = protections[0].EnvironmentSlug
+		if confirm {
+			if err := protectedenv.Confirm(&protections[0], protectedConfirmation); err != nil {
+				return ReviewedRefExpansion{}, err
+			}
+		}
 	}
 	existing := toModelRef(ref)
 	if err := s.validateExistingRefRequirements(existing, group.requirements); err != nil {
@@ -114,7 +124,7 @@ func (s *service) reviewRefExpansion(ctx context.Context, tx postgres.DBTX, org,
 	}
 	expansion := ReviewedRefExpansion{
 		Slug: ref.Slug, CurrentCapabilities: ref.RequiredCapabilities, Capabilities: next, AffectedBindings: len(bindings),
-		Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), previous: existing,
+		Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), ProtectedEnvironment: protectedEnvironment, previous: existing,
 	}
 	if confirm {
 		expansion.lockedIn = tx

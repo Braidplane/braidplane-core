@@ -513,7 +513,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		"preview_deployment_targets", "previewPipelineDeployment", "200", "resolves candidate targets and compares them with the current deployment", "resource-scoped deployment and source preview parity",
 		nil,
 	},
-	{"confirm_pipeline_deployment", "deployPipeline", "200", "deploys the reviewed flat or compiled pipeline version without running it and supports a reviewed Proof receipt for flat deployments", "exact target and input authorization, protected confirmation and stale preview rejection", []apischema.MCPFieldOmission{
+	{"confirm_pipeline_deployment", "deployPipeline", "200", "records the reviewed deployment without starting a run, supports reviewed flat Proof and qualified historical FTP rollback, and can expand references with exact confirmation for the sole protected target", "exact target and input authorization, protected confirmation and stale preview rejection", []apischema.MCPFieldOmission{
 		{Component: "PipelineDeploymentRequest", Property: "source_environment_slug", FromInput: true},
 	}},
 	{"bootstrap_pipeline_checkpoints", "bootstrapPipelineCheckpoints", "204", "initializes incremental source checkpoints without starting a run", "exact deployed pipeline, protected environment and initial-only commit", nil},

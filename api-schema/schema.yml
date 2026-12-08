@@ -9740,8 +9740,8 @@ paths:
         current bindings and compiled inputs they can read. The preview omits
         retained resolution details. Expanding an existing data source reference
         requires read access to that reference and every affected environment,
-        binding, and data source. References bound in protected environments require an
-        explicit reference update with protected confirmation before deployment.
+        binding, and data source. An affected binding in another protected
+        environment requires an explicit reference update before deployment.
         Preview of a saved operation requires its current
         definition to match the compiled snapshot. Delegated callers can
         review a retained resolution when bindings still match. Any saved
@@ -9751,10 +9751,12 @@ paths:
         includes a scoped S3 plan when
         the saved source matches the pinned object scope. FTP artifact
         deployments need an enabled artifact capability and operator-qualified
-        storage. Delegated FTP rollback also needs the same retained storage
-        qualification. Use a native preview for other retained resolutions.
-        Obtain the confirmation
-        digest with the principal that will authorize deployment.
+        storage. A retained FTP qualification must still match. Older FTP
+        resolutions can be reviewed if their executable and bindings still match
+        and storage is currently qualified. When the deployment target is the
+        only affected protected environment, the expansion includes the exact
+        slug required at confirmation. Obtain the confirmation digest with the
+        principal that will authorize deployment.
       tags: [pipelines]
       operationId: previewPipelineDeployment
       parameters:
@@ -9824,6 +9826,8 @@ paths:
         This operation does not run the pipeline.
         Reviewed reference expansions also require update access to each changed
         reference and read access to all affected environments, bindings, and data sources.
+        Pass the exact protected environment slug from the preview when it is present
+        on a reference expansion.
       tags:
         - pipelines
       operationId: deployPipeline
@@ -22433,6 +22437,10 @@ components:
         affected_bindings:
           type: integer
           minimum: 0
+        protected_environment_confirmation:
+          allOf:
+            - $ref: '#/components/schemas/Slug'
+          description: Pass this exact environment slug at deployment confirmation to expand the reference's capability contract.
 
     PipelineDeploymentTarget:
       type: object

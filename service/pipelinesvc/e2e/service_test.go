@@ -175,7 +175,7 @@ func (noopPipelineRuntimeResolver) ResolvePipelineDataSourceRefs(
 	return &datasourcerefssvc.ResolvedPipeline{Pipeline: pipeline}, nil
 }
 
-func (noopPipelineRuntimeResolver) PreviewPipelineDataSourceRefs(_ context.Context, _, _, _ slug.Slug, _, pipeline *pipelinespec.Pipeline, _ bool) (*datasourcerefssvc.ResolvedPipeline, error) {
+func (noopPipelineRuntimeResolver) PreviewPipelineDataSourceRefs(_ context.Context, _, _, _ slug.Slug, _, pipeline *pipelinespec.Pipeline, _ bool, _ *slug.Slug) (*datasourcerefssvc.ResolvedPipeline, error) {
 	return &datasourcerefssvc.ResolvedPipeline{Pipeline: pipeline}, nil
 }
 

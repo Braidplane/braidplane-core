@@ -402,10 +402,10 @@ func (s *service) ResolvePipelineDataSourceRefs(
 }
 
 // PreviewPipelineDataSourceRefs projects safe expansions from the authored spec without persisting them.
-func (s *service) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline, confirm bool) (*ResolvedPipeline, error) {
+func (s *service) PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline, confirm bool, protectedConfirmation *slug.Slug) (*ResolvedPipeline, error) {
 	return postgres.InTx(postgres.WithConsistentSnapshot(ctx), s.txm, func(ctx context.Context, tx postgres.DBTX) (*ResolvedPipeline, error) {
 		if authorization.DelegatedSource(ctx) != "" {
-			return s.previewDelegatedRefExpansions(ctx, tx, org, project, environment, authored, executable, confirm)
+			return s.previewDelegatedRefExpansions(ctx, tx, org, project, environment, authored, executable, confirm, protectedConfirmation)
 		}
 		capabilities, err := s.planPipelineRefCapabilities(ctx, tx, org, project, authored)
 		if err != nil {

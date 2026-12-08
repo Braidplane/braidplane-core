@@ -742,7 +742,7 @@ type pipelineDataSourceRefResolver interface {
 		orgSlug, projectSlug, environmentSlug slug.Slug,
 		pipeline *pipelinespec.Pipeline,
 	) (*datasourcerefssvc.ResolvedPipeline, error)
-	PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline, confirm bool) (*datasourcerefssvc.ResolvedPipeline, error)
+	PreviewPipelineDataSourceRefs(ctx context.Context, org, project, environment slug.Slug, authored, executable *pipelinespec.Pipeline, confirm bool, protectedConfirmation *slug.Slug) (*datasourcerefssvc.ResolvedPipeline, error)
 	ApplyReviewedRefExpansions(ctx context.Context, org, project, pipeline slug.Slug, updates []datasourcerefssvc.ReviewedRefExpansion, actor model.EventActor) (*datasourcerefssvc.PipelineDataSourceRefSyncResult, error)
 	SyncPipelineDataSourceRefs(
 		ctx context.Context,

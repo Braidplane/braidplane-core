@@ -12,6 +12,13 @@ same-spec changes. The database compares and swaps the pointer atomically.
 Concurrent stale candidates fail rather than replacing the winner. A same-version
 update cannot remove a recorded resolution and silently return to flat execution.
 
+Delegated deployment can expand an existing reference contract when every
+affected binding supports the expanded capabilities. If the deployment target
+is the only affected protected environment, the preview supplies its exact
+confirmation slug. Confirmation checks the resolved bindings and reference
+update permission again. A binding in another protected environment requires
+an explicit reference update before deployment review.
+
 `resolution_inputs` supplies explicit non-secret string values and source
 revisions for names declared by the portable ODCS projection template. The
 compiler validates the complete specialized projection and retains defaults,

@@ -10777,6 +10777,14 @@
             },
             "type": "array"
           },
+          "protected_environment_confirmation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Slug"
+              }
+            ],
+            "description": ""
+          },
           "reference_slug": {
             "$ref": "#/components/schemas/Slug"
           },
