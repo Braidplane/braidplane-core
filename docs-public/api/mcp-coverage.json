@@ -6751,9 +6751,9 @@
     {
       "id": "setProjectPipelineBackend",
       "status": "partial_tool",
-      "effects": "adopts an existing Git repository for an unconfigured project",
+      "effects": "adopts an existing Git repository for an unconfigured project and completes its matching saved GitLab setup",
       "sensitiveChannel": "existing Git source with exact repository identity",
-      "acceptance": "exact project and saved source authority",
+      "acceptance": "exact project and saved source authority, with setup status committed together with the backend and imported pipelines",
       "pendingVariant": "Managed GitHub sources and replacement or creation of a repository use native setup.",
       "tool": "adopt_project_pipeline_backend",
       "policy": {
@@ -16443,12 +16443,12 @@
       "name": "adopt_project_pipeline_backend",
       "operation": "setProjectPipelineBackend",
       "successStatus": "200",
-      "effect": "adopts an existing Git repository for an unconfigured project",
-      "acceptance": "exact project and saved source authority",
+      "effect": "adopts an existing Git repository for an unconfigured project and completes its matching saved GitLab setup",
+      "acceptance": "exact project and saved source authority, with setup status committed together with the backend and imported pipelines",
       "contract": {
         "method": "PUT",
         "path": "/organizations/{slug}/projects/{project_slug}/pipeline-backend",
-        "description": "Configure the Git pipeline backend for a project. Delegated callers can adopt\none existing writable plain Git or managed GitLab OAuth source for an unconfigured\nproject. A managed GitLab source needs a verified repository and current repository\nwrite scope. Provide the exact saved repository with expected_repository.\nRequires project update, data source read, and read permission on any referenced saved\nODCS contracts.\n",
+        "description": "Configure the Git pipeline backend for a project. Delegated callers can adopt\none existing writable plain Git or managed GitLab OAuth source for an unconfigured\nproject. A managed GitLab source needs a verified repository and current repository\nwrite scope. Provide the exact saved repository with expected_repository.\nWhen the repository, source, branch and directory match a saved GitLab setup,\nadoption marks that setup attached in the same transaction as the backend and imported pipelines.\nRequires project update, data source read, and read permission on any referenced saved\nODCS contracts.\n",
         "inputSchema": {
           "$defs": {
             "SetProjectPipelineBackendCreateWithoutOwner": {
@@ -16785,7 +16785,7 @@
           },
           {
             "status": "409",
-            "description": "Backend identity conflict or migration conflict. A repository and tracked branch already attached to another project returns safe recovery guidance in error.detailed_error.",
+            "description": "Backend identity conflict, migration conflict, or a matching GitLab setup being updated by another request. A repository and tracked branch already attached to another project returns safe recovery guidance in error.detailed_error.\n",
             "mediaTypes": [
               "application/json"
             ]
