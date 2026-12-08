@@ -1054,20 +1054,11 @@ REST responses
 
 ## `prepare_project_repository_setup`
 
-Explicitly creates a private customer-owned GitHub or GitLab repository, initializes the
-versioned template, creates a managed connection and attaches it to this project.
-GitHub starts the App authorization flow and returns an authorization URL before creation.
-GitLab returns its existing organization OAuth consent flow when API write access is missing or revoked.
-Complete provider consent in a browser, then use the callback or GitHub authorization operation.
-Repeating the same request resumes the same setup and preserves created resources.
-Requires organization update, project update and data source create permissions.
-A different target or an existing unrelated backend is never replaced.
-Delegated callers save the reviewed target and receive a first-party review URL. An authorized Core browser session must resume setup before provider contact.
-
+Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. Open the URL to review and resume in an independently authorized Core session.
 
 OpenAPI operation `createProjectRepository` uses `POST /organizations/{slug}/projects/{project_slug}/repository-setup`.
 
-**Not covered:** Resume in an independently authorized Core browser. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.
+**Not covered:** Provider setup continues through independently authorized native access. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.
 
 REST responses
 

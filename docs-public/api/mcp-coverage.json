@@ -1484,8 +1484,8 @@
       "status": "partial_tool",
       "effects": "saves one private repository target for first-party review without contacting the provider",
       "sensitiveChannel": "first-party Core browser",
-      "acceptance": "organization update, exact project update, data source create, and independent browser authorization",
-      "pendingVariant": "Resume in an independently authorized Core browser. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.",
+      "acceptance": "organization update, exact project update, and data source create",
+      "pendingVariant": "Provider setup continues through independently authorized native access. Delegated GitLab provisioning using an existing writer connection needs isolated provider authorization.",
       "tool": "prepare_project_repository_setup",
       "policy": {
         "method": "POST",
@@ -27556,11 +27556,11 @@
       "operation": "createProjectRepository",
       "successStatus": "200",
       "effect": "saves one private repository target for first-party review without contacting the provider",
-      "acceptance": "organization update, exact project update, data source create, and independent browser authorization",
+      "acceptance": "organization update, exact project update, and data source create",
       "contract": {
         "method": "POST",
         "path": "/organizations/{slug}/projects/{project_slug}/repository-setup",
-        "description": "Explicitly creates a private customer-owned GitHub or GitLab repository, initializes the\nversioned template, creates a managed connection and attaches it to this project.\nGitHub starts the App authorization flow and returns an authorization URL before creation.\nGitLab returns its existing organization OAuth consent flow when API write access is missing or revoked.\nComplete provider consent in a browser, then use the callback or GitHub authorization operation.\nRepeating the same request resumes the same setup and preserves created resources.\nRequires organization update, project update and data source create permissions.\nA different target or an existing unrelated backend is never replaced.\nDelegated callers save the reviewed target and receive a first-party review URL. An authorized Core browser session must resume setup before provider contact.\n",
+        "description": "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. Open the URL to review and resume in an independently authorized Core session.",
         "inputSchema": {
           "$defs": {
             "CreateProjectRepositoryRequest": {

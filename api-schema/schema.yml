@@ -2449,7 +2449,8 @@ paths:
         Repeating the same request resumes the same setup and preserves created resources.
         Requires organization update, project update and data source create permissions.
         A different target or an existing unrelated backend is never replaced.
-        Delegated callers save the reviewed target and receive a first-party review URL. An authorized Core browser session must resume setup before provider contact.
+        Delegated callers only save the target and receive a Core review URL. A separately
+        authorized native caller can resume setup. Browser users can review and resume from the URL.
       tags: [projects]
       operationId: createProjectRepository
       parameters:

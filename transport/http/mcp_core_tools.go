@@ -79,6 +79,9 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 				}
 			}
 		}
+		if tool.Operation == "createProjectRepository" {
+			contract.Description = "Save one private GitHub or GitLab repository target and return its Core review URL. Requires organization update, project update, and data source create permissions. Open the URL to review and resume in an independently authorized Core session."
+		}
 		if tool.Operation == "deployPipeline" {
 			contract.InputSchema, err = reviewedDeploymentToolSchema(contract.InputSchema)
 			if err != nil {
@@ -294,7 +297,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 		[]apischema.MCPFieldOmission{{Component: "ProjectRepositorySetup", Property: "authorization_url"}},
 	},
 	{
-		"prepare_project_repository_setup", "createProjectRepository", "200", "saves one private repository target for first-party review without contacting the provider", "organization update, exact project update, data source create, and independent browser authorization", []apischema.MCPFieldOmission{
+		"prepare_project_repository_setup", "createProjectRepository", "200", "saves one private repository target for first-party review without contacting the provider", "organization update, exact project update, and data source create", []apischema.MCPFieldOmission{
 			{Component: "ProjectRepositorySetup", Property: "authorization_url"}, {QueryParameter: "more_time"},
 		},
 	},
