@@ -15954,6 +15954,21 @@ SELECT COALESCE((
     LIMIT 1
 ), '{}'::jsonb)::jsonb;
 
+-- name: FindRetainedCompletionResolution :one
+SELECT r.digest, r.compiled_digest, r.materialization
+FROM pipeline_deployment_resolutions r
+JOIN pipeline_compiled_plans cp ON (cp.project_id, cp.pipeline_slug, cp.digest) =
+    (r.project_id, r.pipeline_slug, r.compiled_digest)
+JOIN project_environments pe ON pe.id = r.project_environment_id AND pe.project_id = r.project_id
+JOIN projects p ON p.id = pe.project_id AND p.organization_id = pe.organization_id
+JOIN organizations o ON o.id = pe.organization_id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+WHERE o.slug = sqlc.arg('org_slug') AND p.slug = sqlc.arg('project_slug') AND e.slug = sqlc.arg('environment_slug')
+    AND pe.deleted_at IS NULL AND e.deleted_at IS NULL AND NOT e.protected
+    AND r.pipeline_slug = sqlc.arg('pipeline_slug') AND cp.authored_spec_hash = sqlc.arg('version_hash')
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT 1;
+
 -- name: LoadArtifactCompletionPlans :one
 SELECT producer_resolution.materialization AS producer_plan, producer_resolution.digest AS producer_digest,
     consumer_resolution.materialization AS consumer_plan, consumer_resolution.digest AS consumer_digest
