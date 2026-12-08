@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -21,10 +22,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
+	"github.com/Braidplane/braidplane-core/pkg/odcs"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
@@ -57,6 +60,13 @@ func (f *odcsImportSourceFixture) RunInTx(ctx context.Context, run func(context.
 	})
 }
 
+func (f *odcsImportSourceFixture) Resolve(ctx context.Context, org slug.Slug, request pipelinegit.SourceRequest) (*pipelinegit.Source, error) {
+	if f.SourceResolver == nil {
+		return nil, xerror.ExecutionUnavailable().Detail("Git source fixture is unavailable")
+	}
+	return f.SourceResolver.Resolve(ctx, org, request)
+}
+
 func (f *odcsImportSourceFixture) SupportsDelegatedProjectSource() bool {
 	source, ok := f.SourceResolver.(interface{ SupportsDelegatedProjectSource() bool })
 	return ok && source.SupportsDelegatedProjectSource()
@@ -79,11 +89,13 @@ func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, projectService pip
 	source.TransactionManager = stack.Txm
 	t.Cleanup(func() { source.TransactionManager = originalTransactions })
 	const (
-		project       = "odcs-import-fixture"
-		sourceSlug    = "odcs-import-git"
-		path          = "/organizations/first/projects/" + project + "/contracts/import"
-		preview       = `{"apply":false,"expected_commit":""}`
-		syntheticODCS = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"import-fixture","version":"1","schema":[]}`
+		project           = "odcs-import-fixture"
+		sourceSlug        = "odcs-import-git"
+		path              = "/organizations/first/projects/" + project + "/contracts/import"
+		preview           = `{"apply":false,"expected_commit":""}`
+		syntheticODCS     = `{"kind":"DataContract","apiVersion":"v3.2.0","id":"import-fixture","version":"1","schema":[{"id":"row","name":"Rows","properties":[{"name":"id","logicalType":"integer","required":true}]}]}`
+		pipelineDirectory = "team/pipelines"
+		pipelineSpec      = `{"metadata":{"slug":"fixture-pipeline","name":"Synthetic reconcile fixture"},"steps":[{"kind":"query","slug":"read-orders","query":{"data_source_ref":"warehouse","operation_type":"sql","operation_ref":"fetch-orders","output_contract_ref":{"contract_slug":%q,"revision_slug":%q,"schema_object_id":"row","representation":"rows"}}}]}`
 	)
 	root := t.TempDir()
 	repo := filepath.Join(root, "fixture.git")
@@ -101,7 +113,14 @@ func checkDelegatedODCSImport(t *testing.T, db *pgxpool.Pool, projectService pip
 	}
 	runGit("init", "--initial-branch=main")
 	require.NoError(t, os.WriteFile(filepath.Join(repo, "contracts", "sample.json"), []byte(syntheticODCS), 0o600))
-	runGit("add", "contracts")
+	require.NoError(t, os.MkdirAll(filepath.Join(repo, pipelineDirectory), 0o700))
+	revision, err := odcs.Record(json.RawMessage(syntheticODCS), "import-fixture")
+	require.NoError(t, err)
+	contractSlug := fmt.Sprintf("odcs-%x", sha256.Sum256([]byte("import-fixture")))
+	revisionSlug := "sha256-" + strings.TrimPrefix(revision.Digest, "sha256:")
+	spec := fmt.Sprintf(pipelineSpec, contractSlug, revisionSlug)
+	require.NoError(t, os.WriteFile(filepath.Join(repo, pipelineDirectory, "fixture.pipeline.json"), []byte(spec), 0o600))
+	runGit("add", "contracts", pipelineDirectory)
 	runGit("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--no-gpg-sign", "-m", "fixture")
 	commit := runGit("rev-parse", "HEAD")
 
@@ -146,10 +165,10 @@ SELECT 10,id,'ODCS import Git',$1,'git',true,jsonb_build_object('repo_url',$2::t
 FROM credentials WHERE organization_id=10 AND slug=$3`, sourceSlug, remote, credential.Slug)
 	execSQL(`INSERT INTO projects(organization_id,name,slug) VALUES(10,'ODCS import fixture','odcs-import-fixture');
 INSERT INTO roles(organization_id,name,slug) VALUES(10,'ODCS importer','odcs-import-fixture');
-INSERT INTO permissions(resource,action) VALUES ('projects','create'),('datasources','read') ON CONFLICT DO NOTHING;
+INSERT INTO permissions(resource,action) VALUES ('projects','create'),('datasources','read'),('pipelines','update') ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions(role_id,permission_id)
 SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.organization_id=10 AND r.slug='odcs-import-fixture'
-AND (p.resource,p.action) IN (('projects','create'),('datasources','read'));
+AND (p.resource,p.action) IN (('projects','create'),('datasources','read'),('pipelines','update'));
 INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
 SELECT 10, actor.member_id,actor.api_key_id,r.id,'resource','projects',p.id FROM projects p
 JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-import-fixture')
@@ -157,7 +176,7 @@ CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_
 WHERE (p.organization_id,p.slug)=(10,'odcs-import-fixture');`)
 	require.NoError(t, projects.NewRepository().SetPipelineBackend(ctx, db, &projects.SetPipelineBackendParams{
 		OrgSlug: "first", Slug: project, PipelineBackendDataSourceSlug: sourceSlug,
-		PipelineBackendRepo: repostore.NormalizeRemoteURL(remote), PipelineBackendTrackedBranch: "main", PipelineBackendPipelineDir: "pipelines",
+		PipelineBackendRepo: repostore.NormalizeRemoteURL(remote), PipelineBackendTrackedBranch: "main", PipelineBackendPipelineDir: pipelineDirectory,
 	}))
 
 	cipher, err := crypto.NewAES256(make([]byte, 32))
@@ -371,5 +390,76 @@ DELETE FROM github_app_installations WHERE organization_id=10 AND installation_i
 			return githubapps.LockRepositoryBinding(ctx, tx, "first", binding, repositoryID, repository)
 		})
 		require.ErrorIs(t, err, githubapps.ErrNotFound)
+	})
+
+	t.Run("reconciliation scans only the pinned directory", func(t *testing.T) {
+		const reconcilePath = "/organizations/first/projects/" + project + "/pipelines:reconcile"
+		const dryRun = `{"dry_run":true}`
+		mcp := func(call mcpFixtureCall, token, body string) string {
+			return call(token, "reconcile_pipelines", mcpODCSArguments(t, project, "", "", body, nil), http.StatusOK)
+		}
+		pipelineCount := func() int {
+			var count int
+			err := db.QueryRow(ctx, `SELECT count(*) FROM pipeline_specs s JOIN projects p ON p.id=s.project_id
+WHERE p.organization_id=10 AND p.slug=$1 AND s.slug='fixture-pipeline' AND s.deleted_at IS NULL`, project).Scan(&count)
+			require.NoError(t, err)
+			return count
+		}
+		before := contacts.Load()
+		require.Contains(t, mcp(modern, userToken, `{"dry_run":true,"pipeline_dir":"contracts"}`), "AUTH_FORBIDDEN")
+		require.Contains(t, mcp(legacy, machineToken, `{"dry_run":false}`), "VALIDATION_FAILED")
+		require.Equal(t, before, contacts.Load())
+		require.Empty(t, dispatch)
+
+		withoutContractScope := execute(func() string { return mcp(modern, userToken, dryRun) })
+		var refused api.PipelineReconcileResponse
+		require.NoError(t, json.Unmarshal([]byte(mcpStructuredResult(t, withoutContractScope)), &refused))
+		require.Equal(t, 1, refused.Summary.Failed)
+		require.Zero(t, refused.Summary.Synced)
+		require.Zero(t, pipelineCount())
+		execSQL(`INSERT INTO role_permissions(role_id,permission_id)
+SELECT r.id,p.id FROM roles r CROSS JOIN permissions p WHERE r.organization_id=10 AND r.slug='odcs-import-fixture'
+AND (p.resource,p.action)=('projects','read')`)
+		execSQL(`INSERT INTO authorization_scoped_grants(organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, actor.member_id,actor.api_key_id,r.id,'resource','contracts',c.id FROM odcs_contracts c
+JOIN roles r ON (r.organization_id,r.slug)=(10,'odcs-import-fixture')
+CROSS JOIN (VALUES (19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id)
+WHERE (c.organization_id,c.slug)=(10,$1)`, contractSlug)
+		previewREST := execute(func() string { return request(t, http.MethodPost, reconcilePath, userToken, dryRun, http.StatusOK) })
+		var report api.PipelineReconcileResponse
+		require.NoError(t, json.Unmarshal([]byte(previewREST), &report))
+		require.True(t, report.DryRun)
+		require.Equal(t, pipelineDirectory, report.PipelineDir)
+		require.Equal(t, 1, report.Summary.Synced)
+		require.Equal(t, "fixture-pipeline", report.Synced[0].PipelineSlug)
+		require.Equal(t, commit, *report.Source.Commit)
+		require.Zero(t, pipelineCount())
+		for _, client := range []struct {
+			transport mcpFixtureCall
+			token     string
+		}{{modern, userToken}, {legacy, machineToken}} {
+			toolResult := execute(func() string { return mcp(client.transport, client.token, dryRun) })
+			var projected api.PipelineReconcileResponse
+			require.NoError(t, json.Unmarshal([]byte(mcpStructuredResult(t, toolResult)), &projected))
+			require.Equal(t, report.Source, projected.Source)
+			require.Equal(t, report.Summary, projected.Summary)
+		}
+		applySource, err := json.Marshal(report.Source)
+		require.NoError(t, err)
+		apply := fmt.Sprintf(`{"dry_run":false,"pipeline_dir":%q,"expected_source":%s}`, report.PipelineDir, applySource)
+		before = contacts.Load()
+		execSQL("UPDATE projects SET pipeline_backend_pipeline_dir='other' WHERE organization_id=10 AND slug=$1", project)
+		require.Contains(t, mcp(legacy, machineToken, apply), "AUTH_FORBIDDEN")
+		require.Equal(t, before, contacts.Load())
+		require.Zero(t, pipelineCount())
+		execSQL("UPDATE projects SET pipeline_backend_pipeline_dir=$2 WHERE organization_id=10 AND slug=$1", project, pipelineDirectory)
+		rotateDuringPreflight.Store(true)
+		denial := execute(func() string { return mcp(modern, userToken, apply) })
+		require.Contains(t, denial, `"isError":true`, denial)
+		require.Equal(t, before+1, contacts.Load())
+		require.Zero(t, pipelineCount())
+		applied := execute(func() string { return mcp(legacy, machineToken, apply) })
+		require.Contains(t, mcpStructuredResult(t, applied), "fixture-pipeline")
+		require.Equal(t, 1, pipelineCount())
 	})
 }

@@ -55815,6 +55815,15 @@ func (response ReconcilePipelines400JSONResponse) VisitReconcilePipelinesRespons
 	return ctx.JSON(&response)
 }
 
+type ReconcilePipelines401JSONResponse ErrorResponse
+
+func (response ReconcilePipelines401JSONResponse) VisitReconcilePipelinesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
 type ReconcilePipelines403JSONResponse ErrorResponse
 
 func (response ReconcilePipelines403JSONResponse) VisitReconcilePipelinesResponse(ctx fiber.Ctx) error {
@@ -55838,6 +55847,15 @@ type ReconcilePipelines422JSONResponse ErrorResponse
 func (response ReconcilePipelines422JSONResponse) VisitReconcilePipelinesResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
+type ReconcilePipelines429JSONResponse ErrorResponse
+
+func (response ReconcilePipelines429JSONResponse) VisitReconcilePipelinesResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
 
 	return ctx.JSON(&response)
 }

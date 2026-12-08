@@ -95,6 +95,13 @@ func PublicMCPToolContracts() ([]MCPPublicToolContract, error) {
 			}
 			contract.Description += " Requires projects:create on the project and datasources:read on its saved Git data source, along with delegated user change consent or an active machine scope. Returns the commit and artifact count with metadata when it fits the MCP result limit. Use the authorized Core REST import preview for the complete manifest."
 		}
+		if tool.Operation == "reconcilePipelines" {
+			contract.OutputSchema, err = apischema.MCPObjectSchema("PipelineReconcileMCPResult")
+			if err != nil {
+				return nil, err
+			}
+			contract.Description += " Requires pipelines:update on the project and datasources:read on its saved Git data source. Delegated calls use the saved pipeline directory. Pass the complete preview source as expected_source and its pipeline_dir to apply. Saved ODCS references also require read access to each contract. Large reports return counts and source provenance."
+		}
 		if tool.Operation == "executeQuery" {
 			contract.Description += " The tool waits within the MCP request limit. If authorized to read query history, use the Core REST history endpoint for retained results that exceed the MCP result limit."
 		}
@@ -260,6 +267,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline_readiness", "getPipelineReadiness", "200", "evaluates readiness of one saved pipeline across its project’s environments", "exact pipeline scope and independent access to related saved operations", nil},
 	{"revalidate_pipeline", "revalidatePipeline", "200", "revalidates the saved pipeline and records diagnostics for the selected environment", "exact deployment target, saved input authorization, retained validation record and no run or delivery", nil},
 	{"validate_pipeline", "validatePipeline", "200", "validates a candidate and may record failed validation or contract impact", "exact environment and saved input authority, with independent consent and policy for writes", nil},
+	{"reconcile_pipelines", "reconcilePipelines", "200", "previews or applies the saved project's inbound Git pipeline reconciliation", "exact project and saved data source authority, immutable preview source and isolated provider reads", nil},
 	{"list_pipeline_validation_results", "listPipelineValidationResults", "200", "lists durable validation status for a project environment", "environment scope and independent data-source authority", nil},
 	{"get_pipeline_validation_result", "getPipelineValidationResult", "200", "reads the status of one retained validation result", "exact result scope and redacted diagnostics", nil},
 	{"list_drift_impact_reports", "listDriftImpactReports", "200", "lists persisted schema drift and contract impact reports", "exact project or pipeline-filter scope and separate data-source authorization", nil},
@@ -533,6 +541,10 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 	triggersAvailable := func() bool { return s.pipelineTriggersService != nil }
 	webhooksAvailable := func() bool { return s.pipelineWebhookService != nil }
 	pipelinesAvailable := func() bool { return s.pipelinesService != nil }
+	reconcileAvailable := func() bool {
+		service, ok := s.pipelinesService.(interface{ SupportsDelegatedReconciliation() bool })
+		return ok && s.admissionService != nil && service.SupportsDelegatedReconciliation()
+	}
 	readinessAvailable := func() bool {
 		return pipelinesAvailable() && s.environmentsService != nil && s.dataSourceRefsService != nil && s.queriesService != nil
 	}
@@ -628,6 +640,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"abandonProjectRepositorySetup":      {s.prepareMCPRepositorySetupAbandon, func() bool { return repositorySetupAvailable() && s.admissionService != nil }},
 		"listDriftImpactReports":             {s.prepareMCPListDriftImpactReports, pipelinesAvailable},
 		"getDriftImpactReport":               {s.prepareMCPGetDriftImpactReport, pipelinesAvailable},
+		"reconcilePipelines":                 {s.prepareMCPReconcilePipelines, reconcileAvailable},
 		"revalidatePipeline":                 {s.prepareMCPRevalidatePipeline, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"validatePipeline":                   {s.prepareMCPValidatePipeline, func() bool { return pipelinesAvailable() && projectWritesAvailable() }},
 		"listPipelineValidationResults":      {s.prepareMCPListPipelineValidationResults, pipelinesAvailable},

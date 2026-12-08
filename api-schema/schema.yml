@@ -7736,6 +7736,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden
           content:
@@ -7750,6 +7756,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
           description: Git source unavailable or unsupported for reconciliation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: The project Git operation rate limit was exceeded
           content:
             application/json:
               schema:
@@ -21036,6 +21048,17 @@ components:
         - skipped
         - drift_resets
         - failures
+
+    PipelineReconcileMCPResult:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/PipelineReconcileResponse'
+        - type: object
+          required: [details_truncated]
+          properties:
+            details_truncated:
+              type: boolean
+              description: The full reconciliation report exceeded the MCP result limit.
 
     PipelineReconcileSourceMetadata:
       type: object

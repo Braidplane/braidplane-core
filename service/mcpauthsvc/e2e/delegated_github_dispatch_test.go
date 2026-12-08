@@ -311,6 +311,7 @@ func proposalExecutorPool(t *testing.T, db *pgxpool.Pool) *pgxpool.Pool {
 		public.claimed_git_branch_authorization(uuid,uuid,text,text),
 		public.claimed_git_branch_authorization(uuid,uuid,text,text,text),
 		public.claimed_odcs_source_authorization(uuid,uuid,text,text),
+		public.claimed_project_git_source_authorization(uuid,uuid,text,text,text,text),
 		public.claimed_schema_authorization(uuid,uuid,text,text), public.claimed_saved_query_authorization(uuid,uuid,text,text),
 		public.claimed_standing_schema_authorization(uuid,uuid,text,text,text,text,text,text),
 		public.claimed_pipeline_connector_authorization(uuid,uuid,bigint,text,text,text,text,timestamptz,boolean,text,text),

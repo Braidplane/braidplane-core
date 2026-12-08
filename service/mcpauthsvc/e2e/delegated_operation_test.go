@@ -374,7 +374,7 @@ FROM mcp_oauth_credentials c WHERE c.grant_id = g.grant_id AND c.credential_hash
 	require.NoError(t, err)
 	runJobs, err := workerproducer.NewPipelineRunProducer(enqueuer, pipelineruns.New())
 	require.NoError(t, err)
-	pipelineService, pipelineStore := newPipelineCatalog(t, db, txm, policy, admission, dataSources, bindingService, queryService, projectService, eventtest.NewProducer(nil), gitJobs, runJobs)
+	pipelineService, pipelineStore := newPipelineCatalog(t, db, txm, policy, admission, dataSources, bindingService, queryService, projectService, artifactSource, eventtest.NewProducer(nil), gitJobs, runJobs)
 	compiledPlans, err := contractplansvc.New(pipelines.New(), txm, compiledplans.NewRepository(), queries.New(), contractRepo, pipelineStore, bindingService)
 	require.NoError(t, err)
 	creations, err := pipelinesvc.NewCreationService(txm, pipelinecreations.New(), projectService, pipelineStore, policy, gitJobs, audit)

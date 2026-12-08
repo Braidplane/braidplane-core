@@ -421,6 +421,43 @@ REST responses
 - `401` Authentication required or delegated credential outside its organization
 - `403` Forbidden
 
+## `reconcile_pipelines`
+
+Reconciles pipeline specs from the project's git pipeline source into DB-canonical storage.
+Apply registers the imported logical data-source references for binding without deploying a runtime version.
+Preview does not change references or bindings. Existing references and bindings remain available to deployed versions.
+The operation is synchronous for the MVP and returns a concrete per-pipeline reconciliation report.
+ Requires pipelines:update on the project and datasources:read on its saved Git data source. Delegated calls use the saved pipeline directory. Pass the complete preview source as expected_source and its pipeline_dir to apply. Saved ODCS references also require read access to each contract. Large reports return counts and source provenance.
+
+OpenAPI operation `reconcilePipelines` uses `POST /organizations/{slug}/projects/{project_slug}/pipelines:reconcile`.
+
+**Not covered:** Delegated reconciliation uses the saved directory and a pinned preview source for apply. The authorized Core REST response can return larger reports.
+
+REST responses
+
+- `200` Pipeline reconcile completed
+- `400` Invalid input (validation error, malformed JSON, malformed slug)
+- `401` Authentication required
+- `403` Forbidden
+- `409` The Git source changed since preview; request a fresh preview before applying.
+- `422` Git source unavailable or unsupported for reconciliation
+- `429` The project Git operation rate limit was exceeded
+- `500` Internal server error
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "dry_run": true,
+    "pipeline_dir": "pipelines",
+    "pipeline_slugs": [
+      "acme-users-sync"
+    ]
+  }
+}
+```
+
 ## `list_pipeline_validation_results`
 
 Lists durable non-run validation results for one project runtime target. These records capture API, setup, revalidation, and execution preflight validation evidence without creating or implying a pipeline run.
