@@ -56,6 +56,9 @@ func bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, e
 		target.ArtifactHandoff = true
 		return authorization.SaveStandingTriggerDelegation(ctx, tx, target, operation)
 	}
+	if trigger.Type != model.PipelineTriggerTypeCompletion && trigger.VersionPolicy.Mode == model.PipelineTriggerVersionPolicyModePinned {
+		return authorization.SaveStandingTriggerDelegation(ctx, tx, target, operation)
+	}
 	deployment, err := repo.FindDeployment(ctx, tx, org, project, environment, trigger.PipelineSlug)
 	if err != nil {
 		return err
@@ -68,10 +71,6 @@ func bindDelegatedTrigger(ctx context.Context, tx postgres.DBTX, org, project, e
 	}
 	if deployment.CurrentResolutionDigest == nil {
 		return ErrDelegatedTriggerActivation.WithPublicDetail("Deploy a captured pipeline resolution before enabling a delegated trigger.")
-	}
-	if trigger.VersionPolicy.Mode == model.PipelineTriggerVersionPolicyModePinned &&
-		ptr.Value(trigger.VersionPolicy.PinnedVersionHash) != deployment.CurrentVersionSpecHash {
-		return ErrDelegatedTriggerActivation.WithPublicDetail("Deploy the pinned pipeline version with a captured resolution before enabling this trigger.")
 	}
 	if trigger.Type == model.PipelineTriggerTypeCompletion {
 		version, err := repo.FindVersionByID(ctx, tx, org, project, trigger.PipelineSlug, deployment.CurrentVersionID)

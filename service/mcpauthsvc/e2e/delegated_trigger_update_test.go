@@ -16,6 +16,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/postgres/compiledplans"
 	"github.com/Braidplane/braidplane-core/postgres/deploymentresolutions"
+	"github.com/Braidplane/braidplane-core/postgres/pipelines"
 )
 
 type triggerUpdateCall func(string, string, string, int) string
@@ -207,11 +208,11 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 	t.Run("activation retains the originating grant or registration", func(t *testing.T) {
 		ctx := t.Context()
 		var authored []byte
-		var deploymentID, deploymentRevision int64
-		var deployedHash string
-		require.NoError(t, db.QueryRow(ctx, `SELECT v.spec_jsonb, d.id, d.revision, v.spec_hash FROM pipeline_deployments d
+		var deploymentID, initialRevision, initialVersionID int64
+		var initialHash string
+		require.NoError(t, db.QueryRow(ctx, `SELECT v.spec_jsonb, d.id, d.revision, v.id, v.spec_hash FROM pipeline_deployments d
 JOIN pipeline_versions v ON v.id=d.current_version_id
-WHERE d.project_environment_id=71 AND d.pipeline_slug='catalog'`).Scan(&authored, &deploymentID, &deploymentRevision, &deployedHash))
+WHERE d.project_environment_id=71 AND d.pipeline_slug='catalog'`).Scan(&authored, &deploymentID, &initialRevision, &initialVersionID, &initialHash))
 		compiled, template, err := contractplan.Compile(contractplan.Input{
 			Source:   contractplan.Source{Commit: strings.Repeat("a", 40), Path: "pipelines/catalog.json"},
 			Authored: authored,
@@ -241,11 +242,24 @@ WHERE d.project_environment_id=71 AND d.pipeline_slug='catalog'`).Scan(&authored
 		require.NoError(t, err)
 		_, err = deploymentresolutions.NewRepository().Create(ctx, db, "first", "visible", "catalog-qa", "catalog", template, digest, plan)
 		require.NoError(t, err)
-		_, err = db.Exec(ctx, "UPDATE pipeline_deployments SET current_resolution_digest=$1 WHERE id=$2", digest, deploymentID)
-		require.NoError(t, err)
+		deployedHash := parsed.AuthoredSpecHash
+		var authoredVersionID int64
+		require.NoError(t, db.QueryRow(ctx, `INSERT INTO pipeline_versions (project_id,pipeline_slug,spec_jsonb,spec_hash)
+VALUES (11,'catalog',$1,$2) RETURNING id`, authored, deployedHash).Scan(&authoredVersionID))
+		deploy := func(t *testing.T, versionID int64, resolution *string) *pipelines.PipelineDeployment {
+			t.Helper()
+			deployed, err := pipelines.New().Deploy(t.Context(), db, "first", "visible", "catalog-qa", pipelines.DeployParams{
+				PipelineSlug: "catalog", VersionID: versionID, ResolutionDigest: resolution, DeployedByActorType: "user",
+			})
+			require.NoError(t, err)
+			return deployed
+		}
+		deploymentRevision := deploy(t, authoredVersionID, &digest).Revision
 		t.Cleanup(func() {
 			cleanup := context.WithoutCancel(ctx)
-			_, err := db.Exec(cleanup, "UPDATE pipeline_deployments SET current_resolution_digest=NULL WHERE id=$1", deploymentID)
+			_, err := db.Exec(cleanup, `UPDATE pipeline_deployments SET current_version_id=$2,revision=$3,
+previous_version_id=NULL,current_resolution_digest=NULL,previous_resolution_digest=NULL WHERE id=$1`,
+				deploymentID, initialVersionID, initialRevision)
 			require.NoError(t, err)
 			_, err = db.Exec(cleanup, `DELETE FROM pipeline_triggers WHERE project_environment_id=71
 AND slug IN ('standing-create-user','standing-create-machine','standing-completion-rest','standing-completion-user','standing-completion-machine')`)
@@ -458,6 +472,34 @@ WHERE tr.project_environment_id=71 AND tr.slug=$1 AND tr.enabled
 )`, principal.slug, oauthflow.HashState(principal.token)).Scan(&exactOrigin))
 			require.True(t, exactOrigin)
 		}
+		t.Run("pinned schedule and keyed webhook select an older captured deployment", func(t *testing.T) {
+			deploy(t, initialVersionID, nil)
+			current := deploy(t, initialVersionID, nil)
+			require.Greater(t, current.Revision, deploymentRevision+1)
+			require.Nil(t, current.CurrentResolutionDigest)
+
+			schedule := mcpStructuredResult(t, call(machine, "update_pipeline_trigger", updateArgs, http.StatusOK))
+			require.Contains(t, schedule, deployedHash)
+			webhook := mcpStructuredResult(t, legacyCall(machine, "update_pipeline_trigger", webhookArgs(pinnedWebhookBody), http.StatusOK))
+			require.Contains(t, webhook, deployedHash)
+			const restSlug = "standing-retained-schedule"
+			body := withSlug(restSlug, updatedBody)
+			uncaptured := strings.Replace(body, deployedHash, initialHash, 1)
+			request(t, http.MethodPost, path, writer, uncaptured, http.StatusForbidden)
+			require.Contains(t, request(t, http.MethodPost, path, writer, body, http.StatusCreated), deployedHash)
+
+			var captured int
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM pipeline_trigger_delegations d
+JOIN pipeline_triggers tr ON (tr.id,tr.revision)=(d.pipeline_trigger_id,d.trigger_revision)
+WHERE tr.project_environment_id=71 AND tr.slug IN ('standing-create-machine','synthetic-webhook',$4)
+    AND (d.pinned_deployment_id,d.pinned_deployment_revision,d.pinned_resolution_digest)=($1,$2,$3)`,
+				deploymentID, deploymentRevision, digest, restSlug).Scan(&captured))
+			require.Equal(t, 3, captured)
+
+			_, err := db.Exec(t.Context(), "DELETE FROM pipeline_triggers WHERE project_environment_id=71 AND slug=$1", restSlug)
+			require.NoError(t, err)
+			deploy(t, authoredVersionID, &digest)
+		})
 		t.Run("pinned completion selects its retained authored resolution", func(t *testing.T) {
 			checkRetainedCompletionPin(t, db, writer, machine, path, activeCompletion,
 				authored, deployedHash, digest, parsed.Operations, request, call, legacyCall)
