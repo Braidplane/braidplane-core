@@ -30,7 +30,7 @@ func (w *ProjectGitCleanupWorker) Register(workers *river.Workers) error {
 }
 
 func (w *ProjectGitCleanupWorker) Work(ctx context.Context, job *river.Job[jobs.ProjectGitCleanupArgs]) error {
-	if job == nil || job.JobRow == nil || job.Queue != jobs.DelegatedProjectGitCleanupQueue || !job.Args.Delegated ||
+	if job == nil || job.JobRow == nil || job.Queue != job.Args.InsertOpts().Queue || !job.Args.Delegated ||
 		job.AttemptedAt == nil || job.Attempt <= 0 || job.Attempt > math.MaxInt32 {
 		return xerror.Wrapf("cancel project Git cleanup: %w", river.JobCancel(authorization.ErrQueuedDelegationDenied))
 	}

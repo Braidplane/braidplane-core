@@ -1460,7 +1460,9 @@ the same account, and the `api` and `write_repository` scopes. An expired
 GitLab grant can be renewed through the same verified connection while the
 originating grant and both permissions remain valid. The isolated executor
 requires the bound token revision and expiry to match that connection before
-provider calls.
+provider calls. A verified renewal records the replacement credential and
+source revisions before the repository lookup, so a later attempt can resume
+after a transient lookup failure.
 
 The worker reserves the exact attempt before either managed credential is
 prepared. A later attempt can prepare credentials only if the previous
@@ -1479,6 +1481,9 @@ Use the old release to drain queued delegated schema refreshes, Proof
 publications and connector requests, including running BigQuery jobs. Wait for
 running attempts to finish before applying migrations. After restarting both
 roles, request fresh attempts for any work you canceled during the drain.
+Managed GitLab cleanup uses worker queues and a claim API that older workers
+cannot consume. Apply migrations and refresh executor grants before restarting
+workers and admitting new GitLab cleanup jobs.
 
 Apply migrations 22 through 24 and reapply the installed executor grants before
 starting the matching control and executor processes. The delegated schema

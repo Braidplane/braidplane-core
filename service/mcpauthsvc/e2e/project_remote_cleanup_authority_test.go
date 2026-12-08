@@ -440,9 +440,26 @@ TO fixture_cleanup_executor;
 	var credentialSlug string
 	require.NoError(t, tx.QueryRow(ctx, "SELECT updated_at, slug FROM credentials WHERE id=$1", args.CredentialID).Scan(&credentialAt, &credentialSlug))
 	request, duplicate, lease := uuid.New(), uuid.New(), uuid.New()
+	kind := "delegated_project_git_cleanup"
+	if args.Provider.GitLabAccountID != "" {
+		kind = "delegated_project_gitlab_cleanup"
+	}
 	exec(`INSERT INTO execution_requests (id, organization_id, kind, request_ciphertext, deadline_at, expires_at)
-VALUES ($1, 81250, 'delegated_project_git_cleanup', 'synthetic', now() + interval '1 hour', now() + interval '2 hours'),
-       ($2, 81250, 'delegated_project_git_cleanup', 'synthetic', now() + interval '1 hour', now() + interval '2 hours')`, request.UUID, duplicate.UUID)
+VALUES ($1, 81250, $3, 'synthetic', now() + interval '1 hour', now() + interval '2 hours'),
+       ($2, 81250, $3, 'synthetic', now() + interval '1 hour', now() + interval '2 hours')`, request.UUID, duplicate.UUID, kind)
+	if args.Provider.GitLabAccountID != "" {
+		exec("SAVEPOINT old_executor")
+		var count int
+		require.NoError(t, tx.QueryRow(ctx, "SELECT count(*) FROM public.claim_execution_request($1)", request.UUID).Scan(&count))
+		require.Zero(t, count)
+		require.NoError(t, tx.QueryRow(ctx, "SELECT count(*) FROM public.claim_next_execution_request()").Scan(&count))
+		require.Zero(t, count)
+		require.NoError(t, tx.QueryRow(ctx, "SELECT count(*) FROM public.claim_execution_request($1, true) WHERE id = $1 AND state = 'running'", request.UUID).Scan(&count))
+		require.Equal(t, 1, count)
+		require.NoError(t, tx.QueryRow(ctx, "SELECT count(*) FROM public.claim_next_execution_request(true) WHERE id = $1 AND state = 'running'", duplicate.UUID).Scan(&count))
+		require.Equal(t, 1, count)
+		exec("ROLLBACK TO SAVEPOINT old_executor")
+	}
 	var expiry, gitLabExpiry *time.Time
 	repo := requestrepo.New()
 	bind := func(id uuid.UUID, want bool) {
@@ -524,7 +541,7 @@ WHERE id=$1 RETURNING attempt, attempted_at`, target.JobID).Scan(&target.Attempt
 	}
 	request, duplicate = duplicate, uuid.New()
 	exec(`INSERT INTO execution_requests (id, organization_id, kind, request_ciphertext, deadline_at, expires_at)
-VALUES ($1, 81250, 'delegated_project_git_cleanup', 'synthetic', now() + interval '1 hour', now() + interval '2 hours')`, duplicate.UUID)
+VALUES ($1, 81250, $2, 'synthetic', now() + interval '1 hour', now() + interval '2 hours')`, duplicate.UUID, kind)
 	exec(`UPDATE execution_requests SET state='running', claim_token=$2, started_at=now(),
 lease_expires_at=now()+interval '1 hour' WHERE id=$1`, request.UUID, lease.UUID)
 
@@ -693,13 +710,17 @@ func checkProjectGitCleanupWorker(t *testing.T, ctx context.Context, pool *pgxpo
 	cleanupWorker := &worker.ProjectGitCleanupWorker{Runner: runner}
 	require.NoError(t, cleanupWorker.Register(river.NewWorkers()))
 	job := &river.Job[jobs.ProjectGitCleanupArgs]{JobRow: &rivertype.JobRow{
-		ID: claim.JobID, Kind: args.Kind(), Queue: jobs.DelegatedProjectGitCleanupQueue,
+		ID: claim.JobID, Kind: args.Kind(), Queue: args.InsertOpts().Queue,
 		Attempt: int(claim.Attempt), AttemptedAt: &claim.AttemptedAt,
 	}, Args: args}
 
 	job.Queue = jobs.PipelineGitQueue
 	require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedDelegationDenied)
-	job.Queue = jobs.DelegatedProjectGitCleanupQueue
+	if args.Provider.GitLabAccountID != "" {
+		job.Queue = jobs.DelegatedProjectGitCleanupQueue
+		require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedDelegationDenied)
+	}
+	job.Queue = args.InsertOpts().Queue
 	job.Attempt++
 	require.ErrorIs(t, cleanupWorker.Work(ctx, job), authorization.ErrQueuedAuthorityLost)
 	job.Attempt--

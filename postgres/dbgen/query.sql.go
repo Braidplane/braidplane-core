@@ -1458,9 +1458,9 @@ JOIN queued_delegated_authorizations binding ON binding.job_id = job.id AND bind
 JOIN organizations org ON org.id = req.organization_id AND org.id::text = binding.organization_id
 JOIN data_sources source ON source.organization_id = org.id AND source.id::text = job.args->>'source_id'
 JOIN credentials credential ON (credential.organization_id, credential.id) = (source.organization_id, source.credential_id)
-WHERE req.id = $4::uuid AND req.kind = 'delegated_project_git_cleanup' AND req.state = 'pending'
+WHERE req.id = $4::uuid AND req.kind = public.project_git_cleanup_request_kind(job.args) AND req.state = 'pending'
     AND job.args->>'organization_slug' = org.slug AND job.args = $5::jsonb
-    AND job.kind = 'project_git_cleanup' AND job.queue = 'project_git_cleanup_delegated' AND job.args->>'delegated' = 'true'
+    AND job.kind = 'project_git_cleanup' AND job.queue = public.project_git_cleanup_job_queue(job.args) AND job.args->>'delegated' = 'true'
     AND job.state = 'running' AND NOT (job.metadata ? 'cancel_attempted_at')
     AND (job.attempt, job.attempted_at) = ($6::integer, $7::timestamptz)
     AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
@@ -36157,7 +36157,7 @@ FROM river_job job
 JOIN queued_delegated_authorizations binding ON binding.job_id = job.id AND binding.cleanup_job_id = job.id
 WHERE job.id = $3::bigint
     AND (job.attempt, job.attempted_at) = ($4::integer, $5::timestamptz)
-    AND job.kind = 'project_git_cleanup' AND job.queue = 'project_git_cleanup_delegated' AND job.state = 'running'
+    AND job.kind = 'project_git_cleanup' AND job.queue = public.project_git_cleanup_job_queue(job.args) AND job.state = 'running'
     AND NOT (job.metadata ? 'cancel_attempted_at') AND job.args->>'delegated' = 'true'
     AND num_nonnulls(job.args #>> '{provider,github_installation_id}', job.args #>> '{provider,gitlab_account_id}') = 1
     AND binding.request_digest = encode(sha256(convert_to(job.args::text, 'UTF8')), 'hex')
@@ -37937,7 +37937,7 @@ LEFT JOIN pipeline_webhook_deliveries delivery
 WHERE j.id = $13::bigint AND j.args->>'delegated' = 'true'
     AND (j.kind <> 'pipeline_webhook_delivery' OR delivery.id IS NOT NULL)
     AND (j.kind <> 'project_git_cleanup' OR (
-        j.queue = 'project_git_cleanup_delegated'
+        j.queue = public.project_git_cleanup_job_queue(j.args)
         AND $12 = encode(sha256(convert_to(j.args::text, 'UTF8')), 'hex')
         AND EXISTS (
             SELECT 1 FROM projects p JOIN organizations org ON org.id = p.organization_id

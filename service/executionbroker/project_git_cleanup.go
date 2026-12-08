@@ -25,8 +25,17 @@ import (
 
 const (
 	kindDelegatedProjectGitCleanup     = "delegated_project_git_cleanup"
+	kindDelegatedProjectGitLabCleanup  = "delegated_project_gitlab_cleanup"
 	errorCodeProjectGitCleanupConflict = "project_git_cleanup_conflict"
 )
+
+type gitLabProjectCleanupDispatcher interface {
+	DispatchGitLabProjectCleanup(context.Context, postgres.DBTX, uuid.UUID) error
+}
+
+func isDelegatedProjectGitCleanup(kind string) bool {
+	return kind == kindDelegatedProjectGitCleanup || kind == kindDelegatedProjectGitLabCleanup
+}
 
 // ProjectGitCleanupExecutor resolves the saved Git credential and submits the isolated write.
 type ProjectGitCleanupExecutor struct {
@@ -45,11 +54,14 @@ func (e *ProjectGitCleanupExecutor) SupportsDelegatedProjectGitCleanup() bool {
 }
 
 func (e *ProjectGitCleanupExecutor) SupportsDelegatedProjectGitCleanupSource(kind model.DataSourceType, managed bool) bool {
+	if !e.SupportsDelegatedProjectGitCleanup() {
+		return false
+	}
+	_, versionedDispatch := e.dispatcher.(gitLabProjectCleanupDispatcher)
 	switch kind {
 	case model.DataSourceTypeGit, model.DataSourceTypeGithub, model.DataSourceTypeGitlab:
-		return e.SupportsDelegatedProjectGitCleanup() &&
-			(!managed || (kind == model.DataSourceTypeGithub && e.managedGitHub) ||
-				(kind == model.DataSourceTypeGitlab && e.managedGitLab)) &&
+		return (!managed || (kind == model.DataSourceTypeGithub && e.managedGitHub) ||
+			(kind == model.DataSourceTypeGitlab && e.managedGitLab && versionedDispatch)) &&
 			e.registry.Availability(kind, connector.StoredMethod(kind, "")).Code == connector.Available
 	default:
 		return false
@@ -93,7 +105,11 @@ func (e *ProjectGitCleanupExecutor) ExecuteDelegatedProjectGitCleanup(ctx contex
 	if err := providercall.Check(ctx); err != nil {
 		return err
 	}
-	_, err = e.submitAndWait(ctx, args.OrganizationSlug.String(), kindDelegatedProjectGitCleanup, pipelinegit.RemoteProjectGitCleanupRequest{
+	requestKind := kindDelegatedProjectGitCleanup
+	if managedGitLab {
+		requestKind = kindDelegatedProjectGitLabCleanup
+	}
+	_, err = e.submitAndWait(ctx, args.OrganizationSlug.String(), requestKind, pipelinegit.RemoteProjectGitCleanupRequest{
 		Claim: claim, Args: args, Auth: *auth,
 	})
 	return err

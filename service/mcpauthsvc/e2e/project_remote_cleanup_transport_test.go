@@ -176,7 +176,7 @@ WHERE job.kind='project_git_cleanup' AND job.queue='project_git_cleanup_delegate
 	require.Equal(t, 3, exact)
 	require.NoError(t, db.QueryRow(ctx, `
 SELECT count(*) FROM river_job job JOIN queued_delegated_authorizations binding ON binding.cleanup_job_id=job.id
-WHERE job.kind='project_git_cleanup' AND job.queue='project_git_cleanup_delegated'
+WHERE job.kind='project_git_cleanup' AND job.queue='project_git_cleanup_gitlab_delegated'
   AND job.args->>'project_slug' LIKE 'remote-fixture-gitlab-%'
   AND job.args->>'data_source_slug'='remote-fixture-managed-gitlab'
   AND job.args #>> '{provider,gitlab_account_id}'='91266'

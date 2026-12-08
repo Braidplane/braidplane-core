@@ -42,6 +42,7 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"executor_role";
 GRANT SELECT ON public.core_schema_migrations TO :"executor_role";
 GRANT EXECUTE ON FUNCTION
     public.claim_next_execution_request(),
+    public.claim_next_execution_request(boolean),
     public.heartbeat_execution_request(uuid, uuid),
     public.complete_execution_request(uuid, uuid, bytea, boolean),
     public.claimed_proposal_authorization(uuid, uuid),

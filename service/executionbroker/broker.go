@@ -1209,7 +1209,7 @@ func (b *Broker) submitAndWait(
 				return err
 			}
 		}
-		if kind == kindDelegatedProjectGitCleanup {
+		if isDelegatedProjectGitCleanup(kind) {
 			if err := b.bindDelegatedProjectGitCleanup(ctx, tx, id, payload.(pipelinegit.RemoteProjectGitCleanupRequest)); err != nil {
 				return err
 			}
@@ -1237,7 +1237,15 @@ func (b *Broker) submitAndWait(
 		if err := b.recordCredentialHandoff(ctx, slug.Slug(organizationSlug), id, kind, payload); err != nil {
 			return err
 		}
-		if err := b.dispatcher.Dispatch(ctx, tx, id); err != nil {
+		dispatch := b.dispatcher.Dispatch
+		if kind == kindDelegatedProjectGitLabCleanup {
+			versioned, ok := b.dispatcher.(gitLabProjectCleanupDispatcher)
+			if !ok {
+				return authorization.ErrQueuedDelegationDenied
+			}
+			dispatch = versioned.DispatchGitLabProjectCleanup
+		}
+		if err := dispatch(ctx, tx, id); err != nil {
 			return err
 		}
 		if isConnectorRequest {
@@ -1268,7 +1276,7 @@ func (b *Broker) submitAndWait(
 		}
 	}
 	if err != nil {
-		if kind == kindDelegatedProjectGitCleanup && commitAttempted {
+		if isDelegatedProjectGitCleanup(kind) && commitAttempted {
 			recordBrokerOutcome(kind, "ambiguous", startedAt)
 			return encryptedResponse{}, writegate.ErrAcknowledgementUncertain
 		}
@@ -1406,7 +1414,7 @@ func contextOutcome(err error) string {
 
 func uncertainExecution(kind string, delegatedSink bool) *xerror.Error {
 	switch {
-	case delegatedSink || kind == kindDelegatedProjectGitCleanup:
+	case delegatedSink || isDelegatedProjectGitCleanup(kind):
 		return writegate.ErrAcknowledgementUncertain
 	case isGuardedProposalWrite(kind):
 		return gitprovider.ErrProposalWriteUncertain
@@ -1455,7 +1463,7 @@ func (b *Broker) readResponse(
 	case requestrepo.StateAmbiguous:
 		return encryptedResponse{}, true, uncertainExecution(request.Kind, delegatedSink)
 	case requestrepo.StateSucceeded, requestrepo.StateFailed:
-		writeMayHaveSucceeded := delegatedSink || isGuardedProposalWrite(request.Kind) || request.Kind == kindDelegatedProjectGitCleanup
+		writeMayHaveSucceeded := delegatedSink || isGuardedProposalWrite(request.Kind) || isDelegatedProjectGitCleanup(request.Kind)
 		plaintext, err := b.cipher.Decrypt(request.ResultCiphertext)
 		defer clear(plaintext)
 		if err != nil {
@@ -2084,7 +2092,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			if err != nil {
 				response.ErrorCode, succeeded = safeRepositoryErrorCode(err), false
 			}
-		case kindDelegatedProjectGitCleanup:
+		case kindDelegatedProjectGitCleanup, kindDelegatedProjectGitLabCleanup:
 			var payload pipelinegit.RemoteProjectGitCleanupRequest
 			if err := json.Unmarshal(plaintext, &payload); err != nil {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false

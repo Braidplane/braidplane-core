@@ -43,7 +43,7 @@ func TestProductionExecutionDispatcherSharesEnvelopeTransaction(t *testing.T) { 
 	dispatcher, err := producer.NewExecutionDispatcher(queue.NewEnqueuer(queueClient))
 	require.NoError(t, err)
 
-	dispatch := func(t *testing.T, requestID uuid.UUID, afterDispatch error) error {
+	dispatch := func(t *testing.T, requestID uuid.UUID, gitLabCleanup bool, afterDispatch error) error {
 		t.Helper()
 		deadline := time.Now().Add(time.Minute)
 		return txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
@@ -56,7 +56,11 @@ func TestProductionExecutionDispatcherSharesEnvelopeTransaction(t *testing.T) { 
 			}, deadline.Add(time.Hour)); err != nil {
 				return err
 			}
-			if err := dispatcher.Dispatch(ctx, tx, requestID); err != nil {
+			submit := dispatcher.Dispatch
+			if gitLabCleanup {
+				submit = dispatcher.DispatchGitLabProjectCleanup
+			}
+			if err := submit(ctx, tx, requestID); err != nil {
 				return err
 			}
 			return afterDispatch
@@ -80,7 +84,7 @@ func TestProductionExecutionDispatcherSharesEnvelopeTransaction(t *testing.T) { 
 
 	t.Run("commit persists envelope and production job", func(t *testing.T) { // Shared transaction fixture.
 		requestID := uuid.New()
-		require.NoError(t, dispatch(t, requestID, nil))
+		require.NoError(t, dispatch(t, requestID, false, nil))
 		t.Cleanup(func() {
 			_, cleanupErr := pool.Exec(
 				ctx,
@@ -95,10 +99,22 @@ func TestProductionExecutionDispatcherSharesEnvelopeTransaction(t *testing.T) { 
 		assertCounts(t, requestID, 1)
 	})
 
+	t.Run("managed GitLab delivery uses the new queue", func(t *testing.T) {
+		requestID := uuid.New()
+		t.Cleanup(func() {
+			_, err := pool.Exec(ctx, "DELETE FROM river_job WHERE args->>'request_id' = $1", requestID.String())
+			require.NoError(t, err)
+		})
+		require.NoError(t, dispatch(t, requestID, true, nil))
+		var queue string
+		require.NoError(t, pool.QueryRow(ctx, "SELECT queue FROM river_job WHERE args->>'request_id' = $1", requestID.String()).Scan(&queue))
+		require.Equal(t, jobs.GitLabCleanupExecutionQueue, queue)
+	})
+
 	t.Run("failure rolls back envelope and production job", func(t *testing.T) { // Shared transaction fixture.
 		requestID := uuid.New()
 		dispatchErr := xerror.Unexpected().Detail("fail after production dispatch")
-		require.ErrorIs(t, dispatch(t, requestID, dispatchErr), dispatchErr)
+		require.ErrorIs(t, dispatch(t, requestID, false, dispatchErr), dispatchErr)
 		assertCounts(t, requestID, 0)
 	})
 }

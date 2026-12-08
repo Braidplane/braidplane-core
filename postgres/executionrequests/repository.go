@@ -100,7 +100,7 @@ func (Repository) Preflight(ctx context.Context, db postgres.DBTX) error {
 	var allowed bool
 	err := db.QueryRow(ctx, `
 		SELECT
-			to_regprocedure('public.claim_next_execution_request()') IS NOT NULL
+			to_regprocedure('public.claim_next_execution_request(boolean)') IS NOT NULL
 			AND to_regprocedure('public.heartbeat_execution_request(uuid,uuid)') IS NOT NULL
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_proposal_authorization(uuid,uuid)'), 'EXECUTE'), false)
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_schema_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
@@ -115,7 +115,7 @@ func (Repository) Preflight(ctx context.Context, db postgres.DBTX) error {
 				AND to_regprocedure('public.complete_execution_request(uuid,uuid,bytea,boolean)') IS NOT NULL
 				AND to_regprocedure('public.execution_request_metrics()') IS NOT NULL
 				AND to_regprocedure('public.connector_execution_admission_metrics()') IS NOT NULL
-				AND has_function_privilege(current_user, 'public.claim_next_execution_request()', 'EXECUTE')
+				AND has_function_privilege(current_user, 'public.claim_next_execution_request(boolean)', 'EXECUTE')
 				AND has_function_privilege(current_user, 'public.heartbeat_execution_request(uuid,uuid)', 'EXECUTE')
 				AND has_function_privilege(current_user, 'public.complete_execution_request(uuid,uuid,bytea,boolean)', 'EXECUTE')
 				AND has_function_privilege(current_user, 'public.execution_request_metrics()', 'EXECUTE')
@@ -140,7 +140,7 @@ func (Repository) PreflightDelivery(ctx context.Context, db postgres.DBTX) error
 	var allowed bool
 	err := db.QueryRow(ctx, `
 		SELECT
-			to_regprocedure('public.claim_execution_request(uuid)') IS NOT NULL
+			to_regprocedure('public.claim_execution_request(uuid,boolean)') IS NOT NULL
 			AND to_regprocedure('public.heartbeat_execution_request(uuid,uuid)') IS NOT NULL
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_proposal_authorization(uuid,uuid)'), 'EXECUTE'), false)
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_schema_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
@@ -153,7 +153,7 @@ func (Repository) PreflightDelivery(ctx context.Context, db postgres.DBTX) error
  AND to_regprocedure('public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)') IS NOT NULL
  AND has_function_privilege(current_user,'public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)','EXECUTE')
 			AND to_regprocedure('public.complete_execution_request(uuid,uuid,bytea,boolean)') IS NOT NULL
-			AND has_function_privilege(current_user, 'public.claim_execution_request(uuid)', 'EXECUTE')
+			AND has_function_privilege(current_user, 'public.claim_execution_request(uuid,boolean)', 'EXECUTE')
 			AND has_function_privilege(current_user, 'public.heartbeat_execution_request(uuid,uuid)', 'EXECUTE')
 			AND has_function_privilege(current_user, 'public.complete_execution_request(uuid,uuid,bytea,boolean)', 'EXECUTE')
 			AND has_table_privilege(current_user, 'public.execution_requests', 'SELECT')
@@ -318,7 +318,7 @@ func (Repository) PollResponse(ctx context.Context, db postgres.DBTX, id uuid.UU
 
 func (Repository) Claim(ctx context.Context, db postgres.DBTX, id uuid.UUID) (Request, bool, error) {
 	request := Request{ObservedLocallyAt: time.Now()}
-	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_execution_request($1) AS request`, id).Scan(
+	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_execution_request($1, true) AS request`, id).Scan(
 		&request.ID,
 		&request.OrganizationSlug,
 		&request.Kind,
@@ -391,7 +391,7 @@ func (Repository) FindForDelivery(
 // SECURITY DEFINER function. The executor role has no direct table access.
 func (Repository) ClaimNext(ctx context.Context, db postgres.DBTX) (Request, bool, error) {
 	request := Request{ObservedLocallyAt: time.Now()}
-	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_next_execution_request() AS request`).Scan(
+	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_next_execution_request(true) AS request`).Scan(
 		&request.ID,
 		&request.OrganizationSlug,
 		&request.Kind,

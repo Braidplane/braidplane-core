@@ -26,6 +26,7 @@ func TestExecutionRegistrarOwnsDedicatedQueue(t *testing.T) {
 	registrar, err := NewExecutionRegistrar(&testExecutionProcessor{}, 4)
 	require.NoError(t, err)
 	require.Equal(t, 4, registrar.Queues()[jobs.ExecutionQueue].MaxWorkers)
+	require.Contains(t, registrar.Queues(), jobs.GitLabCleanupExecutionQueue)
 	require.ErrorContains(t, registrar.Register(nil), "River workers registry is required")
 	workers := river.NewWorkers()
 	require.NoError(t, registrar.Register(workers))

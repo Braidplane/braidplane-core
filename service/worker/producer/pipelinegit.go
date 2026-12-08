@@ -142,7 +142,7 @@ func (p *pipelineGitProducer) EnqueueProjectGitCleanup(ctx context.Context, tx p
 		owner = ptr.Value(args.Actor.Slug)
 	}
 	return p.enqueuer.EnqueueTx(ctx, tx, queue.EnqueueRequest{
-		Args: args, Queue: jobs.DelegatedProjectGitCleanupQueue, InitiatingAccount: owner,
+		Args: args, Queue: args.InsertOpts().Queue, InitiatingAccount: owner,
 	})
 }
 
