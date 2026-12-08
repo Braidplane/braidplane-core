@@ -527,7 +527,7 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 	for _, reviewed := range []*xerror.Error{
 		proofreceiptsvc.ErrObservationAuditUnavailable, proofreceiptsvc.ErrOperationalRetentionBusy,
 		orgsvc.ErrOrganizationNotFound, orgsvc.ErrDeletionBlocked, orgsvc.ErrDeletionConflict,
-		projectssvc.ErrProjectNotFound, pipelinesvc.ErrPipelineRunNotFound,
+		projectssvc.ErrProjectNotFound, projectssvc.ErrPipelineBackendProjectChanged, pipelinesvc.ErrPipelineRunNotFound,
 		pipelinesvc.ErrPipelineDraftConflict, runrecencysvc.ErrRevisionConflict,
 		pipelinesvc.ErrPipelineReconcileSourceChanged,
 		pipelinesvc.ErrDeploymentPreviewDenied, pipelinesvc.ErrDeploymentPreviewStale, pipelinesvc.ErrProofReceiptLinkMismatch,

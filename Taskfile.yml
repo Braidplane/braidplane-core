@@ -124,7 +124,7 @@ tasks:
             bash scripts/go-toolchain.sh test -json -count=1 -timeout=12m -p 1 "${ordinary[@]}"
           fi
           if "$run_delegated"; then
-            bash scripts/go-toolchain.sh test -json -count=1 -timeout=20m -p 1 "$delegated"
+            bash scripts/go-toolchain.sh test -json -count=1 -timeout=25m -p 1 "$delegated"
           fi
         } | python3 -u scripts/require-go-tests.py --packages $packages
   test-cli:

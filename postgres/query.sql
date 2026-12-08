@@ -16564,14 +16564,15 @@ SELECT claimed_git_branch_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('
 INSERT INTO execution_odcs_source_targets (
     request_id, project_id, source_id, repository, branch, pipeline_directory, config_digest, connection_revision, credential_id,
     credential_updated_at, grant_id, credential_hash, issuer, audience, principal_id, operation_scope_key,
-    github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, operation
+    github_installation_id, github_account_id, github_token_expires_at, gitlab_account_id, operation, expected_project_updated_at
 )
 SELECT req.id, p.id, ds.id, sqlc.arg('repository')::text, sqlc.arg('branch')::text, sqlc.arg('pipeline_directory')::text,
     sha256(convert_to(ds.config::text, 'UTF8')), ds.connection_test_revision, c.id, c.updated_at,
     sqlc.arg('grant_id')::bigint, sqlc.arg('credential_hash')::text, sqlc.arg('issuer')::text,
     sqlc.arg('audience')::text, sqlc.arg('principal_id')::text, sqlc.arg('operation_scope_key')::text,
     sqlc.narg('github_installation_id')::bigint, sqlc.narg('github_account_id')::bigint,
-    sqlc.narg('github_token_expires_at')::timestamptz, sqlc.narg('gitlab_account_id')::text, sqlc.arg('operation')::text
+    sqlc.narg('github_token_expires_at')::timestamptz, sqlc.narg('gitlab_account_id')::text, sqlc.arg('operation')::text,
+    sqlc.narg('expected_project_updated_at')::timestamptz
 FROM execution_requests req
 JOIN projects p ON p.organization_id = req.organization_id AND p.slug = sqlc.arg('project_slug')::text
 JOIN data_sources ds ON ds.organization_id = p.organization_id AND ds.slug = sqlc.arg('source_slug')::text
@@ -16581,7 +16582,9 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_odcs_sourc
     AND 'projects:' || p.id::text = sqlc.arg('project_target_id')::text
     AND 'datasources:' || ds.id::text = sqlc.arg('source_target_id')::text
     AND ((sqlc.arg('operation')::text = 'setProjectPipelineBackend' AND sqlc.arg('pipeline_directory')::text <> ''
-            AND p.pipeline_backend_data_source_id IS NULL AND NOT ds.read_only
+            AND ((sqlc.narg('expected_project_updated_at')::timestamptz IS NULL AND p.pipeline_backend_data_source_id IS NULL)
+                OR p.updated_at = sqlc.narg('expected_project_updated_at')::timestamptz)
+            AND NOT ds.read_only
             AND (ds.type = 'git' OR (ds.type = 'github' AND c.kind = 'static_secret' AND c.credential_type = 'git'
                 AND sqlc.narg('github_token_expires_at')::timestamptz > clock_timestamp()
                 AND EXISTS (SELECT 1 FROM github_app_installations i JOIN github_app_repositories r ON
@@ -16601,6 +16604,7 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_odcs_sourc
                         AND oauth.scopes && ARRAY['read_api','api']::text[]
                         AND 'write_repository' = ANY(oauth.scopes)))))
         OR (sqlc.arg('operation')::text IN ('importODCSArtifacts', 'reconcilePipelines')
+            AND sqlc.narg('expected_project_updated_at')::timestamptz IS NULL
             AND p.pipeline_backend_data_source_id = ds.id
             AND p.pipeline_backend_repo = sqlc.arg('repository')::text
             AND p.pipeline_backend_tracked_branch = sqlc.arg('branch')::text

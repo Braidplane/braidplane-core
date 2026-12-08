@@ -19414,6 +19414,11 @@
           "data_source_slug": {
             "$ref": "#/components/schemas/Slug"
           },
+          "expected_project_updated_at": {
+            "description": "",
+            "format": "date-time",
+            "type": "string"
+          },
           "expected_repository": {
             "description": "",
             "maxLength": 2048,

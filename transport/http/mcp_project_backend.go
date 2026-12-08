@@ -41,7 +41,7 @@ func (s *server) prepareMCPProjectPipelineBackend(raw json.RawMessage) (MCPInvoc
 		return MCPInvocation{}, err
 	}
 	project := args.Path.Project
-	return MCPInvocation{
+	invocation := MCPInvocation{
 		Action: model.Update, Resource: model.ResourceProjects,
 		Target: model.AuthorizationTarget{Kind: "projects", Slug: project},
 		AdditionalChecks: []MCPAdditionalCheck{{
@@ -55,12 +55,19 @@ func (s *server) prepareMCPProjectPipelineBackend(raw json.RawMessage) (MCPInvoc
 			ctx = authorization.WithPipelineInputAuthorization(ctx, s.authorizationService, "setProjectPipelineBackend")
 			result, err := s.projectsService.SetProjectPipelineBackend(ctx, org, project, model.SetProjectPipelineBackend{
 				DataSourceSlug: source, Mode: model.SetProjectPipelineBackendModeAdoptExisting,
-				ExpectedRepository: expected, TrackedBranch: body.TrackedBranch, PipelineDir: body.PipelineDir,
+				ExpectedRepository: expected, ExpectedProjectUpdatedAt: body.ExpectedProjectUpdatedAt,
+				TrackedBranch: body.TrackedBranch, PipelineDir: body.PipelineDir,
 			})
 			if err != nil {
 				return nil, err
 			}
 			return projectToHTTP(*result), nil
 		},
-	}, nil
+	}
+	if body.ExpectedProjectUpdatedAt != nil {
+		invocation.AdditionalChecks = append(invocation.AdditionalChecks, MCPAdditionalCheck{
+			Action: model.Update, Resource: model.ResourcePipelines, Target: invocation.Target,
+		})
+	}
+	return invocation, nil
 }

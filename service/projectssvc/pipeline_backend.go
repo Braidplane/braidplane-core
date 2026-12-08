@@ -36,16 +36,17 @@ var (
 )
 
 type resolvedProjectPipelineBackend struct {
-	requireUnconfigured bool
-	dataSourceSlug      slug.Slug
-	provider            model.DataSourceType
-	repo                string
-	trackedBranch       string
-	pipelineDir         string
-	firstCommitSHA      *string
-	createdRepoURL      string
-	proposalAuthority   *datasourcessvc.GitHubProposalAuthority
-	delegatedSource     *datasourcessvc.DelegatedGitProjectSource
+	requireUnconfigured      bool
+	expectedProjectUpdatedAt *time.Time
+	dataSourceSlug           slug.Slug
+	provider                 model.DataSourceType
+	repo                     string
+	trackedBranch            string
+	pipelineDir              string
+	firstCommitSHA           *string
+	createdRepoURL           string
+	proposalAuthority        *datasourcessvc.GitHubProposalAuthority
+	delegatedSource          *datasourcessvc.DelegatedGitProjectSource
 }
 
 func (s *service) SetProjectPipelineBackend(
@@ -70,16 +71,29 @@ func (s *service) SetProjectPipelineBackend(
 	if delegated && (params.Mode != model.SetProjectPipelineBackendModeAdoptExisting || params.ExpectedRepository == "") {
 		return nil, authorization.ErrQueuedDelegationDenied
 	}
+	if expected := params.ExpectedProjectUpdatedAt; expected != nil {
+		if params.Mode != model.SetProjectPipelineBackendModeAdoptExisting {
+			return nil, xerror.ValidationFailed().Detail("expected_project_updated_at requires adopt_existing")
+		}
+		project, err := s.GetProject(ctx, orgSlug, projectSlug)
+		if err != nil {
+			return nil, err
+		}
+		if !project.UpdatedAt.Equal(*expected) {
+			return nil, ErrPipelineBackendProjectChanged
+		}
+	}
 	backend, err := s.resolvePipelineBackend(ctx, orgSlug, params.DataSourceSlug, trackedBranch, pipelineDir)
 	if err != nil {
 		return nil, err
 	}
 
+	backend.expectedProjectUpdatedAt = params.ExpectedProjectUpdatedAt
 	if delegated {
 		if backend.repo != params.ExpectedRepository {
 			return nil, ErrPipelineBackendDataSourceChanged.Detail("the expected repository does not match the saved Git source")
 		}
-		backend.requireUnconfigured = true
+		backend.requireUnconfigured = params.ExpectedProjectUpdatedAt == nil
 		return s.adoptDelegatedPipelineBackend(ctx, orgSlug, projectSlug, backend)
 	}
 	if params.ExpectedRepository != "" && !sameSetupRepository(backend.repo, params.ExpectedRepository) {
@@ -141,7 +155,8 @@ func (s *service) adoptDelegatedPipelineBackend(ctx context.Context, org, projec
 	preparer := s.dataSourcesService.(delegatedBackendSourcePreparer)
 	ctx, auth, source, err := preparer.PrepareDelegatedProjectSource(ctx, org, datasourcessvc.DelegatedGitProjectSource{
 		Project: project, Source: backend.dataSourceSlug, Repository: backend.repo, Branch: backend.trackedBranch,
-		PipelineDir: backend.pipelineDir, Git: datasourcessvc.DelegatedGitBranchBinding{Operation: datasourcessvc.AdoptPipelineBackendOperation},
+		PipelineDir: backend.pipelineDir, ExpectedProjectUpdatedAt: backend.expectedProjectUpdatedAt,
+		Git: datasourcessvc.DelegatedGitBranchBinding{Operation: datasourcessvc.AdoptPipelineBackendOperation},
 	})
 	if err != nil {
 		return nil, err
@@ -450,12 +465,15 @@ func (s *service) persistProjectPipelineBackendIdentity(
 	backend resolvedProjectPipelineBackend,
 ) error {
 	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		if backend.requireUnconfigured {
+		if backend.requireUnconfigured || backend.expectedProjectUpdatedAt != nil {
 			current, err := s.projectsRepo.FindBySlugForUpdate(ctx, tx, orgSlug, projectSlug)
 			if err != nil {
 				return err
 			}
-			if current.PipelineBackendDataSourceSlug != nil {
+			if backend.expectedProjectUpdatedAt != nil && !current.UpdatedAt.Equal(*backend.expectedProjectUpdatedAt) {
+				return ErrPipelineBackendProjectChanged
+			}
+			if backend.requireUnconfigured && current.PipelineBackendDataSourceSlug != nil {
 				return xerror.AlreadyExists(xerror.Project).Detail("project pipeline backend was configured during repository setup")
 			}
 		}

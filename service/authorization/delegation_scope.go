@@ -113,7 +113,7 @@ func delegationScopeKey(source Source, id string, op operation) string {
 		value.WriteString("\nprovider_effects=bigquery|gitlab|google_workspace|http|hubspot|stripe")
 	}
 	if id == "setProjectPipelineBackend" {
-		value.WriteString("\nprovider_effects=git|gitlab|github_app_proposal_authority")
+		value.WriteString("\nprovider_effects=git|gitlab|github_app_proposal_authority\nbackend_replacement=expected_project_updated_at|reconcile_and_remove_unmatched_pipelines")
 	}
 	digest := sha256.Sum256([]byte(value.String()))
 	return id + ":" + hex.EncodeToString(digest[:])
@@ -298,7 +298,7 @@ func DelegationScopeDescriptions(keys []string) []string {
 		case "updateProject":
 			operation = "Rename projects"
 		case "setProjectPipelineBackend":
-			operation = "Adopt an existing repository for a project without a backend, including the verified GitHub App proposal identity"
+			operation = "Adopt or replace a Git backend, save the verified GitHub App proposal identity, and remove pipelines absent from a replacement backend"
 		case "createProject":
 			operation = "Create projects and enable their default environment"
 		case "deleteProject":
