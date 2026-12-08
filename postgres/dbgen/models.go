@@ -1286,6 +1286,23 @@ type PipelineProposalRefreshBinding struct {
 	GithubRepositoryName      string
 }
 
+type PipelineReconciliationReport struct {
+	ID              pgtype.UUID
+	OrganizationID  int32
+	ProjectID       int64
+	GrantID         int64
+	EncryptedAccess []byte
+	SizeBytes       int32
+	Sha256          []byte
+	ExpiresAt       pgtype.Timestamptz
+}
+
+type PipelineReconciliationReportChunk struct {
+	ReportID   pgtype.UUID
+	Sequence   int32
+	Ciphertext []byte
+}
+
 type PipelineReference struct {
 	ID               int
 	ProjectID        int64

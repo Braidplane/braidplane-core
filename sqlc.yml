@@ -15,6 +15,10 @@ sql:
             go_type:
               import: "github.com/jackc/pgx/v5/pgtype"
               type: "UUID"
+          - column: "pipeline_reconciliation_reports.id"
+            go_type:
+              import: "github.com/jackc/pgx/v5/pgtype"
+              type: "UUID"
           - column: "proof_change_candidate_mappings.id"
             go_type:
               type: "int64"
