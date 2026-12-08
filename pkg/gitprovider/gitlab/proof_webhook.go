@@ -150,7 +150,7 @@ func nextProofWebhookPage(response *gogitlab.Response, page int64) (int64, bool)
 	}
 	if raw := response.Header.Get("X-Total-Pages"); raw != "" {
 		total, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || !(total >= page || (total == 0 && page == 1)) || ((next > 0) != (page < total)) {
+		if err != nil || (total < page && (total != 0 || page != 1)) || ((next > 0) != (page < total)) {
 			return 0, false
 		}
 	}
