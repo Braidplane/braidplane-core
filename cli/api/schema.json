@@ -10759,6 +10759,10 @@
             "maxProperties": 128,
             "type": "object"
           },
+          "resolve_current_runtime_inputs": {
+            "description": "",
+            "type": "boolean"
+          },
           "spec_hash": {
             "minLength": 1,
             "type": "string"
@@ -10911,6 +10915,10 @@
             "description": "",
             "maxProperties": 128,
             "type": "object"
+          },
+          "resolve_current_runtime_inputs": {
+            "description": "",
+            "type": "boolean"
           },
           "source_environment_slug": {
             "$ref": "#/components/schemas/NullableSlug"

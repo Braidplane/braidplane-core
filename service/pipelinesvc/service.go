@@ -540,6 +540,7 @@ type DeployPipelineRequest struct {
 	PreviewAccess                               DeploymentPreviewAccess
 	ResolutionInputs                            map[string]odcs.ResolutionValue
 	RefreshRuntimeInputAuthority                bool
+	ResolveCurrentRuntimeInputs                 bool
 	ExpectedRevision                            *int64
 	CompiledPlanDigest                          *string
 	ResolutionDigest                            *string
@@ -2290,6 +2291,9 @@ func (s *service) Deploy(
 	if delegated && (req.PreviewDigest == nil || req.ExpectedRevision == nil || req.SourceEnvironmentSlug != nil) {
 		return nil, ErrDelegatedDeploymentReviewRequired
 	}
+	if req.ResolveCurrentRuntimeInputs && req.PreviewDigest == nil {
+		return nil, xerror.InvalidInput(xerror.PipelineDeployment).WithPublicDetail("Review the current runtime inputs before confirming the deployment.")
+	}
 	if !delegated && len(req.AdditionalProtectedEnvironmentConfirmations) != 0 {
 		return nil, xerror.InvalidInput(xerror.PipelineDeployment).Detail("additional protected environments require a delegated deployment review")
 	}
@@ -2518,9 +2522,8 @@ func (s *service) Deploy(
 			pipelineSlug,
 			actor,
 			deployed,
-			req.SourceEnvironmentSlug,
 			protection.Protected,
-			req.ProofReceiptSlug,
+			req,
 		)
 	})
 	if err != nil {
@@ -4496,9 +4499,8 @@ func (s *service) recordPipelineDeploymentEvent(
 	orgSlug, projectSlug, environmentSlug, pipelineSlug slug.Slug,
 	actor model.EventActor,
 	deployment *pipelinesrepo.PipelineDeployment,
-	sourceEnvironmentSlug *slug.Slug,
 	protectedEnvironment bool,
-	proofReceiptSlug *slug.Slug,
+	req DeployPipelineRequest,
 ) error {
 	if deployment == nil {
 		return xerror.Unexpected().Detail("pipeline deployment event requires deployment")
@@ -4509,9 +4511,10 @@ func (s *service) recordPipelineDeploymentEvent(
 		pipelineSlug:            pipelineSlug,
 		currentVersionSpecHash:  deployment.CurrentVersionSpecHash,
 		previousVersionSpecHash: deployment.PreviousVersionSpecHash,
-		sourceEnvironmentSlug:   sourceEnvironmentSlug,
+		sourceEnvironmentSlug:   req.SourceEnvironmentSlug,
 		protectedEnvironment:    protectedEnvironment,
-		proofReceiptSlug:        proofReceiptSlug,
+		proofReceiptSlug:        req.ProofReceiptSlug,
+		resolvedCurrentInputs:   req.ResolveCurrentRuntimeInputs,
 	}); err != nil {
 		return xerror.Wrapf("enqueue required pipeline deployment audit event: %w", err)
 	}

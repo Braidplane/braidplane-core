@@ -100,7 +100,7 @@ deleteRevokedAPIKey,credential_boundary,API key security,deletes an already revo
 deleteRevokedPersonalAccessToken,credential_boundary,Account security,deletes an already revoked personal access token record,authenticated Core session,Verify a delegated credential cannot delete the retained token record
 deleteRole,tool,,,audited archival of one custom role,
 deleteRuntimeVariableDefinition,tool,,,,
-deployPipeline,partial_tool,,records a reviewed deployment without starting a run after any required reference setup and protected environment confirmations. Supports qualified historical FTP rollback,,Historical runtime values with a changed value or revision require a fresh resolution.
+deployPipeline,tool,,records a reviewed deployment without starting a run. Supports protected reference updates and explicit fresh resolution of older plans with current runtime inputs,,
 disableProjectEnvironment,tool,,,,
 disconnectNotificationConnection,tool,,,,
 disconnectOrganizationGitHubAppConnection,tool,,product state change,,

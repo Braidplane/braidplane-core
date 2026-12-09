@@ -554,7 +554,8 @@ func (candidate *deploymentPreviewCandidate) digest(org, project, environment sl
 		Executable                   string
 		Targets                      []deploymentPreviewState
 		Inputs                       []inputRevision
-		RefreshRuntimeInputAuthority bool `json:"refreshRuntimeInputAuthority,omitempty"`
+		RefreshRuntimeInputAuthority bool   `json:"refreshRuntimeInputAuthority,omitempty"`
+		FreshResolution              string `json:"freshResolution,omitempty"`
 		Baseline                     deploymentPreviewComparison
 		RefSyncRequired              bool
 		ReviewedRefExpansions        []datasourcerefssvc.ReviewedRefExpansion `json:"refExpansions,omitempty"`
@@ -571,6 +572,13 @@ func (candidate *deploymentPreviewCandidate) digest(org, project, environment sl
 	if candidate.plan != nil {
 		inputs, guard.Executable = candidate.plan.Inputs, candidate.plan.CompiledDigest
 		guard.ArtifactQualification = candidate.plan.ArtifactQualificationDigest
+		if req.ResolveCurrentRuntimeInputs {
+			_, digest, err := deploymentplan.Encode(*candidate.plan)
+			if err != nil {
+				return "", err
+			}
+			guard.FreshResolution = digest
+		}
 	} else {
 		inputs = candidate.resolved.Inputs
 	}

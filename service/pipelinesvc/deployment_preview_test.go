@@ -58,6 +58,29 @@ func TestDeploymentPreviewConfirmationErrors(t *testing.T) {
 	require.ErrorIs(t, deploymentPreviewConfirmationError(&pgconn.PgError{Code: "55P03"}), ErrDeploymentPreviewStale)
 }
 
+func TestDeploymentEventRecordsCurrentRuntimeInputResolution(t *testing.T) {
+	event := pipelineDeploymentEvent{projectSlug: "project", environmentSlug: "qa", pipelineSlug: "fixture"}
+	rollback, err := event.EventRecord()
+	require.NoError(t, err)
+	require.NotContains(t, rollback.Metadata, "current_runtime_inputs_resolved")
+
+	event.resolvedCurrentInputs = true
+	fresh, err := event.EventRecord()
+	require.NoError(t, err)
+	require.Equal(t, true, fresh.Metadata["current_runtime_inputs_resolved"])
+}
+
+func TestFreshDeploymentResolutionRequiresDelegatedAuthorization(t *testing.T) {
+	var svc service
+	request := DeployPipelineRequest{
+		ResolveCurrentRuntimeInputs: true,
+		ResolutionDigest:            new("sha256:historical"),
+		PreviewAccess:               func(context.Context, slug.Slug, slug.Slug, bool) error { return nil },
+	}
+	_, err := svc.prepareDeploymentResolution(t.Context(), nil, "org", "project", "qa", nil, request, false, nil)
+	require.ErrorIs(t, err, ErrDeploymentPreviewDenied)
+}
+
 func TestConfirmAdditionalProtectedReferenceEnvironmentsRequiresExactUnion(t *testing.T) {
 	expansions := []datasourcerefssvc.ReviewedRefExpansion{
 		{ProtectedEnvironment: "deployment-target", AdditionalProtectedEnvironments: []slug.Slug{"sandbox", "production"}},

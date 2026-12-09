@@ -9754,8 +9754,12 @@ paths:
         inputs must have currently readable matching values and revisions. Use
         refresh_runtime_input_authority to review current input identities in a
         historical resolution that lacks them. Any retained identity must still
-        match. A retained specialization must reproduce the same executable from
-        the pinned template and saved inputs. Delegated review
+        match. If the recorded runtime input values or revisions have changed,
+        delegated callers can opt in with resolve_current_runtime_inputs and the retained
+        resolution_digest. This prepares a new resolution from the same compiled
+        template and saved specialization inputs using current authorized
+        environment inputs and bindings. A rollback must reproduce the same
+        executable from the pinned template and saved inputs. Delegated review
         includes a scoped S3 plan when
         the saved source matches the pinned object scope. FTP artifact
         deployments need an enabled artifact capability and operator-qualified
@@ -9829,7 +9833,9 @@ paths:
         storage qualification must still match. Send the same compiled plan digest and resolution
         inputs used for preview. To reselect a retained resolution, send the
         resolution digest used for preview. Repeat refresh_runtime_input_authority
-        if it was set at preview. Repeat any Proof receipt selected at preview. Its deployed-compatibility evidence must still match the
+        or resolve_current_runtime_inputs if it was set at preview. The latter
+        stores a new reviewed resolution and leaves the historical resolution intact.
+        Repeat any Proof receipt selected at preview. Its deployed-compatibility evidence must still match the
         current baseline. Use preview_deployment_targets in MCP.
         This operation does not run the pipeline.
         Reviewed reference expansions also require update access to each changed
@@ -22360,6 +22366,9 @@ components:
         refresh_runtime_input_authority:
           type: boolean
           description: Repeat the explicit opt-in from preview to pin current authorized identities for historical runtime inputs whose identities were absent.
+        resolve_current_runtime_inputs:
+          type: boolean
+          description: For delegated callers, repeat the explicit opt-in from preview with its resolution_digest to save a new resolution using current authorized environment inputs and bindings. The original resolution remains immutable. Cannot be combined with refresh_runtime_input_authority.
         source_environment_slug:
           $ref: '#/components/schemas/NullableSlug'
         protected_environment_confirmation:
@@ -22403,6 +22412,9 @@ components:
         refresh_runtime_input_authority:
           type: boolean
           description: Opt in when reviewing a historical resolution with missing runtime input identities. Current authorization, values and revisions must match the review, and any identity already recorded must still match.
+        resolve_current_runtime_inputs:
+          type: boolean
+          description: For delegated callers, opt in with an exact resolution_digest to review a fresh resolution for the same pipeline and environment. It uses the retained compiled template and specialization inputs with current authorized environment inputs and bindings. Cannot be combined with refresh_runtime_input_authority.
         resolution_inputs:
           type: object
           maxProperties: 128

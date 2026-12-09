@@ -80,6 +80,14 @@ resolution records the current binding/input revisions and links the original
 resolution in `revalidated_from`. Rollback cannot supply replacement inputs or
 reuse a static spec-only Proof receipt as proof of the richer target plan.
 
+When historical runtime inputs have changed, delegated callers can send the retained
+`resolution_digest` with `resolve_current_runtime_inputs: true` to deployment
+preview. Core keeps the saved compiled template and specialization inputs and
+resolves the target environment's current authorized inputs and bindings.
+Confirm with the same selection, preview digest, and revision. Core records a
+new resolution and preserves the historical one. The audit event records that
+Core resolved current runtime inputs.
+
 For a historical FTP artifact resolution without a recorded storage
 qualification, delegated rollback preview verifies the exact saved target
 against the current qualification. Confirmation rechecks and records that
