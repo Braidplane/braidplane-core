@@ -1220,6 +1220,14 @@ func (s *server) deployPipeline(ctx context.Context, orgSlug, projectSlug, envir
 	if err := protectedConfirmationFromNullableSlug(req.ProtectedEnvironmentConfirmation, &confirmation); err != nil {
 		return api.PipelineDeployment{}, apierror.ValidationFailed(fmt.Sprintf("Invalid protected environment confirmation: %v", err))
 	}
+	var additionalConfirmations []slug.Slug
+	for _, environment := range ptr.Value(req.AdditionalProtectedEnvironmentConfirmations) {
+		confirmation, err := slug.New(environment)
+		if err != nil {
+			return api.PipelineDeployment{}, apierror.ValidationFailed("Invalid additional protected environment confirmation")
+		}
+		additionalConfirmations = append(additionalConfirmations, confirmation)
+	}
 	var proofReceiptSlug *slug.Slug
 	if req.ProofReceiptSlug != nil {
 		parsedProofReceiptSlug, err := slug.New(*req.ProofReceiptSlug)
@@ -1250,18 +1258,19 @@ func (s *server) deployPipeline(ctx context.Context, orgSlug, projectSlug, envir
 		pipelineSlug,
 		actor,
 		pipelinesvc.DeployPipelineRequest{
-			ResolutionInputs:                 deploymentResolutionInputs(req.ResolutionInputs),
-			RefreshRuntimeInputAuthority:     ptr.Value(req.RefreshRuntimeInputAuthority),
-			PreviewDigest:                    req.PreviewDigest,
-			PreviewAccess:                    previewAccess,
-			SpecHash:                         req.SpecHash,
-			ExpectedCurrentSpecHash:          req.ExpectedCurrentSpecHash,
-			ExpectedRevision:                 req.ExpectedRevision,
-			CompiledPlanDigest:               req.CompiledPlanDigest,
-			ResolutionDigest:                 req.ResolutionDigest,
-			SourceEnvironmentSlug:            sourceEnvironmentSlug,
-			ProtectedEnvironmentConfirmation: confirmation,
-			ProofReceiptSlug:                 proofReceiptSlug,
+			ResolutionInputs:                            deploymentResolutionInputs(req.ResolutionInputs),
+			RefreshRuntimeInputAuthority:                ptr.Value(req.RefreshRuntimeInputAuthority),
+			PreviewDigest:                               req.PreviewDigest,
+			PreviewAccess:                               previewAccess,
+			SpecHash:                                    req.SpecHash,
+			ExpectedCurrentSpecHash:                     req.ExpectedCurrentSpecHash,
+			ExpectedRevision:                            req.ExpectedRevision,
+			CompiledPlanDigest:                          req.CompiledPlanDigest,
+			ResolutionDigest:                            req.ResolutionDigest,
+			SourceEnvironmentSlug:                       sourceEnvironmentSlug,
+			ProtectedEnvironmentConfirmation:            confirmation,
+			AdditionalProtectedEnvironmentConfirmations: additionalConfirmations,
+			ProofReceiptSlug:                            proofReceiptSlug,
 		},
 	)
 	if err != nil {

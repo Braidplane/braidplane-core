@@ -87,12 +87,20 @@ func (s *server) previewDeployment(ctx context.Context, org, project, environmen
 	if len(preview.ReferenceExpansions) > 0 {
 		expansions := make([]api.PipelineDeploymentReferenceExpansion, 0, len(preview.ReferenceExpansions))
 		for _, expansion := range preview.ReferenceExpansions {
-			expansions = append(expansions, api.PipelineDeploymentReferenceExpansion{
+			item := api.PipelineDeploymentReferenceExpansion{
 				ReferenceSlug: expansion.Slug.String(), AffectedBindings: expansion.AffectedBindings,
 				CurrentCapabilities:              dataSourceRefCapabilitiesToAPI(expansion.CurrentCapabilities),
 				RequiredCapabilities:             dataSourceRefCapabilitiesToAPI(expansion.Capabilities),
 				ProtectedEnvironmentConfirmation: optionalAPIString(expansion.ProtectedEnvironment.String()),
-			})
+			}
+			if len(expansion.AdditionalProtectedEnvironments) != 0 {
+				confirmations := make([]api.Slug, 0, len(expansion.AdditionalProtectedEnvironments))
+				for _, environment := range expansion.AdditionalProtectedEnvironments {
+					confirmations = append(confirmations, environment.String())
+				}
+				item.AdditionalProtectedEnvironmentConfirmations = &confirmations
+			}
+			expansions = append(expansions, item)
 		}
 		result.ReferenceExpansions = &expansions
 	}

@@ -584,6 +584,25 @@ func (candidate *deploymentPreviewCandidate) digest(org, project, environment sl
 	return fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), nil
 }
 
+func confirmAdditionalProtectedReferenceEnvironments(expansions []datasourcerefssvc.ReviewedRefExpansion, confirmations []slug.Slug) error {
+	required := make(map[slug.Slug]struct{})
+	for _, expansion := range expansions {
+		for _, environment := range expansion.AdditionalProtectedEnvironments {
+			required[environment] = struct{}{}
+		}
+	}
+	if len(required) != len(confirmations) {
+		return datasourcerefssvc.ErrReviewedRefExpansionProtected
+	}
+	for _, environment := range confirmations {
+		if _, ok := required[environment]; !ok {
+			return datasourcerefssvc.ErrReviewedRefExpansionProtected
+		}
+		delete(required, environment)
+	}
+	return nil
+}
+
 func deploymentPreviewChanges(before, after []deploymentPreviewState) []DeploymentPreviewChange {
 	type key struct {
 		step slug.Slug
@@ -614,7 +633,8 @@ func deploymentPreviewChanges(before, after []deploymentPreviewState) []Deployme
 }
 
 func previewResolutionError(err error) error {
-	if xerror.Is(err, datasourcerefssvc.ErrReviewedRefExpansionProtected) || xerror.Is(err, ErrDeploymentPreviewDenied) || xerror.Is(err, ErrDeploymentArtifactUnavailable) || xerror.Is(err, ErrProjectEnvironmentNotFound) ||
+	if xerror.Is(err, datasourcerefssvc.ErrReviewedRefExpansionBindingUnavailable) || xerror.Is(err, ErrDeploymentPreviewDenied) ||
+		xerror.Is(err, ErrDeploymentArtifactUnavailable) || xerror.Is(err, ErrProjectEnvironmentNotFound) ||
 		xerror.Is(err, context.Canceled) || xerror.Is(err, context.DeadlineExceeded) {
 		return err
 	}

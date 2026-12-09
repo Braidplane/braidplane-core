@@ -14545,10 +14545,12 @@ type PipelineDeploymentPreviewRequest struct {
 
 // PipelineDeploymentReferenceExpansion defines model for PipelineDeploymentReferenceExpansion.
 type PipelineDeploymentReferenceExpansion struct {
-	AffectedBindings    int                       `json:"affected_bindings"`
-	CurrentCapabilities []DataSourceRefCapability `json:"current_capabilities"`
+	// AdditionalProtectedEnvironmentConfirmations Additional protected environments whose bindings use this reference. Include these slugs in the exact set for confirmation.
+	AdditionalProtectedEnvironmentConfirmations *[]Slug                   `json:"additional_protected_environment_confirmations,omitempty"`
+	AffectedBindings                            int                       `json:"affected_bindings"`
+	CurrentCapabilities                         []DataSourceRefCapability `json:"current_capabilities"`
 
-	// ProtectedEnvironmentConfirmation Pass this exact environment slug at deployment confirmation to expand the reference's capability contract.
+	// ProtectedEnvironmentConfirmation The protected deployment target to confirm when expanding this reference's capability contract.
 	ProtectedEnvironmentConfirmation *Slug `json:"protected_environment_confirmation,omitempty"`
 
 	// ReferenceSlug URL-friendly identifier
@@ -14560,6 +14562,9 @@ type PipelineDeploymentReferenceExpansion struct {
 
 // PipelineDeploymentRequest Request to deploy an existing immutable pipeline version to one environment.
 type PipelineDeploymentRequest struct {
+	// AdditionalProtectedEnvironmentConfirmations For delegated reviewed deployments, confirm the exact union of additional protected environment slugs shown in the reference expansions. Omit the field or send an empty array when the review lists none. Use protected_environment_confirmation for the deployment target itself.
+	AdditionalProtectedEnvironmentConfirmations *[]Slug `json:"additional_protected_environment_confirmations,omitempty"`
+
 	// CompiledPlanDigest Exact stored portable compiled plan selected for a new resolution. Requires contract composition to be enabled.
 	//
 	// Example: sha256:6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8
