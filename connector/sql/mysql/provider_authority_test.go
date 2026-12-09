@@ -54,8 +54,8 @@ func TestConnectionFailurePreservesUndispatchedProof(t *testing.T) {
 			_, err := conn.Connect(tc.ctx)
 			require.ErrorIs(t, err, tc.cause)
 			require.Equal(t, tc.undispatched, writegate.IsUndispatched(err))
-			if tc.cause == driver.ErrBadConn {
-				require.Equal(t, driver.ErrBadConn, err)
+			if xerror.Is(tc.cause, driver.ErrBadConn) {
+				require.Same(t, driver.ErrBadConn, err)
 			}
 		})
 	}
