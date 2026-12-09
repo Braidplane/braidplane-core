@@ -164,6 +164,12 @@ matched the complete replacement. Stable release qualification remains open in
 [FTPS retained recovery](https://github.com/Braidplane/braidplane-core/issues/612#issuecomment-7532766945),
 [Signed warning check](https://github.com/Braidplane/braidplane-core/issues/612#issuecomment-7539062756)
 
+On 9 December 2026 UTC, a saved Generic Git JSON overwrite on Core
+`v0.5.0-linux-arm64` failed after a Git 2.54.0 fixture retired its HTTPS token.
+Independent reads found the same branch tip and file. Replacing the token
+restored the saved write. The repository then held the expected file and one
+new commit. [HTTPS write recovery](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7540507360)
+
 Use the recorded operation, authentication mode and version when comparing test
 results. Metadata-only Proof checks metadata; test extraction, delivery and
 recovery through the corresponding operations.
