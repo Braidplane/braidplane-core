@@ -333,7 +333,9 @@ func (s *sinkRuntime) releaseUndispatchedEffect(ctx context.Context, input *Sink
 	if !ok || !input.ExclusiveEffectClaim {
 		return nil
 	}
-	if err := ledger.ReleaseUndispatched(ctx, input.OrgSlug, input.ProjectSlug, input.EnvironmentSlug, sinkEffectAttempt(input), input.claimedEffectID); err != nil {
+	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := ledger.ReleaseUndispatched(releaseCtx, input.OrgSlug, input.ProjectSlug, input.EnvironmentSlug, sinkEffectAttempt(input), input.claimedEffectID); err != nil {
 		return xerror.Wrapf("release undispatched sink effect: %w", err)
 	}
 	input.claimedEffectID = 0

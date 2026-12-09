@@ -1716,6 +1716,7 @@ func (r *Runner) Run(
 	failedSinks := make(map[slug.Slug]error)
 	var failedStep *slug.Slug
 	var lastCompletedOutputStep slug.Slug
+	retainedInputs := make(map[slug.Slug]bool)
 	saveCheckpoint := func(ctx context.Context, sink *pipelinespec.SinkSpec) error {
 		beforeSink := sink != nil
 		var unavailable error
@@ -1723,7 +1724,7 @@ func (r *Runner) Run(
 			if _, ok := sink.Config["record_updates"]; ok {
 				unavailable = errSinkConfigurationInvalid.WithPublicDetail("Record updates require complete, retainable repair inputs before dispatch.")
 				for _, step := range checkpointPipeline.Steps {
-					if step.Sink == nil && !retainableRecordUpdateInput(completedResults[step.Slug]) {
+					if step.Sink == nil && !retainableCheckpointInput(completedResults[step.Slug]) {
 						return unavailable
 					}
 				}
@@ -1759,7 +1760,16 @@ func (r *Runner) Run(
 		if beforeSink && len(encoded) > 10*1024*1024 {
 			return unavailable
 		}
-		return r.store.SaveCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, timeline.RunSlug, checkpoint)
+		if err := r.store.SaveCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, timeline.RunSlug, checkpoint); err != nil {
+			return err
+		}
+		if secretRedactor.Empty() {
+			clear(retainedInputs)
+			for step, output := range checkpoint.Results {
+				retainedInputs[step] = retainableCheckpointInput(output)
+			}
+		}
+		return nil
 	}
 	for stepIndex, step := range normalizedGraph.TopologicalSteps() {
 		if stepIndex > 0 {
@@ -2869,7 +2879,7 @@ func (r *Runner) Run(
 	persistTerminal := func() error {
 		runResult.Metadata.Incremental, runResult.IncrementalDiagnostics = incrementalRunVisibility(
 			req.Pipeline, req.Incremental, incrementalInputs, incrementalObservations, transitions,
-			timeline, originalGraph, completedResults,
+			timeline, originalGraph, retainedInputs,
 		)
 		runResult.Timeline.Events = timeline.Events
 		runResult.Timeline.Events = append(runResult.Timeline.Events, checkpointTimelineEvents(runCompletedAt, transitions, runResult.IncrementalDiagnostics)...)
@@ -2912,7 +2922,7 @@ func (r *Runner) Run(
 }
 
 // Checkpoint JSON omits file bytes. Nonempty files need a reference the run store can pin.
-func retainableRecordUpdateInput(step *pipelinerun.StepResult) bool {
+func retainableCheckpointInput(step *pipelinerun.StepResult) bool {
 	if step == nil {
 		return false
 	}
@@ -4101,21 +4111,21 @@ func incrementalRunVisibility(
 	transitions []pipelinerun.IncrementalCheckpointTransition,
 	timeline pipelinerun.RunTimeline,
 	g *pipelinegraph.Graph,
-	completedResults map[slug.Slug]*pipelinerun.StepResult,
+	retainedInputs map[slug.Slug]bool,
 ) (pipelinerun.IncrementalRunSummary, pipelinerun.IncrementalRunDiagnostics) {
 	undispatchedSink := releasedUndispatchedSink(timeline)
 	if len(inputs) == 0 && len(observations) == 0 && !pipelineHasIncrementalSource(pipeline) {
 		summary := fullIncrementalRunSummary()
 		diagnostics := emptyIncrementalRunDiagnostics()
 		replaySafety := fullRunReplaySafety(timeline, g)
-		diagnostics.ReplaySafety = replaySafetyWithRequiredInputs(replaySafety, undispatchedSink, g, completedResults)
+		diagnostics.ReplaySafety = replaySafetyWithRequiredInputs(replaySafety, undispatchedSink, g, retainedInputs)
 		summary.ReplaySafetyStatus = diagnostics.ReplaySafety.Status
 		summary.ReplayBlockedReason = diagnostics.ReplaySafety.BlockedReason
 		return summary, diagnostics
 	}
 
 	replaySafety := incrementalReplaySafety(timeline, g, undispatchedSink)
-	replaySafety = replaySafetyWithRequiredInputs(replaySafety, undispatchedSink, g, completedResults)
+	replaySafety = replaySafetyWithRequiredInputs(replaySafety, undispatchedSink, g, retainedInputs)
 	summary := pipelinerun.IncrementalRunSummary{
 		Mode:                incrementalRunMode(options),
 		ReplaySafetyStatus:  replaySafety.Status,
@@ -4538,13 +4548,13 @@ func replaySafetyWithRequiredInputs(
 	safety pipelinerun.IncrementalReplaySafety,
 	undispatchedSink slug.Slug,
 	g *pipelinegraph.Graph,
-	completedResults map[slug.Slug]*pipelinerun.StepResult,
+	retainedInputs map[slug.Slug]bool,
 ) pipelinerun.IncrementalReplaySafety {
 	if safety.Status != "safe" || undispatchedSink == "" || g == nil {
 		return safety
 	}
 	for _, step := range g.TopologicalSteps() {
-		if step.Sink == nil && completedResults[step.Slug] == nil {
+		if step.Sink == nil && !retainedInputs[step.Slug] {
 			return pipelinerun.IncrementalReplaySafety{
 				Status:        checkpointStatusBlocked,
 				BlockedSink:   undispatchedSink.String(),

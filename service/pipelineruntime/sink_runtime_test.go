@@ -70,11 +70,40 @@ type releasingSinkEffectLedger struct {
 	fakeSinkEffectLedger
 	releasedClaimID int
 	releaseErr      error
+	releaseFn       func(context.Context)
 }
 
-func (l *releasingSinkEffectLedger) ReleaseUndispatched(_ context.Context, _, _, _ slug.Slug, _ pipelinerun.SinkEffectAttempt, claimID int) error {
+func (l *releasingSinkEffectLedger) ReleaseUndispatched(ctx context.Context, _, _, _ slug.Slug, _ pipelinerun.SinkEffectAttempt, claimID int) error {
+	if l.releaseFn != nil {
+		l.releaseFn(ctx)
+	}
 	l.releasedClaimID = claimID
 	return l.releaseErr
+}
+
+func TestDBSinkReleasesUndispatchedClaimAfterCancellation(t *testing.T) {
+	t.Parallel()
+	type testKey struct{}
+	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), testKey{}, "worker fence"))
+	defer cancel()
+	ledger := &releasingSinkEffectLedger{releaseFn: func(cleanup context.Context) {
+		require.ErrorIs(t, ctx.Err(), context.Canceled)
+		require.NoError(t, cleanup.Err())
+		require.Equal(t, "worker fence", cleanup.Value(testKey{}))
+		_, bounded := cleanup.Deadline()
+		require.True(t, bounded)
+	}}
+	ledger.effect = pipelinerun.SinkEffect{Claimed: true, ClaimID: 53, State: pipelinerun.SinkEffectStateInProgress}
+	executor := &fakeSinkQueryExecutor{executeFn: func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor, map[string]any, ...queriessvc.ExecuteOption) (*result.ExecutionResult, error) {
+		cancel()
+		return nil, writegate.MarkUndispatched(xerror.ConnectionFailed(xerror.DataSource))
+	}}
+	input := sinkEffectTestInput(pipelinespec.SinkIdempotencyClassDeduplicatedByLedger)
+	input.RunSlug, input.ExclusiveEffectClaim = "first", true
+	err := NewSinkRuntime(executor, ledger).Execute(ctx, input)
+	require.ErrorIs(t, err, xerror.ConnectionFailed(xerror.DataSource))
+	require.Equal(t, 53, ledger.releasedClaimID)
+	require.Equal(t, sinkReplayDecisionUndispatched, input.ReplayDecision)
 }
 
 func TestDBSinkReleasesOnlyUndispatchedClaim(t *testing.T) {

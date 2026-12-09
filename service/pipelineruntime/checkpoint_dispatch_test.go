@@ -2,6 +2,7 @@ package pipelineruntime
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -52,6 +53,42 @@ func TestCheckpointFailurePreventsSinkDispatch(t *testing.T) {
 	for _, event := range timeline.Events {
 		require.False(t, event.Type == "step_started" && event.Step == "deliver")
 	}
+}
+
+func TestUndispatchedSinkRecoveryBlocksUnretainedEventInput(t *testing.T) {
+	req := progressTestRequest(t)
+	contract := &payload.Contract{
+		Name: "event", Representation: model.ContractRepresentationJSON, RootShape: model.ContractRootShapeObject,
+		Fields: []payload.ContractField{{Name: "id", Type: model.ContractFieldTypeValueInteger, Required: true}},
+	}
+	req.Pipeline.Steps = []pipelinespec.Step{
+		{Kind: "input", Slug: "event", Input: &pipelinespec.InputSpec{OutputContract: contract}},
+		{Kind: "sink", Slug: "deliver", Sink: &pipelinespec.SinkSpec{
+			Input: &pipelinespec.StepInput{FromStep: "event"}, InputContract: contract,
+			DataSourceSlug: "event-destination", OperationType: "http", OperationRef: "deliver",
+			IdempotencyClass: pipelinespec.SinkIdempotencyClassNaturallyIdempotent,
+		}},
+	}
+	var err error
+	req.EventInput, err = pipelinerun.NewVerifiedJSONEventInput("event", json.RawMessage(`{"id":1}`))
+	require.NoError(t, err)
+	store := &fakeRunStore{}
+	runner := progressTestRunner(t, store, &fakeSinkRuntime{executeFn: func(_ context.Context, input *SinkRuntimeInput) error {
+		input.ReplayDecision = sinkReplayDecisionUndispatched
+		return xerror.ConnectionFailed(xerror.DataSource)
+	}})
+	run, err := runner.Run(t.Context(), req)
+	require.ErrorIs(t, err, xerror.ConnectionFailed(xerror.DataSource))
+	require.NotNil(t, run)
+	require.NotNil(t, run.StepResults["event"])
+	require.Empty(t, store.checkpoints)
+	require.Equal(t, "blocked", run.Metadata.Incremental.ReplaySafetyStatus)
+	require.Contains(t, run.Metadata.Incremental.ReplayBlockedReason, `retained output from step "event"`)
+	_, err = runner.Replay(t.Context(), ReplayRequest{
+		OrgSlug: req.OrgSlug, ProjectSlug: req.ProjectSlug, EnvironmentSlug: req.EnvironmentSlug,
+		SourceRunSlug: req.RunSlug, InputMode: ReplayInputModePinned,
+	})
+	require.ErrorIs(t, err, ErrReplayRunNotFound)
 }
 
 func TestFullRunReportsUnresolvedSinkRecovery(t *testing.T) {

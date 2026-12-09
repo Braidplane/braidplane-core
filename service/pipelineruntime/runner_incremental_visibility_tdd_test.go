@@ -41,8 +41,8 @@ func TestIncrementalRunVisibilityKeepsReleasedUndispatchedClaimReplayable(t *tes
 		BlockedByStep:  "persist-users",
 		BlockedReason:  "data source unavailable",
 	}}
-	results := map[slug.Slug]*pipelinerun.StepResult{
-		"scope": {}, "fetch-users": {}, "fetch-orders": {},
+	results := map[slug.Slug]bool{
+		"scope": true, "fetch-users": true, "fetch-orders": true,
 	}
 	summary, diagnostics := incrementalRunVisibility(nil, pipelinerun.IncrementalRunOptions{}, inputs, nil, transitions, timeline, graph, results)
 	require.Equal(t, "blocked", summary.CheckpointStatus)
