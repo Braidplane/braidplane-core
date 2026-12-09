@@ -71,7 +71,14 @@ func (s *service) storeDeploymentResolution(ctx context.Context, db postgres.DBT
 
 func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.DBTX, org, project, environment slug.Slug, version *pipelinesrepo.PipelineVersion, req DeployPipelineRequest, revalidateOnly bool, resolveRefs func(*pipelinespec.Pipeline) (*datasourcerefssvc.ResolvedPipeline, error)) (*deploymentplan.Plan, error) {
 	delegated := authorization.DelegatedSource(ctx) != ""
-	delegatedRollback := req.ResolutionDigest != nil && delegated && !revalidateOnly
+	reviewedRetained := req.ResolutionDigest != nil && delegated && !revalidateOnly
+	delegatedRollback := reviewedRetained && !req.ResolveCurrentRuntimeInputs
+	if req.ResolveCurrentRuntimeInputs && !delegated {
+		return nil, ErrDeploymentPreviewDenied
+	}
+	if req.ResolveCurrentRuntimeInputs && (req.ResolutionDigest == nil || req.PreviewAccess == nil || revalidateOnly || req.SourceEnvironmentSlug != nil) {
+		return nil, deploymentplan.ErrInvalid
+	}
 	if req.RefreshRuntimeInputAuthority && (!delegatedRollback || req.PreviewAccess == nil) {
 		return nil, deploymentplan.ErrInvalid
 	}
@@ -102,7 +109,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 	if req.ResolutionDigest != nil {
 		raw, err := s.resolutions.Find(ctx, db, org, project, environment, version.PipelineSlug, *req.ResolutionDigest)
 		if err != nil {
-			if delegatedRollback && xerror.Is(err, deploymentresolutions.ErrNotFound) {
+			if reviewedRetained && xerror.Is(err, deploymentresolutions.ErrNotFound) {
 				return nil, ErrDeploymentPreviewDenied
 			}
 			return nil, deploymentplan.ErrInvalid.With(err)
@@ -131,7 +138,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 	if old != nil {
 		inputs = old.ResolutionInputs
 	}
-	if old != nil && !delegatedRollback {
+	if old != nil && !delegatedRollback && !req.ResolveCurrentRuntimeInputs {
 		raw, executableID = old.CompiledPlan, old.CompiledDigest
 	} else {
 		raw, executableID, err = contractplan.Specialize(raw, *compiledID, inputs)
@@ -241,7 +248,7 @@ func (s *service) prepareDeploymentResolution(ctx context.Context, db postgres.D
 			return nil, err
 		}
 	}
-	if old != nil {
+	if old != nil && !req.ResolveCurrentRuntimeInputs {
 		plan.ArtifactQualificationDigest = old.ArtifactQualificationDigest
 		if revalidateOnly {
 			plan.RevalidatedFrom = old.RevalidatedFrom

@@ -162,6 +162,60 @@ WHERE project_environment_id=2160 AND digest=$1`, *historicalDeployment.CurrentR
 WHERE project_environment_id=2160 AND digest=$1`, historicalDigest).Scan(&unchangedHistory))
 	require.Equal(t, historical, unchangedHistory)
 
+	t.Run("creates a fresh resolution when historical runtime inputs change", func(t *testing.T) {
+		const changed, latest = "synthetic-private-changed", "synthetic-private-latest"
+		setValue := func(ctx context.Context, value string, revision time.Time) {
+			t.Helper()
+			_, err := db.Exec(ctx, `UPDATE runtime_variable_definitions SET default_value=$1,updated_at=$2
+WHERE organization_id=10 AND key='COMPILE_LABEL'`, value, revision)
+			require.NoError(t, err)
+		}
+		t.Cleanup(func() { setValue(context.WithoutCancel(t.Context()), runtimePlan.Inputs[0].Value, savedRevision) })
+		newRevision := savedRevision.Add(2 * time.Second)
+		setValue(t.Context(), changed, newRevision)
+		request(t, http.MethodPost, target+"/deployment:preview", writer, historicalRollback, http.StatusBadRequest)
+		fresh := fmt.Sprintf(`{"spec_hash":%q,"resolution_digest":%q,"resolve_current_runtime_inputs":true}`, version, historicalDigest)
+		initial := parsePreview(mcpStructuredResult(t, modern(writer, previewTool, args(fresh), http.StatusOK)))
+		setValue(t.Context(), latest, newRevision)
+		requireMCPErrorCode(t, modern(writer, confirmTool, args(withPreview(fresh, initial)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+		_, err := db.Exec(t.Context(), `DELETE FROM authorization_scoped_grants WHERE role_id=205 AND api_key_id=15 AND target_kind='runtime_variable_definitions'`)
+		require.NoError(t, err)
+		requireMCPErrorCode(t, legacy(machine, previewTool, args(fresh), http.StatusOK), "AUTH_FORBIDDEN")
+		restoreGrant()
+		for _, client := range []struct {
+			token string
+			call  mcpFixtureCall
+		}{{writer, nil}, {writer, modern}, {machine, legacy}} {
+			restPreview := request(t, http.MethodPost, target+"/deployment:preview", client.token, fresh, http.StatusOK)
+			review := parsePreview(restPreview)
+			body := withPreview(fresh, review)
+			var raw string
+			if client.call == nil {
+				raw = request(t, http.MethodPost, target+":deploy", client.token, body, http.StatusOK)
+			} else {
+				require.JSONEq(t, restPreview, mcpStructuredResult(t, client.call(client.token, previewTool, args(fresh), http.StatusOK)))
+				raw = mcpStructuredResult(t, client.call(client.token, confirmTool, args(body), http.StatusOK))
+			}
+			require.NotContains(t, raw, "synthetic-private")
+			var deployment api.PipelineDeployment
+			require.NoError(t, json.Unmarshal([]byte(raw), &deployment))
+			require.NotNil(t, deployment.CurrentResolutionDigest)
+			require.NotEqual(t, historicalDigest, *deployment.CurrentResolutionDigest)
+			var saved []byte
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT materialization FROM pipeline_deployment_resolutions
+WHERE project_environment_id=2160 AND digest=$1`, *deployment.CurrentResolutionDigest).Scan(&saved))
+			plan, err := deploymentplan.Read(saved, *deployment.CurrentResolutionDigest)
+			require.NoError(t, err)
+			require.Equal(t, compiled, plan.TemplateDigest)
+			require.Empty(t, plan.RevalidatedFrom)
+			require.Equal(t, latest, plan.Inputs[0].Value)
+		}
+		var original []byte
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT materialization FROM pipeline_deployment_resolutions
+WHERE project_environment_id=2160 AND digest=$1`, historicalDigest).Scan(&original))
+		require.Equal(t, historical, original)
+	})
+
 	first := deploy(selectBody(eligibleVersion, "compiled_plan_digest", eligible.Digest))
 	require.Equal(t, eligibleVersion, first.CurrentVersionSpecHash)
 	deploy(selectBody(version, "compiled_plan_digest", compiled))

@@ -14546,7 +14546,10 @@ type PipelineDeploymentPreviewRequest struct {
 	RefreshRuntimeInputAuthority *bool                                 `json:"refresh_runtime_input_authority,omitempty"`
 	ResolutionDigest             *string                               `json:"resolution_digest,omitempty"`
 	ResolutionInputs             *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
-	SpecHash                     string                                `json:"spec_hash"`
+
+	// ResolveCurrentRuntimeInputs For delegated callers, opt in with an exact resolution_digest to review a fresh resolution for the same pipeline and environment. It uses the retained compiled template and specialization inputs with current authorized environment inputs and bindings. Cannot be combined with refresh_runtime_input_authority.
+	ResolveCurrentRuntimeInputs *bool  `json:"resolve_current_runtime_inputs,omitempty"`
+	SpecHash                    string `json:"spec_hash"`
 }
 
 // PipelineDeploymentReferenceExpansion defines model for PipelineDeploymentReferenceExpansion.
@@ -14600,8 +14603,11 @@ type PipelineDeploymentRequest struct {
 	ResolutionDigest *string `json:"resolution_digest,omitempty"`
 
 	// ResolutionInputs Values and source revisions for parameter names declared by the selected portable template. Rollback reloads its stored inputs and cannot override them.
-	ResolutionInputs      *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
-	SourceEnvironmentSlug *NullableSlug                         `json:"source_environment_slug,omitempty"`
+	ResolutionInputs *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
+
+	// ResolveCurrentRuntimeInputs For delegated callers, repeat the explicit opt-in from preview with its resolution_digest to save a new resolution using current authorized environment inputs and bindings. The original resolution remains immutable. Cannot be combined with refresh_runtime_input_authority.
+	ResolveCurrentRuntimeInputs *bool         `json:"resolve_current_runtime_inputs,omitempty"`
+	SourceEnvironmentSlug       *NullableSlug `json:"source_environment_slug,omitempty"`
 
 	// SpecHash Full immutable pipeline version hash, or a unique short hash prefix.
 	//

@@ -11183,6 +11183,7 @@ type PipelineDeploymentPreviewRequest struct {
 	RefreshRuntimeInputAuthority *bool                                 `json:"refresh_runtime_input_authority,omitempty"`
 	ResolutionDigest             *string                               `json:"resolution_digest,omitempty"`
 	ResolutionInputs             *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
+	ResolveCurrentRuntimeInputs  *bool                                 `json:"resolve_current_runtime_inputs,omitempty"`
 	SpecHash                     string                                `json:"spec_hash"`
 }
 
@@ -11208,6 +11209,7 @@ type PipelineDeploymentRequest struct {
 	RefreshRuntimeInputAuthority                *bool                                 `json:"refresh_runtime_input_authority,omitempty"`
 	ResolutionDigest                            *string                               `json:"resolution_digest,omitempty"`
 	ResolutionInputs                            *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
+	ResolveCurrentRuntimeInputs                 *bool                                 `json:"resolve_current_runtime_inputs,omitempty"`
 	SourceEnvironmentSlug                       *NullableSlug                         `json:"source_environment_slug,omitempty"`
 	SpecHash                                    string                                `json:"spec_hash"`
 }

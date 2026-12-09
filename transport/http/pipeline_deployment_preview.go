@@ -60,6 +60,7 @@ func (s *server) previewDeployment(ctx context.Context, org, project, environmen
 		SpecHash: req.SpecHash, CompiledPlanDigest: req.CompiledPlanDigest, ResolutionDigest: req.ResolutionDigest,
 		ResolutionInputs: deploymentResolutionInputs(req.ResolutionInputs), PreviewAccess: access, ProofReceiptSlug: proof,
 		RefreshRuntimeInputAuthority: ptr.Value(req.RefreshRuntimeInputAuthority),
+		ResolveCurrentRuntimeInputs:  ptr.Value(req.ResolveCurrentRuntimeInputs),
 	})
 	if err != nil {
 		return api.PipelineDeploymentPreview{}, err

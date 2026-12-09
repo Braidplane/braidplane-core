@@ -58,6 +58,7 @@ type pipelineDeploymentEvent struct {
 	sourceEnvironmentSlug   *slug.Slug
 	protectedEnvironment    bool
 	proofReceiptSlug        *slug.Slug
+	resolvedCurrentInputs   bool
 }
 
 func (e pipelineDeploymentEvent) EventRecord() (eventrecorder.Record, error) {
@@ -84,6 +85,9 @@ func (e pipelineDeploymentEvent) EventRecord() (eventrecorder.Record, error) {
 	}
 	if e.proofReceiptSlug != nil {
 		metadata["proof_receipt_slug"] = e.proofReceiptSlug.String()
+	}
+	if e.resolvedCurrentInputs {
+		metadata["current_runtime_inputs_resolved"] = true
 	}
 
 	return eventrecorder.Record{
