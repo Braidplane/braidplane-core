@@ -320,7 +320,7 @@ func (Repository) PollResponse(ctx context.Context, db postgres.DBTX, id uuid.UU
 
 func (Repository) Claim(ctx context.Context, db postgres.DBTX, id uuid.UUID) (Request, bool, error) {
 	request := Request{ObservedLocallyAt: time.Now()}
-	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_execution_request($1, true, true) AS request`, id).Scan(
+	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_execution_request($1, true, false) AS request`, id).Scan(
 		&request.ID,
 		&request.OrganizationSlug,
 		&request.Kind,
@@ -393,7 +393,7 @@ func (Repository) FindForDelivery(
 // SECURITY DEFINER function. The executor role has no direct table access.
 func (Repository) ClaimNext(ctx context.Context, db postgres.DBTX) (Request, bool, error) {
 	request := Request{ObservedLocallyAt: time.Now()}
-	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_next_execution_request(true, true) AS request`).Scan(
+	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_next_execution_request(true, false) AS request`).Scan(
 		&request.ID,
 		&request.OrganizationSlug,
 		&request.Kind,

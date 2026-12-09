@@ -43,17 +43,22 @@ func TestReviewedBackendJobsRequireCurrentWorkerClaim(t *testing.T) {
 				require.Zero(t, count)
 			}
 
-			var claim executionrequests.Request
-			var claimed bool
+			_, claimed, err := repo.Claim(ctx, pool, id)
+			require.NoError(t, err)
+			require.False(t, claimed)
+			_, claimed, err = repo.ClaimNext(ctx, pool)
+			require.NoError(t, err)
+			require.False(t, claimed)
+
+			var claimedID, claimToken uuid.UUID
 			if kind == "reviewed_backend_template_snapshot" {
-				claim, claimed, err = repo.ClaimNext(ctx, pool)
+				err = pool.QueryRow(ctx, "SELECT id,claim_token FROM public.claim_next_execution_request(true,true)").Scan(&claimedID, &claimToken)
 			} else {
-				claim, claimed, err = repo.Claim(ctx, pool, id)
+				err = pool.QueryRow(ctx, "SELECT id,claim_token FROM public.claim_execution_request($1,true,true)", id).Scan(&claimedID, &claimToken)
 			}
 			require.NoError(t, err)
-			require.True(t, claimed)
-			require.Equal(t, id, claim.ID)
-			require.NoError(t, repo.Complete(ctx, pool, id, claim.ClaimToken, []byte("synthetic-result"), true))
+			require.Equal(t, id, claimedID)
+			require.NoError(t, repo.Complete(ctx, pool, id, claimToken, []byte("synthetic-result"), true))
 		})
 	}
 }
