@@ -510,10 +510,17 @@ worker observations diagnose stale activity but do not establish ownership.
 Longer job settings, queue backlog or a database outage extend this delay.
 
 Each runtime sink write claims its effect durably before dispatch. A slow worker
-or a lost database connection leaves that claim in place. Recovery can write an
+or a lost write reply leaves that claim in place. Recovery can write an
 unclaimed effect and skips a confirmed effect. It never starts another writer for
 an unresolved claim. A returning worker cannot claim new effects after its run
 has been fenced.
+
+When Core confirms that PostgreSQL connection setup failed before it sent the
+write, restore the connection. Recover the original run when Core has retained
+complete outputs from all sources and transforms and the run is eligible for
+recovery. For an incremental run, the next extraction starts from the last
+committed checkpoint. If the write outcome is uncertain, check the destination
+before retrying.
 
 For deterministic S3 overwrite, an unresolved claim can be confirmed automatically
 by reading the object and matching the complete prepared bytes, content type and

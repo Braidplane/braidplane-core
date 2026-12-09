@@ -1534,6 +1534,7 @@ type PipelineSinkEffect struct {
 	SucceededAt          pgtype.Timestamptz
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+	OwnerRunSlug         pgtype.Text
 }
 
 type PipelineSpec struct {

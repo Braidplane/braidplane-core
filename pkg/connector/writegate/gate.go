@@ -23,6 +23,25 @@ var ErrAcknowledgementUncertain = xerror.New(xerror.KindUnavailable, "SINK_ACKNO
 // ErrPreparationFailed preserves a safe local failure across execution-worker transport.
 var ErrPreparationFailed = xerror.New(xerror.KindInvalidInput, "SINK_CONFIGURATION_INVALID", "sink configuration is invalid")
 
+type undispatchedError struct{ cause error }
+
+func (e *undispatchedError) Error() string { return e.cause.Error() }
+func (e *undispatchedError) Unwrap() error { return e.cause }
+
+// MarkUndispatched preserves an error from a boundary that sent no provider write.
+func MarkUndispatched(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &undispatchedError{cause: err}
+}
+
+// IsUndispatched requires positive evidence that no provider write was sent.
+func IsUndispatched(err error) bool {
+	var proof *undispatchedError
+	return xerror.As(err, &proof) && !xerror.Is(err, ErrAcknowledgementUncertain) && !xerror.Is(err, ErrOutcomeUnknown)
+}
+
 type contextKey struct{}
 
 // HasGuard identifies sink writes that require admission at the provider boundary.

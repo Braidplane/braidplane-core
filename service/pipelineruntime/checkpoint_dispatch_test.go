@@ -96,10 +96,12 @@ func TestFullRunUsesRecoveryRulesForUnsafeSibling(t *testing.T) {
 		name        string
 		noOpSibling bool
 		failedClaim bool
+		otherInput  bool
 		wantBlocker string
 		wantReason  string
 	}{
 		{name: "successful unsafe sibling", wantBlocker: "append-audit", wantReason: "successful sibling sink"},
+		{name: "released claim with successful unsafe sink on another input", otherInput: true, wantBlocker: "append-audit", wantReason: "successful sibling sink"},
 		{name: "skipped unsafe sibling", noOpSibling: true, failedClaim: true, wantBlocker: "deliver", wantReason: "still unconfirmed"},
 		{name: "refused before writing", noOpSibling: true},
 	} {
@@ -110,6 +112,15 @@ func TestFullRunUsesRecoveryRulesForUnsafeSibling(t *testing.T) {
 			auditSink.IdempotencyClass = pipelinespec.SinkIdempotencyClassUnsafe
 			audit.Slug, audit.Sink = "append-audit", &auditSink
 			req.Pipeline.Steps = []pipelinespec.Step{req.Pipeline.Steps[0], audit, req.Pipeline.Steps[1]}
+			if tc.otherInput {
+				otherRead := req.Pipeline.Steps[0]
+				otherRead.Slug = "read-audit"
+				query := *otherRead.Query
+				query.Parameters = map[string]any{"rows": "$steps.fetch.rows"}
+				otherRead.Query = &query
+				auditSink.Input = &pipelinespec.StepInput{FromStep: otherRead.Slug}
+				req.Pipeline.Steps = []pipelinespec.Step{req.Pipeline.Steps[0], otherRead, audit, req.Pipeline.Steps[2]}
+			}
 			runner := progressTestRunner(t, &fakeRunStore{}, &fakeSinkRuntime{executeFn: func(_ context.Context, input *SinkRuntimeInput) error {
 				if input.SinkStepSlug == audit.Slug {
 					if tc.noOpSibling {
@@ -120,12 +131,15 @@ func TestFullRunUsesRecoveryRulesForUnsafeSibling(t *testing.T) {
 				if tc.failedClaim {
 					input.EffectState = pipelinerun.SinkEffectStateInProgress
 				}
+				if tc.otherInput {
+					input.ReplayDecision = sinkReplayDecisionUndispatched
+				}
 				return xerror.ConnectionFailed(xerror.DataSource)
 			}})
 
 			run, err := runner.Run(t.Context(), req)
 			require.Error(t, err)
-			require.NotNil(t, run)
+			require.NotNil(t, run, "run error: %v", err)
 			safety := run.IncrementalDiagnostics.ReplaySafety
 			if tc.wantBlocker == "" {
 				require.Equal(t, "safe", safety.Status)
@@ -134,6 +148,15 @@ func TestFullRunUsesRecoveryRulesForUnsafeSibling(t *testing.T) {
 			require.Equal(t, "blocked", safety.Status)
 			require.Equal(t, tc.wantBlocker, safety.BlockedSink)
 			require.Contains(t, safety.BlockedReason, tc.wantReason)
+			if tc.otherInput {
+				recovery, err := runner.Replay(t.Context(), ReplayRequest{
+					OrgSlug: req.OrgSlug, ProjectSlug: req.ProjectSlug, EnvironmentSlug: req.EnvironmentSlug,
+					SourceRunSlug: req.RunSlug, ReplayRunSlug: "recover-after-pre-dispatch", InputMode: ReplayInputModePinned,
+				})
+				require.ErrorIs(t, err, ErrReplayUnsafe)
+				require.ErrorContains(t, err, "successful sibling sink")
+				require.Nil(t, recovery)
+			}
 		})
 	}
 }

@@ -2605,6 +2605,21 @@ func TestDestinationConstraintSurvivesWorkerBoundary(t *testing.T) {
 	require.NotContains(t, restored.Error(), "private-row-value")
 }
 
+func TestUndispatchedWriteSurvivesWorkerBoundary(t *testing.T) {
+	t.Parallel()
+	response := encryptedResponse{ErrorCode: errorCodeQueryFailed, PublicDetail: "PostgreSQL connection failed", UndispatchedWrite: true}
+	wire, err := json.Marshal(response)
+	require.NoError(t, err)
+	decoded, err := decodeResponsePlaintext(wire)
+	require.NoError(t, err)
+	restored := responseError(decoded)
+	require.True(t, writegate.IsUndispatched(restored))
+	require.Equal(t, response.PublicDetail, xerror.PublicDetail(restored))
+
+	decoded.UndispatchedWrite = false
+	require.False(t, writegate.IsUndispatched(responseError(decoded)))
+}
+
 func TestSinkAcknowledgementUncertaintySurvivesWorkerBoundary(t *testing.T) {
 	t.Parallel()
 	const guidance = "FTP server did not acknowledge the rename. Compare the destination with the source before retrying."

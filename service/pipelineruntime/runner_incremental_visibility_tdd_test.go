@@ -14,12 +14,70 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/must"
+	pipelinegraph "github.com/Braidplane/braidplane-core/pkg/pipeline/graph"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
+
+func TestIncrementalRunVisibilityKeepsReleasedUndispatchedClaimReplayable(t *testing.T) {
+	t.Parallel()
+	graph, err := pipelinegraph.Normalize(multiSourceIncrementalCheckpointPipeline())
+	require.NoError(t, err)
+	timeline := pipelinerun.RunTimeline{
+		Failure: &pipelinerun.FailureContext{Step: "persist-users", Side: failureSideSink, Error: "data source unavailable"},
+		Events:  []pipelinerun.TimelineEvent{{Step: "persist-orders", Type: "step_succeeded"}},
+		Snapshots: []pipelinerun.StepSnapshot{
+			{Step: "persist-users", Input: pipelinerun.StepInputSnapshot{SinkReplayDecision: sinkReplayDecisionUndispatched}},
+			{Step: "persist-orders", Input: pipelinerun.StepInputSnapshot{SinkDeliveryOutcome: "no_op"}},
+		},
+	}
+	inputs := map[slug.Slug]*pipelinerun.IncrementalCheckpointInput{"read": {}}
+	transitions := []pipelinerun.IncrementalCheckpointTransition{{
+		SourceStepSlug: "read",
+		Status:         pipelinerun.IncrementalCheckpointTransitionBlocked,
+		BlockedByStep:  "persist-users",
+		BlockedReason:  "data source unavailable",
+	}}
+	results := map[slug.Slug]*pipelinerun.StepResult{
+		"scope": {}, "fetch-users": {}, "fetch-orders": {},
+	}
+	summary, diagnostics := incrementalRunVisibility(nil, pipelinerun.IncrementalRunOptions{}, inputs, nil, transitions, timeline, graph, results)
+	require.Equal(t, "blocked", summary.CheckpointStatus)
+	require.Equal(t, "safe", summary.ReplaySafetyStatus)
+	require.Equal(t, "safe", diagnostics.ReplaySafety.Status)
+	require.Empty(t, summary.ReplayBlockedReason)
+
+	timeline.Snapshots[1].Input.SinkDeliveryOutcome = "confirmed"
+	summary, diagnostics = incrementalRunVisibility(nil, pipelinerun.IncrementalRunOptions{}, inputs, nil, transitions, timeline, graph, results)
+	require.Equal(t, "blocked", summary.ReplaySafetyStatus)
+	require.Equal(t, "persist-orders", diagnostics.ReplaySafety.BlockedSink)
+	timeline.Snapshots[1].Input.SinkDeliveryOutcome = "no_op"
+
+	transitions[0].BlockedByStep = "read"
+	transitions[0].BlockedReason = "checkpoint unavailable"
+	summary, diagnostics = incrementalRunVisibility(nil, pipelinerun.IncrementalRunOptions{}, inputs, nil, transitions, timeline, graph, results)
+	require.Equal(t, "blocked", summary.ReplaySafetyStatus)
+	require.Equal(t, "checkpoint unavailable", diagnostics.ReplaySafety.BlockedReason)
+
+	transitions[0].BlockedByStep = "persist-users"
+	transitions[0].BlockedReason = "data source unavailable"
+	delete(results, "fetch-orders")
+	timeline.Events = nil
+	for _, mode := range []map[slug.Slug]*pipelinerun.IncrementalCheckpointInput{inputs, nil} {
+		summary, diagnostics = incrementalRunVisibility(nil, pipelinerun.IncrementalRunOptions{}, mode, nil, transitions, timeline, graph, results)
+		require.Equal(t, "blocked", summary.ReplaySafetyStatus)
+		require.Equal(t, "persist-users", diagnostics.ReplaySafety.BlockedSink)
+		require.Equal(t, `Recovery requires retained output from step "fetch-orders".`, diagnostics.ReplaySafety.BlockedReason)
+	}
+
+	timeline.Snapshots[0].Input.SinkEffectState = pipelinerun.SinkEffectStateInProgress
+	summary, diagnostics = incrementalRunVisibility(nil, pipelinerun.IncrementalRunOptions{}, inputs, nil, transitions, timeline, graph, results)
+	require.Equal(t, "blocked", summary.ReplaySafetyStatus)
+	require.Equal(t, "persist-users", diagnostics.ReplaySafety.BlockedSink)
+}
 
 func TestRunner_RunIncrementalVisibilitySummarizesCommittedCheckpoint(t *testing.T) {
 	t.Parallel()

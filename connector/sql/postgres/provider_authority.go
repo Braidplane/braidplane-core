@@ -24,6 +24,9 @@ type providerConnector struct {
 func (c providerConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	connection, err := c.Connector.Connect(ctx)
 	if err != nil {
+		if sinkbinding.IsSinkExecution(ctx) && !xerror.Is(err, driver.ErrBadConn) {
+			return nil, writegate.MarkUndispatched(err)
+		}
 		return nil, err
 	}
 	postgres, ok := connection.(*stdlib.Conn)

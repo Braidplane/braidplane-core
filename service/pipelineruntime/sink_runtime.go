@@ -40,6 +40,7 @@ var errSinkReplayBlocked = xerror.ReplayUnsafe()
 const (
 	sinkReplayDecisionDiagnosticCode   = "SINK_REPLAY_DECISION"
 	sinkReplayDecisionUnresolvedEffect = "blocked_active_or_unknown_effect"
+	sinkReplayDecisionUndispatched     = "write_not_dispatched"
 )
 
 type sinkQueryExecutor interface {
@@ -239,6 +240,11 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 		}
 	}
 	if execErr != nil {
+		if backend == model.SinkBackendDB && input.claimedEffectID != 0 && writegate.IsUndispatched(execErr) {
+			if err := s.releaseUndispatchedEffect(ctx, input); err != nil {
+				return xerror.Join(execErr, err)
+			}
+		}
 		return execErr
 	}
 	if err := s.markEffectSucceeded(ctx, input); err != nil {
@@ -256,6 +262,7 @@ func (s *sinkRuntime) beginEffect(ctx context.Context, input *SinkRuntimeInput) 
 	}
 
 	input.ReplayDecision = "claim_effect_attempt"
+	input.claimedEffectID = 0
 	attempt := sinkEffectAttempt(input)
 	effect, err := s.effectLedger.BeginOrGet(
 		ctx,
@@ -280,6 +287,7 @@ func (s *sinkRuntime) beginEffect(ctx context.Context, input *SinkRuntimeInput) 
 		}
 	}
 	if effect.Claimed {
+		input.claimedEffectID = effect.ClaimID
 		input.ReplayDecision = "execute_first_attempt"
 		return false, nil
 	}
@@ -315,6 +323,24 @@ func (s *sinkRuntime) beginEffect(ctx context.Context, input *SinkRuntimeInput) 
 		input.SinkStepSlug,
 		effect.State,
 	)
+}
+
+func (s *sinkRuntime) releaseUndispatchedEffect(ctx context.Context, input *SinkRuntimeInput) error {
+	ledger, ok := s.effectLedger.(interface {
+		ReleaseUndispatched(context.Context, slug.Slug, slug.Slug, slug.Slug, pipelinerun.SinkEffectAttempt, int) error
+	})
+	if !ok || !input.ExclusiveEffectClaim {
+		return nil
+	}
+	if err := ledger.ReleaseUndispatched(ctx, input.OrgSlug, input.ProjectSlug, input.EnvironmentSlug, sinkEffectAttempt(input), input.claimedEffectID); err != nil {
+		return xerror.Wrapf("release undispatched sink effect: %w", err)
+	}
+	input.claimedEffectID = 0
+	input.EffectState = pipelinerun.SinkEffectStateUnknown
+	input.EffectStartedAt = time.Time{}
+	input.ReplayDecision = sinkReplayDecisionUndispatched
+	input.DeliveryOutcome = "failed"
+	return nil
 }
 
 func reuseConfirmedSinkEffect(input *SinkRuntimeInput, startedAt time.Time) {
