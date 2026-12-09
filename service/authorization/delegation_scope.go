@@ -338,6 +338,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Open browser review for revoking an authorized data source's provider grant"
 		case "prepareDataSourceConfigurationEdit":
 			operation = "Open connection settings for an authorized data source"
+		case "prepareSnowflakeDataSourceActivation":
+			operation = "Open browser review for enabling an authorized Snowflake connection"
 		case "prepareDataSourceWriteModeRestoration":
 			operation = "Open browser review for making an authorized source writable"
 		case "prepareStoredDataSourceConnectionTest":

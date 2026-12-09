@@ -1,0 +1,29 @@
+package views
+
+templ SnowflakeActivationReview(org, source, href, csrf, outcome string) {
+	<!DOCTYPE html>
+	<html lang="en" data-theme="control-room">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>Enable Snowflake workload identity | Braidplane</title>
+			<link rel="stylesheet" href={ versionedAssetPath("/assets/css/app.css") }/>
+		</head>
+		<body class="min-h-screen bg-base-200 px-4 py-12">
+			<main class="mx-auto max-w-xl space-y-5 rounded-lg border border-base-300 bg-base-100 p-6 text-base-content">
+				<h1 class="text-2xl font-semibold">Enable Snowflake workload identity</h1>
+				<p class="break-words">{ org } / <code>{ source }</code></p>
+				if outcome == "" {
+					<p>Core will request workload identity provisioning for this saved connection. Verify the connection after onboarding to make it active.</p>
+					<form method="post" action={ templ.URL(href) }>
+						<input type="hidden" name="_csrf" value={ csrf }/>
+						<button class="btn btn-primary" type="submit">Request provisioning</button>
+					</form>
+				} else {
+					<p role="status">{ outcome }</p>
+					<a class="link link-primary" href={ templ.URL("/orgs/" + org + "/data-sources/" + source + "?section=settings") }>Open connection settings</a>
+				}
+			</main>
+		</body>
+	</html>
+}

@@ -5180,6 +5180,78 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake:
+    get:
+      summary: Prepare Snowflake workload identity activation
+      description: Returns a link to review the selected inactive Snowflake connection in a signed-in Core browser. Requires read and update permission on the saved source.
+      tags: [data-sources]
+      operationId: prepareSnowflakeDataSourceActivation
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+      responses:
+        '200':
+          description: First-party activation review for the saved connection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnowflakeDataSourceActivationReview'
+        '400':
+          description: Invalid Snowflake configuration
+        '401':
+          description: Authentication required
+        '403':
+          description: Forbidden
+        '404':
+          description: Snowflake workload identity connection not found
+        '409':
+          description: The connection is active or provisioning has already been requested
+        '503':
+          description: Workload identity activation review is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Confirm Snowflake workload identity activation
+      description: Confirms the reviewed connection in a signed-in Core browser and requests workload identity provisioning. The connection must still pass explicit verification before it becomes active.
+      tags: [data-sources]
+      operationId: confirmSnowflakeDataSourceActivation
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnowflakeDataSourceActivationConfirmation'
+      responses:
+        '200':
+          description: Workload identity provisioning requested
+        '400':
+          description: Invalid request or Snowflake configuration
+        '401':
+          description: Browser session required
+        '403':
+          description: Forbidden
+        '404':
+          description: Snowflake workload identity connection not found
+        '409':
+          description: The saved connection changed after the review
+        '429':
+          description: Connection test limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Workload identity activation is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/data-sources/{ds_slug}/configuration-edit:
     get:
       summary: Open data source connection settings
@@ -5375,6 +5447,7 @@ paths:
         Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default.
         Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable.
         With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes.
+        For delegated Snowflake activation, use prepare_snowflake_data_source_activation and complete confirmation in the signed-in Core browser.
         Operator-provided demo connections keep their configuration and read-only mode fixed.
       tags:
         - data-sources
@@ -18233,6 +18306,29 @@ components:
           type: string
           pattern: '^sha256:[0-9a-f]{64}$'
           description: First-party review digest when confirming only read_only false with a browser session. A changed source requires a new review.
+
+    SnowflakeDataSourceActivationReview:
+      type: object
+      additionalProperties: false
+      required: [review_url, review_digest]
+      properties:
+        review_url:
+          type: string
+          format: uri
+          description: First-party Core browser confirmation for this connection.
+        review_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: Identifier of the exact source state shown in the browser.
+
+    SnowflakeDataSourceActivationConfirmation:
+      type: object
+      additionalProperties: false
+      required: [review_digest]
+      properties:
+        review_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
 
     DataSourceConfigurationEdit:
       type: object

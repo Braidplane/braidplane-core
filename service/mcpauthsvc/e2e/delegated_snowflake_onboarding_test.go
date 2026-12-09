@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/snowflakewif"
@@ -18,7 +19,7 @@ import (
 	transport "github.com/Braidplane/braidplane-core/transport/http"
 )
 
-func checkSnowflakeOnboarding(t *testing.T, db *pgxpool.Pool, server *transport.Server, dataSources datasourcessvc.Service, user, machine, native string,
+func checkSnowflakeOnboarding(t *testing.T, db *pgxpool.Pool, server *transport.Server, dataSources datasourcessvc.Service, user, writer, machine, native string,
 	request func(*testing.T, string, string, string, string, int) string, modern, legacy mcpFixtureCall,
 ) {
 	t.Helper()
@@ -76,6 +77,53 @@ WHERE organization_id=10 AND data_source_id=(SELECT id FROM data_sources WHERE o
 	}
 	require.Contains(t, request(t, http.MethodGet, "/organizations/first"+path, native, "", http.StatusOK), canary)
 
+	const activationTool = "prepare_snowflake_data_source_activation"
+	const activationPath = "/organizations/first/data-sources/" + source + "/activate-snowflake"
+	t.Run("workload identity activation requires the current browser review", func(t *testing.T) {
+		_, err := db.Exec(t.Context(), `
+INSERT INTO permissions(resource,action) VALUES ('datasources','update') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions(role_id,permission_id) SELECT 3719,id FROM permissions WHERE (resource,action)=('datasources','update');
+UPDATE snowflake_wif_bindings SET desired=false,state='revoking',verified_at=NULL
+WHERE organization_id=10 AND data_source_id=(SELECT id FROM data_sources WHERE organization_id=10 AND slug='snowflake-onboarding-fixture');`)
+		require.NoError(t, err)
+		request(t, http.MethodGet, activationPath, user, "", http.StatusForbidden)
+		requireMCPErrorCode(t, modern(user, activationTool, args, http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, modern(writer, activationTool, `{"path":{"ds_slug":"snowflake-onboarding-sibling"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		prepare := func() string {
+			t.Helper()
+			raw := request(t, http.MethodGet, activationPath, writer, "", http.StatusOK)
+			require.JSONEq(t, raw, mcpStructuredResult(t, modern(writer, activationTool, args, http.StatusOK)))
+			require.JSONEq(t, raw, mcpStructuredResult(t, legacy(machine, activationTool, args, http.StatusOK)))
+			var review api.SnowflakeDataSourceActivationReview
+			require.NoError(t, json.Unmarshal([]byte(raw), &review))
+			require.Contains(t, review.ReviewUrl, "/orgs/first/data-sources/"+source+"/activate-snowflake/review?review=")
+			require.NotContains(t, raw, "fixture-account")
+			return fmt.Sprintf(`{"review_digest":%q}`, review.ReviewDigest)
+		}
+		checkState := func(wantDesired bool) {
+			t.Helper()
+			var desired, active bool
+			require.NoError(t, db.QueryRow(t.Context(), `SELECT w.desired,ds.is_active FROM snowflake_wif_bindings w
+JOIN data_sources ds ON ds.id=w.data_source_id WHERE ds.organization_id=10 AND ds.slug=$1`, source).Scan(&desired, &active))
+			require.Equal(t, wantDesired, desired)
+			require.False(t, active)
+		}
+		request(t, http.MethodPost, activationPath, browserProofPreviewToken, `{"review_digest":"invalid"}`, http.StatusBadRequest)
+		stale := prepare()
+		request(t, http.MethodPost, activationPath, writer, stale, http.StatusForbidden)
+		request(t, http.MethodPost, activationPath, machine, stale, http.StatusForbidden)
+		checkState(false)
+		_, err = db.Exec(t.Context(), `UPDATE data_sources SET connection_test_revision=connection_test_revision+1
+WHERE organization_id=10 AND slug=$1`, source)
+		require.NoError(t, err)
+		request(t, http.MethodPost, activationPath, browserProofPreviewToken, stale, http.StatusConflict)
+		checkState(false)
+		current := prepare()
+		request(t, http.MethodPost, activationPath, browserProofPreviewToken, current, http.StatusOK)
+		checkState(true)
+		request(t, http.MethodPost, activationPath, browserProofPreviewToken, current, http.StatusConflict)
+	})
+
 	longIdentifier := strings.Repeat("<", 255)
 	grants := make([]snowflakewif.ObjectGrant, 100)
 	for i := range grants {
@@ -99,4 +147,6 @@ WHERE organization_id=10 AND data_source_id=(SELECT id FROM data_sources WHERE o
 	t.Cleanup(func() { server.WithSnowflakeWorkloadIdentity(true) })
 	require.Contains(t, modern(user, tool, args, http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
 	request(t, http.MethodGet, "/organizations/first"+path, user, "", http.StatusNotFound)
+	requireMCPErrorCode(t, modern(writer, activationTool, args, http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+	request(t, http.MethodGet, activationPath, writer, "", http.StatusServiceUnavailable)
 }

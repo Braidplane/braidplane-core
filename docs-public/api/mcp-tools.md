@@ -2184,6 +2184,22 @@ REST responses
 - `404` Data source not found
 - `503` First-party connection settings are unavailable
 
+## `prepare_snowflake_data_source_activation`
+
+Returns a link to review the selected inactive Snowflake connection in a signed-in Core browser. Requires read and update permission on the saved source.
+
+OpenAPI operation `prepareSnowflakeDataSourceActivation` uses `GET /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake`.
+
+REST responses
+
+- `200` First-party activation review for the saved connection
+- `400` Invalid Snowflake configuration
+- `401` Authentication required
+- `403` Forbidden
+- `404` Snowflake workload identity connection not found
+- `409` The connection is active or provisioning has already been requested
+- `503` Workload identity activation review is unavailable
+
 ## `prepare_data_source_write_mode_restoration`
 
 Returns a link to review the saved read-only source and its exact connection revision in a signed-in Core browser. Requires read and update permission on the source.
@@ -2217,11 +2233,9 @@ REST responses
 
 ## `update_data_source`
 
-Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state, plus the active state when disabling Snowflake. Use get_data_source to read the retained configuration or cached schema. Use prepare_data_source_configuration_edit to change connection settings in the signed-in Core browser.
+Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. For delegated Snowflake activation, use prepare_snowflake_data_source_activation and complete confirmation in the signed-in Core browser. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state, plus the active state when disabling Snowflake. Use get_data_source to read the retained configuration or cached schema. Use prepare_data_source_configuration_edit to change connection settings in the signed-in Core browser.
 
 OpenAPI operation `updateDataSource` uses `PATCH /organizations/{slug}/data-sources/{ds_slug}`.
-
-**Not covered:** Snowflake activation via stored workload identity still requires an authorized enablement workflow.
 
 REST responses
 

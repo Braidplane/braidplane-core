@@ -19913,6 +19913,20 @@ type SnowflakeCredentials struct {
 	union json.RawMessage
 }
 
+// SnowflakeDataSourceActivationConfirmation defines model for SnowflakeDataSourceActivationConfirmation.
+type SnowflakeDataSourceActivationConfirmation struct {
+	ReviewDigest string `json:"review_digest"`
+}
+
+// SnowflakeDataSourceActivationReview defines model for SnowflakeDataSourceActivationReview.
+type SnowflakeDataSourceActivationReview struct {
+	// ReviewDigest Identifier of the exact source state shown in the browser.
+	ReviewDigest string `json:"review_digest"`
+
+	// ReviewUrl First-party Core browser confirmation for this connection.
+	ReviewUrl string `json:"review_url"`
+}
+
 // SnowflakeObjectGrant An existing table in the configured database and schema. Names are exact, case-sensitive identifiers without SQL quoting or qualification.
 type SnowflakeObjectGrant struct {
 	Name string `json:"name"`
@@ -22562,6 +22576,9 @@ type TestDataSourceConnectionJSONRequestBody = TestDataSourceConnectionBody
 
 // UpdateDataSourceJSONRequestBody defines body for UpdateDataSource for application/json ContentType.
 type UpdateDataSourceJSONRequestBody = UpdateDataSourceRequest
+
+// ConfirmSnowflakeDataSourceActivationJSONRequestBody defines body for ConfirmSnowflakeDataSourceActivation for application/json ContentType.
+type ConfirmSnowflakeDataSourceActivationJSONRequestBody = SnowflakeDataSourceActivationConfirmation
 
 // UpdateDataSourceCredentialsJSONRequestBody defines body for UpdateDataSourceCredentials for application/json ContentType.
 type UpdateDataSourceCredentialsJSONRequestBody = UpdateDataSourceCredentialsRequest
@@ -31116,6 +31133,12 @@ type ServerInterface interface {
 	// UpdateDataSource Update a data source
 	// (PATCH /organizations/{slug}/data-sources/{ds_slug})
 	UpdateDataSource(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	// PrepareSnowflakeDataSourceActivation Prepare Snowflake workload identity activation
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake)
+	PrepareSnowflakeDataSourceActivation(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	// ConfirmSnowflakeDataSourceActivation Confirm Snowflake workload identity activation
+	// (POST /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake)
+	ConfirmSnowflakeDataSourceActivation(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
 	// ListDataSourceBranches List data source branches
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/branches)
 	ListDataSourceBranches(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
@@ -34126,6 +34149,80 @@ func (siw *ServerInterfaceWrapper) UpdateDataSource(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.UpdateDataSource(c, slug, dsSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// PrepareSnowflakeDataSourceActivation operation middleware
+func (siw *ServerInterfaceWrapper) PrepareSnowflakeDataSourceActivation(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "ds_slug" -------------
+	var dsSlug DataSourceSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ds_slug", c.Params("ds_slug"), &dsSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PrepareSnowflakeDataSourceActivation(c, slug, dsSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ConfirmSnowflakeDataSourceActivation operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmSnowflakeDataSourceActivation(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "ds_slug" -------------
+	var dsSlug DataSourceSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ds_slug", c.Params("ds_slug"), &dsSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ConfirmSnowflakeDataSourceActivation(c, slug, dsSlug)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -44941,6 +45038,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Patch(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug", wrapper.UpdateDataSource)
 
+	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/activate-snowflake", wrapper.PrepareSnowflakeDataSourceActivation)
+
+	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/activate-snowflake", wrapper.ConfirmSnowflakeDataSourceActivation)
+
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/branches", wrapper.ListDataSourceBranches)
 
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/configuration-edit", wrapper.PrepareDataSourceConfigurationEdit)
@@ -47482,6 +47583,149 @@ func (response UpdateDataSource500JSONResponse) VisitUpdateDataSourceResponse(ct
 type UpdateDataSource503JSONResponse ErrorResponse
 
 func (response UpdateDataSource503JSONResponse) VisitUpdateDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareSnowflakeDataSourceActivationRequestObject struct {
+	Slug   SlugParam           `json:"slug"`
+	DsSlug DataSourceSlugParam `json:"ds_slug"`
+}
+
+type PrepareSnowflakeDataSourceActivationResponseObject interface {
+	VisitPrepareSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error
+}
+
+type PrepareSnowflakeDataSourceActivation200JSONResponse SnowflakeDataSourceActivationReview
+
+func (response PrepareSnowflakeDataSourceActivation200JSONResponse) VisitPrepareSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareSnowflakeDataSourceActivation400Response struct {
+}
+
+func (response PrepareSnowflakeDataSourceActivation400Response) VisitPrepareSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Status(400)
+	return nil
+}
+
+type PrepareSnowflakeDataSourceActivation401Response struct {
+}
+
+func (response PrepareSnowflakeDataSourceActivation401Response) VisitPrepareSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Status(401)
+	return nil
+}
+
+type PrepareSnowflakeDataSourceActivation403Response struct {
+}
+
+func (response PrepareSnowflakeDataSourceActivation403Response) VisitPrepareSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Status(403)
+	return nil
+}
+
+type PrepareSnowflakeDataSourceActivation404Response struct {
+}
+
+func (response PrepareSnowflakeDataSourceActivation404Response) VisitPrepareSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Status(404)
+	return nil
+}
+
+type PrepareSnowflakeDataSourceActivation409Response struct {
+}
+
+func (response PrepareSnowflakeDataSourceActivation409Response) VisitPrepareSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Status(409)
+	return nil
+}
+
+type PrepareSnowflakeDataSourceActivation503JSONResponse ErrorResponse
+
+func (response PrepareSnowflakeDataSourceActivation503JSONResponse) VisitPrepareSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
+type ConfirmSnowflakeDataSourceActivationRequestObject struct {
+	Slug   SlugParam           `json:"slug"`
+	DsSlug DataSourceSlugParam `json:"ds_slug"`
+	Body   *ConfirmSnowflakeDataSourceActivationJSONRequestBody
+}
+
+type ConfirmSnowflakeDataSourceActivationResponseObject interface {
+	VisitConfirmSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error
+}
+
+type ConfirmSnowflakeDataSourceActivation200Response struct {
+}
+
+func (response ConfirmSnowflakeDataSourceActivation200Response) VisitConfirmSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Status(200)
+	return nil
+}
+
+type ConfirmSnowflakeDataSourceActivation400Response struct {
+}
+
+func (response ConfirmSnowflakeDataSourceActivation400Response) VisitConfirmSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Status(400)
+	return nil
+}
+
+type ConfirmSnowflakeDataSourceActivation401Response struct {
+}
+
+func (response ConfirmSnowflakeDataSourceActivation401Response) VisitConfirmSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Status(401)
+	return nil
+}
+
+type ConfirmSnowflakeDataSourceActivation403Response struct {
+}
+
+func (response ConfirmSnowflakeDataSourceActivation403Response) VisitConfirmSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Status(403)
+	return nil
+}
+
+type ConfirmSnowflakeDataSourceActivation404Response struct {
+}
+
+func (response ConfirmSnowflakeDataSourceActivation404Response) VisitConfirmSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Status(404)
+	return nil
+}
+
+type ConfirmSnowflakeDataSourceActivation409Response struct {
+}
+
+func (response ConfirmSnowflakeDataSourceActivation409Response) VisitConfirmSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Status(409)
+	return nil
+}
+
+type ConfirmSnowflakeDataSourceActivation429JSONResponse ErrorResponse
+
+func (response ConfirmSnowflakeDataSourceActivation429JSONResponse) VisitConfirmSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(429)
+
+	return ctx.JSON(&response)
+}
+
+type ConfirmSnowflakeDataSourceActivation503JSONResponse ErrorResponse
+
+func (response ConfirmSnowflakeDataSourceActivation503JSONResponse) VisitConfirmSnowflakeDataSourceActivationResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(503)
 
@@ -59061,6 +59305,12 @@ type StrictServerInterface interface {
 	// UpdateDataSource Update a data source
 	// (PATCH /organizations/{slug}/data-sources/{ds_slug})
 	UpdateDataSource(ctx context.Context, request UpdateDataSourceRequestObject) (UpdateDataSourceResponseObject, error)
+	// PrepareSnowflakeDataSourceActivation Prepare Snowflake workload identity activation
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake)
+	PrepareSnowflakeDataSourceActivation(ctx context.Context, request PrepareSnowflakeDataSourceActivationRequestObject) (PrepareSnowflakeDataSourceActivationResponseObject, error)
+	// ConfirmSnowflakeDataSourceActivation Confirm Snowflake workload identity activation
+	// (POST /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake)
+	ConfirmSnowflakeDataSourceActivation(ctx context.Context, request ConfirmSnowflakeDataSourceActivationRequestObject) (ConfirmSnowflakeDataSourceActivationResponseObject, error)
 	// ListDataSourceBranches List data source branches
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/branches)
 	ListDataSourceBranches(ctx context.Context, request ListDataSourceBranchesRequestObject) (ListDataSourceBranchesResponseObject, error)
@@ -61580,6 +61830,76 @@ func (sh *strictHandler) UpdateDataSource(ctx fiber.Ctx, slug SlugParam, dsSlug 
 		return err
 	} else if validResponse, ok := response.(UpdateDataSourceResponseObject); ok {
 		if err := validResponse.VisitUpdateDataSourceResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PrepareSnowflakeDataSourceActivation operation middleware
+func (sh *strictHandler) PrepareSnowflakeDataSourceActivation(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
+	var request PrepareSnowflakeDataSourceActivationRequestObject
+
+	request.Slug = slug
+	request.DsSlug = dsSlug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PrepareSnowflakeDataSourceActivation(ctx.Context(), request.(PrepareSnowflakeDataSourceActivationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrepareSnowflakeDataSourceActivation")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PrepareSnowflakeDataSourceActivationResponseObject); ok {
+		if err := validResponse.VisitPrepareSnowflakeDataSourceActivationResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ConfirmSnowflakeDataSourceActivation operation middleware
+func (sh *strictHandler) ConfirmSnowflakeDataSourceActivation(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
+	var request ConfirmSnowflakeDataSourceActivationRequestObject
+
+	request.Slug = slug
+	request.DsSlug = dsSlug
+
+	var body ConfirmSnowflakeDataSourceActivationJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.ConfirmSnowflakeDataSourceActivation(ctx.Context(), request.(ConfirmSnowflakeDataSourceActivationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmSnowflakeDataSourceActivation")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ConfirmSnowflakeDataSourceActivationResponseObject); ok {
+		if err := validResponse.VisitConfirmSnowflakeDataSourceActivationResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

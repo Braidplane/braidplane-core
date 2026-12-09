@@ -222,6 +222,24 @@
       }
     },
     {
+      "id": "UI GET /orgs/:slug/data-sources/:dsSlug/activate-snowflake/review",
+      "status": "workflow_stage",
+      "workflow": "Snowflake workload identity activation",
+      "effects": "shows the exact saved Snowflake connection reviewed by the session user",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify scoped read and update authority and reject a stale review",
+      "policy": {
+        "method": "GET",
+        "path": "/orgs/:slug/data-sources/:dsSlug/activate-snowflake/review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: show exact source review"
+      }
+    },
+    {
       "id": "UI GET /orgs/:slug/data-sources/:dsSlug/provider-grant/revoke/review",
       "status": "workflow_stage",
       "workflow": "Provider grant revocation",
@@ -546,6 +564,24 @@
           "session"
         ],
         "conditions": "local: select a returned membership in the current session"
+      }
+    },
+    {
+      "id": "UI POST /orgs/:slug/data-sources/:dsSlug/activate-snowflake/review",
+      "status": "workflow_stage",
+      "workflow": "Snowflake workload identity activation",
+      "effects": "requests provisioning for the exact saved connection",
+      "sensitiveChannel": "first-party browser",
+      "acceptance": "Verify session and CSRF and keep the connection inactive until verification",
+      "policy": {
+        "method": "POST",
+        "path": "/orgs/:slug/data-sources/:dsSlug/activate-snowflake/review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: check CSRF and show provisioning outcome"
       }
     },
     {
@@ -1192,6 +1228,31 @@
           "queries:read=queries"
         ],
         "conditions": "Only the preparing browser account can confirm the stored preview"
+      }
+    },
+    {
+      "id": "confirmSnowflakeDataSourceActivation",
+      "status": "workflow_stage",
+      "workflow": "Snowflake workload identity activation",
+      "effects": "requests workload identity provisioning for the reviewed source",
+      "sensitiveChannel": "authenticated Core browser",
+      "acceptance": "Verify session confirmation and keep the source inactive until verified",
+      "policy": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/activate-snowflake",
+        "scope": "tenant",
+        "principals": [
+          "session"
+        ],
+        "permissions": [
+          "datasources:update",
+          "datasources:read"
+        ],
+        "selectors": [
+          "datasources:update=datasources",
+          "datasources:read=datasources"
+        ],
+        "conditions": "Requests workload identity provisioning from the signed-in Core browser"
       }
     },
     {
@@ -5934,6 +5995,35 @@
       }
     },
     {
+      "id": "prepareSnowflakeDataSourceActivation",
+      "status": "tool",
+      "effects": "opens browser review to request workload identity provisioning for the saved Snowflake connection",
+      "sensitiveChannel": "authenticated Core browser",
+      "acceptance": "exact source read and update authority with independent browser confirmation",
+      "tool": "prepare_snowflake_data_source_activation",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/activate-snowflake",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "datasources:update",
+          "datasources:read"
+        ],
+        "selectors": [
+          "datasources:update=datasources",
+          "datasources:read=datasources"
+        ],
+        "conditions": "Prepares browser confirmation for the exact Snowflake source revision"
+      }
+    },
+    {
       "id": "prepareStoredDataSourceConnectionTest",
       "status": "tool",
       "effects": "opens browser review to test the selected saved connection",
@@ -7209,11 +7299,10 @@
     },
     {
       "id": "updateDataSource",
-      "status": "partial_tool",
+      "status": "tool",
       "effects": "renames a source, updates a supported connection timeout, makes an eligible source read-only, or disables Snowflake without a connection test",
-      "sensitiveChannel": "first-party browser for connection settings and write-mode restoration",
+      "sensitiveChannel": "first-party browser for connection settings and write-mode restoration or Snowflake activation",
       "acceptance": "exact source read and update permissions and durable audit",
-      "pendingVariant": "Snowflake activation via stored workload identity still requires an authorized enablement workflow.",
       "tool": "update_data_source",
       "policy": {
         "method": "PATCH",
@@ -61566,6 +61655,114 @@
       }
     },
     {
+      "name": "prepare_snowflake_data_source_activation",
+      "operation": "prepareSnowflakeDataSourceActivation",
+      "successStatus": "200",
+      "effect": "opens browser review to request workload identity provisioning for the saved Snowflake connection",
+      "acceptance": "exact source read and update authority with independent browser confirmation",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/activate-snowflake",
+        "description": "Returns a link to review the selected inactive Snowflake connection in a signed-in Core browser. Requires read and update permission on the saved source.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "review_digest": {
+              "description": "Identifier of the exact source state shown in the browser.",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "review_url": {
+              "description": "First-party Core browser confirmation for this connection.",
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "review_url",
+            "review_digest"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "First-party activation review for the saved connection",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid Snowflake configuration"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required"
+          },
+          {
+            "status": "403",
+            "description": "Forbidden"
+          },
+          {
+            "status": "404",
+            "description": "Snowflake workload identity connection not found"
+          },
+          {
+            "status": "409",
+            "description": "The connection is active or provisioning has already been requested"
+          },
+          {
+            "status": "503",
+            "description": "Workload identity activation review is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "prepare_data_source_write_mode_restoration",
       "operation": "prepareDataSourceWriteModeRestoration",
       "successStatus": "200",
@@ -61792,7 +61989,7 @@
       "contract": {
         "method": "PATCH",
         "path": "/organizations/{slug}/data-sources/{ds_slug}",
-        "description": "Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state, plus the active state when disabling Snowflake. Use get_data_source to read the retained configuration or cached schema. Use prepare_data_source_configuration_edit to change connection settings in the signed-in Core browser.",
+        "description": "Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. For delegated Snowflake activation, use prepare_snowflake_data_source_activation and complete confirmation in the signed-in Core browser. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state, plus the active state when disabling Snowflake. Use get_data_source to read the retained configuration or cached schema. Use prepare_data_source_configuration_edit to change connection settings in the signed-in Core browser.",
         "inputSchema": {
           "$defs": {
             "Name": {

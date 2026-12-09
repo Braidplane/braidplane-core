@@ -1415,8 +1415,12 @@ VALUES (10,19,NULL,6202,'organization','organizations',10),(10,NULL,15,6202,'org
 		})
 	})
 	t.Run("Snowflake onboarding reads the selected saved identity without provider contact", func(t *testing.T) {
+		registry, err := connector.NewRegistry([]string{"snowflake"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(registry)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
-		checkSnowflakeOnboarding(t, db, server, dataSources, readOnly, machineToken, nativeKey, request,
+		checkSnowflakeOnboarding(t, db, server, dataSources, readOnly, userToken, machineToken, nativeKey, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
 	t.Run("organization event history requires organization authority and returns bounded fields", func(t *testing.T) {

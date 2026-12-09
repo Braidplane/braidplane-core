@@ -19914,6 +19914,20 @@ type SnowflakeCredentials struct {
 	union json.RawMessage
 }
 
+// SnowflakeDataSourceActivationConfirmation defines model for SnowflakeDataSourceActivationConfirmation.
+type SnowflakeDataSourceActivationConfirmation struct {
+	ReviewDigest string `json:"review_digest"`
+}
+
+// SnowflakeDataSourceActivationReview defines model for SnowflakeDataSourceActivationReview.
+type SnowflakeDataSourceActivationReview struct {
+	// ReviewDigest Identifier of the exact source state shown in the browser.
+	ReviewDigest string `json:"review_digest"`
+
+	// ReviewUrl First-party Core browser confirmation for this connection.
+	ReviewUrl string `json:"review_url"`
+}
+
 // SnowflakeObjectGrant An existing table in the configured database and schema. Names are exact, case-sensitive identifiers without SQL quoting or qualification.
 type SnowflakeObjectGrant struct {
 	Name string `json:"name"`
@@ -22563,6 +22577,9 @@ type TestDataSourceConnectionJSONRequestBody = TestDataSourceConnectionBody
 
 // UpdateDataSourceJSONRequestBody defines body for UpdateDataSource for application/json ContentType.
 type UpdateDataSourceJSONRequestBody = UpdateDataSourceRequest
+
+// ConfirmSnowflakeDataSourceActivationJSONRequestBody defines body for ConfirmSnowflakeDataSourceActivation for application/json ContentType.
+type ConfirmSnowflakeDataSourceActivationJSONRequestBody = SnowflakeDataSourceActivationConfirmation
 
 // UpdateDataSourceCredentialsJSONRequestBody defines body for UpdateDataSourceCredentials for application/json ContentType.
 type UpdateDataSourceCredentialsJSONRequestBody = UpdateDataSourceCredentialsRequest
@@ -31632,7 +31649,7 @@ type ClientInterface interface {
 
 	// UpdateDataSourceWithBody Update a data source
 	//
-	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. For delegated Snowflake activation, use prepare_snowflake_data_source_activation and complete confirmation in the signed-in Core browser. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -31641,12 +31658,37 @@ type ClientInterface interface {
 
 	// UpdateDataSource Update a data source
 	//
-	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. For delegated Snowflake activation, use prepare_snowflake_data_source_activation and complete confirmation in the signed-in Core browser. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with PATCH /organizations/{slug}/data-sources/{ds_slug} (the `UpdateDataSource` operationId).
 	UpdateDataSource(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body UpdateDataSourceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PrepareSnowflakeDataSourceActivation Prepare Snowflake workload identity activation
+	//
+	// Returns a link to review the selected inactive Snowflake connection in a signed-in Core browser. Requires read and update permission on the saved source.
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake (the `PrepareSnowflakeDataSourceActivation` operationId).
+	PrepareSnowflakeDataSourceActivation(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ConfirmSnowflakeDataSourceActivationWithBody Confirm Snowflake workload identity activation
+	//
+	// Confirms the reviewed connection in a signed-in Core browser and requests workload identity provisioning. The connection must still pass explicit verification before it becomes active.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake (the `ConfirmSnowflakeDataSourceActivation` operationId).
+	ConfirmSnowflakeDataSourceActivationWithBody(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ConfirmSnowflakeDataSourceActivation Confirm Snowflake workload identity activation
+	//
+	// Confirms the reviewed connection in a signed-in Core browser and requests workload identity provisioning. The connection must still pass explicit verification before it becomes active.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake (the `ConfirmSnowflakeDataSourceActivation` operationId).
+	ConfirmSnowflakeDataSourceActivation(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body ConfirmSnowflakeDataSourceActivationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListDataSourceBranches List data source branches
 	//
@@ -35402,7 +35444,7 @@ func (c *Client) GetDataSource(ctx context.Context, slug SlugParam, dsSlug DataS
 
 // UpdateDataSourceWithBody Update a data source
 //
-// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. For delegated Snowflake activation, use prepare_snowflake_data_source_activation and complete confirmation in the signed-in Core browser. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes any type of body and a specified content type.
 //
@@ -35421,13 +35463,68 @@ func (c *Client) UpdateDataSourceWithBody(ctx context.Context, slug SlugParam, d
 
 // UpdateDataSource Update a data source
 //
-// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. For delegated Snowflake activation, use prepare_snowflake_data_source_activation and complete confirmation in the signed-in Core browser. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with PATCH /organizations/{slug}/data-sources/{ds_slug} (the `UpdateDataSource` operationId).
 func (c *Client) UpdateDataSource(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body UpdateDataSourceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateDataSourceRequest(c.Server, slug, dsSlug, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrepareSnowflakeDataSourceActivation Prepare Snowflake workload identity activation
+//
+// Returns a link to review the selected inactive Snowflake connection in a signed-in Core browser. Requires read and update permission on the saved source.
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake (the `PrepareSnowflakeDataSourceActivation` operationId).
+func (c *Client) PrepareSnowflakeDataSourceActivation(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareSnowflakeDataSourceActivationRequest(c.Server, slug, dsSlug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ConfirmSnowflakeDataSourceActivationWithBody Confirm Snowflake workload identity activation
+//
+// Confirms the reviewed connection in a signed-in Core browser and requests workload identity provisioning. The connection must still pass explicit verification before it becomes active.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake (the `ConfirmSnowflakeDataSourceActivation` operationId).
+func (c *Client) ConfirmSnowflakeDataSourceActivationWithBody(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConfirmSnowflakeDataSourceActivationRequestWithBody(c.Server, slug, dsSlug, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ConfirmSnowflakeDataSourceActivation Confirm Snowflake workload identity activation
+//
+// Confirms the reviewed connection in a signed-in Core browser and requests workload identity provisioning. The connection must still pass explicit verification before it becomes active.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake (the `ConfirmSnowflakeDataSourceActivation` operationId).
+func (c *Client) ConfirmSnowflakeDataSourceActivation(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body ConfirmSnowflakeDataSourceActivationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConfirmSnowflakeDataSourceActivationRequest(c.Server, slug, dsSlug, body)
 	if err != nil {
 		return nil, err
 	}
@@ -44101,6 +44198,101 @@ func NewUpdateDataSourceRequestWithBody(server string, slug SlugParam, dsSlug Da
 	}
 
 	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPrepareSnowflakeDataSourceActivationRequest constructs an http.Request for the PrepareSnowflakeDataSourceActivation method
+func NewPrepareSnowflakeDataSourceActivationRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "ds_slug", dsSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/activate-snowflake", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewConfirmSnowflakeDataSourceActivationRequest calls the generic ConfirmSnowflakeDataSourceActivation builder with application/json body
+func NewConfirmSnowflakeDataSourceActivationRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam, body ConfirmSnowflakeDataSourceActivationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewConfirmSnowflakeDataSourceActivationRequestWithBody(server, slug, dsSlug, "application/json", bodyReader)
+}
+
+// NewConfirmSnowflakeDataSourceActivationRequestWithBody constructs an http.Request for the ConfirmSnowflakeDataSourceActivation method, with any body, and a specified content type
+func NewConfirmSnowflakeDataSourceActivationRequestWithBody(server string, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "ds_slug", dsSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/activate-snowflake", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -58431,7 +58623,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateDataSourceWithBodyWithResponse Update a data source
 	//
-	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. For delegated Snowflake activation, use prepare_snowflake_data_source_activation and complete confirmation in the signed-in Core browser. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -58440,12 +58632,39 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateDataSourceWithResponse Update a data source
 	//
-	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed.
+	// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. For delegated Snowflake activation, use prepare_snowflake_data_source_activation and complete confirmation in the signed-in Core browser. Operator-provided demo connections keep their configuration and read-only mode fixed.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with PATCH /organizations/{slug}/data-sources/{ds_slug} (the `UpdateDataSource` operationId).
 	UpdateDataSourceWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body UpdateDataSourceJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateDataSourceResponse, error)
+
+	// PrepareSnowflakeDataSourceActivationWithResponse Prepare Snowflake workload identity activation
+	//
+	// Returns a link to review the selected inactive Snowflake connection in a signed-in Core browser. Requires read and update permission on the saved source.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake (the `PrepareSnowflakeDataSourceActivation` operationId).
+	PrepareSnowflakeDataSourceActivationWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareSnowflakeDataSourceActivationResponse, error)
+
+	// ConfirmSnowflakeDataSourceActivationWithBodyWithResponse Confirm Snowflake workload identity activation
+	//
+	// Confirms the reviewed connection in a signed-in Core browser and requests workload identity provisioning. The connection must still pass explicit verification before it becomes active.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake (the `ConfirmSnowflakeDataSourceActivation` operationId).
+	ConfirmSnowflakeDataSourceActivationWithBodyWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ConfirmSnowflakeDataSourceActivationResponse, error)
+
+	// ConfirmSnowflakeDataSourceActivationWithResponse Confirm Snowflake workload identity activation
+	//
+	// Confirms the reviewed connection in a signed-in Core browser and requests workload identity provisioning. The connection must still pass explicit verification before it becomes active.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake (the `ConfirmSnowflakeDataSourceActivation` operationId).
+	ConfirmSnowflakeDataSourceActivationWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body ConfirmSnowflakeDataSourceActivationJSONRequestBody, reqEditors ...RequestEditorFn) (*ConfirmSnowflakeDataSourceActivationResponse, error)
 
 	// ListDataSourceBranchesWithResponse List data source branches
 	//
@@ -64119,6 +64338,102 @@ func (r UpdateDataSourceResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r UpdateDataSourceResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PrepareSnowflakeDataSourceActivationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SnowflakeDataSourceActivationReview
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrepareSnowflakeDataSourceActivationResponse) GetJSON200() *SnowflakeDataSourceActivationReview {
+	return r.JSON200
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PrepareSnowflakeDataSourceActivationResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PrepareSnowflakeDataSourceActivationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrepareSnowflakeDataSourceActivationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrepareSnowflakeDataSourceActivationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrepareSnowflakeDataSourceActivationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ConfirmSnowflakeDataSourceActivationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON429 the response for an HTTP 429 `application/json` response
+	JSON429 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON429 returns the response for an HTTP 429 `application/json` response
+func (r ConfirmSnowflakeDataSourceActivationResponse) GetJSON429() *ErrorResponse {
+	return r.JSON429
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ConfirmSnowflakeDataSourceActivationResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ConfirmSnowflakeDataSourceActivationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ConfirmSnowflakeDataSourceActivationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ConfirmSnowflakeDataSourceActivationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ConfirmSnowflakeDataSourceActivationResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -79469,7 +79784,7 @@ func (c *ClientWithResponses) GetDataSourceWithResponse(ctx context.Context, slu
 
 // UpdateDataSourceWithBodyWithResponse Update a data source
 //
-// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. For delegated Snowflake activation, use prepare_snowflake_data_source_activation and complete confirmation in the signed-in Core browser. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79484,7 +79799,7 @@ func (c *ClientWithResponses) UpdateDataSourceWithBodyWithResponse(ctx context.C
 
 // UpdateDataSourceWithResponse Update a data source
 //
-// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed.
+// Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. For delegated Snowflake activation, use prepare_snowflake_data_source_activation and complete confirmation in the signed-in Core browser. Operator-provided demo connections keep their configuration and read-only mode fixed.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -79495,6 +79810,51 @@ func (c *ClientWithResponses) UpdateDataSourceWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParseUpdateDataSourceResponse(rsp)
+}
+
+// PrepareSnowflakeDataSourceActivationWithResponse Prepare Snowflake workload identity activation
+//
+// Returns a link to review the selected inactive Snowflake connection in a signed-in Core browser. Requires read and update permission on the saved source.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake (the `PrepareSnowflakeDataSourceActivation` operationId).
+func (c *ClientWithResponses) PrepareSnowflakeDataSourceActivationWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareSnowflakeDataSourceActivationResponse, error) {
+	rsp, err := c.PrepareSnowflakeDataSourceActivation(ctx, slug, dsSlug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareSnowflakeDataSourceActivationResponse(rsp)
+}
+
+// ConfirmSnowflakeDataSourceActivationWithBodyWithResponse Confirm Snowflake workload identity activation
+//
+// Confirms the reviewed connection in a signed-in Core browser and requests workload identity provisioning. The connection must still pass explicit verification before it becomes active.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake (the `ConfirmSnowflakeDataSourceActivation` operationId).
+func (c *ClientWithResponses) ConfirmSnowflakeDataSourceActivationWithBodyWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ConfirmSnowflakeDataSourceActivationResponse, error) {
+	rsp, err := c.ConfirmSnowflakeDataSourceActivationWithBody(ctx, slug, dsSlug, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfirmSnowflakeDataSourceActivationResponse(rsp)
+}
+
+// ConfirmSnowflakeDataSourceActivationWithResponse Confirm Snowflake workload identity activation
+//
+// Confirms the reviewed connection in a signed-in Core browser and requests workload identity provisioning. The connection must still pass explicit verification before it becomes active.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/activate-snowflake (the `ConfirmSnowflakeDataSourceActivation` operationId).
+func (c *ClientWithResponses) ConfirmSnowflakeDataSourceActivationWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body ConfirmSnowflakeDataSourceActivationJSONRequestBody, reqEditors ...RequestEditorFn) (*ConfirmSnowflakeDataSourceActivationResponse, error) {
+	rsp, err := c.ConfirmSnowflakeDataSourceActivation(ctx, slug, dsSlug, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConfirmSnowflakeDataSourceActivationResponse(rsp)
 }
 
 // ListDataSourceBranchesWithResponse List data source branches
@@ -86094,6 +86454,105 @@ func ParseUpdateDataSourceResponse(rsp *http.Response) (*UpdateDataSourceRespons
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePrepareSnowflakeDataSourceActivationResponse parses an HTTP response from a PrepareSnowflakeDataSourceActivationWithResponse call
+func ParsePrepareSnowflakeDataSourceActivationResponse(rsp *http.Response) (*PrepareSnowflakeDataSourceActivationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrepareSnowflakeDataSourceActivationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SnowflakeDataSourceActivationReview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.StatusCode == 400:
+		break // No content-type
+
+	case rsp.StatusCode == 401:
+		break // No content-type
+
+	case rsp.StatusCode == 403:
+		break // No content-type
+
+	case rsp.StatusCode == 404:
+		break // No content-type
+
+	case rsp.StatusCode == 409:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseConfirmSnowflakeDataSourceActivationResponse parses an HTTP response from a ConfirmSnowflakeDataSourceActivationWithResponse call
+func ParseConfirmSnowflakeDataSourceActivationResponse(rsp *http.Response) (*ConfirmSnowflakeDataSourceActivationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ConfirmSnowflakeDataSourceActivationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		break // No content-type
+
+	case rsp.StatusCode == 400:
+		break // No content-type
+
+	case rsp.StatusCode == 401:
+		break // No content-type
+
+	case rsp.StatusCode == 403:
+		break // No content-type
+
+	case rsp.StatusCode == 404:
+		break // No content-type
+
+	case rsp.StatusCode == 409:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse

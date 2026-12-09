@@ -236,6 +236,20 @@ func TestManagedSnowflakeWIFLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "disabled", onboarding.IdentityState)
 	require.False(t, onboarding.Active)
+	t.Run("activation review expires when the issuer changes", func(t *testing.T) {
+		saved, err := svc.FindBySlug(ctx, orgA, source)
+		require.NoError(t, err)
+		review := saved.SnowflakeActivationReviewDigest(orgA, onboarding.Issuer)
+		otherIssuer := stack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{SnowflakeWIFIssuer: "https://new-issuer.test"})
+		_, err = otherIssuer.Update(ctx, orgA, source, model.SystemEventActor(), &datasourcessvc.UpdateParams{
+			IsActive: new(true), SnowflakeActivationReviewDigest: review,
+		})
+		require.ErrorIs(t, err, datasourcessvc.ErrConnectionTestConflict)
+		unchanged, err := svc.FindBySlug(ctx, orgA, source)
+		require.NoError(t, err)
+		require.Equal(t, review, unchanged.SnowflakeActivationReviewDigest(orgA, onboarding.Issuer))
+		require.False(t, unchanged.IsActive)
+	})
 	resolve(orgB, "account-one", true)
 
 	// Deletion is locally effective even if SPIRE is temporarily unreachable.

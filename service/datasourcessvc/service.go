@@ -1302,6 +1302,9 @@ func (s *service) Update(
 	if params.WriteModeReviewDigest != "" && (!params.ReadOnlySet || params.ReadOnly || params.Name != "" || len(params.ConfigJSON) != 0 || params.IsActive != nil || params.ConnectionTimeoutSeconds != nil) {
 		return nil, ErrInvalidInput.WithPublicDetail("A write-mode review can confirm only the reviewed change to a writable source.")
 	}
+	if params.SnowflakeActivationReviewDigest != "" && (params.IsActive == nil || !*params.IsActive || params.ReadOnlySet || params.Name != "" || len(params.ConfigJSON) != 0 || params.ConnectionTimeoutSeconds != nil || params.WriteModeReviewDigest != "") {
+		return nil, ErrInvalidInput.WithPublicDetail("Confirm only the reviewed Snowflake activation.")
+	}
 
 	if params.ConnectionTimeoutSeconds != nil && (len(params.ConfigJSON) != 0 || params.IsActive != nil || params.ReadOnlySet) {
 		return nil, ErrInvalidInput.WithPublicDetail("Set the timeout separately from configuration, activation, or read-only changes.")
@@ -1310,11 +1313,22 @@ func (s *service) Update(
 		return s.updateDataSourceLocally(ctx, orgSlug, dsSlug, actor, params)
 	}
 
-	snapshot, credentialsJSON, err := s.snapshotReviewedDataSource(ctx, orgSlug, dsSlug, snapshotDefault, params.WriteModeReviewDigest)
+	var review func(*repods.DataSource) error
+	if params.WriteModeReviewDigest != "" {
+		review = func(stored *repods.DataSource) error {
+			return checkWriteModeReview(orgSlug, stored, params.WriteModeReviewDigest)
+		}
+	}
+	if params.SnowflakeActivationReviewDigest != "" {
+		review = func(stored *repods.DataSource) error {
+			return checkSnowflakeActivationReview(orgSlug, stored, params.SnowflakeActivationReviewDigest, s.snowflakeWIFIssuer)
+		}
+	}
+	snapshot, credentialsJSON, err := s.snapshotReviewedDataSource(ctx, orgSlug, dsSlug, snapshotDefault, review)
 	if err != nil {
 		return nil, xerror.Wrapf("prepare data source update: %w", err)
 	}
-	if params.WriteModeReviewDigest != "" {
+	if review != nil {
 		defer clear(credentialsJSON)
 	}
 	repoParamsInput := *params
@@ -1411,8 +1425,15 @@ func (s *service) Update(
 		if current.ConnectionTestRevision != snapshot.ConnectionTestRevision {
 			return ErrConnectionTestConflict.Detail("data source changed while preparing update")
 		}
-		if err := checkWriteModeReview(orgSlug, current, params.WriteModeReviewDigest); err != nil {
-			return err
+		if review != nil {
+			if err := review(current); err != nil {
+				return err
+			}
+		}
+		if params.SnowflakeActivationReviewDigest != "" {
+			if err := s.checkSnowflakeActivationState(ctx, tx, orgSlug, current, credentialsJSON); err != nil {
+				return err
+			}
 		}
 
 		if err := rejectProjectBackendOwnershipBreakingUpdate(ctx, tx, s.repo, orgSlug, dsSlug, current, &repoParamsInput); err != nil {
@@ -3224,10 +3245,10 @@ func (s *service) snapshotDataSourceAndCredentials(
 	if len(modes) != 0 {
 		mode = modes[0]
 	}
-	return s.snapshotReviewedDataSource(ctx, orgSlug, dsSlug, mode, "")
+	return s.snapshotReviewedDataSource(ctx, orgSlug, dsSlug, mode, nil)
 }
 
-func (s *service) snapshotReviewedDataSource(ctx context.Context, orgSlug, dsSlug slug.Slug, mode sourceSnapshotMode, writeModeReview string) (*repods.DataSource, []byte, error) {
+func (s *service) snapshotReviewedDataSource(ctx context.Context, orgSlug, dsSlug slug.Slug, mode sourceSnapshotMode, review func(*repods.DataSource) error) (*repods.DataSource, []byte, error) {
 	readDataSource := func() (*repods.DataSource, error) {
 		return postgres.InRead(
 			postgres.WithoutTransaction(ctx),
@@ -3243,13 +3264,15 @@ func (s *service) snapshotReviewedDataSource(ctx context.Context, orgSlug, dsSlu
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := checkWriteModeReview(orgSlug, before, writeModeReview); err != nil {
-			return nil, nil, err
+		if review != nil {
+			if err := review(before); err != nil {
+				return nil, nil, err
+			}
 		}
 		if mode == snapshotSnowflakeOnboarding && before.Type != model.DataSourceTypeSnowflake {
 			return nil, nil, ErrDataSourceNotFound
 		}
-		if mode == snapshotRequireAvailable || writeModeReview != "" {
+		if mode == snapshotRequireAvailable || review != nil {
 			if err := s.connectorRegistry.Require(before.Type, storedConnectorMethod(before.Type, before.Credential)); err != nil {
 				return nil, nil, err
 			}
@@ -3274,14 +3297,14 @@ func (s *service) snapshotReviewedDataSource(ctx context.Context, orgSlug, dsSlu
 				resolveErr = ErrDataSourceNotFound
 			}
 			credentialsJSON, err = credential.PlaintextJSON, resolveErr
-		case writeModeReview != "":
+		case review != nil:
 			if before.Credential == nil {
-				return nil, nil, ErrInvalidInput.WithPublicDetail("Reconnect the source before reviewing write mode.")
+				return nil, nil, ErrInvalidInput.WithPublicDetail("Reconnect the source before continuing the review.")
 			}
 			version := credentialssvc.RuntimeCredentialVersion(before.Credential.Slug, before.Credential.UpdatedAt)
 			credentialsJSON, _, err = s.resolveVersionedCredentialPayload(postgres.WithoutTransaction(ctx), orgSlug, before, version)
 			if xerror.Is(err, credentialssvc.ErrRuntimeCredentialChanged) {
-				return nil, nil, ErrConnectionTestConflict.WithPublicDetail("The saved credential changed. Request a new write-mode review.")
+				return nil, nil, ErrConnectionTestConflict.WithPublicDetail("The saved credential changed. Request a new review.")
 			}
 		default:
 			credentialsJSON, _, err = s.resolveCredentialPayload(postgres.WithoutTransaction(ctx), orgSlug, before)
@@ -3291,22 +3314,24 @@ func (s *service) snapshotReviewedDataSource(ctx context.Context, orgSlug, dsSlu
 		}
 		after, err := readDataSource()
 		if err != nil {
-			if mode == snapshotSnowflakeOnboarding || writeModeReview != "" {
+			if mode == snapshotSnowflakeOnboarding || review != nil {
 				clear(credentialsJSON)
 			}
 			return nil, nil, err
 		}
 		if before.ConnectionTestRevision == after.ConnectionTestRevision {
-			if err := checkWriteModeReview(orgSlug, after, writeModeReview); err != nil {
-				clear(credentialsJSON)
-				return nil, nil, err
+			if review != nil {
+				if err := review(after); err != nil {
+					clear(credentialsJSON)
+					return nil, nil, err
+				}
 			}
 			if mode == snapshotSnowflakeOnboarding {
 				return after, credentialsJSON, nil
 			}
 			credentialsJSON, _, err = s.resolveManagedProviderGitConfig(ctx, orgSlug, after, credentialsJSON)
 			if err != nil {
-				if writeModeReview != "" || xerror.Is(err, credentialssvc.ErrCredentialAuditUnavailable) {
+				if review != nil || xerror.Is(err, credentialssvc.ErrCredentialAuditUnavailable) {
 					return nil, nil, err
 				}
 				if markErr := s.markProviderRepositoryUnavailable(ctx, orgSlug, after); markErr != nil {
@@ -3316,7 +3341,7 @@ func (s *service) snapshotReviewedDataSource(ctx context.Context, orgSlug, dsSlu
 			}
 			return after, credentialsJSON, nil
 		}
-		if mode == snapshotSnowflakeOnboarding || writeModeReview != "" {
+		if mode == snapshotSnowflakeOnboarding || review != nil {
 			clear(credentialsJSON)
 		}
 	}
