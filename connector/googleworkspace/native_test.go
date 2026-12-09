@@ -9,6 +9,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/types"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
@@ -131,9 +132,9 @@ func TestNativeFailuresAndSingleWriteAttempt(t *testing.T) {
 		{name: "cannot edit", expected: xerror.Forbidden(xerror.DataSource)},
 		{name: "wrong native type", mime: "application/vnd.google-apps.presentation", expected: xerror.ValidationFailed()},
 		{name: "forbidden", status: 403, expected: xerror.Forbidden(xerror.DataSource), dispatch: 1},
-		{name: "quota", status: 429, expected: xerror.ExecutionFailed(), dispatch: 1},
-		{name: "server error", status: 503, expected: xerror.ExecutionFailed(), dispatch: 1},
-		{name: "lost response", status: -1, expected: xerror.ExecutionFailed(), dispatch: 1},
+		{name: "quota", status: 429, expected: writegate.ErrAcknowledgementUncertain, dispatch: 1},
+		{name: "server error", status: 503, expected: writegate.ErrAcknowledgementUncertain, dispatch: 1},
+		{name: "lost response", status: -1, expected: writegate.ErrAcknowledgementUncertain, dispatch: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dispatched := 0

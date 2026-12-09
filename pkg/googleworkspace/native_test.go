@@ -3,8 +3,10 @@ package googleworkspace
 import (
 	"encoding/json"
 	"net/http"
+	"sync/atomic"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,6 +51,51 @@ func TestNativeEmptyReplacementIsSentLiterally(t *testing.T) {
 			changed, err := client.ReplaceNative(t.Context(), resource, "native", "{{literal}}", "", Limits{})
 			require.NoError(t, err)
 			require.EqualValues(t, 0, changed)
+		})
+	}
+}
+
+func TestNativeWriteReportsUnconfirmedReply(t *testing.T) {
+	for _, operation := range []string{"create", "document", "presentation"} {
+		t.Run(operation, func(t *testing.T) {
+			for _, tc := range []struct {
+				name   string
+				status int
+				want   error
+			}{
+				{"lost reply", 0, writegate.ErrAcknowledgementUncertain},
+				{"missing acknowledgement", http.StatusOK, writegate.ErrAcknowledgementUncertain},
+				{"provider refusal", http.StatusForbidden, xerror.Forbidden(xerror.DataSource)},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					var attempts atomic.Int32
+					client, server := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+						attempts.Add(1)
+						if tc.status != 0 {
+							w.WriteHeader(tc.status)
+							_, _ = w.Write([]byte(`{}`))
+							return
+						}
+						conn, _, err := http.NewResponseController(w).Hijack()
+						if assert.NoError(t, err) {
+							_ = conn.Close()
+						}
+					})
+					client.docs.BasePath, client.slides.BasePath = server.URL+"/docs/", server.URL+"/slides/"
+					limits := Limits{RetryAttempts: 3}
+					var err error
+					if operation == "create" {
+						_, err = client.CreateNative(t.Context(), "folder", "Blank", "application/vnd.google-apps.document", limits)
+					} else {
+						_, err = client.ReplaceNative(t.Context(), operation, "native", "before", "after", limits)
+					}
+					require.ErrorIs(t, err, tc.want)
+					if xerror.Is(tc.want, writegate.ErrAcknowledgementUncertain) {
+						require.Contains(t, xerror.PublicDetail(err), "Check the destination before retrying")
+					}
+					require.EqualValues(t, 1, attempts.Load())
+				})
+			}
 		})
 	}
 }

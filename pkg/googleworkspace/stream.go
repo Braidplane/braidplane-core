@@ -89,7 +89,7 @@ func (c *Client) UploadFrom(ctx context.Context, id, folder, name, contentType s
 	}
 	if err != nil {
 		googleclient.LogError(ctx, err)
-		return nil, nativeWriteError(ctx, err)
+		return nil, workspaceWriteError(ctx, err, xerror.ExecutionFailed().Detail("Native write outcome is ambiguous; inspect the target before replay"))
 	}
 	if output == nil || output.Id == "" || id != "" && output.Id != id || output.Size != size || input.N != 1 {
 		return nil, xerror.ExecutionFailed().WithPublicDetail("Drive file write acknowledgement is incomplete; verify the destination before retrying.")
