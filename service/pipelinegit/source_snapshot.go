@@ -76,6 +76,11 @@ func ExecuteGitSourceSnapshot(ctx context.Context, request RemoteSourceRequest) 
 		if err := providercall.Check(ctx); err != nil {
 			return nil, err
 		}
+		var err error
+		ctx, err = datasourcessvc.BindGuardedGitRemote(ctx, request.Auth.ConfigJSON, request.Auth.CredentialsJSON)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if request.MaxBytes <= 0 || request.MaxFiles <= 0 {
 		return nil, xerror.ExecutionUnavailable().Detail("Git source snapshot limits are required")
@@ -107,9 +112,8 @@ func ExecuteGitSourceSnapshot(ctx context.Context, request RemoteSourceRequest) 
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
 		repository = request.Delegated.Repository
-		check = repostore.CheckGuardedRemote
 	}
-	if reviewed {
+	if delegated || reviewed {
 		check = repostore.CheckGuardedRemote
 	}
 	if err := check(ctx, auth.RepoURL, auth.Env); err != nil {

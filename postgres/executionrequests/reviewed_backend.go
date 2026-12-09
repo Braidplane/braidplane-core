@@ -2,10 +2,12 @@ package executionrequests
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -19,6 +21,11 @@ type ReviewedBackendTarget struct {
 	ProjectUpdatedAt                     *time.Time
 	SourceUpdatedAt, CredentialUpdatedAt time.Time
 	ConnectionRevision                   int64
+}
+
+type ReviewedBackendAuthorization struct {
+	Project model.AuthorizationFacts `json:"project"`
+	Source  model.AuthorizationFacts `json:"source"`
 }
 
 func (Repository) BindReviewedBackend(ctx context.Context, tx postgres.DBTX, id uuid.UUID, target ReviewedBackendTarget) (bool, error) {
@@ -43,4 +50,20 @@ func (Repository) CheckReviewedBackendDispatch(ctx context.Context, db postgres.
 		return false, xerror.Unexpected().With(err)
 	}
 	return allowed, nil
+}
+
+func (Repository) ClaimedReviewedBackendAuthorization(ctx context.Context, db postgres.DBTX, id, claim uuid.UUID) (ReviewedBackendAuthorization, error) {
+	var facts ReviewedBackendAuthorization
+	raw, err := dbgen.New(db).ClaimedReviewedBackendAuthorization(ctx, dbgen.ClaimedReviewedBackendAuthorizationParams{
+		RequestID: pgtype.UUID{Bytes: id.UUID, Valid: true}, ClaimToken: pgtype.UUID{Bytes: claim.UUID, Valid: true},
+	})
+	if err != nil {
+		return facts, xerror.Unexpected().With(err)
+	}
+	if len(raw) != 0 {
+		if err := json.Unmarshal(raw, &facts); err != nil {
+			return facts, xerror.Unexpected().With(err)
+		}
+	}
+	return facts, nil
 }

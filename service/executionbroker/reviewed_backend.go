@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/postgres"
 	requestrepo "github.com/Braidplane/braidplane-core/postgres/executionrequests"
+	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
 )
@@ -54,16 +55,45 @@ func bindReviewedBackendExecution(ctx context.Context, tx postgres.DBTX, id uuid
 	return nil
 }
 
-func (b *Broker) guardReviewedBackendExecution(ctx context.Context, id, claim uuid.UUID) context.Context {
+func (b *Broker) guardReviewedBackendExecution(ctx context.Context, id, claim uuid.UUID, cleanup bool) context.Context {
 	return providercall.WithCheck(ctx, func(ctx context.Context) error {
-		allowed, err := postgres.InRead(postgres.WithoutTransaction(ctx), b.txm, func(ctx context.Context, db postgres.DBTX) (bool, error) {
-			return requestrepo.New().CheckReviewedBackendDispatch(ctx, db, id, claim)
+		ctx = postgres.WithoutTransaction(ctx)
+		if cleanup {
+			// Compensation is bound to the original source and credential, even if the initiating role has changed.
+			allowed, err := postgres.InRead(ctx, b.txm, func(ctx context.Context, db postgres.DBTX) (bool, error) {
+				return requestrepo.New().CheckReviewedBackendDispatch(ctx, db, id, claim)
+			})
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return pipelinegit.ErrReviewedBackendExecutionStale
+			}
+			return nil
+		}
+		facts, err := postgres.InTx(postgres.WithConsistentSnapshot(ctx), b.txm, func(ctx context.Context, db postgres.DBTX) (requestrepo.ReviewedBackendAuthorization, error) {
+			return requestrepo.New().ClaimedReviewedBackendAuthorization(ctx, db, id, claim)
 		})
 		if err != nil {
 			return err
 		}
-		if !allowed {
-			return pipelinegit.ErrReviewedBackendExecutionStale
+		for _, check := range []struct {
+			action   model.Action
+			resource model.Resource
+			facts    model.AuthorizationFacts
+		}{
+			{model.Update, model.ResourceProjects, facts.Project},
+			{model.Read, model.ResourceProjects, facts.Project},
+			{model.Update, model.ResourcePipelines, facts.Project},
+			{model.Read, model.ResourceDataSources, facts.Source},
+		} {
+			allowed, err := authorization.CanWithResolvedFacts(ctx, check.action, check.resource, check.facts)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return pipelinegit.ErrReviewedBackendExecutionStale
+			}
 		}
 		return nil
 	})

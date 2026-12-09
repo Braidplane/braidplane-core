@@ -62,13 +62,14 @@ class InstallationDatabaseTest(unittest.TestCase):
         cleanup_grant = "    public.claimed_project_git_cleanup_authorization(uuid, uuid, bigint, integer, timestamptz, jsonb, text, text),\n"
         run_grant = "    public.claimed_pipeline_connector_authorization(uuid, uuid, bigint, text, text, text, text, timestamptz, boolean, text, text),\n"
         reviewed_backend_grant = "    public.check_reviewed_backend_dispatch(uuid, uuid),\n"
+        reviewed_backend_authority = "    public.claimed_reviewed_backend_authorization(uuid, uuid),\n"
         self.assertIn(proposal_grant, old_execution)
         self.assertIn(refresh_grant, old_execution)
         self.assertIn(schema_grant, old_execution)
         self.assertIn(query_grant, old_execution)
         self.assertIn(branch_grant, old_execution)
         self.assertIn(standing_schema_grant, old_execution)
-        for capability in (proposal_grant, refresh_grant, schema_grant, standing_schema_grant, query_grant, branch_grant, probe_grant, odcs_grant, reconcile_grant, cleanup_grant, run_grant, reviewed_backend_grant):
+        for capability in (proposal_grant, refresh_grant, schema_grant, standing_schema_grant, query_grant, branch_grant, probe_grant, odcs_grant, reconcile_grant, cleanup_grant, run_grant, reviewed_backend_grant, reviewed_backend_authority):
             old_execution = old_execution.replace(capability, "")
         self.psql(old_execution)
         self.psql("SET ROLE braidplane_migrator;\n" + migrations[-1].read_text())
@@ -98,6 +99,7 @@ class InstallationDatabaseTest(unittest.TestCase):
             "connector_execution_admission_metrics()",
             "check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamptz,boolean)",
             "check_reviewed_backend_dispatch(uuid,uuid)",
+            "claimed_reviewed_backend_authorization(uuid,uuid)",
             "claimed_proposal_authorization(uuid,uuid)", "snowflake_wif_ready(text,text,text,text)",
             "claimed_proposal_refresh_authorization(uuid,uuid,text)",
             "claimed_schema_authorization(uuid,uuid,text,text)",
@@ -146,6 +148,8 @@ class InstallationDatabaseTest(unittest.TestCase):
         self.assertIn("permission denied", denied_cleanup.stderr)
         unclaimed_backend = self.psql("SET ROLE braidplane_executor; SELECT public.check_reviewed_backend_dispatch(NULL,NULL);")
         self.assertEqual(unclaimed_backend.stdout.strip().splitlines()[-1], "f")
+        unclaimed_backend_authority = self.psql("SET ROLE braidplane_executor; SELECT public.claimed_reviewed_backend_authorization(NULL,NULL) IS NULL;")
+        self.assertEqual(unclaimed_backend_authority.stdout.strip().splitlines()[-1], "t")
         denied_backend = self.psql("SET ROLE braidplane_executor; SELECT * FROM public.execution_reviewed_backend_targets;", check=False)
         self.assertIn("permission denied", denied_backend.stderr)
         denied_cleanup_facts = self.psql("SET ROLE braidplane_executor; SELECT public.queued_deleted_project_git_cleanup_facts(0,0,NULL,'','','','','');", check=False)

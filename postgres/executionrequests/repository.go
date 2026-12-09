@@ -113,6 +113,7 @@ func (Repository) Preflight(ctx context.Context, db postgres.DBTX) error {
  AND to_regprocedure('public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)') IS NOT NULL
  AND has_function_privilege(current_user,'public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)','EXECUTE')
  AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.check_reviewed_backend_dispatch(uuid,uuid)'), 'EXECUTE'), false)
+ AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_reviewed_backend_authorization(uuid,uuid)'), 'EXECUTE'), false)
 				AND to_regprocedure('public.complete_execution_request(uuid,uuid,bytea,boolean)') IS NOT NULL
 				AND to_regprocedure('public.execution_request_metrics()') IS NOT NULL
 				AND to_regprocedure('public.connector_execution_admission_metrics()') IS NOT NULL
@@ -154,6 +155,7 @@ func (Repository) PreflightDelivery(ctx context.Context, db postgres.DBTX) error
  AND to_regprocedure('public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)') IS NOT NULL
  AND has_function_privilege(current_user,'public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)','EXECUTE')
  AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.check_reviewed_backend_dispatch(uuid,uuid)'), 'EXECUTE'), false)
+ AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_reviewed_backend_authorization(uuid,uuid)'), 'EXECUTE'), false)
 			AND to_regprocedure('public.complete_execution_request(uuid,uuid,bytea,boolean)') IS NOT NULL
 			AND has_function_privilege(current_user, 'public.claim_execution_request(uuid,boolean,boolean)', 'EXECUTE')
 			AND has_function_privilege(current_user, 'public.heartbeat_execution_request(uuid,uuid)', 'EXECUTE')

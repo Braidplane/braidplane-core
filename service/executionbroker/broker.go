@@ -2122,7 +2122,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			}
 			defer clear(payload.Auth.CredentialsJSON)
 			if reviewed {
-				execCtx = b.guardReviewedBackendExecution(execCtx, id, claimToken)
+				execCtx = b.guardReviewedBackendExecution(execCtx, id, claimToken, request.Kind == kindReviewedBackendCleanup)
 			}
 			response.RepositoryResult, err = pipelinegit.ExecuteResolvedGitRepository(execCtx, payload)
 			if err != nil {
@@ -2177,7 +2177,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				})
 			}
 			if reviewed {
-				execCtx = b.guardReviewedBackendExecution(execCtx, id, claimToken)
+				execCtx = b.guardReviewedBackendExecution(execCtx, id, claimToken, false)
 			}
 			response.SourceSnapshot, err = pipelinegit.ExecuteGitSourceSnapshot(execCtx, payload)
 			if err == nil && (delegated || reviewed) {

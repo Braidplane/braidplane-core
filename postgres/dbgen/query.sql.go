@@ -3739,6 +3739,22 @@ func (q *Queries) ClaimedProposalRefreshAuthorization(ctx context.Context, arg C
 	return facts, err
 }
 
+const claimedReviewedBackendAuthorization = `-- name: ClaimedReviewedBackendAuthorization :one
+SELECT public.claimed_reviewed_backend_authorization($1::uuid, $2::uuid)
+`
+
+type ClaimedReviewedBackendAuthorizationParams struct {
+	RequestID  pgtype.UUID
+	ClaimToken pgtype.UUID
+}
+
+func (q *Queries) ClaimedReviewedBackendAuthorization(ctx context.Context, arg ClaimedReviewedBackendAuthorizationParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, claimedReviewedBackendAuthorization, arg.RequestID, arg.ClaimToken)
+	var claimed_reviewed_backend_authorization []byte
+	err := row.Scan(&claimed_reviewed_backend_authorization)
+	return claimed_reviewed_backend_authorization, err
+}
+
 const claimedSavedQueryAuthorization = `-- name: ClaimedSavedQueryAuthorization :one
 SELECT claimed_saved_query_authorization($1::uuid, $2::uuid,
     $3::text, $4::text)::jsonb AS facts
