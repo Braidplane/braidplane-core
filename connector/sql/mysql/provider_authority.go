@@ -27,7 +27,11 @@ func (c providerConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	}
 	conn, err := c.Connector.Connect(ctx)
 	if err != nil {
-		return nil, err
+		if xerror.Is(err, driver.ErrBadConn) {
+			return nil, err
+		}
+		// The pool can open a replacement connection without a sink context.
+		return nil, writegate.MarkUndispatched(err)
 	}
 	guarded, ok := conn.(mysqlDriverConn)
 	if !ok {
