@@ -123,6 +123,12 @@ for late-arriving records. This is not CDC.
   tables: refresh metadata and check schema permissions.
 - Rejected writes: check `read_only`, provider write grants, destination column
   types, and the selected operation.
+- If retained recovery stays blocked after a failed write, confirm the original
+  write has finished. Check the destination by key and include any tables its
+  triggers can change. A constraint failure can leave the target empty while
+  an audit table still contains new rows. Keep recovery blocked until you can
+  account for the changes and establish that a new run is safe.
+  [MySQL rollback evidence](https://github.com/Braidplane/braidplane-core/issues/603#issuecomment-7547093654)
 - Read-only MySQL statements reject backslash-escaped string literals. Use
   standard doubled quotes for literal escaping.
 
