@@ -3255,7 +3255,8 @@ func (s *service) snapshotReviewedDataSource(ctx context.Context, orgSlug, dsSlu
 			return nil, nil, ErrInvalidInput.WithPublicDetail(detail).Detail(detail)
 		}
 		var credentialsJSON []byte
-		if mode == snapshotSnowflakeOnboarding {
+		switch {
+		case mode == snapshotSnowflakeOnboarding:
 			staticType := credentialssvc.StaticCredentialTypeSnowflake
 			credential, resolveErr := s.credentials.ResolveRuntimeCredential(postgres.WithoutTransaction(ctx), credentialssvc.ResolveRuntimeCredentialParams{
 				Owner:              credentialssvc.CredentialOwner{OrgSlug: orgSlug, DataSourceSlug: before.Slug},
@@ -3265,7 +3266,7 @@ func (s *service) snapshotReviewedDataSource(ctx context.Context, orgSlug, dsSlu
 				resolveErr = ErrDataSourceNotFound
 			}
 			credentialsJSON, err = credential.PlaintextJSON, resolveErr
-		} else if writeModeReview != "" {
+		case writeModeReview != "":
 			if before.Credential == nil {
 				return nil, nil, ErrInvalidInput.WithPublicDetail("Reconnect the source before reviewing write mode.")
 			}
@@ -3274,7 +3275,7 @@ func (s *service) snapshotReviewedDataSource(ctx context.Context, orgSlug, dsSlu
 			if xerror.Is(err, credentialssvc.ErrRuntimeCredentialChanged) {
 				return nil, nil, ErrConnectionTestConflict.WithPublicDetail("The saved credential changed. Request a new write-mode review.")
 			}
-		} else {
+		default:
 			credentialsJSON, _, err = s.resolveCredentialPayload(postgres.WithoutTransaction(ctx), orgSlug, before)
 		}
 		if err != nil {
