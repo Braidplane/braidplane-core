@@ -57,6 +57,7 @@ type backendTemplateSelection struct {
 	backend           resolvedProjectPipelineBackend
 	credentialVersion string
 	sourceVersion     string
+	execution         pipelinegit.ReviewedBackendExecution
 }
 
 func (s *service) reviewPipelineBackendTemplate(ctx context.Context, org, project slug.Slug, params model.SetProjectPipelineBackend) (backendTemplateSelection, error) {
@@ -126,6 +127,11 @@ func (s *service) reviewPipelineBackendTemplate(ctx context.Context, org, projec
 		},
 		credentialVersion: version,
 		sourceVersion:     sourceVersion,
+		execution: pipelinegit.ReviewedBackendExecution{
+			Org: org, Project: project, Source: params.DataSourceSlug, Credential: source.Credential.Slug,
+			ProjectUpdatedAt: &current.UpdatedAt, SourceUpdatedAt: source.UpdatedAt,
+			CredentialUpdatedAt: source.Credential.UpdatedAt, ConnectionRevision: source.ConnectionRevision,
+		},
 	}, nil
 }
 
@@ -160,6 +166,7 @@ func (s *service) applyReviewedPipelineBackendTemplate(ctx context.Context, org,
 		}
 		return nil
 	}
+	ctx = pipelinegit.WithReviewedBackendExecution(ctx, selection.execution)
 	ctx = providercall.WithCheck(ctx, verifySource)
 	ctx = datasourcessvc.WithGitExecutionCredentialCheck(ctx, selection.credentialVersion, func(ctx context.Context, actual string) error {
 		if actual != selection.credentialVersion {

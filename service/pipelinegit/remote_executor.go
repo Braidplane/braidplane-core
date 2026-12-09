@@ -36,6 +36,7 @@ type RemoteProposalRefreshRequest struct {
 }
 
 type RemoteRepositoryRequest struct {
+	Reviewed  *ReviewedBackendExecution       `json:"reviewed_backend,omitempty"`
 	Auth      datasourcessvc.GitExecutionAuth `json:"auth"`
 	Action    string                          `json:"action"`
 	Operation RepositoryBootstrapOperation    `json:"operation"`
@@ -213,7 +214,12 @@ func (m *remoteRepositoryManager) execute(
 	}
 	op.OrganizationSlug = orgSlug
 	op.DataSourceSlug = dsSlug
-	return m.executor.ExecuteGitRepository(ctx, RemoteRepositoryRequest{Auth: *auth, Action: action, Operation: op})
+	reviewed := ReviewedBackendExecutionFromContext(ctx)
+	if reviewed != nil && action == RepositoryActionDelete {
+		// Compensation keeps the reviewed credential but can run after a project revision conflict.
+		reviewed.Project, reviewed.ProjectUpdatedAt = "", nil
+	}
+	return m.executor.ExecuteGitRepository(ctx, RemoteRepositoryRequest{Auth: *auth, Action: action, Operation: op, Reviewed: reviewed})
 }
 
 func (r staticGitAuthResolver) ResolveGitAuth(
@@ -340,6 +346,14 @@ func ExecuteResolvedGitRepository(
 	ctx context.Context,
 	request RemoteRepositoryRequest,
 ) (*RepositoryBootstrapResult, error) {
+	if request.Reviewed != nil {
+		if !providercall.HasCheck(ctx) {
+			return nil, ErrReviewedBackendExecutionStale
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
+	}
 	auth, err := datasourcessvc.PrepareGitExecutionAuth(ctx, request.Auth)
 	if err != nil {
 		return nil, err

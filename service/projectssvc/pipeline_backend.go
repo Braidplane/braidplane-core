@@ -702,6 +702,7 @@ func (s *service) openRemoteProjectBackendRepo(
 		OrganizationSlug: orgSlug,
 		DataSourceSlug:   backend.dataSourceSlug,
 		Auth:             *auth,
+		Reviewed:         pipelinegit.ReviewedBackendExecutionFromContext(ctx),
 		Branch:           backend.trackedBranch,
 		MaxBytes:         s.remoteGitMaxBytes,
 		MaxFiles:         pipelinegit.MaxRemoteSourceSnapshotFiles,
