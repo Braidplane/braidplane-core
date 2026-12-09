@@ -2184,7 +2184,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				err = providercall.Check(execCtx)
 			}
 			if err != nil {
-				if delegated {
+				if delegated || reviewed {
 					response.SourceSnapshot = nil
 					response.ErrorCode = safeQueryErrorCode(err)
 				} else {

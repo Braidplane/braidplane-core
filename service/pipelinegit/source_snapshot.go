@@ -69,8 +69,13 @@ func (s *snapshotRepoStore) FileExists(_ context.Context, path string) (bool, er
 func ExecuteGitSourceSnapshot(ctx context.Context, request RemoteSourceRequest) (*RemoteSourceSnapshot, error) {
 	delegated := request.Delegated != nil
 	reviewed := request.Reviewed != nil
-	if reviewed && (!providercall.HasCheck(ctx) || delegated) {
-		return nil, ErrReviewedBackendExecutionStale
+	if reviewed {
+		if !providercall.HasCheck(ctx) || delegated {
+			return nil, ErrReviewedBackendExecutionStale
+		}
+		if err := providercall.Check(ctx); err != nil {
+			return nil, err
+		}
 	}
 	if request.MaxBytes <= 0 || request.MaxFiles <= 0 {
 		return nil, xerror.ExecutionUnavailable().Detail("Git source snapshot limits are required")
