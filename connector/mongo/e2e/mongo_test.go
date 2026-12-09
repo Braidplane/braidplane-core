@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"strconv"
 	"testing"
 	"time"
 
@@ -11,11 +13,16 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	mongoconnector "github.com/Braidplane/braidplane-core/connector/mongo"
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/as"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/depsports"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -343,6 +350,56 @@ func TestMongoDBFindWithOrderedSortAndKeyset(t *testing.T) {
 	require.Len(t, second, 2)
 	require.Equal(t, "aa", second[0]["_id"])
 	require.Equal(t, "a", second[1]["_id"])
+}
+
+func TestMongoDBPipelineUpdateWarnsWhenOnlySomeDocumentsChanged(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires MongoDB")
+	}
+	t.Parallel()
+	ctx := t.Context()
+	cfg, creds := testMongoConfig(), testMongoCredentials()
+	address := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
+	owner, err := mongo.Connect(options.Client().SetHosts([]string{address}).SetDirect(true).
+		SetAuth(options.Credential{AuthSource: cfg.AuthDatabase, Username: creds.Username, Password: creds.Password}))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, owner.Disconnect(context.WithoutCancel(ctx))) })
+	collection := fmt.Sprintf("e2e_partial_update_%d", time.Now().UnixNano())
+	documents := owner.Database(cfg.Database).Collection(collection)
+	t.Cleanup(func() { require.NoError(t, documents.Drop(context.WithoutCancel(ctx))) })
+	_, err = documents.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "value", Value: 1}}, Options: options.Index().SetUnique(true)})
+	require.NoError(t, err)
+	_, err = documents.InsertMany(ctx, []bson.M{{"_id": "first", "value": "a"}, {"_id": "second", "value": "b"}})
+	require.NoError(t, err)
+	conn, err := mongoconnector.New(transportsecurity.WithPlaintext(ctx), cfg, creds)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	sink := sinkbinding.WithSinkExecution(ctx)
+	operation := map[string]any{
+		"collection": collection,
+		"operation":  "update_one",
+		"filter":     bson.M{"_id": "first"},
+		"update":     bson.M{"$set": bson.M{"value": "b"}},
+	}
+	_, err = executeMongo(sink, conn, operation, nil)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+
+	operation["operation"] = "update_many"
+	operation["filter"] = bson.M{"_id": bson.M{"$in": []string{"first", "second"}}}
+	operation["update"] = bson.M{"$set": bson.M{"value": "collision"}}
+	_, err = executeMongo(sink, conn, operation, nil)
+	require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+	require.Contains(t, xerror.PublicDetail(err), "may have changed some documents")
+	count, err := documents.CountDocuments(ctx, bson.M{"value": "collision"})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count)
+
+	_, err = documents.UpdateOne(ctx, bson.M{"value": "collision"}, bson.M{"$set": bson.M{"value": "reset"}})
+	require.NoError(t, err)
+	_, err = executeMongo(ctx, conn, operation, nil)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
 }
 
 func TestMongoDBConnectorExecuteLifecycle(t *testing.T) {

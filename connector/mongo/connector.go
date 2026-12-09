@@ -838,6 +838,10 @@ func (c *Connector) executeUpdateMany(
 
 	opResult, err := coll.UpdateMany(ctx, filter, qd.Update)
 	if err != nil {
+		if sinkbinding.IsSinkExecution(ctx) && mongo.IsDuplicateKeyError(err) {
+			return nil, writegate.ErrAcknowledgementUncertain.
+				WithPublicDetail("MongoDB reported a duplicate key and may have changed some documents. Check the destination before retrying.")
+		}
 		return nil, xerror.Unexpected().With(err)
 	}
 
