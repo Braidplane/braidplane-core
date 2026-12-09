@@ -60,6 +60,12 @@ func TestPipelineBackendTemplateReviewBindsSavedStateWithoutOpeningGitHub(t *tes
 		require.NoError(t, err)
 		return value
 	}
+	require.False(t, svc.SupportsPipelineBackendTemplateReview())
+	_, unavailable := svc.ReviewPipelineBackendTemplate(t.Context(), "acme", project.Slug, params)
+	require.ErrorContains(t, unavailable, "repository template review is unavailable")
+	require.Zero(t, manager.bootstrapCalls)
+	svc.remoteGitExecutor = &projectBackendSnapshotExecutor{}
+	svc.remoteGitMaxBytes = 1024
 	initial := review(params)
 	require.Regexp(t, `^sha256:[0-9a-f]{64}$`, initial.Digest)
 	require.Equal(t, initial, review(params))

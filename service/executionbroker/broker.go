@@ -197,7 +197,7 @@ func New(
 	broker := &Broker{
 		admission: admission,
 		audit:     eventrecorder.New(eventssvc.New(txm, eventrepo.New(), nil)),
-		txm:       txm, repo: requestrepo.NewReviewedBackendExecutor(), cipher: cipher,
+		txm:       txm, repo: requestrepo.New(), cipher: cipher,
 		dispatcher: dispatcher, requestTimeout: requestTimeout,
 		factory: factory, logger: logger, heartbeatEvery: heartbeatInterval,
 		maintenanceEvery: maintenanceInterval,
@@ -213,6 +213,11 @@ func New(
 		broker.runtimePool = runtimePool
 	}
 	return broker, nil
+}
+
+// EnableReviewedBackendExecution opts in before the worker starts processing requests.
+func (b *Broker) EnableReviewedBackendExecution() {
+	b.repo = requestrepo.NewReviewedBackendExecutor()
 }
 
 // Close releases process-owned connector pools after execution processing stops.

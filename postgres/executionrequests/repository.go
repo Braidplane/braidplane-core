@@ -99,11 +99,15 @@ func (Repository) BindUser(ctx context.Context, tx postgres.DBTX, id uuid.UUID, 
 
 // Preflight verifies the executor's complete capability set without claiming
 // or mutating work. Missing migration/functions or grants fail startup closed.
-func (Repository) Preflight(ctx context.Context, db postgres.DBTX) error {
+func (r Repository) Preflight(ctx context.Context, db postgres.DBTX) error {
+	claim := "public.claim_next_execution_request(boolean)"
+	if r.claimReviewedBackend {
+		claim = "public.claim_next_execution_request(boolean,boolean)"
+	}
 	var allowed bool
 	err := db.QueryRow(ctx, `
 		SELECT
-			to_regprocedure('public.claim_next_execution_request(boolean,boolean)') IS NOT NULL
+			to_regprocedure($1) IS NOT NULL
 			AND to_regprocedure('public.heartbeat_execution_request(uuid,uuid)') IS NOT NULL
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_proposal_authorization(uuid,uuid)'), 'EXECUTE'), false)
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_schema_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
@@ -115,12 +119,14 @@ func (Repository) Preflight(ctx context.Context, db postgres.DBTX) error {
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_project_git_cleanup_authorization(uuid,uuid,bigint,integer,timestamptz,jsonb,text,text)'), 'EXECUTE'), false)
  AND to_regprocedure('public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)') IS NOT NULL
  AND has_function_privilege(current_user,'public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)','EXECUTE')
- AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.check_reviewed_backend_dispatch(uuid,uuid)'), 'EXECUTE'), false)
- AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_reviewed_backend_authorization(uuid,uuid)'), 'EXECUTE'), false)
+ AND (NOT $2 OR (
+    COALESCE(has_function_privilege(current_user, to_regprocedure('public.check_reviewed_backend_dispatch(uuid,uuid)'), 'EXECUTE'), false)
+    AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_reviewed_backend_authorization(uuid,uuid)'), 'EXECUTE'), false)
+ ))
 				AND to_regprocedure('public.complete_execution_request(uuid,uuid,bytea,boolean)') IS NOT NULL
 				AND to_regprocedure('public.execution_request_metrics()') IS NOT NULL
 				AND to_regprocedure('public.connector_execution_admission_metrics()') IS NOT NULL
-				AND has_function_privilege(current_user, 'public.claim_next_execution_request(boolean,boolean)', 'EXECUTE')
+				AND COALESCE(has_function_privilege(current_user, to_regprocedure($1), 'EXECUTE'), false)
 				AND has_function_privilege(current_user, 'public.heartbeat_execution_request(uuid,uuid)', 'EXECUTE')
 				AND has_function_privilege(current_user, 'public.complete_execution_request(uuid,uuid,bytea,boolean)', 'EXECUTE')
 				AND has_function_privilege(current_user, 'public.execution_request_metrics()', 'EXECUTE')
@@ -129,7 +135,7 @@ func (Repository) Preflight(ctx context.Context, db postgres.DBTX) error {
 					'public.connector_execution_admission_metrics()',
 					'EXECUTE'
 				)
-	`).Scan(&allowed)
+	`, claim, r.claimReviewedBackend).Scan(&allowed)
 	if err != nil {
 		return xerror.Wrapf("preflight execution request capabilities: %w", err)
 	}
@@ -141,11 +147,15 @@ func (Repository) Preflight(ctx context.Context, db postgres.DBTX) error {
 
 // PreflightDelivery verifies the app worker can claim one opaque River
 // delivery and then heartbeat and complete the resulting request.
-func (Repository) PreflightDelivery(ctx context.Context, db postgres.DBTX) error {
+func (r Repository) PreflightDelivery(ctx context.Context, db postgres.DBTX) error {
+	claim := "public.claim_execution_request(uuid,boolean)"
+	if r.claimReviewedBackend {
+		claim = "public.claim_execution_request(uuid,boolean,boolean)"
+	}
 	var allowed bool
 	err := db.QueryRow(ctx, `
 		SELECT
-			to_regprocedure('public.claim_execution_request(uuid,boolean,boolean)') IS NOT NULL
+			to_regprocedure($1) IS NOT NULL
 			AND to_regprocedure('public.heartbeat_execution_request(uuid,uuid)') IS NOT NULL
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_proposal_authorization(uuid,uuid)'), 'EXECUTE'), false)
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_schema_authorization(uuid,uuid,text,text)'), 'EXECUTE'), false)
@@ -157,16 +167,18 @@ func (Repository) PreflightDelivery(ctx context.Context, db postgres.DBTX) error
 			AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_project_git_cleanup_authorization(uuid,uuid,bigint,integer,timestamptz,jsonb,text,text)'), 'EXECUTE'), false)
  AND to_regprocedure('public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)') IS NOT NULL
  AND has_function_privilege(current_user,'public.check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamp with time zone,boolean)','EXECUTE')
- AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.check_reviewed_backend_dispatch(uuid,uuid)'), 'EXECUTE'), false)
- AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_reviewed_backend_authorization(uuid,uuid)'), 'EXECUTE'), false)
+ AND (NOT $2 OR (
+    COALESCE(has_function_privilege(current_user, to_regprocedure('public.check_reviewed_backend_dispatch(uuid,uuid)'), 'EXECUTE'), false)
+    AND COALESCE(has_function_privilege(current_user, to_regprocedure('public.claimed_reviewed_backend_authorization(uuid,uuid)'), 'EXECUTE'), false)
+ ))
 			AND to_regprocedure('public.complete_execution_request(uuid,uuid,bytea,boolean)') IS NOT NULL
-			AND has_function_privilege(current_user, 'public.claim_execution_request(uuid,boolean,boolean)', 'EXECUTE')
+			AND COALESCE(has_function_privilege(current_user, to_regprocedure($1), 'EXECUTE'), false)
 			AND has_function_privilege(current_user, 'public.heartbeat_execution_request(uuid,uuid)', 'EXECUTE')
 			AND has_function_privilege(current_user, 'public.complete_execution_request(uuid,uuid,bytea,boolean)', 'EXECUTE')
 			AND has_table_privilege(current_user, 'public.execution_requests', 'SELECT')
 			AND has_table_privilege(current_user, 'public.execution_requests', 'UPDATE')
 			AND has_table_privilege(current_user, 'public.organizations', 'SELECT')
-	`).Scan(&allowed)
+	`, claim, r.claimReviewedBackend).Scan(&allowed)
 	if err != nil {
 		return xerror.Wrapf("preflight River execution delivery capabilities: %w", err)
 	}
@@ -325,7 +337,11 @@ func (Repository) PollResponse(ctx context.Context, db postgres.DBTX, id uuid.UU
 
 func (r Repository) Claim(ctx context.Context, db postgres.DBTX, id uuid.UUID) (Request, bool, error) {
 	request := Request{ObservedLocallyAt: time.Now()}
-	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_execution_request($1, true, $2) AS request`, id, r.claimReviewedBackend).Scan(
+	query := `SELECT request.*, clock_timestamp() FROM claim_execution_request($1, true) AS request`
+	if r.claimReviewedBackend {
+		query = `SELECT request.*, clock_timestamp() FROM claim_execution_request($1, true, true) AS request`
+	}
+	err := db.QueryRow(ctx, query, id).Scan(
 		&request.ID,
 		&request.OrganizationSlug,
 		&request.Kind,
@@ -398,7 +414,11 @@ func (Repository) FindForDelivery(
 // SECURITY DEFINER function. The executor role has no direct table access.
 func (r Repository) ClaimNext(ctx context.Context, db postgres.DBTX) (Request, bool, error) {
 	request := Request{ObservedLocallyAt: time.Now()}
-	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_next_execution_request(true, $1) AS request`, r.claimReviewedBackend).Scan(
+	query := `SELECT request.*, clock_timestamp() FROM claim_next_execution_request(true) AS request`
+	if r.claimReviewedBackend {
+		query = `SELECT request.*, clock_timestamp() FROM claim_next_execution_request(true, true) AS request`
+	}
+	err := db.QueryRow(ctx, query).Scan(
 		&request.ID,
 		&request.OrganizationSlug,
 		&request.Kind,

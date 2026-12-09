@@ -385,6 +385,7 @@ func runExecutionOnlyBackend(
 			logger.Error("close execution connector runtime pool", logging.ErrorAttr(closeErr))
 		}
 	}()
+	broker.EnableReviewedBackendExecution()
 	executorCtx, stopExecutor := context.WithCancel(context.Background())
 	defer stopExecutor()
 	if err := broker.Start(executorCtx, cfg.ExecutionLimits.ConnectorConcurrencyPerDataSource); err != nil {
@@ -628,6 +629,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		}
 	}()
 	if executionComposition.processesRiverJobs {
+		executionRequestBroker.EnableReviewedBackendExecution()
 		executionRegistrar, err = backgroundworker.NewExecutionRegistrar(
 			executionRequestBroker,
 			cfg.Worker.ExecutionMaxWorkers,

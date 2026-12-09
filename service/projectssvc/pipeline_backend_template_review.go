@@ -36,7 +36,8 @@ func (d ServiceWithLogging) SupportsPipelineBackendTemplateReview() bool {
 }
 
 func (s *service) SupportsPipelineBackendTemplateReview() bool {
-	return s.repositoryManager != nil && s.dataSourcesService != nil
+	return s.repositoryManager != nil && s.dataSourcesService != nil &&
+		s.remoteGitExecutor != nil && s.remoteGitMaxBytes > 0
 }
 
 func (d ServiceWithLogging) ReviewPipelineBackendTemplate(ctx context.Context, org, project slug.Slug, params model.SetProjectPipelineBackend) (PipelineBackendTemplateReview, error) {

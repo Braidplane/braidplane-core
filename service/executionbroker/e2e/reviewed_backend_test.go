@@ -68,6 +68,7 @@ SELECT organization_id,id,'github-source','GitHub source','github','{"repository
 		return nil, xerror.Unexpected().Detail("reviewed Git jobs should not construct a data connector")
 	}, nil, admission)
 	require.NoError(t, err)
+	executor.EnableReviewedBackendExecution()
 	require.NoError(t, executor.Start(ctx, 1))
 	t.Cleanup(func() { require.NoError(t, executor.Close()) })
 
