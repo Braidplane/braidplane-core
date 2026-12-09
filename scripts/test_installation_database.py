@@ -48,6 +48,8 @@ class InstallationDatabaseTest(unittest.TestCase):
         old_execution = old_execution.replace(':"executor_role"', '"braidplane_executor"')
         if not any("version_managed_gitlab_project_cleanup_workers" in m.name for m in migrations[:-1]):
             old_execution = old_execution.replace("    public.claim_next_execution_request(boolean),\n", "")
+        if not any("version_reviewed_backend_workers" in m.name for m in migrations[:-1]):
+            old_execution = old_execution.replace("    public.claim_next_execution_request(boolean, boolean),\n", "")
         proposal_grant = "    public.claimed_proposal_authorization(uuid, uuid),\n"
         refresh_grant = "    public.claimed_proposal_refresh_authorization(uuid, uuid, text),\n"
         schema_grant = "    public.claimed_schema_authorization(uuid, uuid, text, text),\n"
@@ -91,6 +93,7 @@ class InstallationDatabaseTest(unittest.TestCase):
         print("PostgreSQL fixture:", self.psql("SHOW server_version;").stdout.strip())
         for capability in (
             "claim_next_execution_request()", "claim_next_execution_request(boolean)", "heartbeat_execution_request(uuid,uuid)",
+            "claim_next_execution_request(boolean,boolean)",
             "complete_execution_request(uuid,uuid,bytea,boolean)", "execution_request_metrics()",
             "connector_execution_admission_metrics()",
             "check_connector_dispatch(uuid,uuid,text,text,text,jsonb,text,timestamptz,boolean)",
@@ -223,6 +226,7 @@ class InstallationDatabaseTest(unittest.TestCase):
                     "CREATE TABLE public.forbidden(id int)", "DELETE FROM core_schema_migrations",
                     "SELECT * FROM claim_execution_request(gen_random_uuid())",
                     "SELECT * FROM claim_execution_request(gen_random_uuid(), true)",
+                    "SELECT * FROM claim_execution_request(gen_random_uuid(), true, true)",
                     "SELECT * FROM retained_file_streams", "SELECT * FROM retained_file_chunks",
                     "SELECT retained_file_claim(NULL,NULL,NULL)"):
             with self.subTest(denied=sql):
