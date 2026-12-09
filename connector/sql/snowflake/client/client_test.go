@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -16,6 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -205,6 +208,35 @@ func TestMapProviderErrorRedactsNonProviderCause(t *testing.T) {
 	require.EqualError(t, err, "Snowflake query failed")
 	require.NotContains(t, err.Error(), "snowflakecomputing.com")
 	require.NotContains(t, err.Error(), "session detail")
+}
+
+func TestMapAppendError(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name string
+		sink bool
+		err  error
+		want error
+	}{
+		{"sink deadline", true, context.DeadlineExceeded, writegate.ErrAcknowledgementUncertain},
+		{"sink canceled", true, context.Canceled, writegate.ErrAcknowledgementUncertain},
+		{"sink lost reply", true, &url.Error{Op: "Post", URL: "https://synthetic.invalid", Err: io.EOF}, writegate.ErrAcknowledgementUncertain},
+		{"sink truncated reply", true, io.ErrUnexpectedEOF, writegate.ErrAcknowledgementUncertain},
+		{"sink failed HTTP reply", true, &gosnowflake.SnowflakeError{Number: gosnowflake.ErrFailedToPostQuery}, writegate.ErrAcknowledgementUncertain},
+		{"sink credentials denied", true, &gosnowflake.SnowflakeError{SQLState: "28000"}, xerror.InvalidCredentials()},
+		{"sink statement refused", true, &gosnowflake.SnowflakeError{SQLState: "42000"}, xerror.Unexpected()},
+		{"standalone write deadline", false, context.DeadlineExceeded, xerror.Unexpected()},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			if test.sink {
+				ctx = sinkbinding.WithSinkExecution(ctx)
+			}
+			err := mapAppendError(ctx, test.err)
+			require.ErrorIs(t, err, test.want)
+			require.NotContains(t, err.Error(), "synthetic.invalid")
+		})
+	}
 }
 
 func TestNewDriverConfigUsesPasswordAuthentication(t *testing.T) {
