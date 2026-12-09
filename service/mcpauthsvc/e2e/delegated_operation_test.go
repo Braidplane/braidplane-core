@@ -1171,6 +1171,10 @@ WHERE organization_id=10 AND event_class='security_audit' AND entity_type='data_
 		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
 		checkDataSourceUpdate(t, db, sourceUpdateAudit, reader, userToken, machineToken, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+		server.WithConnectorRegistry(nil)
+		response := request(t, http.MethodGet, first+"/data-sources/update-connection/configuration-edit", userToken, "", http.StatusServiceUnavailable)
+		require.Contains(t, response, "DATA_SOURCE_SETTINGS_UNAVAILABLE")
+		requireMCPErrorCode(t, newMCPFixtureCall(t, server, tokens)(userToken, "prepare_data_source_configuration_edit", `{"path":{"ds_slug":"update-connection"}}`, http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
 	})
 	t.Run("first-party data source setup", func(t *testing.T) {
 		const path = "/data-source-setup"

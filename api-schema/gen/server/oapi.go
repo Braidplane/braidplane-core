@@ -10166,6 +10166,12 @@ type DataSourceConfig struct {
 	union json.RawMessage
 }
 
+// DataSourceConfigurationEdit defines model for DataSourceConfigurationEdit.
+type DataSourceConfigurationEdit struct {
+	// SettingsUrl First-party Core connection settings for the selected source.
+	SettingsUrl string `json:"settings_url"`
+}
+
 // DataSourceConnectionTestReview defines model for DataSourceConnectionTestReview.
 type DataSourceConnectionTestReview struct {
 	// ReviewUrl First-party browser URL that requires its own signed-in session.
@@ -31113,6 +31119,9 @@ type ServerInterface interface {
 	// ListDataSourceBranches List data source branches
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/branches)
 	ListDataSourceBranches(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	// PrepareDataSourceConfigurationEdit Open data source connection settings
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/configuration-edit)
+	PrepareDataSourceConfigurationEdit(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
 	// UpdateDataSourceCredentials Update data source credentials
 	// (PATCH /organizations/{slug}/data-sources/{ds_slug}/credentials)
 	UpdateDataSourceCredentials(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
@@ -34154,6 +34163,43 @@ func (siw *ServerInterfaceWrapper) ListDataSourceBranches(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.ListDataSourceBranches(c, slug, dsSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// PrepareDataSourceConfigurationEdit operation middleware
+func (siw *ServerInterfaceWrapper) PrepareDataSourceConfigurationEdit(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "ds_slug" -------------
+	var dsSlug DataSourceSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ds_slug", c.Params("ds_slug"), &dsSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PrepareDataSourceConfigurationEdit(c, slug, dsSlug)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -44897,6 +44943,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/branches", wrapper.ListDataSourceBranches)
 
+	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/configuration-edit", wrapper.PrepareDataSourceConfigurationEdit)
+
 	router.Patch(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/credentials", wrapper.UpdateDataSourceCredentials)
 
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/gitlab-connection", wrapper.AttachDataSourceOrganizationGitLabConnection)
@@ -47508,6 +47556,65 @@ type ListDataSourceBranches429JSONResponse ErrorResponse
 func (response ListDataSourceBranches429JSONResponse) VisitListDataSourceBranchesResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(429)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceConfigurationEditRequestObject struct {
+	Slug   SlugParam           `json:"slug"`
+	DsSlug DataSourceSlugParam `json:"ds_slug"`
+}
+
+type PrepareDataSourceConfigurationEditResponseObject interface {
+	VisitPrepareDataSourceConfigurationEditResponse(ctx fiber.Ctx) error
+}
+
+type PrepareDataSourceConfigurationEdit200JSONResponse DataSourceConfigurationEdit
+
+func (response PrepareDataSourceConfigurationEdit200JSONResponse) VisitPrepareDataSourceConfigurationEditResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceConfigurationEdit400Response struct {
+}
+
+func (response PrepareDataSourceConfigurationEdit400Response) VisitPrepareDataSourceConfigurationEditResponse(ctx fiber.Ctx) error {
+	ctx.Status(400)
+	return nil
+}
+
+type PrepareDataSourceConfigurationEdit401Response struct {
+}
+
+func (response PrepareDataSourceConfigurationEdit401Response) VisitPrepareDataSourceConfigurationEditResponse(ctx fiber.Ctx) error {
+	ctx.Status(401)
+	return nil
+}
+
+type PrepareDataSourceConfigurationEdit403Response struct {
+}
+
+func (response PrepareDataSourceConfigurationEdit403Response) VisitPrepareDataSourceConfigurationEditResponse(ctx fiber.Ctx) error {
+	ctx.Status(403)
+	return nil
+}
+
+type PrepareDataSourceConfigurationEdit404Response struct {
+}
+
+func (response PrepareDataSourceConfigurationEdit404Response) VisitPrepareDataSourceConfigurationEditResponse(ctx fiber.Ctx) error {
+	ctx.Status(404)
+	return nil
+}
+
+type PrepareDataSourceConfigurationEdit503JSONResponse ErrorResponse
+
+func (response PrepareDataSourceConfigurationEdit503JSONResponse) VisitPrepareDataSourceConfigurationEditResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }
@@ -58957,6 +59064,9 @@ type StrictServerInterface interface {
 	// ListDataSourceBranches List data source branches
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/branches)
 	ListDataSourceBranches(ctx context.Context, request ListDataSourceBranchesRequestObject) (ListDataSourceBranchesResponseObject, error)
+	// PrepareDataSourceConfigurationEdit Open data source connection settings
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/configuration-edit)
+	PrepareDataSourceConfigurationEdit(ctx context.Context, request PrepareDataSourceConfigurationEditRequestObject) (PrepareDataSourceConfigurationEditResponseObject, error)
 	// UpdateDataSourceCredentials Update data source credentials
 	// (PATCH /organizations/{slug}/data-sources/{ds_slug}/credentials)
 	UpdateDataSourceCredentials(ctx context.Context, request UpdateDataSourceCredentialsRequestObject) (UpdateDataSourceCredentialsResponseObject, error)
@@ -61498,6 +61608,34 @@ func (sh *strictHandler) ListDataSourceBranches(ctx fiber.Ctx, slug SlugParam, d
 		return err
 	} else if validResponse, ok := response.(ListDataSourceBranchesResponseObject); ok {
 		if err := validResponse.VisitListDataSourceBranchesResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PrepareDataSourceConfigurationEdit operation middleware
+func (sh *strictHandler) PrepareDataSourceConfigurationEdit(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
+	var request PrepareDataSourceConfigurationEditRequestObject
+
+	request.Slug = slug
+	request.DsSlug = dsSlug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PrepareDataSourceConfigurationEdit(ctx.Context(), request.(PrepareDataSourceConfigurationEditRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrepareDataSourceConfigurationEdit")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PrepareDataSourceConfigurationEditResponseObject); ok {
+		if err := validResponse.VisitPrepareDataSourceConfigurationEditResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

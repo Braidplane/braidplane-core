@@ -5180,6 +5180,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/data-sources/{ds_slug}/configuration-edit:
+    get:
+      summary: Open data source connection settings
+      description: Returns a link to the selected source's settings in the signed-in Core browser. Requires read and update permission on the source. Save changes in the browser so Core can verify the configured connection.
+      tags: [data-sources]
+      operationId: prepareDataSourceConfigurationEdit
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+      responses:
+        '200':
+          description: First-party settings link for the selected source
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataSourceConfigurationEdit'
+        '400':
+          description: Invalid data source or unavailable connector method
+        '401':
+          description: Authentication required
+        '403':
+          description: Forbidden
+        '404':
+          description: Data source not found
+        '503':
+          description: First-party connection settings are unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/data-sources/{ds_slug}/restore-write-mode:
     get:
       summary: Prepare data source write-mode restoration
@@ -18202,6 +18233,16 @@ components:
           type: string
           pattern: '^sha256:[0-9a-f]{64}$'
           description: First-party review digest when confirming only read_only false with a browser session. A changed source requires a new review.
+
+    DataSourceConfigurationEdit:
+      type: object
+      additionalProperties: false
+      required: [settings_url]
+      properties:
+        settings_url:
+          type: string
+          format: uri
+          description: First-party Core connection settings for the selected source.
 
     DataSourceWriteModeReview:
       type: object

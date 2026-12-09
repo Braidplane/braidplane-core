@@ -273,6 +273,27 @@ UPDATE snowflake_wif_bindings SET desired=true,state='ready',verified_at=now() W
 	require.Equal(t, 2, userEvents)
 	require.Equal(t, 1, machineEvents)
 
+	t.Run("configuration edit opens only authorized saved connection settings", func(t *testing.T) {
+		const prepareTool = "prepare_data_source_configuration_edit"
+		const preparePath = path + "/configuration-edit"
+		const prepareArgs = `{"path":{"ds_slug":"update-connection"}}`
+		request(t, http.MethodGet, preparePath, reader, "", http.StatusForbidden)
+		requireMCPErrorCode(t, call(reader, prepareTool, prepareArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, call(writer, prepareTool, `{"path":{"ds_slug":"update-sibling"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		raw := request(t, http.MethodGet, preparePath, writer, "", http.StatusOK)
+		require.JSONEq(t, raw, mcpStructuredResult(t, call(writer, prepareTool, prepareArgs, http.StatusOK)))
+		require.JSONEq(t, raw, mcpStructuredResult(t, legacy(machine, prepareTool, prepareArgs, http.StatusOK)))
+		var edit api.DataSourceConfigurationEdit
+		require.NoError(t, json.Unmarshal([]byte(raw), &edit))
+		require.Regexp(t, `^https://[^/]+/orgs/first/data-sources/update-connection\?section=settings$`, edit.SettingsUrl)
+		require.NotContains(t, raw, "synthetic-private")
+		requireMCPErrorCode(t, call(writer, prepareTool, `{"path":{"ds_slug":"update-http-timeout"}}`, http.StatusOK), "MCP_CAPABILITY_UNAVAILABLE")
+		var auditCount int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM events
+WHERE organization_id=10 AND entity_slug='update-connection' AND event_class='security_audit' AND action='update'`).Scan(&auditCount))
+		require.Equal(t, userEvents+machineEvents, auditCount)
+	})
+
 	t.Run("write mode preparation hands off the exact saved revision", func(t *testing.T) {
 		const prepareTool = "prepare_data_source_write_mode_restoration"
 		const preparePath = path + "/restore-write-mode"

@@ -10167,6 +10167,12 @@ type DataSourceConfig struct {
 	union json.RawMessage
 }
 
+// DataSourceConfigurationEdit defines model for DataSourceConfigurationEdit.
+type DataSourceConfigurationEdit struct {
+	// SettingsUrl First-party Core connection settings for the selected source.
+	SettingsUrl string `json:"settings_url"`
+}
+
 // DataSourceConnectionTestReview defines model for DataSourceConnectionTestReview.
 type DataSourceConnectionTestReview struct {
 	// ReviewUrl First-party browser URL that requires its own signed-in session.
@@ -31649,6 +31655,13 @@ type ClientInterface interface {
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/branches (the `ListDataSourceBranches` operationId).
 	ListDataSourceBranches(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PrepareDataSourceConfigurationEdit Open data source connection settings
+	//
+	// Returns a link to the selected source's settings in the signed-in Core browser. Requires read and update permission on the source. Save changes in the browser so Core can verify the configured connection.
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/configuration-edit (the `PrepareDataSourceConfigurationEdit` operationId).
+	PrepareDataSourceConfigurationEdit(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// UpdateDataSourceCredentialsWithBody Update data source credentials
 	//
 	// Updates credentials for an existing data source and re-tests the connection. Operator-provided demo connections keep their credentials fixed; create your own connection to use your credentials.
@@ -35432,6 +35445,23 @@ func (c *Client) UpdateDataSource(ctx context.Context, slug SlugParam, dsSlug Da
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/branches (the `ListDataSourceBranches` operationId).
 func (c *Client) ListDataSourceBranches(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListDataSourceBranchesRequest(c.Server, slug, dsSlug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrepareDataSourceConfigurationEdit Open data source connection settings
+//
+// Returns a link to the selected source's settings in the signed-in Core browser. Requires read and update permission on the source. Save changes in the browser so Core can verify the configured connection.
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/configuration-edit (the `PrepareDataSourceConfigurationEdit` operationId).
+func (c *Client) PrepareDataSourceConfigurationEdit(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareDataSourceConfigurationEditRequest(c.Server, slug, dsSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -44104,6 +44134,47 @@ func NewListDataSourceBranchesRequest(server string, slug SlugParam, dsSlug Data
 	}
 
 	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/branches", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPrepareDataSourceConfigurationEditRequest constructs an http.Request for the PrepareDataSourceConfigurationEdit method
+func NewPrepareDataSourceConfigurationEditRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "ds_slug", dsSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/configuration-edit", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -58385,6 +58456,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/branches (the `ListDataSourceBranches` operationId).
 	ListDataSourceBranchesWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*ListDataSourceBranchesResponse, error)
 
+	// PrepareDataSourceConfigurationEditWithResponse Open data source connection settings
+	//
+	// Returns a link to the selected source's settings in the signed-in Core browser. Requires read and update permission on the source. Save changes in the browser so Core can verify the configured connection.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/configuration-edit (the `PrepareDataSourceConfigurationEdit` operationId).
+	PrepareDataSourceConfigurationEditWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareDataSourceConfigurationEditResponse, error)
+
 	// UpdateDataSourceCredentialsWithBodyWithResponse Update data source credentials
 	//
 	// Updates credentials for an existing data source and re-tests the connection. Operator-provided demo connections keep their credentials fixed; create your own connection to use your credentials.
@@ -64122,6 +64202,54 @@ func (r ListDataSourceBranchesResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListDataSourceBranchesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PrepareDataSourceConfigurationEditResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataSourceConfigurationEdit
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrepareDataSourceConfigurationEditResponse) GetJSON200() *DataSourceConfigurationEdit {
+	return r.JSON200
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PrepareDataSourceConfigurationEditResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PrepareDataSourceConfigurationEditResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrepareDataSourceConfigurationEditResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrepareDataSourceConfigurationEditResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrepareDataSourceConfigurationEditResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -79384,6 +79512,21 @@ func (c *ClientWithResponses) ListDataSourceBranchesWithResponse(ctx context.Con
 	return ParseListDataSourceBranchesResponse(rsp)
 }
 
+// PrepareDataSourceConfigurationEditWithResponse Open data source connection settings
+//
+// Returns a link to the selected source's settings in the signed-in Core browser. Requires read and update permission on the source. Save changes in the browser so Core can verify the configured connection.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/configuration-edit (the `PrepareDataSourceConfigurationEdit` operationId).
+func (c *ClientWithResponses) PrepareDataSourceConfigurationEditWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareDataSourceConfigurationEditResponse, error) {
+	rsp, err := c.PrepareDataSourceConfigurationEdit(ctx, slug, dsSlug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareDataSourceConfigurationEditResponse(rsp)
+}
+
 // UpdateDataSourceCredentialsWithBodyWithResponse Update data source credentials
 //
 // Updates credentials for an existing data source and re-tests the connection. Operator-provided demo connections keep their credentials fixed; create your own connection to use your credentials.
@@ -86026,6 +86169,51 @@ func ParseListDataSourceBranchesResponse(rsp *http.Response) (*ListDataSourceBra
 			return nil, err
 		}
 		response.JSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePrepareDataSourceConfigurationEditResponse parses an HTTP response from a PrepareDataSourceConfigurationEditWithResponse call
+func ParsePrepareDataSourceConfigurationEditResponse(rsp *http.Response) (*PrepareDataSourceConfigurationEditResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrepareDataSourceConfigurationEditResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataSourceConfigurationEdit
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.StatusCode == 400:
+		break // No content-type
+
+	case rsp.StatusCode == 401:
+		break // No content-type
+
+	case rsp.StatusCode == 403:
+		break // No content-type
+
+	case rsp.StatusCode == 404:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
