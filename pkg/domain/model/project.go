@@ -46,6 +46,7 @@ type SetProjectPipelineBackend struct {
 	RequireUnconfigured      bool
 	ExpectedRepository       string
 	ExpectedProjectUpdatedAt *time.Time
+	TemplateReviewDigest     string
 	DataSourceSlug           slug.Slug `validate:"required"`
 	TrackedBranch            string    `validate:"required"`
 	PipelineDir              string    `validate:"required"`

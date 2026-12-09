@@ -308,6 +308,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "View projects"
 		case "updateProject":
 			operation = "Rename projects"
+		case "prepareProjectPipelineBackendTemplateReview":
+			operation = "Open browser review for creating a private repository from the template and setting the project backend"
 		case "setProjectPipelineBackend":
 			operation = "Adopt or replace a Git backend, save the verified GitHub App proposal identity, and remove pipelines absent from a replacement backend"
 		case "createProject":

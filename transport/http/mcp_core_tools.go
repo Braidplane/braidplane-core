@@ -278,9 +278,11 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"get_pipeline_readiness", "getPipelineReadiness", "200", "evaluates readiness of one saved pipeline across its project’s environments", "exact pipeline scope and independent access to related saved operations", nil},
 	{"revalidate_pipeline", "revalidatePipeline", "200", "revalidates the saved pipeline and records diagnostics for the selected environment", "exact deployment target, saved input authorization, retained validation record and separately consented in-app, Slack and email alerts", nil},
 	{"validate_pipeline", "validatePipeline", "200", "validates a candidate and may record failed validation or contract impact", "exact environment and saved input authority, with independent consent and policy for writes", nil},
+	{"prepare_project_pipeline_backend_template", "prepareProjectPipelineBackendTemplateReview", "200", "opens browser review to create a private GitHub repository from the Braidplane template and set the project backend", "exact project and source policy, reviewed state and no provider calls during preparation", nil},
 	{"adopt_project_pipeline_backend", "setProjectPipelineBackend", "200", "adopts an existing Git repository or replaces the backend and removes pipelines absent from the new source", "exact project and saved source authority, plus pipeline update permission for replacement; matching GitLab setup attaches in the same transaction", []apischema.MCPFieldOmission{
 		{Component: "SetProjectPipelineBackendRequest", Property: "provider_owner", FromInput: true},
 		{Component: "SetProjectPipelineBackendRequest", Property: "repository_name", FromInput: true},
+		{Component: "SetProjectPipelineBackendRequest", Property: "template_review_digest", FromInput: true},
 	}},
 	{"reconcile_pipelines", "reconcilePipelines", "200", "previews or applies the saved project's inbound Git pipeline reconciliation", "exact project and saved data source authority, immutable preview source and isolated provider reads", nil},
 	{"list_pipeline_validation_results", "listPipelineValidationResults", "200", "lists durable validation status for a project environment", "environment scope and independent data-source authority", nil},
@@ -663,11 +665,14 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 
 		authorization.OperationBindProjectGitLabRepositorySetupSource: {s.prepareMCPGitLabRepositorySetupSourceBinding, s.gitLabRepositorySetupSourceBindingAvailable},
 
-		"getProjectRepositorySetupAttempt":   {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
-		"abandonProjectRepositorySetup":      {s.prepareMCPRepositorySetupAbandon, func() bool { return repositorySetupAvailable() && s.admissionService != nil }},
-		"listDriftImpactReports":             {s.prepareMCPListDriftImpactReports, pipelinesAvailable},
-		"getDriftImpactReport":               {s.prepareMCPGetDriftImpactReport, pipelinesAvailable},
-		"reconcilePipelines":                 {s.prepareMCPReconcilePipelines, reconcileAvailable},
+		"getProjectRepositorySetupAttempt": {s.prepareMCPRepositorySetupRead, repositorySetupAvailable},
+		"abandonProjectRepositorySetup":    {s.prepareMCPRepositorySetupAbandon, func() bool { return repositorySetupAvailable() && s.admissionService != nil }},
+		"listDriftImpactReports":           {s.prepareMCPListDriftImpactReports, pipelinesAvailable},
+		"getDriftImpactReport":             {s.prepareMCPGetDriftImpactReport, pipelinesAvailable},
+		"reconcilePipelines":               {s.prepareMCPReconcilePipelines, reconcileAvailable},
+
+		"prepareProjectPipelineBackendTemplateReview": {s.prepareMCPPipelineBackendTemplateReview, s.pipelineBackendTemplateReviewAvailable},
+
 		"setProjectPipelineBackend":          {s.prepareMCPProjectPipelineBackend, s.delegatedProjectBackendAvailable},
 		"revalidatePipeline":                 {s.prepareMCPRevalidatePipeline, func() bool { return pipelinesAvailable() && s.admissionService != nil }},
 		"validatePipeline":                   {s.prepareMCPValidatePipeline, func() bool { return pipelinesAvailable() && projectWritesAvailable() }},

@@ -47,6 +47,7 @@ type resolvedProjectPipelineBackend struct {
 	createdRepoURL           string
 	proposalAuthority        *datasourcessvc.GitHubProposalAuthority
 	delegatedSource          *datasourcessvc.DelegatedGitProjectSource
+	verifyTemplateSource     func(context.Context) error
 }
 
 func (s *service) SetProjectPipelineBackend(
@@ -70,6 +71,12 @@ func (s *service) SetProjectPipelineBackend(
 	delegated := authorization.DelegatedSource(ctx) != ""
 	if delegated && (params.Mode != model.SetProjectPipelineBackendModeAdoptExisting || params.ExpectedRepository == "") {
 		return nil, authorization.ErrQueuedDelegationDenied
+	}
+	if params.TemplateReviewDigest != "" {
+		if delegated {
+			return nil, authorization.ErrQueuedDelegationDenied
+		}
+		return s.applyReviewedPipelineBackendTemplate(ctx, orgSlug, projectSlug, params)
 	}
 	if expected := params.ExpectedProjectUpdatedAt; expected != nil {
 		if params.Mode != model.SetProjectPipelineBackendModeAdoptExisting {
@@ -221,6 +228,17 @@ func (s *service) applyAdoptedProjectPipelineBackend(
 	return s.GetProject(ctx, orgSlug, projectSlug)
 }
 
+func templateRepositoryTarget(owner, name string) (string, string, error) {
+	owner, name = strings.TrimSpace(owner), strings.TrimSpace(name)
+	if owner == "" || name == "" {
+		return "", "", xerror.ValidationFailed().Detail("provider_owner and repository_name are required")
+	}
+	if !githubOwnerPattern.MatchString(owner) || !githubRepositoryPattern.MatchString(name) || name == "." || name == ".." {
+		return "", "", xerror.ValidationFailed().Detail("provider_owner or repository_name is not a valid GitHub repository target")
+	}
+	return owner, name, nil
+}
+
 func (s *service) createProjectPipelineBackend(
 	ctx context.Context,
 	orgSlug, projectSlug slug.Slug,
@@ -236,18 +254,17 @@ func (s *service) createProjectPipelineBackend(
 	if backend.proposalAuthority != nil {
 		return nil, pipelinegit.ErrRepositoryBootstrapUnsupported.Detail("managed GitHub sources are bound to one selected repository; use adopt_existing")
 	}
-	owner := strings.TrimSpace(params.ProviderOwner)
-	name := strings.TrimSpace(params.RepositoryName)
-	if owner == "" || name == "" {
-		return nil, xerror.ValidationFailed().Detail("provider_owner and repository_name are required")
-	}
-	if !githubOwnerPattern.MatchString(owner) || !githubRepositoryPattern.MatchString(name) || name == "." || name == ".." {
-		return nil, xerror.ValidationFailed().Detail("provider_owner or repository_name is not a valid GitHub repository target")
+	owner, name, err := templateRepositoryTarget(params.ProviderOwner, params.RepositoryName)
+	if err != nil {
+		return nil, err
 	}
 	backend.repo = repostore.NormalizeRemoteURL("https://github.com/" + owner + "/" + name + ".git")
 	current, err := s.GetProject(ctx, orgSlug, projectSlug)
 	if err != nil {
 		return nil, err
+	}
+	if backend.expectedProjectUpdatedAt != nil && !current.UpdatedAt.Equal(*backend.expectedProjectUpdatedAt) {
+		return nil, ErrPipelineBackendProjectChanged
 	}
 	if current.PipelineBackend != nil && current.PipelineBackend.DataSourceSlug == backend.dataSourceSlug &&
 		strings.EqualFold(current.PipelineBackend.Repo, backend.repo) &&
@@ -493,6 +510,12 @@ func (s *service) persistProjectPipelineBackendIdentity(
 				return ErrPipelineBackendTaken.WithPublicDetail("This repository and tracked branch are already connected to another project. Choose another repository or branch; changing the pipeline path does not create a separate backend.")
 			default:
 				return xerror.Wrapf("set project pipeline backend: %w", err)
+			}
+		}
+
+		if backend.verifyTemplateSource != nil {
+			if err := backend.verifyTemplateSource(ctx); err != nil {
+				return err
 			}
 		}
 

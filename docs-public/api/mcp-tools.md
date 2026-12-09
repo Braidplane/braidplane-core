@@ -436,6 +436,35 @@ REST responses
 - `401` Authentication required or delegated credential outside its organization
 - `403` Forbidden
 
+## `prepare_project_pipeline_backend_template`
+
+Return a Core browser review for creating a private repository from the Braidplane template through the selected unmanaged GitHub connection. Core binds the review to the current project, source revision, repository owner and name, branch, and pipeline directory. Requires project read and update, data source read, and pipeline update access on the selected project. The signed-in browser enforces these permissions again before creating the repository and switching the backend.
+
+OpenAPI operation `prepareProjectPipelineBackendTemplateReview` uses `POST /organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review`.
+
+REST responses
+
+- `200` A first-party browser link for reviewing the exact proposed change
+- `400` Invalid repository, branch, directory, or source
+- `401` Authentication required
+- `403` Project or source permission missing
+- `404` Project or source not found
+- `503` Browser review or GitHub repository creation is unavailable
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "data_source_slug": "github-connection",
+    "pipeline_dir": "pipelines",
+    "provider_owner": "example-org",
+    "repository_name": "example-pipelines",
+    "tracked_branch": "main"
+  }
+}
+```
+
 ## `adopt_project_pipeline_backend`
 
 Configure the Git pipeline backend for a project. Delegated callers can adopt
@@ -458,8 +487,6 @@ ODCS contracts.
 
 
 OpenAPI operation `setProjectPipelineBackend` uses `PUT /organizations/{slug}/projects/{project_slug}/pipeline-backend`.
-
-**Not covered:** Repository creation from a template through backend settings still uses native setup.
 
 REST responses
 

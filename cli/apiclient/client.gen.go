@@ -13621,6 +13621,7 @@ type SetProjectPipelineBackendRequest struct {
 	PipelineDir              string                               `json:"pipeline_dir"`
 	ProviderOwner            *string                              `json:"provider_owner,omitempty"`
 	RepositoryName           *string                              `json:"repository_name,omitempty"`
+	TemplateReviewDigest     *string                              `json:"template_review_digest,omitempty"`
 	TrackedBranch            string                               `json:"tracked_branch"`
 }
 

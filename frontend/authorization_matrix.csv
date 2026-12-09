@@ -74,6 +74,8 @@ POST,/orgs/:slug/projects/:projectSlug/pipelines/:pipelineSlug/environments/:env
 GET,/orgs/:slug/projects/:projectSlug/pipelines/:pipelineSlug/environments/:environmentSlug/recency,"session, workspace","getEffectivePermissions, getSuccessfulRunRecency, listEvents, listProjectEnvironments, listProjects"
 POST,/orgs/:slug/projects/:projectSlug/pipelines/:pipelineSlug/environments/:environmentSlug/recency,"session, workspace","getEffectivePermissions, getSuccessfulRunRecency, listEvents, listProjectEnvironments, listProjects, updateSuccessfulRunRecency"
 GET,/orgs/:slug/projects/:projectSlug/pipelines,"session, workspace","getPipeline, listEvents, listPipelineDeployments, listPipelineRuns, listPipelineValidationResults, listPipelines, listProjectEnvironments, listProjects"
+GET,/orgs/:slug/projects/:projectSlug/pipeline-backend/template-review,"session, workspace","prepareProjectPipelineBackendTemplateReview, local: render the exact repository and backend review"
+POST,/orgs/:slug/projects/:projectSlug/pipeline-backend/template-review,"session, workspace","setProjectPipelineBackend, local: confirm the reviewed repository and project backend"
 GET,/orgs/:slug/projects/:projectSlug/pipeline-sync,"session, workspace","getEffectivePermissions, getProject, listEvents, listProjectEnvironments, listProjects"
 POST,/orgs/:slug/projects/:projectSlug/pipeline-sync,"session, workspace","getEffectivePermissions, getProject, listEvents, listProjectEnvironments, listProjects, reconcilePipelines"
 GET,/orgs/:slug/projects/:projectSlug/pipelines/:pipelineSlug/bindings,"session, workspace","getPipelineVersion, listDataSourceBindings, listDataSourceRefs, listDataSources, listEvents, listPipelineValidationResults, listProjectEnvironments, listProjects"

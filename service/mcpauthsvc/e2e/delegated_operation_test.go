@@ -1593,6 +1593,17 @@ AND (entity_slug,actor_type,actor_slug) IN (
 		checkGitLabDisconnect(t, db, sourceStack.Credentials, providerFixtures, reader, writer, machineToken, request,
 			newMCPFixtureCall(t, server, tokens), newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
 	})
+	t.Run("repository template review requires the exact project and static GitHub source", func(t *testing.T) {
+		registry, err := connector.NewRegistry([]string{"github"}, nil)
+		require.NoError(t, err)
+		server.WithConnectorRegistry(registry)
+		t.Cleanup(func() { server.WithConnectorRegistry(nil) })
+		reader := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly).AccessToken
+		writer := issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
+		checkPipelineBackendTemplateReview(t, db, sourceStack, projectService, pipelineStore, request,
+			reader, writer, browserProofPreviewToken, newMCPFixtureCall(t, server, tokens),
+			newMCPFixtureCallForVersion(t, server, tokens, "2025-11-25"))
+	})
 	t.Run("repository setup status uses the project and exact retained attempt", func(t *testing.T) {
 		readOnly := issueUserToken(t, "first", mcpauthsvc.ConsentReadOnly)
 		modern := newMCPFixtureCall(t, server, tokens)

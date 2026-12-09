@@ -19501,6 +19501,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "template_review_digest": {
+            "description": "",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
           "tracked_branch": {
             "description": "",
             "maxLength": 255,
