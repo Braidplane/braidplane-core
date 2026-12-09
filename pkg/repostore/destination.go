@@ -210,11 +210,16 @@ const SSHPassphraseFileEnv = "BRAIDPLANE_GIT_SSH_PASSPHRASE_FILE"
 
 // SSHAuthEnv supplies temporary credential paths to OpenSSH through the process environment.
 func SSHAuthEnv(env []string, keyPath, knownHostsPath string) []string {
+	batchMode := "yes"
+	if envValue(env, "SSH_ASKPASS") != "" {
+		batchMode = "no"
+	}
 	// OpenSSH expands the fixed references once, after parsing its option values.
 	command := joinSSHCommand([]string{
 		"ssh", "-o", "IdentityFile=${BRAIDPLANE_GIT_IDENTITY_FILE}", "-o", "StrictHostKeyChecking=yes",
 		"-o", "UserKnownHostsFile=${BRAIDPLANE_GIT_KNOWN_HOSTS_FILE}",
-		"-o", "ConnectTimeout=10", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+		"-o", "ConnectTimeout=10", "-o", "BatchMode=" + batchMode, "-o", "IdentitiesOnly=yes",
+		"-o", "PreferredAuthentications=publickey",
 	})
 	return withGitEnvOverrides(env,
 		"BRAIDPLANE_GIT_IDENTITY_FILE="+keyPath,
