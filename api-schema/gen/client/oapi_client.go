@@ -18094,6 +18094,38 @@ type ProjectPipelineBackend struct {
 	TrackedBranch string `json:"tracked_branch"`
 }
 
+// ProjectPipelineBackendTemplateReview defines model for ProjectPipelineBackendTemplateReview.
+type ProjectPipelineBackendTemplateReview struct {
+	// ReplacesBackend Whether the reviewed action replaces the existing project backend.
+	ReplacesBackend bool `json:"replaces_backend"`
+
+	// ReviewDigest Identifier of the exact reviewed project, source state, and repository target.
+	ReviewDigest string `json:"review_digest"`
+
+	// ReviewUrl First-party Core browser confirmation for this exact repository and project state.
+	ReviewUrl string `json:"review_url"`
+}
+
+// ProjectPipelineBackendTemplateReviewRequest defines model for ProjectPipelineBackendTemplateReviewRequest.
+type ProjectPipelineBackendTemplateReviewRequest struct {
+	// DataSourceSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	DataSourceSlug Slug `json:"data_source_slug"`
+
+	// PipelineDir Repository-relative directory containing pipeline specs.
+	PipelineDir string `json:"pipeline_dir"`
+
+	// ProviderOwner GitHub user or organization that will own the private repository.
+	ProviderOwner string `json:"provider_owner"`
+
+	// RepositoryName Private repository name.
+	RepositoryName string `json:"repository_name"`
+
+	// TrackedBranch Writable tracked branch for the project backend.
+	TrackedBranch string `json:"tracked_branch"`
+}
+
 // ProjectRepositoryGitHubAuthorization defines model for ProjectRepositoryGitHubAuthorization.
 type ProjectRepositoryGitHubAuthorization struct {
 	Code           string `json:"code"`
@@ -19848,6 +19880,9 @@ type SetProjectPipelineBackendRequest struct {
 
 	// RepositoryName Name of a private repository to create from the current Braidplane template.
 	RepositoryName *string `json:"repository_name,omitempty"`
+
+	// TemplateReviewDigest Reviewed project and source revision for create_from_template, submitted by a signed-in Core browser.
+	TemplateReviewDigest *string `json:"template_review_digest,omitempty"`
 
 	// TrackedBranch Writable tracked branch for the project backend.
 	//
@@ -22723,6 +22758,9 @@ type RecoverPipelineRunJSONRequestBody = RecoverPipelineRunRequest
 
 // SetProjectPipelineBackendJSONRequestBody defines body for SetProjectPipelineBackend for application/json ContentType.
 type SetProjectPipelineBackendJSONRequestBody = SetProjectPipelineBackendRequest
+
+// PrepareProjectPipelineBackendTemplateReviewJSONRequestBody defines body for PrepareProjectPipelineBackendTemplateReview for application/json ContentType.
+type PrepareProjectPipelineBackendTemplateReviewJSONRequestBody = ProjectPipelineBackendTemplateReviewRequest
 
 // CreatePipelineProposalJSONRequestBody defines body for CreatePipelineProposal for application/json ContentType.
 type CreatePipelineProposalJSONRequestBody = PipelineSpec
@@ -33287,6 +33325,24 @@ type ClientInterface interface {
 	// Corresponds with PUT /organizations/{slug}/projects/{project_slug}/pipeline-backend (the `SetProjectPipelineBackend` operationId).
 	SetProjectPipelineBackend(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, body SetProjectPipelineBackendJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PrepareProjectPipelineBackendTemplateReviewWithBody Prepare review for a new pipeline backend repository
+	//
+	// Return a Core browser review for creating a private repository from the Braidplane template through the selected unmanaged GitHub connection. Core binds the review to the current project, source revision, repository owner and name, branch, and pipeline directory. Requires project read and update, data source read, and pipeline update access on the selected project. The signed-in browser enforces these permissions again before creating the repository and switching the backend.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review (the `PrepareProjectPipelineBackendTemplateReview` operationId).
+	PrepareProjectPipelineBackendTemplateReviewWithBody(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PrepareProjectPipelineBackendTemplateReview Prepare review for a new pipeline backend repository
+	//
+	// Return a Core browser review for creating a private repository from the Braidplane template through the selected unmanaged GitHub connection. Core binds the review to the current project, source revision, repository owner and name, branch, and pipeline directory. Requires project read and update, data source read, and pipeline update access on the selected project. The signed-in browser enforces these permissions again before creating the repository and switching the backend.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review (the `PrepareProjectPipelineBackendTemplateReview` operationId).
+	PrepareProjectPipelineBackendTemplateReview(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, body PrepareProjectPipelineBackendTemplateReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListPipelineCreationProposals List recorded first-pipeline proposals
 	//
 	// Project-scoped creation history ordered by creation slug. Publication state is recorded, not live provider or runtime readiness. Delegated users see proposals they initiated, with provider review links and branch details omitted.
@@ -39072,6 +39128,44 @@ func (c *Client) SetProjectPipelineBackendWithBody(ctx context.Context, slug Slu
 // Corresponds with PUT /organizations/{slug}/projects/{project_slug}/pipeline-backend (the `SetProjectPipelineBackend` operationId).
 func (c *Client) SetProjectPipelineBackend(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, body SetProjectPipelineBackendJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSetProjectPipelineBackendRequest(c.Server, slug, projectSlug, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrepareProjectPipelineBackendTemplateReviewWithBody Prepare review for a new pipeline backend repository
+//
+// Return a Core browser review for creating a private repository from the Braidplane template through the selected unmanaged GitHub connection. Core binds the review to the current project, source revision, repository owner and name, branch, and pipeline directory. Requires project read and update, data source read, and pipeline update access on the selected project. The signed-in browser enforces these permissions again before creating the repository and switching the backend.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review (the `PrepareProjectPipelineBackendTemplateReview` operationId).
+func (c *Client) PrepareProjectPipelineBackendTemplateReviewWithBody(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareProjectPipelineBackendTemplateReviewRequestWithBody(c.Server, slug, projectSlug, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrepareProjectPipelineBackendTemplateReview Prepare review for a new pipeline backend repository
+//
+// Return a Core browser review for creating a private repository from the Braidplane template through the selected unmanaged GitHub connection. Core binds the review to the current project, source revision, repository owner and name, branch, and pipeline directory. Requires project read and update, data source read, and pipeline update access on the selected project. The signed-in browser enforces these permissions again before creating the repository and switching the backend.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review (the `PrepareProjectPipelineBackendTemplateReview` operationId).
+func (c *Client) PrepareProjectPipelineBackendTemplateReview(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, body PrepareProjectPipelineBackendTemplateReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareProjectPipelineBackendTemplateReviewRequest(c.Server, slug, projectSlug, body)
 	if err != nil {
 		return nil, err
 	}
@@ -53954,6 +54048,60 @@ func NewSetProjectPipelineBackendRequestWithBody(server string, slug SlugParam, 
 	return req, nil
 }
 
+// NewPrepareProjectPipelineBackendTemplateReviewRequest calls the generic PrepareProjectPipelineBackendTemplateReview builder with application/json body
+func NewPrepareProjectPipelineBackendTemplateReviewRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, body PrepareProjectPipelineBackendTemplateReviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPrepareProjectPipelineBackendTemplateReviewRequestWithBody(server, slug, projectSlug, "application/json", bodyReader)
+}
+
+// NewPrepareProjectPipelineBackendTemplateReviewRequestWithBody constructs an http.Request for the PrepareProjectPipelineBackendTemplateReview method, with any body, and a specified content type
+func NewPrepareProjectPipelineBackendTemplateReviewRequestWithBody(server string, slug SlugParam, projectSlug ProjectSlugParam, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "project_slug", projectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/projects/%s/pipeline-backend/template-review", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListPipelineCreationProposalsRequest constructs an http.Request for the ListPipelineCreationProposals method
 func NewListPipelineCreationProposalsRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, params *ListPipelineCreationProposalsParams) (*http.Request, error) {
 	var err error
@@ -60476,6 +60624,24 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PUT /organizations/{slug}/projects/{project_slug}/pipeline-backend (the `SetProjectPipelineBackend` operationId).
 	SetProjectPipelineBackendWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, body SetProjectPipelineBackendJSONRequestBody, reqEditors ...RequestEditorFn) (*SetProjectPipelineBackendResponse, error)
+
+	// PrepareProjectPipelineBackendTemplateReviewWithBodyWithResponse Prepare review for a new pipeline backend repository
+	//
+	// Return a Core browser review for creating a private repository from the Braidplane template through the selected unmanaged GitHub connection. Core binds the review to the current project, source revision, repository owner and name, branch, and pipeline directory. Requires project read and update, data source read, and pipeline update access on the selected project. The signed-in browser enforces these permissions again before creating the repository and switching the backend.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review (the `PrepareProjectPipelineBackendTemplateReview` operationId).
+	PrepareProjectPipelineBackendTemplateReviewWithBodyWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PrepareProjectPipelineBackendTemplateReviewResponse, error)
+
+	// PrepareProjectPipelineBackendTemplateReviewWithResponse Prepare review for a new pipeline backend repository
+	//
+	// Return a Core browser review for creating a private repository from the Braidplane template through the selected unmanaged GitHub connection. Core binds the review to the current project, source revision, repository owner and name, branch, and pipeline directory. Requires project read and update, data source read, and pipeline update access on the selected project. The signed-in browser enforces these permissions again before creating the repository and switching the backend.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review (the `PrepareProjectPipelineBackendTemplateReview` operationId).
+	PrepareProjectPipelineBackendTemplateReviewWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, body PrepareProjectPipelineBackendTemplateReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*PrepareProjectPipelineBackendTemplateReviewResponse, error)
 
 	// ListPipelineCreationProposalsWithResponse List recorded first-pipeline proposals
 	//
@@ -74590,6 +74756,68 @@ func (r SetProjectPipelineBackendResponse) ContentType() string {
 	return ""
 }
 
+type PrepareProjectPipelineBackendTemplateReviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ProjectPipelineBackendTemplateReview
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrepareProjectPipelineBackendTemplateReviewResponse) GetJSON200() *ProjectPipelineBackendTemplateReview {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PrepareProjectPipelineBackendTemplateReviewResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r PrepareProjectPipelineBackendTemplateReviewResponse) GetJSON422() *ErrorResponse {
+	return r.JSON422
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PrepareProjectPipelineBackendTemplateReviewResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PrepareProjectPipelineBackendTemplateReviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrepareProjectPipelineBackendTemplateReviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrepareProjectPipelineBackendTemplateReviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrepareProjectPipelineBackendTemplateReviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListPipelineCreationProposalsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -82836,6 +83064,36 @@ func (c *ClientWithResponses) SetProjectPipelineBackendWithResponse(ctx context.
 		return nil, err
 	}
 	return ParseSetProjectPipelineBackendResponse(rsp)
+}
+
+// PrepareProjectPipelineBackendTemplateReviewWithBodyWithResponse Prepare review for a new pipeline backend repository
+//
+// Return a Core browser review for creating a private repository from the Braidplane template through the selected unmanaged GitHub connection. Core binds the review to the current project, source revision, repository owner and name, branch, and pipeline directory. Requires project read and update, data source read, and pipeline update access on the selected project. The signed-in browser enforces these permissions again before creating the repository and switching the backend.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review (the `PrepareProjectPipelineBackendTemplateReview` operationId).
+func (c *ClientWithResponses) PrepareProjectPipelineBackendTemplateReviewWithBodyWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PrepareProjectPipelineBackendTemplateReviewResponse, error) {
+	rsp, err := c.PrepareProjectPipelineBackendTemplateReviewWithBody(ctx, slug, projectSlug, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareProjectPipelineBackendTemplateReviewResponse(rsp)
+}
+
+// PrepareProjectPipelineBackendTemplateReviewWithResponse Prepare review for a new pipeline backend repository
+//
+// Return a Core browser review for creating a private repository from the Braidplane template through the selected unmanaged GitHub connection. Core binds the review to the current project, source revision, repository owner and name, branch, and pipeline directory. Requires project read and update, data source read, and pipeline update access on the selected project. The signed-in browser enforces these permissions again before creating the repository and switching the backend.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review (the `PrepareProjectPipelineBackendTemplateReview` operationId).
+func (c *ClientWithResponses) PrepareProjectPipelineBackendTemplateReviewWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, body PrepareProjectPipelineBackendTemplateReviewJSONRequestBody, reqEditors ...RequestEditorFn) (*PrepareProjectPipelineBackendTemplateReviewResponse, error) {
+	rsp, err := c.PrepareProjectPipelineBackendTemplateReview(ctx, slug, projectSlug, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareProjectPipelineBackendTemplateReviewResponse(rsp)
 }
 
 // ListPipelineCreationProposalsWithResponse List recorded first-pipeline proposals
@@ -94604,6 +94862,62 @@ func ParseSetProjectPipelineBackendResponse(rsp *http.Response) (*SetProjectPipe
 			return nil, err
 		}
 		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePrepareProjectPipelineBackendTemplateReviewResponse parses an HTTP response from a PrepareProjectPipelineBackendTemplateReviewWithResponse call
+func ParsePrepareProjectPipelineBackendTemplateReviewResponse(rsp *http.Response) (*PrepareProjectPipelineBackendTemplateReviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrepareProjectPipelineBackendTemplateReviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProjectPipelineBackendTemplateReview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case rsp.StatusCode == 401:
+		break // No content-type
+
+	case rsp.StatusCode == 403:
+		break // No content-type
+
+	case rsp.StatusCode == 404:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

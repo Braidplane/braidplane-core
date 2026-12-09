@@ -304,6 +304,20 @@ func (s *server) SetProjectPipelineBackend(
 	if err := s.canTarget(c, orgSlug, model.Read, model.ResourceDataSources, model.AuthorizationTarget{Kind: "datasources", Slug: dataSourceSlug}); err != nil {
 		return err
 	}
+	if req.TemplateReviewDigest != nil {
+		if s.authenticatedSource(c) != authorization.SourceSession {
+			return apierror.Forbidden("project pipeline backend", "confirm a repository template from outside a browser session")
+		}
+		for _, check := range projectBackendTemplateReviewChecks(projectSlug, dataSourceSlug) {
+			purpose := ""
+			if check.Resource == model.ResourceProjects {
+				purpose = "backend_template_review"
+			}
+			if err := s.authorizeOrgTargetFor(c, orgSlug, check.Action, check.Resource, check.Target, false, purpose); err != nil {
+				return err
+			}
+		}
+	}
 	if delegated && req.ExpectedProjectUpdatedAt != nil {
 		if err := s.canTarget(c, orgSlug, model.Update, model.ResourcePipelines, model.AuthorizationTarget{Kind: "projects", Slug: projectSlug}); err != nil {
 			return err
@@ -329,6 +343,7 @@ func (s *server) SetProjectPipelineBackend(
 			RepositoryName:           strings.TrimSpace(stringValue(req.RepositoryName)),
 			ExpectedRepository:       strings.TrimSpace(stringValue(req.ExpectedRepository)),
 			ExpectedProjectUpdatedAt: req.ExpectedProjectUpdatedAt,
+			TemplateReviewDigest:     stringValue(req.TemplateReviewDigest),
 			Mode:                     mode,
 		},
 	)

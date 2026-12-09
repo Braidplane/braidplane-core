@@ -15017,6 +15017,9 @@ WHERE request.id = sqlc.arg('request_id')::uuid AND organization.slug = sqlc.arg
 -- name: CheckReviewedBackendDispatch :one
 SELECT public.check_reviewed_backend_dispatch(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid);
 
+-- name: ClaimedReviewedBackendAuthorization :one
+SELECT public.claimed_reviewed_backend_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid);
+
 -- name: ListCredentialCiphertexts :many
 -- Operator-only census includes retained ciphertext for deleted/expired owners.
 WITH payloads AS (

@@ -1,0 +1,48 @@
+package views
+
+type PipelineBackendTemplateReviewData struct {
+	Project string
+	Repository string
+	Source string
+	Branch string
+	Directory string
+	Href string
+	CSRF string
+	Outcome string
+	ReplacesBackend bool
+}
+
+templ PipelineBackendTemplateReview(page PipelineBackendTemplateReviewData) {
+	<!DOCTYPE html>
+	<html lang="en" data-theme="control-room">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>Create pipeline repository | Braidplane</title>
+			<link rel="stylesheet" href={ versionedAssetPath("/assets/css/app.css") }/>
+		</head>
+		<body class="min-h-screen bg-base-200 px-4 py-12">
+			<main class="mx-auto max-w-xl space-y-5 rounded-lg border border-base-300 bg-base-100 p-6 text-base-content">
+				<h1 class="text-2xl font-semibold">Create pipeline repository</h1>
+				<dl class="space-y-2 break-words">
+					<div><dt class="font-semibold">Project</dt><dd>{ page.Project }</dd></div>
+					<div><dt class="font-semibold">Private GitHub repository</dt><dd><code>{ page.Repository }</code></dd></div>
+					<div><dt class="font-semibold">GitHub connection</dt><dd><code>{ page.Source }</code></dd></div>
+					<div><dt class="font-semibold">Tracked branch</dt><dd><code>{ page.Branch }</code></dd></div>
+					<div><dt class="font-semibold">Pipeline directory</dt><dd><code>{ page.Directory }</code></dd></div>
+				</dl>
+				if page.Outcome == "" {
+					if page.ReplacesBackend {
+						<p>The new repository will replace this project’s backend. Core will remove pipelines absent from the new pipeline directory.</p>
+					}
+					<form method="post" action={ templ.URL(page.Href) }>
+						<input type="hidden" name="_csrf" value={ page.CSRF }/>
+						<button class="btn btn-primary" type="submit">Create and connect repository</button>
+					</form>
+				} else {
+					<p role="status">{ page.Outcome }</p>
+				}
+			</main>
+		</body>
+	</html>
+}

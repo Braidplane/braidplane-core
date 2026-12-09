@@ -348,6 +348,24 @@
       }
     },
     {
+      "id": "UI GET /orgs/:slug/projects/:projectSlug/pipeline-backend/template-review",
+      "status": "workflow_stage",
+      "workflow": "Pipeline backend template creation",
+      "effects": "shows the exact reviewed repository and project effects",
+      "sensitiveChannel": "first-party Core browser",
+      "acceptance": "Verify current permission and rejected stale state",
+      "policy": {
+        "method": "GET",
+        "path": "/orgs/:slug/projects/:projectSlug/pipeline-backend/template-review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: render the exact repository and backend review"
+      }
+    },
+    {
       "id": "UI GET /verify-email",
       "status": "workflow_stage",
       "workflow": "Core sign-in",
@@ -708,6 +726,24 @@
           "workspace"
         ],
         "conditions": "local: require confirmation and display the admitted observation"
+      }
+    },
+    {
+      "id": "UI POST /orgs/:slug/projects/:projectSlug/pipeline-backend/template-review",
+      "status": "workflow_stage",
+      "workflow": "Pipeline backend template creation",
+      "effects": "creates a private repository and attaches the reviewed backend",
+      "sensitiveChannel": "first-party Core browser",
+      "acceptance": "Verify independent session authorization and CSRF before provider effects",
+      "policy": {
+        "method": "POST",
+        "path": "/orgs/:slug/projects/:projectSlug/pipeline-backend/template-review",
+        "scope": "browser or protocol route",
+        "principals": [
+          "session",
+          "workspace"
+        ],
+        "conditions": "local: confirm the reviewed repository and project backend"
       }
     },
     {
@@ -5960,6 +5996,40 @@
       }
     },
     {
+      "id": "prepareProjectPipelineBackendTemplateReview",
+      "status": "tool",
+      "workflow": "Pipeline backend template creation",
+      "effects": "opens browser review to create a private GitHub repository from the Braidplane template and set the project backend",
+      "sensitiveChannel": "first-party Core browser",
+      "acceptance": "exact project and source policy, reviewed state and no provider calls during preparation",
+      "tool": "prepare_project_pipeline_backend_template",
+      "policy": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "projects:update",
+          "projects:read",
+          "datasources:read",
+          "pipelines:update"
+        ],
+        "selectors": [
+          "projects:update=projects",
+          "projects:read=projects",
+          "datasources:read=datasources",
+          "pipelines:update=projects"
+        ],
+        "conditions": "Returns a first-party review for the exact saved source and target private repository"
+      }
+    },
+    {
       "id": "prepareProofObservation",
       "status": "tool",
       "effects": "previews the exact observation and provides a same-account browser review link without contacting a provider or scheduling a job",
@@ -6988,11 +7058,11 @@
     },
     {
       "id": "setProjectPipelineBackend",
-      "status": "partial_tool",
+      "status": "tool",
+      "workflow": "Pipeline backend template creation",
       "effects": "adopts an existing Git repository or replaces the backend and removes pipelines absent from the new source",
-      "sensitiveChannel": "existing Git source with exact repository identity",
+      "sensitiveChannel": "existing Git source and exact first-party repository review",
       "acceptance": "exact project and saved source authority, plus pipeline update permission for replacement; matching GitLab setup attaches in the same transaction",
-      "pendingVariant": "Repository creation from a template through backend settings still uses native setup.",
       "tool": "adopt_project_pipeline_backend",
       "policy": {
         "method": "PUT",
@@ -7015,6 +7085,7 @@
           "projects:update=projects",
           "datasources:read=datasources",
           "projects:read=contracts",
+          "projects:read@backend_template_review=projects",
           "pipelines:update=projects"
         ],
         "conditions": "Delegated adoption requires the exact saved Git source and read authority on referenced contracts. Replacement also requires project-scoped pipeline update permission because reconciliation removes pipelines absent from the new backend."
@@ -16671,6 +16742,176 @@
           {
             "status": "403",
             "description": "Forbidden",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_project_pipeline_backend_template",
+      "operation": "prepareProjectPipelineBackendTemplateReview",
+      "successStatus": "200",
+      "effect": "opens browser review to create a private GitHub repository from the Braidplane template and set the project backend",
+      "acceptance": "exact project and source policy, reviewed state and no provider calls during preparation",
+      "contract": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review",
+        "description": "Return a Core browser review for creating a private repository from the Braidplane template through the selected unmanaged GitHub connection. Core binds the review to the current project, source revision, repository owner and name, branch, and pipeline directory. Requires project read and update, data source read, and pipeline update access on the selected project. The signed-in browser enforces these permissions again before creating the repository and switching the backend.",
+        "inputSchema": {
+          "$defs": {
+            "ProjectPipelineBackendTemplateReviewRequest": {
+              "additionalProperties": false,
+              "properties": {
+                "data_source_slug": {
+                  "$ref": "#/$defs/Slug"
+                },
+                "pipeline_dir": {
+                  "description": "Repository-relative directory containing pipeline specs.",
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "provider_owner": {
+                  "description": "GitHub user or organization that will own the private repository.",
+                  "maxLength": 39,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "repository_name": {
+                  "description": "Private repository name.",
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "tracked_branch": {
+                  "description": "Writable tracked branch for the project backend.",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "data_source_slug",
+                "provider_owner",
+                "repository_name",
+                "tracked_branch",
+                "pipeline_dir"
+              ],
+              "type": "object"
+            },
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/ProjectPipelineBackendTemplateReviewRequest"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "project_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the project"
+                }
+              },
+              "required": [
+                "project_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "replaces_backend": {
+              "description": "Whether the reviewed action replaces the existing project backend.",
+              "type": "boolean"
+            },
+            "review_digest": {
+              "description": "Identifier of the exact reviewed project, source state, and repository target.",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "review_url": {
+              "description": "First-party Core browser confirmation for this exact repository and project state.",
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "review_url",
+            "review_digest",
+            "replaces_backend"
+          ],
+          "type": "object"
+        },
+        "bodyExample": {
+          "data_source_slug": "github-connection",
+          "pipeline_dir": "pipelines",
+          "provider_owner": "example-org",
+          "repository_name": "example-pipelines",
+          "tracked_branch": "main"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "A first-party browser link for reviewing the exact proposed change",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid repository, branch, directory, or source",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "401",
+            "description": "Authentication required"
+          },
+          {
+            "status": "403",
+            "description": "Project or source permission missing"
+          },
+          {
+            "status": "404",
+            "description": "Project or source not found"
+          },
+          {
+            "status": "422",
+            "description": "The saved GitHub connection is inactive or incomplete",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "503",
+            "description": "Browser review or GitHub repository creation is unavailable",
             "mediaTypes": [
               "application/json"
             ]

@@ -3024,6 +3024,65 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review:
+    post:
+      summary: Prepare review for a new pipeline backend repository
+      description: >-
+        Return a Core browser review for creating a private repository from the Braidplane
+        template through the selected unmanaged GitHub connection. Core binds the review to
+        the current project, source revision, repository owner and name, branch, and pipeline
+        directory. Requires project read and update, data source read, and pipeline update access
+        on the selected project. The signed-in browser enforces these permissions again before
+        creating the repository and switching the backend.
+      tags: [projects]
+      operationId: prepareProjectPipelineBackendTemplateReview
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/ProjectSlugParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectPipelineBackendTemplateReviewRequest'
+            example:
+              data_source_slug: github-connection
+              provider_owner: example-org
+              repository_name: example-pipelines
+              tracked_branch: main
+              pipeline_dir: pipelines
+      responses:
+        '200':
+          description: A first-party browser link for reviewing the exact proposed change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectPipelineBackendTemplateReview'
+        '400':
+          description: Invalid repository, branch, directory, or source
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+        '403':
+          description: Project or source permission missing
+        '404':
+          description: Project or source not found
+        '422':
+          description: The saved GitHub connection is inactive or incomplete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Browser review or GitHub repository creation is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /organizations/{slug}/projects/{project_slug}/environments:
     get:
       summary: List project environments
@@ -14584,6 +14643,51 @@ components:
           readOnly: true
           description: Present only for an archived attempt; it cannot resume or authorize provider work.
 
+    ProjectPipelineBackendTemplateReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [data_source_slug, provider_owner, repository_name, tracked_branch, pipeline_dir]
+      properties:
+        data_source_slug:
+          $ref: '#/components/schemas/Slug'
+        provider_owner:
+          type: string
+          minLength: 1
+          maxLength: 39
+          description: GitHub user or organization that will own the private repository.
+        repository_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Private repository name.
+        tracked_branch:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Writable tracked branch for the project backend.
+        pipeline_dir:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: Repository-relative directory containing pipeline specs.
+
+    ProjectPipelineBackendTemplateReview:
+      type: object
+      additionalProperties: false
+      required: [review_url, review_digest, replaces_backend]
+      properties:
+        review_url:
+          type: string
+          format: uri
+          description: First-party Core browser confirmation for this exact repository and project state.
+        review_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: Identifier of the exact reviewed project, source state, and repository target.
+        replaces_backend:
+          type: boolean
+          description: Whether the reviewed action replaces the existing project backend.
+
     SetProjectPipelineBackendRequest:
       type: object
       description: |
@@ -14613,6 +14717,10 @@ components:
           type: string
           format: date-time
           description: Exact updated_at from a current project read. Required when a delegated caller replaces a configured backend with adopt_existing.
+        template_review_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: Reviewed project and source revision for create_from_template, submitted by a signed-in Core browser.
         pipeline_dir:
           type: string
           description: Repository-relative directory containing canonical pipeline specs.

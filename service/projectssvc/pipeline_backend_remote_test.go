@@ -8,6 +8,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
+	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
@@ -16,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
+	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
 )
 
 func TestManagedPipelineBackendPreservesRuntimeCloneURL(t *testing.T) {
@@ -435,4 +437,95 @@ func TestGitLabBackendBindsOrganizationConnectionInSetupTransaction(t *testing.T
 	})
 	require.ErrorIs(t, err, xerror.Forbidden(xerror.RepoFile))
 	require.Equal(t, []string{"set", "revoke", "bind"}, calls)
+}
+
+func TestBootstrapCleanupRequiresKnownAttachmentFailure(t *testing.T) {
+	t.Parallel()
+	responseErr := xerror.New(xerror.KindInternal, "TEST_BACKEND_RESPONSE_READ_FAILED", "fixture response read failed")
+	commitErr := xerror.New(xerror.KindInternal, "TEST_BACKEND_COMMIT_ACKNOWLEDGEMENT_LOST", "fixture commit acknowledgement lost")
+	for _, tc := range []struct {
+		name                        string
+		readErr, commitErr, wantErr error
+		wantCleanup                 bool
+	}{
+		{name: "returns the project read during attachment"},
+		{name: "read failure rolls back before cleanup", readErr: responseErr, wantErr: responseErr, wantCleanup: true},
+		{name: "preserves the repository on unknown commit", commitErr: commitErr, wantErr: errPipelineBackendCommitUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const repo = "https://github.com/acme/pipelines.git"
+			const commit = "0123456789abcdef"
+			manager := &recordingRepositoryManager{result: &pipelinegit.RepositoryBootstrapResult{
+				RepositoryID: "42", RemoteURL: repo, FirstCommitSHA: commit,
+			}}
+			tx := &backendAttachmentTransaction{commitErr: tc.commitErr}
+			executor := &projectBackendSnapshotExecutor{snapshot: &pipelinegit.RemoteSourceSnapshot{
+				SourceRepo: pointerTo(repo), LastAppliedCommit: pointerTo(commit),
+			}}
+			reads := 0
+			svc := &service{
+				txm: tx, repositoryManager: manager, pipelineStore: backendAttachmentStore{},
+				remoteGitExecutor: executor, remoteGitMaxBytes: 1024,
+				projectsRepo: &fakeProjectsRepo{
+					findBySlugFn: func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*projects.Project, error) {
+						reads++
+						if reads == 2 {
+							require.True(t, tx.active, "the response read must use the attachment transaction")
+							if tc.readErr != nil {
+								return nil, tc.readErr
+							}
+						}
+						return &projects.Project{Slug: "default"}, nil
+					},
+					setBackendFn: func(context.Context, postgres.DBTX, *projects.SetPipelineBackendParams) error {
+						return nil
+					},
+				},
+				dataSourcesService: &fakes.DataSourceService{
+					ResolveGitExecutionAuthFn: func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.GitExecutionAuth, error) {
+						return &datasourcessvc.GitExecutionAuth{
+							DataSourceType: model.DataSourceTypeGithub, ConfigJSON: []byte(`{"repo_url":"` + repo + `","allow_private_hosts":false}`),
+						}, nil
+					},
+				},
+			}
+			project, err := svc.createProjectPipelineBackend(t.Context(), "acme", "default",
+				model.SetProjectPipelineBackend{ProviderOwner: "acme", RepositoryName: "pipelines"},
+				resolvedProjectPipelineBackend{provider: model.DataSourceTypeGithub, dataSourceSlug: "github-source", trackedBranch: "main", pipelineDir: "pipelines"})
+			if tc.wantErr == nil {
+				require.NoError(t, err)
+				require.Equal(t, slug.Slug("default"), project.Slug)
+			} else {
+				require.ErrorIs(t, err, tc.wantErr)
+				require.Nil(t, project)
+			}
+			require.Equal(t, tc.wantCleanup, manager.deleted != nil)
+			require.Equal(t, 2, reads)
+		})
+	}
+}
+
+type backendAttachmentStore struct{ projectPipelineStore }
+
+func (backendAttachmentStore) ReconcileFromGit(context.Context, slug.Slug, slug.Slug, repostore.RepoStore, pipelinesvc.ReconcileFromGitParams) (*pipelinesvc.ReconcileFromGitResult, error) {
+	return &pipelinesvc.ReconcileFromGitResult{}, nil
+}
+
+type backendAttachmentTransaction struct {
+	testutil.FakeTransactionManager
+	active    bool
+	commitErr error
+}
+
+func (tx *backendAttachmentTransaction) RunInTx(ctx context.Context, run func(context.Context, postgres.DBTX) error) error {
+	if tx.active {
+		return run(ctx, nil)
+	}
+	tx.active = true
+	err := run(ctx, nil)
+	tx.active = false
+	if err != nil {
+		return err
+	}
+	return tx.commitErr
 }

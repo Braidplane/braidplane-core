@@ -18093,6 +18093,38 @@ type ProjectPipelineBackend struct {
 	TrackedBranch string `json:"tracked_branch"`
 }
 
+// ProjectPipelineBackendTemplateReview defines model for ProjectPipelineBackendTemplateReview.
+type ProjectPipelineBackendTemplateReview struct {
+	// ReplacesBackend Whether the reviewed action replaces the existing project backend.
+	ReplacesBackend bool `json:"replaces_backend"`
+
+	// ReviewDigest Identifier of the exact reviewed project, source state, and repository target.
+	ReviewDigest string `json:"review_digest"`
+
+	// ReviewUrl First-party Core browser confirmation for this exact repository and project state.
+	ReviewUrl string `json:"review_url"`
+}
+
+// ProjectPipelineBackendTemplateReviewRequest defines model for ProjectPipelineBackendTemplateReviewRequest.
+type ProjectPipelineBackendTemplateReviewRequest struct {
+	// DataSourceSlug URL-friendly identifier
+	//
+	// Example: acme-corp
+	DataSourceSlug Slug `json:"data_source_slug"`
+
+	// PipelineDir Repository-relative directory containing pipeline specs.
+	PipelineDir string `json:"pipeline_dir"`
+
+	// ProviderOwner GitHub user or organization that will own the private repository.
+	ProviderOwner string `json:"provider_owner"`
+
+	// RepositoryName Private repository name.
+	RepositoryName string `json:"repository_name"`
+
+	// TrackedBranch Writable tracked branch for the project backend.
+	TrackedBranch string `json:"tracked_branch"`
+}
+
 // ProjectRepositoryGitHubAuthorization defines model for ProjectRepositoryGitHubAuthorization.
 type ProjectRepositoryGitHubAuthorization struct {
 	Code           string `json:"code"`
@@ -19847,6 +19879,9 @@ type SetProjectPipelineBackendRequest struct {
 
 	// RepositoryName Name of a private repository to create from the current Braidplane template.
 	RepositoryName *string `json:"repository_name,omitempty"`
+
+	// TemplateReviewDigest Reviewed project and source revision for create_from_template, submitted by a signed-in Core browser.
+	TemplateReviewDigest *string `json:"template_review_digest,omitempty"`
 
 	// TrackedBranch Writable tracked branch for the project backend.
 	//
@@ -22722,6 +22757,9 @@ type RecoverPipelineRunJSONRequestBody = RecoverPipelineRunRequest
 
 // SetProjectPipelineBackendJSONRequestBody defines body for SetProjectPipelineBackend for application/json ContentType.
 type SetProjectPipelineBackendJSONRequestBody = SetProjectPipelineBackendRequest
+
+// PrepareProjectPipelineBackendTemplateReviewJSONRequestBody defines body for PrepareProjectPipelineBackendTemplateReview for application/json ContentType.
+type PrepareProjectPipelineBackendTemplateReviewJSONRequestBody = ProjectPipelineBackendTemplateReviewRequest
 
 // CreatePipelineProposalJSONRequestBody defines body for CreatePipelineProposal for application/json ContentType.
 type CreatePipelineProposalJSONRequestBody = PipelineSpec
@@ -31603,6 +31641,9 @@ type ServerInterface interface {
 	// SetProjectPipelineBackend Set a project pipeline backend
 	// (PUT /organizations/{slug}/projects/{project_slug}/pipeline-backend)
 	SetProjectPipelineBackend(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam) error
+	// PrepareProjectPipelineBackendTemplateReview Prepare review for a new pipeline backend repository
+	// (POST /organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review)
+	PrepareProjectPipelineBackendTemplateReview(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam) error
 	// ListPipelineCreationProposals List recorded first-pipeline proposals
 	// (GET /organizations/{slug}/projects/{project_slug}/pipeline-creations)
 	ListPipelineCreationProposals(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, params ListPipelineCreationProposalsParams) error
@@ -41912,6 +41953,43 @@ func (siw *ServerInterfaceWrapper) SetProjectPipelineBackend(c fiber.Ctx) error 
 	return handler(c)
 }
 
+// PrepareProjectPipelineBackendTemplateReview operation middleware
+func (siw *ServerInterfaceWrapper) PrepareProjectPipelineBackendTemplateReview(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "project_slug" -------------
+	var projectSlug ProjectSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_slug", c.Params("project_slug"), &projectSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter project_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PrepareProjectPipelineBackendTemplateReview(c, slug, projectSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // ListPipelineCreationProposals operation middleware
 func (siw *ServerInterfaceWrapper) ListPipelineCreationProposals(c fiber.Ctx) error {
 
@@ -45354,6 +45432,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/environments/:environment_slug/runs/:run_slug\\:recover", wrapper.RecoverPipelineRun)
 
 	router.Put(options.BaseURL+"/organizations/:slug/projects/:project_slug/pipeline-backend", wrapper.SetProjectPipelineBackend)
+
+	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/pipeline-backend/template-review", wrapper.PrepareProjectPipelineBackendTemplateReview)
 
 	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/pipeline-creations", wrapper.ListPipelineCreationProposals)
 
@@ -55997,6 +56077,76 @@ func (response SetProjectPipelineBackend422JSONResponse) VisitSetProjectPipeline
 	return ctx.JSON(&response)
 }
 
+type PrepareProjectPipelineBackendTemplateReviewRequestObject struct {
+	Slug        SlugParam        `json:"slug"`
+	ProjectSlug ProjectSlugParam `json:"project_slug"`
+	Body        *PrepareProjectPipelineBackendTemplateReviewJSONRequestBody
+}
+
+type PrepareProjectPipelineBackendTemplateReviewResponseObject interface {
+	VisitPrepareProjectPipelineBackendTemplateReviewResponse(ctx fiber.Ctx) error
+}
+
+type PrepareProjectPipelineBackendTemplateReview200JSONResponse ProjectPipelineBackendTemplateReview
+
+func (response PrepareProjectPipelineBackendTemplateReview200JSONResponse) VisitPrepareProjectPipelineBackendTemplateReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareProjectPipelineBackendTemplateReview400JSONResponse ErrorResponse
+
+func (response PrepareProjectPipelineBackendTemplateReview400JSONResponse) VisitPrepareProjectPipelineBackendTemplateReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareProjectPipelineBackendTemplateReview401Response struct {
+}
+
+func (response PrepareProjectPipelineBackendTemplateReview401Response) VisitPrepareProjectPipelineBackendTemplateReviewResponse(ctx fiber.Ctx) error {
+	ctx.Status(401)
+	return nil
+}
+
+type PrepareProjectPipelineBackendTemplateReview403Response struct {
+}
+
+func (response PrepareProjectPipelineBackendTemplateReview403Response) VisitPrepareProjectPipelineBackendTemplateReviewResponse(ctx fiber.Ctx) error {
+	ctx.Status(403)
+	return nil
+}
+
+type PrepareProjectPipelineBackendTemplateReview404Response struct {
+}
+
+func (response PrepareProjectPipelineBackendTemplateReview404Response) VisitPrepareProjectPipelineBackendTemplateReviewResponse(ctx fiber.Ctx) error {
+	ctx.Status(404)
+	return nil
+}
+
+type PrepareProjectPipelineBackendTemplateReview422JSONResponse ErrorResponse
+
+func (response PrepareProjectPipelineBackendTemplateReview422JSONResponse) VisitPrepareProjectPipelineBackendTemplateReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareProjectPipelineBackendTemplateReview503JSONResponse ErrorResponse
+
+func (response PrepareProjectPipelineBackendTemplateReview503JSONResponse) VisitPrepareProjectPipelineBackendTemplateReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
 type ListPipelineCreationProposalsRequestObject struct {
 	Slug        SlugParam        `json:"slug"`
 	ProjectSlug ProjectSlugParam `json:"project_slug"`
@@ -59775,6 +59925,9 @@ type StrictServerInterface interface {
 	// SetProjectPipelineBackend Set a project pipeline backend
 	// (PUT /organizations/{slug}/projects/{project_slug}/pipeline-backend)
 	SetProjectPipelineBackend(ctx context.Context, request SetProjectPipelineBackendRequestObject) (SetProjectPipelineBackendResponseObject, error)
+	// PrepareProjectPipelineBackendTemplateReview Prepare review for a new pipeline backend repository
+	// (POST /organizations/{slug}/projects/{project_slug}/pipeline-backend/template-review)
+	PrepareProjectPipelineBackendTemplateReview(ctx context.Context, request PrepareProjectPipelineBackendTemplateReviewRequestObject) (PrepareProjectPipelineBackendTemplateReviewResponseObject, error)
 	// ListPipelineCreationProposals List recorded first-pipeline proposals
 	// (GET /organizations/{slug}/projects/{project_slug}/pipeline-creations)
 	ListPipelineCreationProposals(ctx context.Context, request ListPipelineCreationProposalsRequestObject) (ListPipelineCreationProposalsResponseObject, error)
@@ -66885,6 +67038,48 @@ func (sh *strictHandler) SetProjectPipelineBackend(ctx fiber.Ctx, slug SlugParam
 		return err
 	} else if validResponse, ok := response.(SetProjectPipelineBackendResponseObject); ok {
 		if err := validResponse.VisitSetProjectPipelineBackendResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PrepareProjectPipelineBackendTemplateReview operation middleware
+func (sh *strictHandler) PrepareProjectPipelineBackendTemplateReview(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam) error {
+	var request PrepareProjectPipelineBackendTemplateReviewRequestObject
+
+	request.Slug = slug
+	request.ProjectSlug = projectSlug
+
+	var body PrepareProjectPipelineBackendTemplateReviewJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PrepareProjectPipelineBackendTemplateReview(ctx.Context(), request.(PrepareProjectPipelineBackendTemplateReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrepareProjectPipelineBackendTemplateReview")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PrepareProjectPipelineBackendTemplateReviewResponseObject); ok {
+		if err := validResponse.VisitPrepareProjectPipelineBackendTemplateReviewResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

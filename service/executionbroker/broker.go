@@ -106,6 +106,7 @@ const (
 	errorCodeRepositoryConflict           = "repository_conflict"
 	errorCodeRepositoryInvalid            = "repository_invalid"
 	errorCodeRepositoryCleanup            = "repository_cleanup_failed"
+	errorCodeReviewedBackendStale         = "reviewed_backend_execution_stale"
 	errorCodeResponseSize                 = "response_size_exceeded"
 )
 
@@ -212,6 +213,11 @@ func New(
 		broker.runtimePool = runtimePool
 	}
 	return broker, nil
+}
+
+// EnableReviewedBackendExecution opts in before the worker starts processing requests.
+func (b *Broker) EnableReviewedBackendExecution() {
+	b.repo = requestrepo.NewReviewedBackendExecutor()
 }
 
 // Close releases process-owned connector pools after execution processing stops.
@@ -714,7 +720,12 @@ func (b *Broker) ExecuteGitSourceSnapshot(
 	request pipelinegit.RemoteSourceRequest,
 ) (*pipelinegit.RemoteSourceSnapshot, error) {
 	kind := kindGitSource
-	if request.Delegated != nil {
+	if request.Reviewed != nil {
+		if request.Delegated != nil {
+			return nil, pipelinegit.ErrReviewedBackendExecutionStale
+		}
+		kind = kindReviewedBackendSnapshot
+	} else if request.Delegated != nil {
 		kind = kindDelegatedProjectGitSource
 	}
 	response, err := b.submitAndWait(ctx, request.OrganizationSlug.String(), kind, request)
@@ -821,7 +832,14 @@ func (b *Broker) ExecuteGitRepository(
 	ctx context.Context,
 	request pipelinegit.RemoteRepositoryRequest,
 ) (*pipelinegit.RepositoryBootstrapResult, error) {
-	response, err := b.submitAndWait(ctx, request.Operation.OrganizationSlug.String(), kindGitRepository, request)
+	kind := kindGitRepository
+	if request.Reviewed != nil {
+		kind = reviewedBackendRepositoryKind(request.Action)
+		if kind == "" {
+			return nil, pipelinegit.ErrReviewedBackendExecutionStale
+		}
+	}
+	response, err := b.submitAndWait(ctx, request.Operation.OrganizationSlug.String(), kind, request)
 	if err != nil {
 		return nil, err
 	}
@@ -1204,6 +1222,18 @@ func (b *Broker) submitAndWait(
 				return err
 			}
 		}
+		switch kind {
+		case kindReviewedBackendBootstrap, kindReviewedBackendCleanup:
+			request := payload.(pipelinegit.RemoteRepositoryRequest)
+			if err := bindReviewedBackendExecution(ctx, tx, id, request.Operation.OrganizationSlug, request.Operation.DataSourceSlug, request.Auth, request.Reviewed); err != nil {
+				return err
+			}
+		case kindReviewedBackendSnapshot:
+			request := payload.(pipelinegit.RemoteSourceRequest)
+			if err := bindReviewedBackendExecution(ctx, tx, id, request.OrganizationSlug, request.DataSourceSlug, request.Auth, request.Reviewed); err != nil {
+				return err
+			}
+		}
 		if kind == kindDelegatedProjectGitSource {
 			if err := bindDelegatedProjectGitSource(ctx, tx, id, payload.(pipelinegit.RemoteSourceRequest)); err != nil {
 				return err
@@ -1429,7 +1459,7 @@ func executionMayHaveExternalSideEffects(kind string) bool {
 	}
 	switch kind {
 	case "connection_test", kindSchema,
-		kindDelegatedProposalRefresh, "transform", kindGitSource, kindDelegatedProjectGitSource, kindGitBranchList, kindDelegatedGitBranchList, kindPrepareS3Write,
+		kindDelegatedProposalRefresh, "transform", kindGitSource, kindDelegatedProjectGitSource, kindReviewedBackendSnapshot, kindGitBranchList, kindDelegatedGitBranchList, kindPrepareS3Write,
 		kindDelegatedPipelineGitHubRead, kindDelegatedPipelineGitLabRead, kindDelegatedPipelineBigQuery, kindDelegatedPipelineS3Preparation, kindFTPArtifactPrepare, kindFTPArtifactRead:
 		return false
 	default:
@@ -1612,6 +1642,8 @@ func responseErrorCause(response encryptedResponse) error {
 		return xerror.AlreadyExists(xerror.RepoFile)
 	case errorCodeRepositoryInvalid:
 		return xerror.InvalidInput(xerror.RepoFile)
+	case errorCodeReviewedBackendStale:
+		return pipelinegit.ErrReviewedBackendExecutionStale
 	case errorCodeRepositoryCleanup:
 		return gitprovider.ErrRepositoryCleanupFailed
 	case pipelinegit.ProposalAuthorityRevokedCode:
@@ -2085,11 +2117,17 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 					response.ErrorCode = delegatedProviderAuthorityLost
 				}
 			}
-		case kindGitRepository:
+		case kindGitRepository, kindReviewedBackendBootstrap, kindReviewedBackendCleanup:
 			var payload pipelinegit.RemoteRepositoryRequest
-			if err := json.Unmarshal(plaintext, &payload); err != nil {
+			reviewed := request.Kind != kindGitRepository
+			if err := json.Unmarshal(plaintext, &payload); err != nil || reviewed != (payload.Reviewed != nil) ||
+				(reviewed && reviewedBackendRepositoryKind(payload.Action) != request.Kind) {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
+			}
+			defer clear(payload.Auth.CredentialsJSON)
+			if reviewed {
+				execCtx = b.guardReviewedBackendExecution(execCtx, id, claimToken, request.Kind == kindReviewedBackendCleanup)
 			}
 			response.RepositoryResult, err = pipelinegit.ExecuteResolvedGitRepository(execCtx, payload)
 			if err != nil {
@@ -2123,10 +2161,11 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 					response.ErrorCode = delegatedProviderAuthorityLost
 				}
 			}
-		case kindGitSource, kindDelegatedProjectGitSource:
+		case kindGitSource, kindDelegatedProjectGitSource, kindReviewedBackendSnapshot:
 			var payload pipelinegit.RemoteSourceRequest
 			delegated := request.Kind == kindDelegatedProjectGitSource
-			if err := json.Unmarshal(plaintext, &payload); err != nil || delegated != (payload.Delegated != nil) {
+			reviewed := request.Kind == kindReviewedBackendSnapshot
+			if err := json.Unmarshal(plaintext, &payload); err != nil || delegated != (payload.Delegated != nil) || reviewed != (payload.Reviewed != nil) {
 				response.ErrorCode, succeeded = errorCodeInvalidRequest, false
 				break
 			}
@@ -2142,12 +2181,15 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 					return b.checkDelegatedProjectGitSource(ctx, id, claimToken, payload.Delegated)
 				})
 			}
+			if reviewed {
+				execCtx = b.guardReviewedBackendExecution(execCtx, id, claimToken, false)
+			}
 			response.SourceSnapshot, err = pipelinegit.ExecuteGitSourceSnapshot(execCtx, payload)
-			if err == nil && delegated {
+			if err == nil && (delegated || reviewed) {
 				err = providercall.Check(execCtx)
 			}
 			if err != nil {
-				if delegated {
+				if delegated || reviewed {
 					response.SourceSnapshot = nil
 					response.ErrorCode = safeQueryErrorCode(err)
 				} else {
@@ -2222,6 +2264,9 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 }
 
 func safeQueryErrorCode(err error) string {
+	if xerror.Is(err, pipelinegit.ErrReviewedBackendExecutionStale) {
+		return errorCodeReviewedBackendStale
+	}
 	switch {
 	case xerror.Is(err, authorization.ErrQueuedAuthorityLost):
 		return delegatedProviderAuthorityLost
@@ -2259,6 +2304,9 @@ func safeQueryErrorCode(err error) string {
 }
 
 func safeRepositoryErrorCode(err error) string {
+	if xerror.Is(err, pipelinegit.ErrReviewedBackendExecutionStale) {
+		return errorCodeReviewedBackendStale
+	}
 	switch {
 	case xerror.Is(err, gitprovider.ErrRepositoryCleanupFailed):
 		return errorCodeRepositoryCleanup

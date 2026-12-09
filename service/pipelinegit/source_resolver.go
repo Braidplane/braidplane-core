@@ -75,6 +75,7 @@ type resolver struct {
 }
 
 type RemoteSourceRequest struct {
+	Reviewed         *ReviewedBackendExecution                 `json:"reviewed_backend,omitempty"`
 	Delegated        *datasourcessvc.DelegatedGitProjectSource `json:"delegated,omitempty"`
 	OrganizationSlug slug.Slug                                 `json:"organization_slug"`
 	DataSourceSlug   slug.Slug                                 `json:"data_source_slug"`
