@@ -21,7 +21,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -494,6 +496,53 @@ func TestConditionalPutFailuresDoNotRetry(t *testing.T) {
 			_, err := client.PutObject(t.Context(), PutObjectRequest{Bucket: "fixture", Key: "target", Content: []byte("synthetic")})
 			require.ErrorIs(t, err, tc.want)
 			require.EqualValues(t, 1, calls.Load())
+		})
+	}
+}
+
+func TestBufferedPipelinePutDoesNotRepeat(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		code      string
+		status    int
+		truncated bool
+		want      error
+	}{
+		{"lost reply", "", 0, false, writegate.ErrAcknowledgementUncertain},
+		{"internal error", "InternalError", http.StatusInternalServerError, false, writegate.ErrAcknowledgementUncertain},
+		{"truncated internal error", "InternalError", http.StatusInternalServerError, true, writegate.ErrAcknowledgementUncertain},
+		{"provider refusal", "AccessDenied", http.StatusForbidden, false, xerror.Forbidden(xerror.DataSource)},
+		{"truncated refusal", "AccessDenied", http.StatusForbidden, true, xerror.Unexpected()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			client := streamTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodPut, r.Method)
+				_, err := io.Copy(io.Discard, r.Body)
+				assert.NoError(t, err)
+				if calls.Add(1) > 1 {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				if tc.status == 0 {
+					panic(http.ErrAbortHandler)
+				}
+				if tc.truncated {
+					w.Header().Set("Content-Length", "128")
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, "<Error><Code>"+tc.code)
+					return
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, "<Error><Code>"+tc.code+"</Code></Error>")
+			})
+			ctx := sinkbinding.WithSinkExecution(transportsecurity.WithPlaintext(t.Context()))
+			_, err := client.PutObject(ctx, PutObjectRequest{Bucket: "fixture", Key: "versioned", Content: []byte("synthetic"), Overwrite: true})
+			require.EqualValues(t, 1, calls.Load())
+			require.ErrorIs(t, err, tc.want)
+			if xerror.Is(tc.want, writegate.ErrAcknowledgementUncertain) {
+				require.Contains(t, xerror.PublicDetail(err), "Compare the destination with the source before retrying")
+			}
 		})
 	}
 }
