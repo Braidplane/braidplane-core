@@ -359,6 +359,8 @@ func TestMongoDBPipelineUpdateWarnsWhenOnlySomeDocumentsChanged(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	cfg, creds := testMongoConfig(), testMongoCredentials()
+	// This test creates an index before inserting documents. Keep it out of schema discovery's fixture database.
+	cfg.Database += "_partial_update"
 	address := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
 	owner, err := mongo.Connect(options.Client().SetHosts([]string{address}).SetDirect(true).
 		SetAuth(options.Credential{AuthSource: cfg.AuthDatabase, Username: creds.Username, Password: creds.Password}))
