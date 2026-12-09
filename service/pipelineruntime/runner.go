@@ -954,6 +954,11 @@ type ReplayRequest struct {
 	FromStep          string
 	InputMode         ReplayInputMode
 	PipelineVersionID int64
+
+	// These fields come from the original run's stored metadata.
+	BackfillSeriesSlug slug.Slug
+	BackfillChunkIndex int
+	BackfillChunkCount int
 }
 
 // TimelineByRunSlug returns a previously recorded run timeline by run slug.
@@ -1245,7 +1250,10 @@ func (r *Runner) Replay(
 		PipelineVersionID: req.PipelineVersionID, ReplayOfRunSlug: &effectIdentity,
 		ReplayFromStep: &replayFromStep, executionContext: timeline.ExecutionContext, pinnedResults: cloneStepResults(checkpoint.Results),
 		Incremental: pipelinerun.IncrementalRunOptions{
-			SourceWindows: windows,
+			SourceWindows:      windows,
+			BackfillSeriesSlug: req.BackfillSeriesSlug,
+			BackfillChunkIndex: req.BackfillChunkIndex,
+			BackfillChunkCount: req.BackfillChunkCount,
 			// Only explicitly retained record-update windows may release their checkpoint.
 			SkipCheckpointCommit: true,
 		},
@@ -1664,7 +1672,7 @@ func (r *Runner) Run(
 				DeploymentResolutionDigest: req.DeploymentResolutionDigest,
 				ReplayOfRunSlug:            req.ReplayOfRunSlug,
 				ReplayFromStep:             req.ReplayFromStep,
-				Incremental:                fullIncrementalRunSummary(),
+				Incremental:                initialIncrementalRunSummary(nil, req.Incremental),
 			},
 			Timeline:               timeline,
 			StepResults:            map[slug.Slug]*pipelinerun.StepResult{},
@@ -4097,6 +4105,18 @@ func fullIncrementalRunSummary() pipelinerun.IncrementalRunSummary {
 	}
 }
 
+func initialIncrementalRunSummary(pipeline *pipelinespec.Pipeline, options pipelinerun.IncrementalRunOptions) pipelinerun.IncrementalRunSummary {
+	summary := fullIncrementalRunSummary()
+	if pipelineHasIncrementalSource(pipeline) || options.BackfillSeriesSlug != "" {
+		summary.Mode = incrementalRunMode(options)
+		summary.CheckpointStatus = checkpointStatusSkipped
+		summary.BackfillSeriesSlug = options.BackfillSeriesSlug.String()
+		summary.BackfillChunkIndex = options.BackfillChunkIndex
+		summary.BackfillChunkCount = options.BackfillChunkCount
+	}
+	return summary
+}
+
 func emptyIncrementalRunDiagnostics() pipelinerun.IncrementalRunDiagnostics {
 	return pipelinerun.IncrementalRunDiagnostics{
 		Sources:      []pipelinerun.IncrementalSourceDiagnostic{},
@@ -4120,7 +4140,7 @@ func incrementalRunVisibility(
 ) (pipelinerun.IncrementalRunSummary, pipelinerun.IncrementalRunDiagnostics) {
 	undispatchedSink := releasedUndispatchedSink(timeline)
 	if len(inputs) == 0 && len(observations) == 0 && !pipelineHasIncrementalSource(pipeline) {
-		summary := fullIncrementalRunSummary()
+		summary := initialIncrementalRunSummary(nil, options)
 		diagnostics := emptyIncrementalRunDiagnostics()
 		replaySafety := fullRunReplaySafety(timeline, g)
 		diagnostics.ReplaySafety = replaySafetyWithRequiredInputs(replaySafety, undispatchedSink, g, retainedInputs)

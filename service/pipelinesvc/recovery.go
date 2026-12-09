@@ -103,10 +103,14 @@ func (s *service) RecoverRun(ctx context.Context, orgSlug, projectSlug, environm
 	var outcome *pipelineruntime.RunOutcome
 	runErr := s.admission.WithPipelineExecution(ctx, orgSlug, false, func(ctx context.Context) error {
 		var err error
+		originalIncremental := original.Metadata.Incremental
 		outcome, err = s.runtime.Recover(ctx, pipelineruntime.ReplayRequest{
 			OrgSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug,
 			SourceRunSlug: sourceRunSlug.String(), ReplayRunSlug: runSlug.String(), Source: source,
 			InputMode: pipelineruntime.ReplayInputModePinned, PipelineVersionID: version.ID,
+			BackfillSeriesSlug: slug.Slug(originalIncremental.BackfillSeriesSlug),
+			BackfillChunkIndex: originalIncremental.BackfillChunkIndex,
+			BackfillChunkCount: originalIncremental.BackfillChunkCount,
 		})
 		return err
 	})

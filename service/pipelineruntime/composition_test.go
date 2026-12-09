@@ -12,6 +12,7 @@ import (
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	transformsql "github.com/Braidplane/braidplane-core/pkg/pipeline/transform/sql"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/stretchr/testify/require"
 )
@@ -119,4 +120,49 @@ func TestPrevalidationTerminalWriteFailure(t *testing.T) {
 	var durable pipelinerun.RunTimeline
 	require.NoError(t, json.Unmarshal((*saved)[0], &durable))
 	require.Equal(t, "running", durable.Status)
+}
+
+func TestBackfillRecoveryKeepsSeriesAfterPrevalidationFailure(t *testing.T) {
+	const series = "invoice-history"
+	var saved pipelinerun.IncrementalRunSummary
+	store := &fakeRunStore{persistRunFn: func(_ context.Context, _, _, _ slug.Slug, _ *pipelinespec.Pipeline, run *pipelinerun.RunResult) error {
+		if run.Metadata.RunSlug == "repair" && run.Metadata.Status == "failed" {
+			saved = run.Metadata.Incremental
+		}
+		return nil
+	}}
+	sinkCalls := 0
+	runner := checkTestRunner(t, store, &fakeSinkRuntime{executeFn: func(context.Context, *SinkRuntimeInput) error {
+		sinkCalls++
+		return xerror.ConnectionFailed(xerror.DataSource)
+	}})
+	columns := []datasourcessvc.SchemaColumn{{Name: "id", Type: "integer"}}
+	runner.dataSourceService = compositionDataSourceService{schema: datasourcessvc.Schema[datasourcessvc.SQLSchemaPayload]{
+		Type: "postgres", Payload: datasourcessvc.SQLSchemaPayload{Tables: []datasourcessvc.SchemaTable{{Name: "orders", Columns: columns}}},
+	}}
+	req := checkTestRequest(t)
+	req.Incremental = pipelinerun.IncrementalRunOptions{BackfillSeriesSlug: series, BackfillChunkIndex: 1, BackfillChunkCount: 3, SkipCheckpointCommit: true}
+	original, err := runner.Run(t.Context(), req)
+	require.ErrorIs(t, err, xerror.ConnectionFailed(xerror.DataSource))
+	require.NotNil(t, original)
+	require.Equal(t, "backfill", original.Metadata.Incremental.Mode)
+	require.Equal(t, series, original.Metadata.Incremental.BackfillSeriesSlug)
+	require.Contains(t, store.checkpoints, req.RunSlug)
+
+	columns[0].Type = "text"
+	outcome, err := runner.Recover(t.Context(), ReplayRequest{
+		OrgSlug: req.OrgSlug, ProjectSlug: req.ProjectSlug, EnvironmentSlug: req.EnvironmentSlug,
+		SourceRunSlug: req.RunSlug, ReplayRunSlug: "repair", InputMode: ReplayInputModePinned,
+		BackfillSeriesSlug: series, BackfillChunkIndex: 1, BackfillChunkCount: 3,
+	})
+	require.ErrorIs(t, err, ErrQueryOutputContractSchemaMismatch)
+	require.NotNil(t, outcome)
+	require.Equal(t, "failed", outcome.Metadata.Status)
+	require.Equal(t, saved, outcome.Metadata.Incremental)
+	require.Equal(t, "backfill", saved.Mode)
+	require.Equal(t, "skipped", saved.CheckpointStatus)
+	require.Equal(t, series, saved.BackfillSeriesSlug)
+	require.Equal(t, 1, saved.BackfillChunkIndex)
+	require.Equal(t, 3, saved.BackfillChunkCount)
+	require.Equal(t, 1, sinkCalls)
 }
