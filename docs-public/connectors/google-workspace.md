@@ -57,8 +57,13 @@ Example source statement, using an already-authorized synthetic spreadsheet:
 ```
 
 Reads require unique nonblank string column headers in the first selected row.
-An update requires `columns` and `rows`, optionally `rows: "{{input}}"`; it does
-not append, resize or clear cells outside the target rectangle.
+An update writes the exact rectangle. Pass `columns` and `rows`. Use
+`rows: "{{input}}"` to write rows from the pipeline.
+
+Renaming a tab keeps saved reads and updates on that tab. Writes follow cell
+coordinates when someone sorts or moves rows. Reserve the destination range
+for the pipeline and check its contents before retrying an unconfirmed update.
+
 Native text updates require `file_id`, `match_text` and string `content`.
 They replace every exact case-sensitive match; zero matches is a valid result.
 Native create needs `folder_id` and `name` and creates a blank file, not a
