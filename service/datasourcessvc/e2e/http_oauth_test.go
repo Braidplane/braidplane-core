@@ -8,14 +8,15 @@ import (
 	"net/url"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 
 	"github.com/Braidplane/braidplane-core/connector"
-	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
+	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	repocredentials "github.com/Braidplane/braidplane-core/postgres/credentials"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -64,7 +65,8 @@ func TestHTTPOAuthPublicSetupConnectReplaceAndStaticFallback(t *testing.T) {
 	stack := datasourcee2e.NewStack(t, pool)
 	cipher, err := crypto.NewCredentialKeyring("initial", map[string][]byte{"initial": []byte("0123456789abcdef0123456789abcdef")}, []byte("0123456789abcdef0123456789abcdef"))
 	require.NoError(t, err)
-	credentials, err := credentialssvc.New(stack.Txm, repocredentials.New(), cipher, nil, clock.New(), true)
+	now := time.Now()
+	credentials, err := credentialssvc.New(stack.Txm, repocredentials.New(), cipher, nil, testutil.FakeClock{NowFn: func() time.Time { return now }}, true)
 	require.NoError(t, err)
 	svc, err := datasourcessvc.New(stack.Txm, stack.Repo, stack.SchemaRepo, nil, credentials, datasourcessvc.NewNoopGitHubAppManager(), datasourcessvc.NewNoopGitLabWebhookManager(), stack.Admission, connector.NewConnectorWithTransportPolicy(connector.NewConnector, true), eventtest.NewProducer(nil), datasourcee2e.SchemaImportProducerStub{}, datasourcessvc.ServiceConfig{HTTPOAuthRedirectURI: "https://api.example/provider-connectors/http/callback", CustomerConfigPolicy: datasourcessvc.CustomerConfigPolicy{AllowPrivateDataSourceHosts: true, AllowPlaintextConnectors: true}})
 	require.NoError(t, err)
@@ -105,9 +107,9 @@ func TestHTTPOAuthPublicSetupConnectReplaceAndStaticFallback(t *testing.T) {
 			require.Equal(t, beforeHealth+1, healthCalls.Load())
 			if grant == "client_credentials" {
 				expired, err := pool.Exec(t.Context(), `UPDATE credential_oauth_grants g
-					SET access_token_expires_at = NOW() - INTERVAL '1 second'
+					SET access_token_expires_at = $3
 					FROM data_sources ds JOIN organizations o ON o.id = ds.organization_id
-					WHERE o.slug = $1 AND ds.slug = $2 AND g.credential_id = ds.credential_id`, org, source)
+					WHERE o.slug = $1 AND ds.slug = $2 AND g.credential_id = ds.credential_id`, org, source, now.Add(-time.Second))
 				require.NoError(t, err)
 				require.EqualValues(t, 1, expired.RowsAffected())
 				require.NoError(t, svc.TestExistingConnection(t.Context(), org, source))
