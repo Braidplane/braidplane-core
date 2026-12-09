@@ -349,6 +349,8 @@ file extension. Use `format: file` to pass through a native file as bytes.
 For a saved write, select `operation_ref` and supply `config.path`. The runtime
 uses that path and keeps the saved statement's explicit format. Set
 `config.format` to choose a format when the saved statement leaves it automatic.
+If the saved operation and `config.overwrite` both set an overwrite value, make
+them agree. Core rejects conflicting values before writing the file.
 Saved parameter defaults can supply values for placeholders in the configured
 path and supported statement fields.
 

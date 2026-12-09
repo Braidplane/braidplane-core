@@ -1469,7 +1469,7 @@ func (s *service) executePrepared(
 		return nil, err
 	}
 	if hasFileSinkClaim {
-		if err := fileSink.validate(ctx, prepared, ds.Type, configJSON, typedParams); err != nil {
+		if err := fileSink.validate(ctx, prepared, ds.Type, configJSON, typedParams, paramValues["overwrite"]); err != nil {
 			return nil, err
 		}
 	}
