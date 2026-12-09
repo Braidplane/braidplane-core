@@ -284,7 +284,7 @@ func (s *service) deploymentPreviewTargets(ctx context.Context, db postgres.DBTX
 		stepKey := key{step.Slug, operation.role}
 		binding, exists := byStep[stepKey]
 		if !exists || binding.DataSource != operation.source {
-		return nil, ErrDeploymentPreviewUnavailable
+			return nil, ErrDeploymentPreviewUnavailable
 		}
 		if plan != nil && req.PreviewDigest != nil && authorization.DelegatedSource(ctx) != "" {
 			if _, err := dbgen.New(db).LockReviewedCompiledDeploymentCredential(ctx, dbgen.LockReviewedCompiledDeploymentCredentialParams{
@@ -646,11 +646,8 @@ func previewResolutionError(err error) error {
 		if diagnostic.RefExpansionRequiresConfirmation {
 			return ErrDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Update the contract for reference %s with protected environment confirmation before reviewing again.", diagnostic.DataSourceRefSlug))
 		}
-		if xerror.Is(err, datasourcerefssvc.ErrDataSourceRefNotFound) {
-			return ErrDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Create reference %s for this pipeline and bind it in the selected environment before reviewing again.", diagnostic.DataSourceRefSlug))
-		}
-		if xerror.Is(err, datasourcerefssvc.ErrDataSourceBindingNotFound) {
-			return ErrDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Bind reference %s to an authorized data source in the selected environment before reviewing again.", diagnostic.DataSourceRefSlug))
+		if xerror.Is(err, datasourcerefssvc.ErrDataSourceRefNotFound) || xerror.Is(err, datasourcerefssvc.ErrDataSourceBindingNotFound) {
+			return ErrDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Set up reference %s before reviewing again. Create it for this pipeline if needed, then bind it to an authorized data source in the selected environment.", diagnostic.DataSourceRefSlug))
 		}
 		return ErrDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Check binding %s for the selected environment.", diagnostic.DataSourceRefSlug))
 	}
