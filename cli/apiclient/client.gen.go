@@ -14047,10 +14047,11 @@ type UpdateDataSourceRef1 = interface{}
 
 // UpdateDataSourceRequest defines model for UpdateDataSourceRequest.
 type UpdateDataSourceRequest struct {
-	Config   *DataSourceConfig `json:"config,omitempty"`
-	IsActive *bool             `json:"is_active,omitempty"`
-	Name     *Name             `json:"name,omitempty"`
-	ReadOnly *bool             `json:"read_only,omitempty"`
+	Config                   *DataSourceConfig `json:"config,omitempty"`
+	ConnectionTimeoutSeconds *int              `json:"connection_timeout_seconds,omitempty"`
+	IsActive                 *bool             `json:"is_active,omitempty"`
+	Name                     *Name             `json:"name,omitempty"`
+	ReadOnly                 *bool             `json:"read_only,omitempty"`
 }
 
 // UpdateEnvironment defines model for UpdateEnvironment.

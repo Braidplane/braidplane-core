@@ -20453,6 +20453,9 @@ type UpdateDataSourceRef1 = interface{}
 type UpdateDataSourceRequest struct {
 	Config *DataSourceConfig `json:"config,omitempty"`
 
+	// ConnectionTimeoutSeconds Update only the saved connection timeout without retesting the source. Use 0 for the connector default. Submit separately from config, is_active, and read_only.
+	ConnectionTimeoutSeconds *int `json:"connection_timeout_seconds,omitempty"`
+
 	// IsActive Snowflake only. False disables the connection and requests workload identity revocation. Delegated requests accept only false.
 	IsActive *bool `json:"is_active,omitempty"`
 

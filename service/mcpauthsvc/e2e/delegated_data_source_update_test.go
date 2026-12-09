@@ -49,6 +49,7 @@ func checkDataSourceUpdate(t *testing.T, db *pgxpool.Pool, audit *dataSourceUpda
 	const deactivate = `{"is_active":false}`
 	const activate = `{"is_active":true}`
 	const snowflakePath = "/organizations/first/data-sources/update-snowflake"
+	const snowflakeTimeout = `{"connection_timeout_seconds":15}`
 	args := func(source, body string) string {
 		return fmt.Sprintf(`{"path":{"ds_slug":%q},"body":%s}`, source, body)
 	}
@@ -87,8 +88,8 @@ INSERT INTO projects (organization_id,slug,name) VALUES (10,'readonly-backend-fi
 DELETE FROM roles WHERE id IN (3961,3962);
 DELETE FROM projects WHERE organization_id=10 AND slug='readonly-backend-fixture';
 DELETE FROM snowflake_wif_bindings WHERE organization_id=10 AND data_source_id=3965;
-DELETE FROM data_sources WHERE id BETWEEN 3961 AND 3965;
-DELETE FROM credentials WHERE id BETWEEN 3961 AND 3964;`)
+DELETE FROM data_sources WHERE id BETWEEN 3961 AND 3967;
+DELETE FROM credentials WHERE id BETWEEN 3961 AND 3965;`)
 		require.NoError(t, err)
 	})
 	request(t, http.MethodPatch, path, writer, rename, http.StatusForbidden)
@@ -141,15 +142,59 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 	gitReadOnly := mcpStructuredResult(t, legacy(machine, tool, args("update-git", readOnly), http.StatusOK))
 	require.JSONEq(t, `{"data_source_slug":"update-git","name":"Original Git","read_only":true}`, gitReadOnly)
 	require.ErrorIs(t, projectRepo.SetPipelineBackend(t.Context(), db, &backend), projects.ErrPipelineBackendDataSourceUnavailable)
-	for _, body := range []string{`{"config":{"host":"replacement.example.test","port":5432,"database":"fixture"}}`, `{"read_only":false}`} {
-		request(t, http.MethodPatch, path, writer, body, http.StatusForbidden)
-		requireMCPErrorCode(t, call(writer, tool, args("update-connection", body), http.StatusOK), "VALIDATION_FAILED")
-	}
+	const changeHost = `{"config":{"host":"replacement.example.test","port":5432,"database":"fixture"}}`
+	const restoreWrite = `{"read_only":false}`
+	request(t, http.MethodPatch, path, writer, changeHost, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args("update-connection", changeHost), http.StatusOK), "VALIDATION_FAILED")
+	request(t, http.MethodPatch, path, writer, restoreWrite, http.StatusForbidden)
+	requireMCPErrorCode(t, call(writer, tool, args("update-connection", restoreWrite), http.StatusOK), "VALIDATION_FAILED")
+
+	t.Run("changes only supported connection timeouts without credential release", func(t *testing.T) {
+		const pgConfig = `{"host":"update.example.test","port":5432,"database":"fixture","ssl_mode":"verify-full"}`
+		const httpConfig = `{"base_url":"https://update.example.test","health_path":"/health?fixture=synthetic-private-timeout","timeout_seconds":10}`
+		exec(`
+INSERT INTO credentials (id,organization_id,slug,kind,status,credential_type,encrypted_payload)
+ VALUES (3965,10,'update-http-key','static_secret','active','http','synthetic-unresolvable-http-key'::bytea);
+INSERT INTO data_sources (id,organization_id,credential_id,slug,name,type,config,is_active,read_only,last_tested_at,connection_test_revision) VALUES
+ (3966,10,3961,'update-pg-timeout','Postgres timeout fixture','postgres','` + pgConfig + `',true,false,'2026-01-02T03:04:05Z',21),
+ (3967,10,3965,'update-http-timeout','HTTP timeout fixture','http','` + httpConfig + `',true,true,'2026-01-02T03:04:05Z',31);
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+SELECT 10, actor.member, actor.key, role_id, 'resource', 'datasources', source_id
+FROM (VALUES (19,NULL::bigint),(NULL::bigint,15)) actor(member,key)
+CROSS JOIN (VALUES (3961),(3962)) roles(role_id)
+CROSS JOIN (VALUES (3966),(3967)) sources(source_id);`)
+		const pgSource = "update-pg-timeout"
+		const httpSource = "update-http-timeout"
+		pgPath := strings.Replace(path, "update-connection", pgSource, 1)
+		const pgTimeout = `{"connection_timeout_seconds":2e1}`
+		requireMCPErrorCode(t, call(reader, tool, args(pgSource, pgTimeout), http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, call(writer, tool, args(pgSource, `{"connection_timeout_seconds":20,"config":{"host":"other.example.test","port":5432,"database":"fixture"}}`), http.StatusOK), "VALIDATION_FAILED")
+		request(t, http.MethodPatch, pgPath, writer, `{"connection_timeout_seconds":301}`, http.StatusBadRequest)
+		require.JSONEq(t, `{"data_source_slug":"update-pg-timeout","name":"Postgres timeout fixture","read_only":false}`,
+			mcpStructuredResult(t, call(writer, tool, args(pgSource, pgTimeout), http.StatusOK)))
+		var storedTimeout int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT (config->>'connect_timeout')::int FROM data_sources WHERE id=3966`).Scan(&storedTimeout))
+		require.Equal(t, 20, storedTimeout)
+		require.Contains(t, request(t, http.MethodPatch, pgPath, writer, `{"connection_timeout_seconds":0.0}`, http.StatusOK), "Postgres timeout fixture")
+		httpPath := strings.Replace(path, "update-connection", httpSource, 1)
+		require.NotContains(t, request(t, http.MethodGet, httpPath, writer, "", http.StatusOK), "synthetic-private-timeout")
+		const newHTTPTimeout = `{"connection_timeout_seconds":45.0}`
+		require.JSONEq(t, `{"data_source_slug":"update-http-timeout","name":"HTTP timeout fixture","read_only":true}`,
+			mcpStructuredResult(t, legacy(machine, tool, args(httpSource, newHTTPTimeout), http.StatusOK)))
+		var preserved int
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM data_sources
+WHERE is_active AND last_tested_at='2026-01-02T03:04:05Z' AND test_error IS NULL AND
+ ((id=3966 AND config=$1::jsonb AND NOT read_only AND credential_id=3961 AND connection_test_revision=23)
+  OR (id=3967 AND config=$2::jsonb AND read_only AND credential_id=3965 AND connection_test_revision=32))`,
+			pgConfig, strings.Replace(httpConfig, `"timeout_seconds":10`, `"timeout_seconds":45`, 1)).Scan(&preserved))
+		require.Equal(t, 2, preserved)
+	})
 
 	request(t, http.MethodPatch, path, writer, deactivate, http.StatusForbidden)
 	requireMCPErrorCode(t, call(writer, tool, args("update-connection", deactivate), http.StatusOK), "AUTH_FORBIDDEN")
 	request(t, http.MethodPatch, snowflakePath, reader, deactivate, http.StatusForbidden)
 	requireMCPErrorCode(t, call(reader, tool, args("update-snowflake", deactivate), http.StatusOK), "AUTH_FORBIDDEN")
+	requireMCPErrorCode(t, call(writer, tool, args("update-snowflake", snowflakeTimeout), http.StatusOK), "AUTH_FORBIDDEN")
 	request(t, http.MethodPatch, snowflakePath, writer, activate, http.StatusForbidden)
 	requireMCPErrorCode(t, call(writer, tool, args("update-snowflake", activate), http.StatusOK), "VALIDATION_FAILED")
 	checkSnowflakeState := func(expectedActive bool, wantBindingState string) {

@@ -287,7 +287,7 @@ testStoredDataSourceConnection,workflow_stage,Stored data source connection test
 updateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateAlertDestination,tool,,,,
 updateAlertPolicy,tool,,,,
-updateDataSource,partial_tool,,"renames a source, makes an eligible source read-only, or disables Snowflake and requests workload identity revocation without a provider call",,Delegated configuration changes and activation or restoration of write access require live provider authorization.
+updateDataSource,partial_tool,,"renames a source, changes a supported connection timeout, makes an eligible source read-only, or disables Snowflake and requests workload identity revocation without a provider call",,Other delegated connection settings and activation or restoration of write access require live provider authorization.
 updateDataSourceCredentials,workflow_stage,Data source credential replacement,stores replacement credentials for the selected source,Core credential form,Verify exact source update permission and deny direct delegated credential submission
 updateDataSourceRef,tool,,,,
 updateEnvironment,tool,,,,

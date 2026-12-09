@@ -545,18 +545,28 @@ func (s *server) UpdateDataSource(
 	}
 
 	// Parse request body
-	var req api.UpdateDataSourceRequest
-	if err := c.Bind().Body(&req); err != nil {
+	var body struct {
+		api.UpdateDataSourceRequest
+		ConnectionTimeoutSeconds *mcpInteger `json:"connection_timeout_seconds"`
+	}
+	if err := c.Bind().Body(&body); err != nil {
 		return apierror.InvalidRequestBody()
 	}
+	req := body.UpdateDataSourceRequest
+	if timeout := body.ConnectionTimeoutSeconds; timeout != nil {
+		if *timeout < 0 || *timeout > 300 {
+			return apierror.ValidationFailed("Connection timeout must be between 0 and 300 seconds")
+		}
+		req.ConnectionTimeoutSeconds = new(int(*timeout))
+	}
 
-	if authorization.DelegatedSource(c.Context()) != "" {
+	if authorization.DelegatedSource(c.Context()) != "" || req.ConnectionTimeoutSeconds != nil {
 		if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
 			return err
 		}
 		ctx := c.Context()
 		var response api.DataSource
-		_, err := s.updateDelegatedDataSource(ctx, orgSlug, dsSlug, req, func(result *datasourcessvc.DataSource) error {
+		_, err := s.updateLocalDataSource(ctx, orgSlug, dsSlug, req, func(result *datasourcessvc.DataSource) error {
 			mapped, err := dataSourceReadResponse(ctx, result, s.connectorRegistry)
 			if err != nil {
 				return err
@@ -635,13 +645,13 @@ func (s *server) UpdateDataSource(
 	return c.JSON(dataSourceToHTTP(ds, s.connectorRegistry))
 }
 
-func (s *server) updateDelegatedDataSource(ctx context.Context, org, source slug.Slug, req api.UpdateDataSourceRequest, validateResult func(*datasourcessvc.DataSource) error) (*datasourcessvc.DataSource, error) {
+func (s *server) updateLocalDataSource(ctx context.Context, org, source slug.Slug, req api.UpdateDataSourceRequest, validateResult func(*datasourcessvc.DataSource) error) (*datasourcessvc.DataSource, error) {
 	if req.Config != nil {
 		return nil, datasourcessvc.ErrDelegatedDataSourceUpdateUnsupported
 	}
 	return s.datasourcesService.Update(ctx, org, source, reqctx.AuditActor(ctx), &datasourcessvc.UpdateParams{
 		Name: ptr.Value(req.Name), ReadOnly: ptr.Value(req.ReadOnly), ReadOnlySet: req.ReadOnly != nil, IsActive: req.IsActive,
-		ValidateDelegatedResult: validateResult,
+		ConnectionTimeoutSeconds: req.ConnectionTimeoutSeconds, ValidateDelegatedResult: validateResult,
 	})
 }
 

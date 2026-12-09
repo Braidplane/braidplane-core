@@ -174,7 +174,7 @@ func (s *server) prepareMCPUpdateDataSource(raw json.RawMessage) (MCPInvocation,
 		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
 		AdditionalChecks: []MCPAdditionalCheck{{Action: model.Read, Target: target}},
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			updated, err := s.updateDelegatedDataSource(ctx, org, target.Slug, args.Body, nil)
+			updated, err := s.updateLocalDataSource(ctx, org, target.Slug, args.Body, nil)
 			if err != nil {
 				return nil, err
 			}

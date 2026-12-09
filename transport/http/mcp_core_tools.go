@@ -416,10 +416,8 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"refresh_data_source_provider_grant", "refreshDataSourceProviderGrant", "200", "refreshes an authorized saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot or Stripe grant", "exact source update and verified binding for the renewed grant", nil},
 	{"prepare_stored_data_source_connection_test", "prepareStoredDataSourceConnectionTest", "200", "opens browser review to test the selected saved connection", "exact source update, no provider contact before independent browser confirmation", nil},
 	{
-		"update_data_source", "updateDataSource", "200", "renames a data source, makes an eligible source read-only, or disables Snowflake without a connection test", "exact source read and update permissions with durable audit",
-		[]apischema.MCPFieldOmission{
-			{Component: "UpdateDataSourceRequest", Property: "config", FromInput: true},
-		},
+		"update_data_source", "updateDataSource", "200", "renames a source, updates a supported connection timeout, makes an eligible source read-only, or disables Snowflake without a connection test", "exact source read and update permissions and durable audit",
+		[]apischema.MCPFieldOmission{{Component: "UpdateDataSourceRequest", Property: "config", FromInput: true}},
 	},
 	{"archive_data_source", "deleteDataSource", "204", "archives a data source after its project pipeline backend references are removed", "exact data source scope, write consent, admission, and audit actor parity", nil},
 	{"restore_data_source", "restoreDataSource", "204", "restores a soft-deleted data source", "exact archived source scope, admission, and audit actor parity", nil},

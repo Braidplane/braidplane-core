@@ -1295,12 +1295,15 @@ func (s *service) Update(
 		return nil, ErrInvalidInput.With(err)
 	}
 	if params.Name == "" && len(params.ConfigJSON) == 0 && params.IsActive == nil &&
-		!params.ReadOnlySet {
+		!params.ReadOnlySet && params.ConnectionTimeoutSeconds == nil {
 		return nil, ErrInvalidInput.Detail("at least one data source field must be provided")
 	}
 
-	if authorization.DelegatedSource(ctx) != "" {
-		return s.updateDelegatedDataSource(ctx, orgSlug, dsSlug, actor, params)
+	if params.ConnectionTimeoutSeconds != nil && (len(params.ConfigJSON) != 0 || params.IsActive != nil || params.ReadOnlySet) {
+		return nil, ErrInvalidInput.WithPublicDetail("Set the timeout separately from configuration, activation, or read-only changes.")
+	}
+	if authorization.DelegatedSource(ctx) != "" || params.ConnectionTimeoutSeconds != nil {
+		return s.updateDataSourceLocally(ctx, orgSlug, dsSlug, actor, params)
 	}
 
 	snapshot, credentialsJSON, err := s.snapshotDataSourceAndCredentials(ctx, orgSlug, dsSlug)
@@ -1464,9 +1467,9 @@ func (s *service) Update(
 }
 
 var ErrDelegatedDataSourceUpdateUnsupported = xerror.New(xerror.KindForbidden,
-	"DELEGATED_DATA_SOURCE_UPDATE_UNSUPPORTED", "Delegated updates can rename a data source, make an eligible source read-only, or disable a Snowflake connection")
+	"DELEGATED_DATA_SOURCE_UPDATE_UNSUPPORTED", "Delegated updates can rename a source, change a supported connection timeout, make an eligible source read-only, or disable a Snowflake connection")
 
-func (s *service) updateDelegatedDataSource(ctx context.Context, org, source slug.Slug, actor model.EventActor, params *UpdateParams) (*DataSource, error) {
+func (s *service) updateDataSourceLocally(ctx context.Context, org, source slug.Slug, actor model.EventActor, params *UpdateParams) (*DataSource, error) {
 	if len(params.ConfigJSON) != 0 || (params.IsActive != nil && *params.IsActive) || (params.ReadOnlySet && !params.ReadOnly) {
 		return nil, ErrDelegatedDataSourceUpdateUnsupported
 	}
@@ -1486,7 +1489,14 @@ func (s *service) updateDelegatedDataSource(ctx context.Context, org, source slu
 				return nil, err
 			}
 		}
-		updated, err := s.repo.Update(ctx, tx, org, source, toRepoUpdateParams(params, current))
+		update := *params
+		if params.ConnectionTimeoutSeconds != nil {
+			update.ConfigJSON, err = s.connectionTimeoutConfig(current, *params.ConnectionTimeoutSeconds)
+			if err != nil {
+				return nil, err
+			}
+		}
+		updated, err := s.repo.Update(ctx, tx, org, source, toRepoUpdateParams(&update, current))
 		if err != nil {
 			return nil, err
 		}
