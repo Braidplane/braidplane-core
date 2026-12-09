@@ -12,6 +12,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/textproto"
 	"net/url"
 	"path/filepath"
@@ -28,6 +29,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
 	"github.com/Braidplane/braidplane-core/pkg/model"
@@ -665,8 +667,20 @@ func (c *Connector) executeSingle(
 		req = req.WithContext(ctx)
 		writeRetry = true
 	}
+	ordinarySinkWrite := sinkbinding.IsSinkExecution(ctx) && !isIdempotentHTTPMethod(qd.Method) &&
+		qd.Acknowledgement == nil && !writeRetry && fileReference == nil
+	var gotConnection atomic.Bool
+	if ordinarySinkWrite {
+		// A canceled HTTP/2 request can return while its writer is still running.
+		trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { gotConnection.Store(true) }}
+		ctx = httptrace.WithClientTrace(ctx, trace)
+		req = req.WithContext(ctx)
+	}
 	resp, err := doWithLimits(c.client, ctx, req, execLimits, writeRetry)
 	if err != nil {
+		if resp == nil && gotConnection.Load() {
+			return result.NewHTTPResult(nil, time.Since(start).Milliseconds(), writegate.ErrAcknowledgementUncertain.WithPublicDetail("The HTTP destination did not confirm the write. Verify remote state before retrying.")), nil
+		}
 		if (qd.Acknowledgement != nil || writeRetry || fileReference != nil) && !isIdempotentHTTPMethod(qd.Method) {
 			return result.NewHTTPResult(nil, time.Since(start).Milliseconds(), xerror.HTTPAcknowledgementUncertain().With(err).WithPublicDetail("HTTP write acknowledgement was not received. Verify remote state before retrying.")), nil
 		}
@@ -719,6 +733,9 @@ func (c *Connector) executeSingle(
 	limitedBody := io.LimitReader(resp.Body, maxResponseBytes+1)
 	respBody, err := io.ReadAll(limitedBody)
 	if err != nil {
+		if ordinarySinkWrite && resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+			return result.NewHTTPResult(nil, time.Since(start).Milliseconds(), writegate.ErrAcknowledgementUncertain.WithPublicDetail("The HTTP write response was incomplete. Verify remote state before retrying.")), nil
+		}
 		if (qd.Acknowledgement != nil || writeRetry || fileReference != nil) && !isIdempotentHTTPMethod(qd.Method) {
 			return result.NewHTTPResult(nil, time.Since(start).Milliseconds(), xerror.HTTPAcknowledgementUncertain().WithPublicDetail("HTTP write response was incomplete. Verify remote state before retrying.")), nil
 		}
