@@ -11,6 +11,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/gitsshfixture"
 )
 
 func TestHTTPSURLModifier_RemovesCredentialsFromGitArgs(t *testing.T) {
@@ -199,6 +200,36 @@ func TestSSHCredentialPathsSurviveDestinationPinning(t *testing.T) {
 	require.Contains(t, lines, "userknownhostsfile "+paths[0])
 	require.Contains(t, lines, "hostname 127.0.0.1")
 	require.Contains(t, lines, "hostkeyalias 127.0.0.1")
+}
+
+func TestSSHConnectionWithEncryptedKey(t *testing.T) {
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("requires OpenSSH")
+	}
+	fixture := gitsshfixture.Start(t)
+	config := Config{RepoURL: fixture.URL, DefaultBranch: "main", AllowPrivateHosts: true}
+	credentials := Credentials{AuthType: AuthTypeSSH, SSHPrivateKey: fixture.EncryptedKey, SSHKnownHosts: fixture.KnownHosts}
+
+	for _, test := range []struct {
+		name, passphrase string
+		valid            bool
+	}{
+		{name: "correct passphrase", passphrase: gitsshfixture.Passphrase, valid: true},
+		{name: "wrong passphrase", passphrase: "incorrect synthetic passphrase"},
+		{name: "missing passphrase"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			credentials.SSHPassphrase = test.passphrase
+			conn, err := New(t.Context(), config, credentials)
+			require.NoError(t, err)
+			err = conn.TestConnection(t.Context())
+			if test.valid {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+		})
+	}
 }
 
 func TestSSHAskpassReturnsPassphraseAndRemovesPrivateFile(t *testing.T) {
