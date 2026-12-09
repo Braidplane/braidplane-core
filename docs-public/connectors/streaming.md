@@ -15,9 +15,10 @@ PostgreSQL, MySQL, BigQuery and Snowflake support `format: file`:
 
 The file contains `column_names`, `rows` and `row_count`. Duplicate column names
 and multiple result sets are refused. PostgreSQL/MySQL use a read-only
-repeatable-read snapshot; BigQuery reads bounded pages from one SELECT job.
-For Snowflake, select a read-only source role. Decimals stay exact strings;
-consumers must preserve integer JSON precision.
+repeatable-read transaction. Use InnoDB tables for a MySQL snapshot. BigQuery
+reads bounded pages from one SELECT job. For Snowflake, select a read-only
+source role. Decimals stay exact strings. Consumers must preserve integer JSON
+precision.
 
 For example, an operator can keep the default streamed row policy and explicitly
 bound files and operation duration in TOML:
@@ -37,6 +38,33 @@ request_timeout = "30s"
 The matching environment variable is `EXECUTION_LIMITS_STREAM_MAX_ROWS`; the
 server flag is `--execution-limits-stream-max-rows`. Flags override environment,
 which overrides TOML. A hosted distribution can set a positive streamed quota.
+
+## Read PostgreSQL or MySQL rows in batches
+
+For rows you plan to process in batches, save a bounded query ordered by
+immutable, non-null columns. Make the last column unique to break ties. To
+read the first page of `orders`, use `ORDER BY sort_key, id LIMIT 100`. Use the
+last row's values as parameters for the next page.
+
+```sql
+SELECT id, sort_key FROM orders
+WHERE sort_key > {{after_key}}
+   OR (sort_key = {{after_key}} AND id > {{after_id}})
+ORDER BY sort_key, id
+LIMIT 100
+```
+
+Define the parameters with the same types as their columns. Keep the query's
+`LIMIT` within the saved query and deployment row limits. Each page must also
+fit the response byte limit and finish before the query deadline. If a page
+fails, keep the last successful pair of values. After fixing the cause, retry
+from that pair.
+
+Each query reads current data. An insert behind the last pair can be missed.
+If a sort value changes, a row can move behind that pair or appear again on a
+later page. For a finite PostgreSQL or InnoDB snapshot, use a
+[SQL file export](#sql-exports) to a file destination.
+[Tagged keyset and export checks](https://github.com/Braidplane/braidplane-core/issues/249)
 
 ## Native files
 
