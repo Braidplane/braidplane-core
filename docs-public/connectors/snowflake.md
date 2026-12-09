@@ -140,6 +140,8 @@ and return the configured field, including handling an empty first checkpoint.
   casing, table existence, and upstream column types.
 - Execution time, row and payload limits apply to each operation. INSERT sinks
   require write privileges on the selected table.
+- For a larger finite result, use a single [SQL file export](streaming.md#sql-exports).
+  Tagged provider verification for Snowflake remains open in [#249](https://github.com/Braidplane/braidplane-core/issues/249).
 
 See [operation and pipeline basics](connect-a-system.md#use-the-examples) for
 where to use these statements, parameters, environment bindings, and replay

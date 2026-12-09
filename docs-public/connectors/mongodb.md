@@ -131,9 +131,11 @@ reads use a single-field `sort`.
 ```
 
 For the next page, filter for a higher `rank` or the same `rank` and a higher
-`order_key` than the last document. Keep the sort and page limit fixed. Each query
-reads current data. An insert before the boundary can be missed, and a document
-whose sort values change can move across the boundary.
+`order_key` than the last document. Use immutable sort fields and keep the
+order fixed. Each query reads current data. An insert behind the last pair can
+be missed. If a sort value changes, a document can move behind that pair or
+appear again on a later page. If a page fails, retry from the last successful
+pair. Keep `limit_value` within the saved query and deployment row limits.
 
 ## Pipeline behavior
 

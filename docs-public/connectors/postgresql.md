@@ -121,8 +121,8 @@ for late-arriving records. This is not CDC.
 ## Results, limitations, and troubleshooting
 
 - Query results include `column_names`, `rows`, and `row_count`. Use `RETURNING` for generated values; `last_insert_id` is not populated.
-- There is no public result pagination; executions are bounded by row, time,
-  and payload limits. Narrow a query instead of expecting partial continuation.
+- To read rows in batches, [save a bounded keyset query](streaming.md#read-postgresql-or-mysql-rows-in-batches).
+  Each execution has row, time, and payload limits.
 - Authentication failures: verify the database and dedicated account. Missing
   tables: refresh metadata and check schema permissions.
 - Rejected writes: check `read_only`, provider write grants, destination column
