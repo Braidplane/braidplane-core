@@ -41,10 +41,10 @@ which overrides TOML. A hosted distribution can set a positive streamed quota.
 
 ## Read PostgreSQL or MySQL rows in batches
 
-For rows you plan to process in batches, save a bounded query ordered by an
-immutable, non-null sort field and a unique tie-breaker. For example, read the
-first page of `orders` with `ORDER BY sort_key, id LIMIT 100`. Use the last
-row's values as parameters for the next page.
+For rows you plan to process in batches, save a bounded query ordered by
+immutable, non-null columns. Make the last column unique to break ties. To
+read the first page of `orders`, use `ORDER BY sort_key, id LIMIT 100`. Use the
+last row's values as parameters for the next page.
 
 ```sql
 SELECT id, sort_key FROM orders
