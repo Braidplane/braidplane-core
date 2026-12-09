@@ -59,6 +59,7 @@ GRANT EXECUTE ON FUNCTION
     public.execution_request_metrics(),
     public.connector_execution_admission_metrics(),
     public.check_connector_dispatch(uuid, uuid, text, text, text, jsonb, text, timestamptz, boolean),
+    public.check_reviewed_backend_dispatch(uuid, uuid),
     public.snowflake_wif_ready(text, text, text, text),
     public.begin_retained_file(uuid, uuid, text, bigint, timestamptz),
     public.append_retained_file_chunk(uuid, uuid, text, integer, integer, bytea),

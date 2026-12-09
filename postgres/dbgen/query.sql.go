@@ -2368,6 +2368,69 @@ func (q *Queries) BindProposalExecutionTarget(ctx context.Context, arg BindPropo
 	return result.RowsAffected(), nil
 }
 
+const bindReviewedBackendExecution = `-- name: BindReviewedBackendExecution :execrows
+INSERT INTO execution_reviewed_backend_targets (
+    request_id, project_id, project_updated_at, source_id, source_updated_at,
+    connection_revision, source_config_digest, credential_id, credential_updated_at
+)
+SELECT request.id, project.id, project.updated_at, source.id, source.updated_at,
+    source.connection_test_revision, sha256(convert_to(source.config::text, 'UTF8')), credential.id, credential.updated_at
+FROM execution_requests AS request
+JOIN organizations AS organization ON organization.id = request.organization_id
+JOIN data_sources AS source ON source.organization_id = organization.id
+JOIN credentials AS credential ON credential.id = source.credential_id AND credential.organization_id = organization.id
+LEFT JOIN projects AS project ON project.organization_id = organization.id AND project.slug = $1::text
+LEFT JOIN users AS member ON member.id = request.initiating_user_id
+WHERE request.id = $2::uuid AND organization.slug = $3::text
+    AND request.state = 'pending' AND request.cancel_requested_at IS NULL
+    AND (
+        (request.kind IN ('reviewed_backend_template_bootstrap', 'reviewed_backend_template_snapshot')
+            AND member.id IS NOT NULL AND member.deleted_at IS NULL
+            AND project.id IS NOT NULL AND project.updated_at = $4::timestamptz)
+        OR (request.kind = 'reviewed_backend_template_cleanup' AND $1::text IS NULL
+            AND $4::timestamptz IS NULL)
+    )
+    AND source.slug = $5::text AND source.type = 'github'
+    AND source.is_active AND NOT source.read_only AND source.deleted_at IS NULL
+    AND source.updated_at = $6::timestamptz
+    AND source.connection_test_revision = $7::bigint
+    AND COALESCE(source.config #>> '{repository,id}', '') = ''
+    AND credential.slug = $8::text
+    AND credential.updated_at = $9::timestamptz
+    AND credential.kind = 'static_secret' AND credential.credential_type = 'git'
+    AND credential.status = 'active' AND credential.revoked_at IS NULL
+`
+
+type BindReviewedBackendExecutionParams struct {
+	ProjectSlug         pgtype.Text
+	RequestID           pgtype.UUID
+	OrgSlug             string
+	ProjectUpdatedAt    pgtype.Timestamptz
+	SourceSlug          string
+	SourceUpdatedAt     pgtype.Timestamptz
+	ConnectionRevision  int64
+	CredentialSlug      string
+	CredentialUpdatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) BindReviewedBackendExecution(ctx context.Context, arg BindReviewedBackendExecutionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindReviewedBackendExecution,
+		arg.ProjectSlug,
+		arg.RequestID,
+		arg.OrgSlug,
+		arg.ProjectUpdatedAt,
+		arg.SourceSlug,
+		arg.SourceUpdatedAt,
+		arg.ConnectionRevision,
+		arg.CredentialSlug,
+		arg.CredentialUpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const bindSchedulePreflightWorker = `-- name: BindSchedulePreflightWorker :execrows
 UPDATE pipeline_schedule_preflights pf
 SET worker_job_id = job.id
@@ -2930,6 +2993,22 @@ func (q *Queries) CheckMCPOAuthMachineAdminSession(ctx context.Context, arg Chec
 	var id int
 	err := row.Scan(&id)
 	return id, err
+}
+
+const checkReviewedBackendDispatch = `-- name: CheckReviewedBackendDispatch :one
+SELECT public.check_reviewed_backend_dispatch($1::uuid, $2::uuid)
+`
+
+type CheckReviewedBackendDispatchParams struct {
+	RequestID  pgtype.UUID
+	ClaimToken pgtype.UUID
+}
+
+func (q *Queries) CheckReviewedBackendDispatch(ctx context.Context, arg CheckReviewedBackendDispatchParams) (bool, error) {
+	row := q.db.QueryRow(ctx, checkReviewedBackendDispatch, arg.RequestID, arg.ClaimToken)
+	var check_reviewed_backend_dispatch bool
+	err := row.Scan(&check_reviewed_backend_dispatch)
+	return check_reviewed_backend_dispatch, err
 }
 
 const claimConnectionDelivery = `-- name: ClaimConnectionDelivery :one
