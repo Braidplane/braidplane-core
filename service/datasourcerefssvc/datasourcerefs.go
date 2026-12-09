@@ -560,13 +560,23 @@ func (s *service) resolveStepDataSource(
 	requiredCapability model.DataSourceRefCapability,
 	capabilities []model.DataSourceRefCapability,
 ) (model.ResolvedPipelineDataSourceRef, error) {
-	if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
+	bindingAccessErr := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
 		Resource: model.ResourceDataSources, ProjectDataSourceBindings: true,
 		Target: model.AuthorizationTarget{Kind: "data_source_bindings", Slug: refSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug, ParentSlug: pipelineSlug},
-	}); err != nil {
-		return model.ResolvedPipelineDataSourceRef{}, err
+	})
+	if bindingAccessErr != nil {
+		allowed, err := authorization.CanInspectMissingDeploymentBinding(ctx, orgSlug, projectSlug, environmentSlug, bindingAccessErr)
+		if err != nil {
+			return model.ResolvedPipelineDataSourceRef{}, err
+		}
+		if !allowed {
+			return model.ResolvedPipelineDataSourceRef{}, bindingAccessErr
+		}
 	}
 	if _, err := s.repo.FindDataSourceRefBySlug(ctx, tx, orgSlug, projectSlug, pipelineSlug, refSlug); err != nil {
+		if bindingAccessErr != nil && !xerror.Is(err, ErrDataSourceRefNotFound) {
+			return model.ResolvedPipelineDataSourceRef{}, bindingAccessErr
+		}
 		return model.ResolvedPipelineDataSourceRef{}, stepResolutionError(
 			err,
 			stepIndex,
@@ -580,6 +590,9 @@ func (s *service) resolveStepDataSource(
 	}
 	binding, err := s.repo.ResolveEnvironmentBinding(ctx, tx, orgSlug, projectSlug, pipelineSlug, environmentSlug, refSlug)
 	if err != nil {
+		if bindingAccessErr != nil && !xerror.Is(err, ErrDataSourceBindingNotFound) {
+			return model.ResolvedPipelineDataSourceRef{}, bindingAccessErr
+		}
 		return model.ResolvedPipelineDataSourceRef{}, stepResolutionError(
 			err,
 			stepIndex,
@@ -590,6 +603,9 @@ func (s *service) resolveStepDataSource(
 			requiredCapability,
 			fmt.Sprintf("data source binding %s is not configured for environment %s", refSlug, environmentSlug),
 		)
+	}
+	if bindingAccessErr != nil {
+		return model.ResolvedPipelineDataSourceRef{}, bindingAccessErr
 	}
 	if err := authorization.CheckPipelineInputRead(ctx, orgSlug, authorization.Input{
 		Resource: model.ResourceDataSources,

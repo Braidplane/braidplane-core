@@ -9824,8 +9824,14 @@ paths:
         current bindings and compiled inputs they can read. The preview omits
         retained resolution details. Expanding an existing data source reference
         requires read access to that reference and every affected environment,
-        binding, and data source. An affected binding in another protected
-        environment requires an explicit reference update before deployment.
+        binding, and data source. The preview lists additional protected
+        environments that need explicit confirmation. If the version refers to
+        a missing logical reference, create it for the pipeline and bind an
+        authorized source in the selected environment. In MCP, use
+        create_data_source_ref and upsert_data_source_binding, then preview
+        again. Missing-reference and missing-binding details require permission
+        to list bindings in that environment. A protected environment needs its
+        own confirmation when binding.
         Preview of a saved operation requires its current
         definition to match the compiled snapshot. Delegated callers can
         review a retained resolution when bindings still match. Saved runtime
@@ -9864,7 +9870,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/PipelineDeploymentPreview'
         '400':
-          description: Invalid selection or unresolved binding
+          description: Invalid selection or unresolved deployment target, including a missing reference or binding
           content:
             application/json:
               schema:

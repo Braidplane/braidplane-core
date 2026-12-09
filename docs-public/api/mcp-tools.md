@@ -3804,7 +3804,7 @@ REST responses
 
 ## `preview_deployment_targets`
 
-Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details. Expanding an existing data source reference requires read access to that reference and every affected environment, binding, and data source. An affected binding in another protected environment requires an explicit reference update before deployment. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution when bindings still match. Saved runtime inputs must have currently readable matching values and revisions. Use refresh_runtime_input_authority to review current input identities in a historical resolution that lacks them. Any retained identity must still match. A retained specialization must reproduce the same executable from the pinned template and saved inputs. Delegated review includes a scoped S3 plan when the saved source matches the pinned object scope. FTP artifact deployments need an enabled artifact capability and operator-qualified storage. A retained FTP qualification must still match. Older FTP resolutions can be reviewed if their executable and bindings still match and storage is currently qualified. When the deployment target is the only affected protected environment, the expansion includes the exact slug required at confirmation. Obtain the confirmation digest with the principal that will authorize deployment.
+Resolve the selected version in the target environment without executing or deploying it. Send the preview digest and observed revision with deploy to require the same target at confirmation. Flat deployments continue to resolve their bindings when they run. Delegated callers can preview current bindings and compiled inputs they can read. The preview omits retained resolution details. Expanding an existing data source reference requires read access to that reference and every affected environment, binding, and data source. The preview lists additional protected environments that need explicit confirmation. If the version refers to a missing logical reference, create it for the pipeline and bind an authorized source in the selected environment. In MCP, use create_data_source_ref and upsert_data_source_binding, then preview again. Missing-reference and missing-binding details require permission to list bindings in that environment. A protected environment needs its own confirmation when binding. Preview of a saved operation requires its current definition to match the compiled snapshot. Delegated callers can review a retained resolution when bindings still match. Saved runtime inputs must have currently readable matching values and revisions. Use refresh_runtime_input_authority to review current input identities in a historical resolution that lacks them. Any retained identity must still match. A retained specialization must reproduce the same executable from the pinned template and saved inputs. Delegated review includes a scoped S3 plan when the saved source matches the pinned object scope. FTP artifact deployments need an enabled artifact capability and operator-qualified storage. A retained FTP qualification must still match. Older FTP resolutions can be reviewed if their executable and bindings still match and storage is currently qualified. When the deployment target is the only affected protected environment, the expansion includes the exact slug required at confirmation. Obtain the confirmation digest with the principal that will authorize deployment.
 
 
 OpenAPI operation `previewPipelineDeployment` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}/deployment:preview`.
@@ -3812,7 +3812,7 @@ OpenAPI operation `previewPipelineDeployment` uses `POST /organizations/{slug}/p
 REST responses
 
 - `200` Redacted target preview
-- `400` Invalid selection or unresolved binding
+- `400` Invalid selection or unresolved deployment target, including a missing reference or binding
 - `403` Forbidden
 - `404` Pipeline, version, or environment not found
 - `422` The installed FTP artifact capability is unavailable
@@ -3824,7 +3824,7 @@ Points one project environment at an existing immutable pipeline version. Promot
 
 OpenAPI operation `deployPipeline` uses `POST /organizations/{slug}/projects/{project_slug}/environments/{environment_slug}/pipelines/{pipeline_slug}:deploy`.
 
-**Not covered:** Missing references require explicit creation and binding. Historical runtime values with a changed value or revision require a fresh resolution.
+**Not covered:** Historical runtime values with a changed value or revision require a fresh resolution.
 
 REST responses
 
