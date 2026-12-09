@@ -355,6 +355,19 @@ steps:
 	require.NoError(t, err)
 }
 
+func TestInlineMongoDBSinkRequiresAWriteOperation(t *testing.T) {
+	t.Parallel()
+	sink := &pipelinespec.SinkSpec{
+		DataSourceSlug:   "mongo",
+		OperationType:    pipelinespec.OperationTypeMongoDB,
+		IdempotencyClass: pipelinespec.SinkIdempotencyClassDeduplicatedByLedger,
+		OperationInline:  map[string]any{"type": "mongodb", "collection": "orders", "operation": "update_one"},
+	}
+	require.NoError(t, validateSinkOperationContract(sink))
+	sink.OperationInline["operation"] = "find"
+	require.ErrorContains(t, validateSinkOperationContract(sink), "must be a MongoDB write operation")
+}
+
 func TestValidateRejectsUniqueWithInferredJSONRepresentation(t *testing.T) {
 	t.Parallel()
 
