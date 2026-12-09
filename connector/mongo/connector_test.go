@@ -16,6 +16,8 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/param"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -93,6 +95,40 @@ func TestMapConnectionErrorClassifiesMongoFailuresAndPreservesCause(t *testing.T
 				require.True(t, xerror.Is(err, tt.cause))
 			}
 			require.Empty(t, xerror.PublicDetail(err))
+		})
+	}
+}
+
+func TestOrdinaryMongoSinkNetworkError(t *testing.T) {
+	t.Parallel()
+	network := mongodriver.CommandError{Message: "private fixture detail", Labels: []string{coredriver.NetworkError}}
+	for _, tc := range []struct {
+		name      string
+		operation Operation
+		sink      bool
+		cause     error
+		uncertain bool
+	}{
+		{"write reply lost", OperationUpdateOne, true, network, true},
+		{"standalone write", OperationUpdateOne, false, network, false},
+		{"read", OperationFind, true, network, false},
+		{"explicit rejection", OperationUpdateOne, true, mongodriver.CommandError{Code: 13}, false},
+		{"no writes performed", OperationUpdateOne, true, mongodriver.CommandError{Labels: []string{coredriver.NetworkError, coredriver.NoWritesPerformed}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			if tc.sink {
+				ctx = sinkbinding.WithSinkExecution(ctx)
+			}
+			original := xerror.Unexpected().With(tc.cause)
+			got := (mongoQueryData{Operation: tc.operation}).ordinarySinkError(ctx, original)
+			if !tc.uncertain {
+				require.Same(t, original, got)
+				return
+			}
+			require.ErrorIs(t, got, writegate.ErrAcknowledgementUncertain)
+			require.Contains(t, xerror.PublicDetail(got), "Check the destination before retrying")
+			require.NotContains(t, got.Error(), "private fixture detail")
 		})
 	}
 }
