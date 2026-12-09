@@ -79,6 +79,57 @@ DELETE FROM roles WHERE id=2150;
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT COALESCE(max(revision),0) FROM pipeline_deployments WHERE project_environment_id=2150`).Scan(&revision))
 		require.Equal(t, want, revision)
 	}
+	t.Run("set up a missing reference before confirming deployment", func(t *testing.T) {
+		exec(`
+UPDATE data_source_refs SET slug='compile-ref-fixture-held' WHERE id=201;
+INSERT INTO roles (id,organization_id,name,slug) VALUES (2151,10,'Reference setup fixture','reference-setup-fixture');
+INSERT INTO permissions (resource,action) VALUES ('datasources','create'),('datasources','update'),('datasources','read') ON CONFLICT DO NOTHING;
+INSERT INTO role_permissions (role_id,permission_id) SELECT 2151,id FROM permissions
+WHERE resource='datasources' AND action IN ('create','update','read');
+INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,NULL,2151,'organization','organizations',10),(10,NULL,15,2151,'organization','organizations',10);`)
+		defer exec(`
+DELETE FROM pipeline_deployments WHERE project_environment_id=2150;
+DELETE FROM data_source_bindings WHERE data_source_ref_id IN (SELECT id FROM data_source_refs WHERE pipeline_spec_id=71 AND slug='compile-ref');
+DELETE FROM data_source_refs WHERE pipeline_spec_id=71 AND slug='compile-ref';
+UPDATE data_source_refs SET slug='compile-ref' WHERE id=201;
+DELETE FROM authorization_scoped_grants WHERE role_id=2151;
+DELETE FROM roles WHERE id=2151;`)
+		candidate := fmt.Sprintf(`{"spec_hash":%q}`, hash)
+		checkPreviewError := func(message string) {
+			t.Helper()
+			require.Contains(t, request(t, http.MethodPost, target+"/deployment:preview", writer, candidate, http.StatusBadRequest), message)
+			for _, result := range []string{
+				modern(writer, "preview_deployment_targets", args(candidate), http.StatusOK),
+				legacy(machine, "preview_deployment_targets", args(candidate), http.StatusOK),
+			} {
+				requireMCPErrorCode(t, result, "PIPELINE_DEPLOYMENT_PREVIEW_UNAVAILABLE")
+				require.Contains(t, result, message)
+				require.NotContains(t, result, "first.example.test")
+			}
+			checkRevision(0)
+		}
+		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=2151 AND member_id=19`)
+		denied := request(t, http.MethodPost, target+"/deployment:preview", writer, candidate, http.StatusForbidden)
+		require.NotContains(t, denied, "compile-ref")
+		denied = modern(writer, "preview_deployment_targets", args(candidate), http.StatusOK)
+		requireMCPErrorCode(t, denied, "AUTH_FORBIDDEN")
+		require.NotContains(t, denied, "compile-ref")
+		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+VALUES (10,19,2151,'organization','organizations',10)`)
+		checkPreviewError("Create reference compile-ref")
+		const create = `{"path":{"project_slug":"visible","pipeline_slug":"catalog"},"body":{"name":"Reviewed source","slug":"compile-ref","data_source_type":"postgres","required_capabilities":["pipeline_source"]}}`
+		requireMCPErrorCode(t, modern(readOnly, "create_data_source_ref", create, http.StatusOK), "AUTH_FORBIDDEN")
+		require.Contains(t, mcpStructuredResult(t, legacy(machine, "create_data_source_ref", create, http.StatusOK)), "compile-ref")
+		checkPreviewError("Bind reference compile-ref")
+		const bind = `{"path":{"project_slug":"visible","pipeline_slug":"catalog","environment_slug":"reviewed-deploy-qa","data_source_ref_slug":"compile-ref"},"body":{"data_source_slug":"binding-base","protected_environment_confirmation":"reviewed-deploy-qa"}}`
+		requireMCPErrorCode(t, modern(writer, "upsert_data_source_binding", strings.Replace(bind, `,"protected_environment_confirmation":"reviewed-deploy-qa"`, "", 1), http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
+		require.Contains(t, mcpStructuredResult(t, modern(writer, "upsert_data_source_binding", bind, http.StatusOK)), "binding-base")
+		p := preview(writer)
+		require.Equal(t, "binding-base", p.CandidateTargets[0].DataSourceSlug)
+		require.Contains(t, mcpStructuredResult(t, modern(writer, tool, args(body(p, "reviewed-deploy-qa")), http.StatusOK)), hash)
+		checkRevision(1)
+	})
 	p := preview(writer)
 	changes := body(p, "reviewed-deploy-qa")
 	requireMCPErrorCode(t, modern(readOnly, tool, args(changes), http.StatusOK), "AUTH_FORBIDDEN")

@@ -38,7 +38,7 @@ var (
 	ErrDelegatedDeploymentReviewRequired = xerror.New(xerror.KindForbidden, "DELEGATED_DEPLOYMENT_REVIEW_REQUIRED", "Confirm a flat deployment with an exact preview digest and revision.")
 	ErrDeploymentArtifactUnavailable     = xerror.New(xerror.KindUnavailable, "DEPLOYMENT_ARTIFACT_UNAVAILABLE", "Artifact handoff is unavailable on this installation.")
 	ErrDeploymentPreviewDenied           = xerror.New(xerror.KindForbidden, "PIPELINE_DEPLOYMENT_TARGET_FORBIDDEN", "Access to a deployment target or operation is denied.")
-	errDeploymentPreviewUnavailable      = xerror.New(xerror.KindInvalidInput, "PIPELINE_DEPLOYMENT_PREVIEW_UNAVAILABLE", "The selected deployment targets could not be resolved.")
+	ErrDeploymentPreviewUnavailable      = xerror.New(xerror.KindInvalidInput, "PIPELINE_DEPLOYMENT_PREVIEW_UNAVAILABLE", "The selected deployment targets could not be resolved.")
 )
 
 // DeploymentPreviewAccess is supplied by the transport and runs in the deployment transaction.
@@ -206,7 +206,7 @@ func (s *service) deploymentPreviewCandidate(ctx context.Context, db postgres.DB
 		return nil, err
 	}
 	if resolved == nil || resolved.Pipeline == nil {
-		return nil, errDeploymentPreviewUnavailable
+		return nil, ErrDeploymentPreviewUnavailable
 	}
 	candidate.resolved = resolved
 	candidate.targets, err = s.deploymentPreviewTargets(ctx, db, org, project, env, resolved.Pipeline, previewFlatBindings(resolved), nil, req)
@@ -284,7 +284,7 @@ func (s *service) deploymentPreviewTargets(ctx context.Context, db postgres.DBTX
 		stepKey := key{step.Slug, operation.role}
 		binding, exists := byStep[stepKey]
 		if !exists || binding.DataSource != operation.source {
-			return nil, errDeploymentPreviewUnavailable
+		return nil, ErrDeploymentPreviewUnavailable
 		}
 		if plan != nil && req.PreviewDigest != nil && authorization.DelegatedSource(ctx) != "" {
 			if _, err := dbgen.New(db).LockReviewedCompiledDeploymentCredential(ctx, dbgen.LockReviewedCompiledDeploymentCredentialParams{
@@ -644,14 +644,17 @@ func previewResolutionError(err error) error {
 	}
 	if diagnostic, ok := datasourcerefssvc.AsResolutionDiagnostic(err); ok {
 		if diagnostic.RefExpansionRequiresConfirmation {
-			return errDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Update the contract for reference %s with protected environment confirmation before reviewing again.", diagnostic.DataSourceRefSlug))
+			return ErrDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Update the contract for reference %s with protected environment confirmation before reviewing again.", diagnostic.DataSourceRefSlug))
 		}
 		if xerror.Is(err, datasourcerefssvc.ErrDataSourceRefNotFound) {
-			return errDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Create reference %s for this pipeline and bind it in the selected environment before reviewing again.", diagnostic.DataSourceRefSlug))
+			return ErrDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Create reference %s for this pipeline and bind it in the selected environment before reviewing again.", diagnostic.DataSourceRefSlug))
 		}
-		return errDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Check binding %s for the selected environment.", diagnostic.DataSourceRefSlug))
+		if xerror.Is(err, datasourcerefssvc.ErrDataSourceBindingNotFound) {
+			return ErrDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Bind reference %s to an authorized data source in the selected environment before reviewing again.", diagnostic.DataSourceRefSlug))
+		}
+		return ErrDeploymentPreviewUnavailable.WithPublicDetail(fmt.Sprintf("Check binding %s for the selected environment.", diagnostic.DataSourceRefSlug))
 	}
-	return errDeploymentPreviewUnavailable
+	return ErrDeploymentPreviewUnavailable
 }
 
 func lockDeploymentEnvironment(ctx context.Context, tx postgres.DBTX, org, project, environment slug.Slug) (*model.ProjectEnvironmentProtection, error) {

@@ -40,6 +40,18 @@ func CheckPipelineInputRead(ctx context.Context, org slug.Slug, input Input) err
 
 var errPipelineInputForbidden = xerror.New(xerror.KindForbidden, "PIPELINE_INPUT_FORBIDDEN", "Permission to read a pipeline input is required")
 
+// CanInspectMissingDeploymentBinding requires the same environment access as listing bindings.
+func CanInspectMissingDeploymentBinding(ctx context.Context, org, project, environment slug.Slug, bindingError error) (bool, error) {
+	access, _ := ctx.Value(pipelineInputAuthorizationKey{}).(pipelineInputAuthorization)
+	if access.operation != "previewPipelineDeployment" || DelegatedSource(ctx) == "" || !xerror.Is(bindingError, errPipelineInputForbidden) {
+		return false, nil
+	}
+	return canAccessPipelineInput(ctx, org, access.policy, Input{
+		Operation: "listDataSourceBindings", Action: model.Read, Resource: model.ResourceDataSources, ProjectDataSourceBindings: true,
+		Target: model.AuthorizationTarget{Kind: "project_environments", ProjectSlug: project, EnvironmentSlug: environment},
+	})
+}
+
 // CanReadPipelineInput supports optional inspections that can omit an unauthorized input.
 func CanReadPipelineInput(ctx context.Context, org slug.Slug, input Input) (bool, error) {
 	access, _ := ctx.Value(pipelineInputAuthorizationKey{}).(pipelineInputAuthorization)

@@ -527,6 +527,13 @@ func safeMCPToolError(err error) *mcp.CallToolResult {
 	if xerror.Is(err, connector.ErrConnectorUnavailable) {
 		return mcpToolError("MCP_CAPABILITY_UNAVAILABLE", "The requested connector method is unavailable on this installation")
 	}
+	if xerror.Is(err, pipelinesvc.ErrDeploymentPreviewUnavailable) {
+		message := xerror.PublicDetail(err)
+		if message == "" {
+			message = pipelinesvc.ErrDeploymentPreviewUnavailable.Message()
+		}
+		return mcpToolError(pipelinesvc.ErrDeploymentPreviewUnavailable.Code(), message)
+	}
 	for _, reviewed := range []*xerror.Error{
 		proofreceiptsvc.ErrObservationAuditUnavailable, proofreceiptsvc.ErrOperationalRetentionBusy,
 		orgsvc.ErrOrganizationNotFound, orgsvc.ErrDeletionBlocked, orgsvc.ErrDeletionConflict,
