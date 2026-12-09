@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	pipelineruntime "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -108,6 +109,9 @@ func withIncrementalParamValues(
 		addIncrementalBoundParams(merged, runtimeIncrementalLowerBoundParamName, nil)
 		addIncrementalBoundParams(merged, runtimeIncrementalUpperBoundParamName, nil)
 		return merged, nil
+	}
+	if checkpoint.Lookup.OperationType == pipelinespec.OperationTypeStripe && checkpoint.Window == nil {
+		return nil, xerror.SourceQueryInvalid().WithPublicDetail("Start a backfill with both creation bounds for the Stripe invoice source.")
 	}
 
 	addIncrementalBoundParams(merged, runtimeIncrementalLowerBoundParamName, checkpoint.LowerBound)

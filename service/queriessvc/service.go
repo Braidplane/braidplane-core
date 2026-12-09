@@ -19,6 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/param"
 	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/connector/sql/snowflake"
+	"github.com/Braidplane/braidplane-core/connector/stripe"
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
@@ -1384,6 +1385,13 @@ func (s *service) executePrepared(
 		typedParams = nil
 	} else if err := enforceReadOnlyDirectExecution(ds, dsSlug, prepared.statementJSON); err != nil {
 		return nil, err
+	}
+	if ds.Type == model.DataSourceTypeStripe && pipelineruntime.IsIncrementalExecution(ctx) {
+		lower, _ := typedParams[runtimeIncrementalLowerBoundParamName+".value"].Value.(string)
+		upper, _ := typedParams[runtimeIncrementalUpperBoundParamName+".value"].Value.(string)
+		if err := stripe.ValidateInvoiceBackfillStatement(prepared.statementJSON, typedParams, lower, upper); err != nil {
+			return nil, err
+		}
 	}
 
 	var configJSON, credentialsJSON []byte

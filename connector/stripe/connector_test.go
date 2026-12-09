@@ -304,6 +304,8 @@ func TestInvoiceCreationWindowRejectsInvalidBounds(t *testing.T) {
 		`{"object_type":"payments","created":{"from":"{{from}}","before":"{{before}}"}}`,
 		`{"object_type":"invoices","created":{"from":"1970-01-01T00:00:02Z","before":"1970-01-01T00:00:01Z"}}`,
 		`{"object_type":"invoices","created":{"from":"1970-01-01T00:00:01.5Z","before":"1970-01-01T00:00:02Z"}}`,
+		`{"object_type":"invoices","created":{"from":"1970-01-01T00:00:01.0000000001Z","before":"1970-01-01T00:00:02Z"}}`,
+		`{"object_type":"invoices","created":{"from":"1970-01-01T00:00:01Z","before":"1970-01-01T00:00:02.0000000001Z"}}`,
 		`{"object_type":"invoices","created":{"from":"{{from}}"}}`,
 		`{"object_type":"invoices","max_pages":2}`,
 		`{"object_type":"invoices","max_pages":null,"created":{"from":"{{from}}","before":"{{before}}"}}`,
@@ -323,6 +325,36 @@ func TestInvoiceCreationWindowRejectsInvalidBounds(t *testing.T) {
 		out, err := c.Execute(t.Context(), raw, params)
 		require.NoError(t, err)
 		require.ErrorIs(t, out.Error(), xerror.InvalidInput(xerror.Query))
+	}
+}
+
+func TestInvoiceReadSendsEpochLowerBound(t *testing.T) {
+	t.Parallel()
+	c := &Connector{key: "rk_test_fixture", transport: provider(func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, []string{"0"}, req.URL.Query()["created[gte]"])
+		require.Equal(t, []string{"1"}, req.URL.Query()["created[lt]"])
+		return response(http.StatusOK, `{"object":"list","data":[],"has_more":false}`), nil
+	})}
+	raw := json.RawMessage(`{"object_type":"invoices","created":{"from":"1970-01-01T00:00:00.000Z","before":"1970-01-01T00:00:01Z"}}`)
+	result, err := c.Execute(t.Context(), raw, nil)
+	require.NoError(t, err)
+	require.NoError(t, result.Error())
+}
+
+func TestInvoiceBackfillRequiresBothPinnedBoundsAndPageTraversal(t *testing.T) {
+	t.Parallel()
+	const lower = "2026-01-01T00:00:00Z"
+	const upper = "2026-02-01T00:00:00Z"
+	const base = `{"type":"stripe","object_type":"invoices","max_pages":3,"created":{"from":"{{window_from}}","before":"{{window_before}}"}}`
+	params := map[string]types.TypedParam{"window_from": {Value: lower}, "window_before": {Value: upper}}
+	require.NoError(t, ValidateInvoiceBackfillStatement([]byte(base), params, lower, upper))
+	for _, statement := range []string{
+		strings.Replace(base, `"max_pages":3,`, "", 1),
+		strings.Replace(base, "{{window_from}}", "2026-01-02T00:00:00Z", 1),
+		strings.Replace(base, "{{window_before}}", "{{window_from}}", 1),
+		strings.Replace(base, `"invoices"`, `"payments"`, 1),
+	} {
+		require.ErrorIs(t, ValidateInvoiceBackfillStatement([]byte(statement), params, lower, upper), xerror.SourceQueryInvalid())
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector/stripe"
 	"github.com/Braidplane/braidplane-core/pkg/decimal"
 
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
@@ -61,6 +62,9 @@ func checkpointBoundValue(raw json.RawMessage, kind, operationType string) (any,
 			message := "HTTP watermark seed or bound requires a value envelope containing an RFC3339 timestamp with an explicit timezone and at most nine fractional second digits"
 			return nil, xerror.InvalidInput(xerror.PipelineRun).Detail(message).WithPublicDetail(message)
 		}
+		if operationType == pipelinespec.OperationTypeStripe {
+			return nil, xerror.InvalidInput(xerror.PipelineRun).WithPublicDetail("Use a whole-second RFC 3339 timestamp on or after the Unix epoch for each Stripe invoice creation bound.")
+		}
 		return nil, xerror.InvalidInput(xerror.PipelineRun).Detail("checkpoint bound requires one non-empty cursor string or watermark string/number in its matching envelope")
 	}
 	if len(raw) == 0 || len(raw) > 16384 || !json.Valid(raw) {
@@ -79,6 +83,13 @@ func checkpointBoundValue(raw json.RawMessage, kind, operationType string) (any,
 		return invalid()
 	}
 	value := envelope[key]
+	if operationType == pipelinespec.OperationTypeStripe {
+		text, _ := value.(string)
+		if _, ok := stripe.InvoiceCreationTime(text); kind != "watermark" || !ok {
+			return invalid()
+		}
+		return text, nil
+	}
 	if operationType == "http" && kind == "watermark" {
 		if _, ok := pipelinerun.HTTPWatermarkTime(value); !ok {
 			return invalid()

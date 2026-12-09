@@ -10,7 +10,9 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 func TestWithIncrementalParamValuesExposesBoundFields(t *testing.T) {
@@ -30,6 +32,22 @@ func TestWithIncrementalParamValuesExposesBoundFields(t *testing.T) {
 	require.Equal(t, "cursor-1", params["runtime.incremental.lower_bound.cursor"])
 	require.Equal(t, "cursor-2", params["runtime.incremental.upper_bound.value"])
 	require.Equal(t, "cursor-2", params["runtime.incremental.upper_bound.cursor"])
+}
+
+func TestStripeCheckpointRequiresAnExplicitWindow(t *testing.T) {
+	t.Parallel()
+	input := &pipelinerun.IncrementalCheckpointInput{
+		Lookup:     pipelinerun.IncrementalCheckpointLookup{OperationType: pipelinespec.OperationTypeStripe},
+		LowerBound: json.RawMessage(`{"value":"2026-01-01T00:00:00Z"}`),
+		UpperBound: json.RawMessage(`{"value":"2026-02-01T00:00:00Z"}`),
+	}
+	_, err := withIncrementalParamValues(nil, input)
+	require.ErrorIs(t, err, xerror.SourceQueryInvalid())
+	input.Window = &pipelinerun.IncrementalSourceWindow{LowerBound: input.LowerBound, UpperBound: input.UpperBound}
+	params, err := withIncrementalParamValues(nil, input)
+	require.NoError(t, err)
+	require.Equal(t, "2026-01-01T00:00:00Z", params[runtimeIncrementalLowerBoundParamName+".value"])
+	require.Equal(t, "2026-02-01T00:00:00Z", params[runtimeIncrementalUpperBoundParamName+".value"])
 }
 
 func TestIncrementalObservationFromSQLWatermarkUsesMaxField(t *testing.T) {
