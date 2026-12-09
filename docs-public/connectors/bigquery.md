@@ -83,6 +83,8 @@ Create `analytics.customer_export` with compatible columns first. Save this
 operation as a pipeline sink. Upstream rows such as
 `[{"id":1,"email":"alex@example.com"}]` are appended to that table. An append
 without an appropriate replay policy can duplicate rows.
+If the append reply is lost, compare the destination rows with the input before
+retrying.
 
 ```json
 {

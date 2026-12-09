@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync/atomic"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
@@ -13,21 +14,25 @@ import (
 type insertAttemptKey struct{}
 
 type insertAttempt struct {
-	sent   bool
-	status int
+	guarded     bool
+	mayHaveSent atomic.Bool
+	status      int
 }
 
 func (a *insertAttempt) failure(err error) error {
 	var denied providercall.DispatchDeniedError
-	if !a.sent || xerror.As(err, &denied) {
+	if !a.mayHaveSent.Load() || xerror.As(err, &denied) {
 		return err
 	}
 	switch a.status {
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusTooManyRequests:
 		return err
-	default:
-		return writegate.ErrAcknowledgementUncertain
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge:
+		if !a.guarded && xerror.Is(err, xerror.InvalidInput(xerror.Query)) {
+			return err
+		}
 	}
+	return writegate.ErrAcknowledgementUncertain.WithPublicDetail("BigQuery did not confirm the append. Compare the destination with the input before retrying.")
 }
 
 func checkInsertAcknowledgement(body []byte, rows int) error {

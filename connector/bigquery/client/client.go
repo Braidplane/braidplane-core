@@ -425,27 +425,28 @@ func matchingJobLocation(expected, actual string) bool {
 // InsertRows appends rows with one insertAll attempt.
 func (c *Client) InsertRows(ctx context.Context, req InsertRowsRequest) (*InsertRowsResult, error) {
 	var attempt *insertAttempt
-	if providercall.HasCheck(ctx) && sinkbinding.IsSinkExecution(ctx) {
-		if c.baseURL != defaultBaseURL || c.tokenURL != defaultTokenURL {
+	guarded := providercall.HasCheck(ctx)
+	if sinkbinding.IsSinkExecution(ctx) {
+		if guarded && (c.baseURL != defaultBaseURL || c.tokenURL != defaultTokenURL) {
 			return nil, xerror.Forbidden(xerror.DataSource).Detail("Delegated BigQuery appends require official provider endpoints")
 		}
-		attempt = &insertAttempt{}
+		attempt = &insertAttempt{guarded: guarded}
 		ctx = context.WithValue(ctx, insertAttemptKey{}, attempt)
 	}
 	response, body, err := callSDK(ctx, req.MaxRequestBytes, req.MaxResponseBytes, func(ctx context.Context) (*bigquery.TableDataInsertAllResponse, error) {
 		return c.api.Tabledata.InsertAll(req.ProjectID, req.DatasetID, req.TableID, buildInsertRowsPayload(req)).Context(ctx).Do()
 	})
-	if attempt != nil {
-		if err != nil {
+	if err != nil {
+		if attempt != nil {
 			return nil, attempt.failure(err)
 		}
+		return nil, err
+	}
+	if attempt != nil && guarded {
 		if err := checkInsertAcknowledgement(body, len(req.Rows)); err != nil {
 			return nil, err
 		}
 		return &InsertRowsResult{InsertedRows: len(req.Rows)}, nil
-	}
-	if err != nil {
-		return nil, err
 	}
 	if len(response.InsertErrors) > 0 {
 		return nil, xerror.InvalidInput(xerror.Query).Detail("BigQuery insert rows failed")
