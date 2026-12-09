@@ -17,6 +17,8 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
+var errNativeWriteUnconfirmed = writegate.ErrAcknowledgementUncertain.WithPublicDetail("Google Workspace did not confirm the write. Check the destination before retrying.")
+
 // ReadNative retains the native structure, including every Google Docs tab.
 func (c *Client) ReadNative(ctx context.Context, resource, id string, limits Limits) (json.RawMessage, error) {
 	if err := c.CheckAccess(false); err != nil {
@@ -64,11 +66,11 @@ func (c *Client) CreateNative(ctx context.Context, folder, name, mimeType string
 	f, err := c.drive.Files.Create(&drive.File{Name: name, Parents: []string{folder}, MimeType: mimeType}).SupportsAllDrives(true).Fields(googleapi.Field(fields)).Context(ctx).Do()
 	if err != nil {
 		googleclient.LogError(ctx, err)
-		return nil, nativeWriteError(ctx, err)
+		return nil, workspaceWriteError(ctx, err, errNativeWriteUnconfirmed)
 	}
 	confirmed := f != nil && workspace.ValidateID(f.Id) == nil && f.MimeType == mimeType && f.Name == name &&
 		(!guarded || !f.Trashed && f.Id != "root" && f.Id != folder && len(f.Parents) == 1 && f.Parents[0] == folder)
-	if err := confirmNativeWrite(ctx, confirmed, "Native create outcome is ambiguous; inspect the folder before replay"); err != nil {
+	if err := confirmNativeWrite(ctx, confirmed); err != nil {
 		return nil, err
 	}
 	return fileMetadata(f), nil
@@ -94,7 +96,7 @@ func (c *Client) ReplaceNative(ctx context.Context, resource, id, match, text st
 		response, err := c.docs.Documents.BatchUpdate(id, request).Context(ctx).Do()
 		if err != nil {
 			googleclient.LogError(ctx, err)
-			return 0, nativeWriteError(ctx, err)
+			return 0, workspaceWriteError(ctx, err, errNativeWriteUnconfirmed)
 		}
 		confirmed = response != nil && response.DocumentId == id && len(response.Replies) == 1 && response.Replies[0] != nil && response.Replies[0].ReplaceAllText != nil
 		if confirmed {
@@ -108,14 +110,14 @@ func (c *Client) ReplaceNative(ctx context.Context, resource, id, match, text st
 		response, err := c.slides.Presentations.BatchUpdate(id, request).Context(ctx).Do()
 		if err != nil {
 			googleclient.LogError(ctx, err)
-			return 0, nativeWriteError(ctx, err)
+			return 0, workspaceWriteError(ctx, err, errNativeWriteUnconfirmed)
 		}
 		confirmed = response != nil && response.PresentationId == id && len(response.Replies) == 1 && response.Replies[0] != nil && response.Replies[0].ReplaceAllText != nil
 		if confirmed {
 			changed = response.Replies[0].ReplaceAllText.OccurrencesChanged
 		}
 	}
-	if err := confirmNativeWrite(ctx, confirmed && (changed >= 0 || !providercall.HasCheck(ctx)), "Native update outcome is ambiguous; inspect before replay"); err != nil {
+	if err := confirmNativeWrite(ctx, confirmed && (changed >= 0 || !providercall.HasCheck(ctx))); err != nil {
 		return 0, err
 	}
 	return changed, nil
@@ -140,12 +142,9 @@ func (c *Client) ExportPDF(ctx context.Context, id string, limits Limits) ([]byt
 	return body, nil
 }
 
-func confirmNativeWrite(ctx context.Context, confirmed bool, detail string) error {
+func confirmNativeWrite(ctx context.Context, confirmed bool) error {
 	if !confirmed {
-		if providercall.HasCheck(ctx) {
-			return writegate.ErrAcknowledgementUncertain
-		}
-		return xerror.ExecutionFailed().Detail(detail)
+		return errNativeWriteUnconfirmed
 	}
 	if err := providercall.Check(ctx); err != nil {
 		return writegate.ErrAcknowledgementUncertain.With(err)
@@ -153,7 +152,7 @@ func confirmNativeWrite(ctx context.Context, confirmed bool, detail string) erro
 	return nil
 }
 
-func nativeWriteError(ctx context.Context, err error) error {
+func workspaceWriteError(ctx context.Context, err, unconfirmed error) error {
 	if providercall.HasCheck(ctx) {
 		return guardedWorkspaceWriteError(err)
 	}
@@ -163,5 +162,5 @@ func nativeWriteError(ctx context.Context, err error) error {
 			return mapped
 		}
 	}
-	return xerror.ExecutionFailed().Detail("Native write outcome is ambiguous; inspect the target before replay")
+	return unconfirmed
 }
