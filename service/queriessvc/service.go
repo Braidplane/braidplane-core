@@ -1793,7 +1793,8 @@ func isPreservedExecutionError(err error) bool {
 		xerror.Is(err, xerror.ExecutionConcurrencyLimitExceeded()) ||
 		xerror.Is(err, xerror.HTTPAcknowledgementRejected()) ||
 		xerror.Is(err, xerror.HTTPAcknowledgementUncertain()) ||
-		xerror.Is(err, xerror.DestinationConstraintViolation())
+		xerror.Is(err, xerror.DestinationConstraintViolation()) ||
+		xerror.Is(err, xerror.AlreadyExists(xerror.RepoFile))
 }
 
 func (s *service) recordExecutionInNewTx(

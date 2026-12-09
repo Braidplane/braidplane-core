@@ -2902,7 +2902,12 @@ func TestExecute_PreservesConnectorConcurrencyLimitError(t *testing.T) {
 
 func TestExecutePreservesRecognizedProviderOutcomes(t *testing.T) {
 	t.Parallel()
-	for _, outcome := range []*xerror.Error{xerror.HTTPAcknowledgementRejected(), xerror.HTTPAcknowledgementUncertain(), xerror.DestinationConstraintViolation()} {
+	for _, outcome := range []*xerror.Error{
+		xerror.HTTPAcknowledgementRejected(),
+		xerror.HTTPAcknowledgementUncertain(),
+		xerror.DestinationConstraintViolation(),
+		xerror.AlreadyExists(xerror.RepoFile),
+	} {
 		t.Run(outcome.Code(), func(t *testing.T) {
 			outcome := outcome.WithPublicDetail("Verify remote state before retrying a write.")
 			for _, execution := range []struct {

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/connector/filedata"
+	"github.com/Braidplane/braidplane-core/connector/remotefile"
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
@@ -423,6 +424,67 @@ func TestConnectorExecute_WriteOverridesInlineContentPathBranchAndMessage(t *tes
 	require.NoError(t, err)
 	require.JSONEq(t, `[{"id":1}]`, string(data))
 	require.Equal(t, "runtime message", latestGitCommitMessage(t, cloneDir))
+}
+
+func TestConnectorExecuteBufferedWriteRefusesExistingDestination(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	remote := t.TempDir()
+	initBareRemote(t, remote)
+	seedRemoteRepo(t, ctx, t.TempDir(), remote, map[string]string{"seed.txt": "synthetic seed"})
+	connector := &Connector{
+		config: Config{RepoURL: remote, DefaultBranch: "main"},
+		creds:  Credentials{AuthType: AuthTypeHTTPS},
+	}
+	write := func(content string) error {
+		statement, err := json.Marshal(map[string]any{
+			"type": "git", "operation": "write", "path": "nested/orders.json", "format": "json", "overwrite": false,
+			"content": []map[string]string{{"value": content}},
+		})
+		require.NoError(t, err)
+		execution, err := connector.Execute(ctx, statement, nil)
+		require.NoError(t, err)
+		return execution.Error()
+	}
+	require.NoError(t, write("original"))
+	branchBefore := gitRemoteRef(t, remote)
+	require.ErrorIs(t, write("replacement"), repostore.ErrFileExists)
+	require.Equal(t, branchBefore, gitRemoteRef(t, remote))
+	stored, err := exec.CommandContext(ctx, "git", "--git-dir", remote, "show", "main:nested/orders.json").Output()
+	require.NoError(t, err)
+	require.JSONEq(t, `[{"value":"original"}]`, string(stored))
+}
+
+func TestGitCreateOnlyBufferedWritePreservesConcurrentCommit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	remote := t.TempDir()
+	initBareRemote(t, remote)
+	seedRemoteRepo(t, ctx, t.TempDir(), remote, map[string]string{"seed.txt": "synthetic seed"})
+	clone := func() gitRepoProvider {
+		store, dir, cleanup, err := repostore.CloneRemote(ctx, remote, "main", nil)
+		require.NoError(t, err)
+		t.Cleanup(cleanup)
+		return gitRepoProvider{store: store, repoDir: dir, repoURL: remote, commitMsg: "Write synthetic file"}
+	}
+	stale := clone()
+	latest := clone()
+	_, err := latest.WriteFile(ctx, remotefile.WriteRequest{Target: "orders.json", Content: []byte("winning write")})
+	require.NoError(t, err)
+	branchBefore := gitRemoteRef(t, remote)
+	_, err = stale.WriteFile(ctx, remotefile.WriteRequest{Target: "orders.json", Content: []byte("stale write")})
+	require.Error(t, err)
+	require.Equal(t, branchBefore, gitRemoteRef(t, remote))
+	stored, err := exec.CommandContext(ctx, "git", "--git-dir", remote, "show", "main:orders.json").Output()
+	require.NoError(t, err)
+	require.Equal(t, "winning write", string(stored))
+}
+
+func gitRemoteRef(t *testing.T, remote string) string {
+	t.Helper()
+	ref, err := exec.CommandContext(t.Context(), "git", "--git-dir", remote, "rev-parse", "refs/heads/main").Output()
+	require.NoError(t, err)
+	return strings.TrimSpace(string(ref))
 }
 
 func TestConnectorExecute_ConfinesPathsToBasePath(t *testing.T) {
