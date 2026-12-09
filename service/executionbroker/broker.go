@@ -1640,7 +1640,7 @@ func responseErrorCause(response encryptedResponse) error {
 	case errorCodeRepositoryForbidden:
 		return xerror.Forbidden(xerror.DataSource)
 	case errorCodeRepositoryConflict:
-		return xerror.AlreadyExists(xerror.RepoFile)
+		return repostore.ErrFileExists.WithPublicDetail(response.PublicDetail)
 	case errorCodeRepositoryInvalid:
 		return xerror.InvalidInput(xerror.RepoFile)
 	case errorCodeReviewedBackendStale:
@@ -2279,6 +2279,8 @@ func safeQueryErrorCode(err error) string {
 		return errorCodeSinkPreparationFailed
 	case xerror.Is(err, xerror.DestinationConstraintViolation()):
 		return errorCodeDestinationConstraint
+	case xerror.Is(err, repostore.ErrFileExists):
+		return errorCodeRepositoryConflict
 	case xerror.Is(err, xerror.SourceQueryInvalid()):
 		return errorCodeQueryInvalid
 	case xerror.Is(err, xerror.SourceSchemaReferenceInvalid()):

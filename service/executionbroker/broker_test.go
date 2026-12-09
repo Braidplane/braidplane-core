@@ -32,6 +32,7 @@ import (
 	filepayload "github.com/Braidplane/braidplane-core/pkg/payload/file"
 	pipepayload "github.com/Braidplane/braidplane-core/pkg/pipeline/payload"
 	transformsql "github.com/Braidplane/braidplane-core/pkg/pipeline/transform/sql"
+	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/resourcescope"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
@@ -2603,6 +2604,18 @@ func TestDestinationConstraintSurvivesWorkerBoundary(t *testing.T) {
 	require.Equal(t, xerror.KindInvalidInput, typed.Kind())
 	require.Equal(t, xerror.PublicDetail(original), xerror.PublicDetail(restored))
 	require.NotContains(t, restored.Error(), "private-row-value")
+}
+
+func TestGitFileConflictSurvivesWorkerBoundary(t *testing.T) {
+	t.Parallel()
+	const guidance = "The destination branch already contains this path. Choose a new path or allow overwrite."
+	original := repostore.ErrFileExists.Detail("private-repository-path").WithPublicDetail(guidance)
+	response := encryptedResponse{ErrorCode: safeQueryErrorCode(original), PublicDetail: xerror.PublicDetail(original)}
+	require.Equal(t, errorCodeRepositoryConflict, response.ErrorCode)
+	restored := responseError(response)
+	require.ErrorIs(t, restored, repostore.ErrFileExists)
+	require.Equal(t, guidance, xerror.PublicDetail(restored))
+	require.NotContains(t, restored.Error(), "private-repository-path")
 }
 
 func TestSinkAcknowledgementUncertaintySurvivesWorkerBoundary(t *testing.T) {

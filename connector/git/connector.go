@@ -603,6 +603,15 @@ func (provider gitRepoProvider) WriteFile(
 	ctx context.Context,
 	req remotefile.WriteRequest,
 ) (*remotefile.WriteResult, error) {
+	if !req.Overwrite {
+		exists, err := provider.store.FileExists(ctx, req.Target)
+		if err != nil {
+			return nil, err
+		}
+		if exists {
+			return nil, repostore.ErrFileExists.WithPublicDetail("The destination branch already contains this path. Choose a new path or allow overwrite.")
+		}
+	}
 	if err := provider.store.WriteFile(ctx, req.Target, req.Content, provider.commitMsg); err != nil {
 		return nil, xerror.Wrapf("write Git file %q: %w", req.Target, err)
 	}
