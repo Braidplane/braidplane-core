@@ -3070,8 +3070,18 @@ paths:
           description: Project or source permission missing
         '404':
           description: Project or source not found
+        '422':
+          description: The saved GitHub connection is inactive or incomplete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '503':
           description: Browser review or GitHub repository creation is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /organizations/{slug}/projects/{project_slug}/environments:
     get:

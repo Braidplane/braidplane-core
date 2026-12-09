@@ -16720,8 +16720,18 @@
             "description": "Project or source not found"
           },
           {
+            "status": "422",
+            "description": "The saved GitHub connection is inactive or incomplete",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
             "status": "503",
-            "description": "Browser review or GitHub repository creation is unavailable"
+            "description": "Browser review or GitHub repository creation is unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
           }
         ]
       }

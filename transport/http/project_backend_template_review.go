@@ -15,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/httpsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/projectssvc"
 )
 
@@ -83,7 +84,7 @@ func (s *server) PrepareProjectPipelineBackendTemplateReview(c fiber.Ctx, orgPar
 
 func (s *server) projectBackendTemplateReview(ctx context.Context, org, project slug.Slug, params model.SetProjectPipelineBackend) (api.ProjectPipelineBackendTemplateReview, error) {
 	if !s.pipelineBackendTemplateReviewAvailable() {
-		return api.ProjectPipelineBackendTemplateReview{}, apierror.New(fiber.StatusServiceUnavailable, "BACKEND_TEMPLATE_REVIEW_UNAVAILABLE", "The first-party repository template review is unavailable")
+		return api.ProjectPipelineBackendTemplateReview{}, xerror.ExecutionUnavailable().WithPublicDetail("The first-party repository template review is unavailable.")
 	}
 	review, err := s.projectsService.(pipelineBackendTemplateReviewer).ReviewPipelineBackendTemplate(ctx, org, project, params)
 	if err != nil {

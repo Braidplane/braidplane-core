@@ -356,3 +356,12 @@ func TestFTPArtifactConsentPreservesOrdinaryManualRunConsent(t *testing.T) {
 		require.NotEqual(t, delegationScopeKey(source, OperationPublishPipelineFTPArtifact, legacy), artifact)
 	}
 }
+
+func TestBackendTemplateReviewPreservesDelegatedAdoptionConsent(t *testing.T) {
+	const id = "setProjectPipelineBackend"
+	legacy := operationRules[id]
+	legacy.selectors = parseSelectors("projects:update=projects datasources:read=datasources projects:read=contracts pipelines:update=projects")
+	for _, source := range []Source{SourceDelegatedUser, SourceDelegatedMachine} {
+		require.Equal(t, delegationScopeKey(source, id, legacy), DelegationScopeKey(source, id))
+	}
+}

@@ -74151,6 +74151,10 @@ type PrepareProjectPipelineBackendTemplateReviewResponse struct {
 	JSON200 *ProjectPipelineBackendTemplateReview
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -74161,6 +74165,16 @@ func (r PrepareProjectPipelineBackendTemplateReviewResponse) GetJSON200() *Proje
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
 func (r PrepareProjectPipelineBackendTemplateReviewResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r PrepareProjectPipelineBackendTemplateReviewResponse) GetJSON422() *ErrorResponse {
+	return r.JSON422
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PrepareProjectPipelineBackendTemplateReviewResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -93991,8 +94005,19 @@ func ParsePrepareProjectPipelineBackendTemplateReviewResponse(rsp *http.Response
 	case rsp.StatusCode == 404:
 		break // No content-type
 
-	case rsp.StatusCode == 503:
-		break // No content-type
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

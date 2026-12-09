@@ -55616,12 +55616,22 @@ func (response PrepareProjectPipelineBackendTemplateReview404Response) VisitPrep
 	return nil
 }
 
-type PrepareProjectPipelineBackendTemplateReview503Response struct {
+type PrepareProjectPipelineBackendTemplateReview422JSONResponse ErrorResponse
+
+func (response PrepareProjectPipelineBackendTemplateReview422JSONResponse) VisitPrepareProjectPipelineBackendTemplateReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(422)
+
+	return ctx.JSON(&response)
 }
 
-func (response PrepareProjectPipelineBackendTemplateReview503Response) VisitPrepareProjectPipelineBackendTemplateReviewResponse(ctx fiber.Ctx) error {
+type PrepareProjectPipelineBackendTemplateReview503JSONResponse ErrorResponse
+
+func (response PrepareProjectPipelineBackendTemplateReview503JSONResponse) VisitPrepareProjectPipelineBackendTemplateReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(503)
-	return nil
+
+	return ctx.JSON(&response)
 }
 
 type ListPipelineCreationProposalsRequestObject struct {

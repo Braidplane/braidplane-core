@@ -106,6 +106,9 @@ func delegationScopeKey(source Source, id string, op operation) string {
 		if id == "createProjectRepository" && permission == "projects:update@setup" {
 			continue // Exact setup review uses a browser session.
 		}
+		if id == "setProjectPipelineBackend" && permission == "projects:read@backend_template_review" {
+			continue // Template confirmation uses a browser session.
+		}
 		value.WriteByte('\n')
 		value.WriteString(permission)
 		value.WriteByte('=')

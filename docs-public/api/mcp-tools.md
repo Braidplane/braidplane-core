@@ -449,6 +449,7 @@ REST responses
 - `401` Authentication required
 - `403` Project or source permission missing
 - `404` Project or source not found
+- `422` The saved GitHub connection is inactive or incomplete
 - `503` Browser review or GitHub repository creation is unavailable
 
 **Request body in tool arguments**
