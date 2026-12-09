@@ -6,6 +6,7 @@ UI POST /orgs/:slug/projects/:projectSlug/environments/:environmentSlug/proof-ob
 UI GET /orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review,workflow_stage,Environment secret review,checks permission for one secret key and displays the protected environment status,first-party browser,Verify signed-in session and exact key authority
 UI POST /orgs/:slug/environments/:environmentSlug/secrets/:environmentSecretKey/review,workflow_stage,Environment secret review,saves the write-only secret for the reviewed key,first-party browser,Verify session and CSRF and protected confirmation without returning the plaintext
 UI GET /orgs/:slug/data-sources/:dsSlug/provider-grant/revoke/review,workflow_stage,Provider grant revocation,review revocation of the active grant for the selected source,first-party browser,Verify exact authority and unchanged grant on review
+UI GET /orgs/:slug/data-sources/:dsSlug/activate-snowflake/review,workflow_stage,Snowflake workload identity activation,shows the exact saved Snowflake connection reviewed by the session user,first-party browser,Verify scoped read and update authority and reject a stale review
 UI GET /orgs/:slug/data-sources/:dsSlug/restore-write-mode/review,workflow_stage,Data source write mode,shows the exact source and current revision,first-party browser,Verify read and update authority and reject a changed source without provider contact
 UI GET /orgs/:slug/data-sources/:dsSlug/test-connection/review,workflow_stage,Stored data source connection test,confirms the selected saved connection,first-party browser,Verify exact update permission without provider contact
 UI ANY /api/mcp,workflow_stage,MCP access and setup,forward the fixed MCP resource path to Core,MCP protocol,Verify that only the exact HTTPS resource path reaches delegated bearer authentication
@@ -34,6 +35,7 @@ UI POST /oauth/mcp/revoke,workflow_stage,MCP access and setup,revoke a token bou
 UI POST /oauth/mcp/token,workflow_stage,MCP access and setup,validate the authorization code and PKCE or a scoped client credential or refresh token,OAuth client,Verify public-client code and refresh and confidential machine credential and refresh exchanges
 UI POST /organizations/:slug/switch,workflow_stage,Core workspace navigation,select a returned membership in the current session,,Verify route guards and the browser-side effect
 UI POST /orgs/:slug/data-sources/:dsSlug/provider-grant/revoke/review,workflow_stage,Provider grant revocation,revoke the exact reviewed grant,first-party browser,Verify native session and CSRF and reject a changed grant before provider contact
+UI POST /orgs/:slug/data-sources/:dsSlug/activate-snowflake/review,workflow_stage,Snowflake workload identity activation,requests provisioning for the exact saved connection,first-party browser,Verify session and CSRF and keep the connection inactive until verification
 UI POST /orgs/:slug/data-sources/:dsSlug/restore-write-mode/review,workflow_stage,Data source write mode,makes the reviewed source writable using the existing update action,first-party browser,Verify session and CSRF and reject a stale review before credential access
 UI POST /orgs/:slug/data-sources/:dsSlug/test-connection/review,workflow_stage,Stored data source connection test,tests the authorized connection and shows a safe result,first-party browser,Verify session and CSRF without exposing provider diagnostics
 UI POST /orgs/:slug/data-sources/parse-uri,workflow_stage,Browser action,parse submitted connection URI,first-party browser,Verify route guards and the browser-side effect
@@ -240,6 +242,8 @@ prepareEnvironmentSecret,tool,,,,
 preparePipelineWebhookSecretRotation,tool,Webhook secret rotation,returns a link for first-party signing-key issuance or replacement,independent browser confirmation,Verify preparing a review has no key issuance side effect and delegated callers cannot redeem it
 preparePipelineRunRecovery,tool,,returns a first-party review link for the selected run,,
 prepareDataSourceConfigurationEdit,tool,,opens connection settings for an exact saved source,authenticated Core browser,Verify exact source read and update authority and installed connector availability
+prepareSnowflakeDataSourceActivation,tool,,opens an exact first-party Snowflake workload identity activation review,authenticated Core browser,Verify exact source authority and rejection of stale source state
+confirmSnowflakeDataSourceActivation,workflow_stage,Snowflake workload identity activation,requests workload identity provisioning for the reviewed source,authenticated Core browser,Verify session confirmation and keep the source inactive until verified
 prepareDataSourceWriteModeRestoration,tool,,opens an exact first-party source write-mode review,authenticated Core browser,Verify exact source authority and rejection of stale source state
 prepareStoredDataSourceConnectionTest,tool,,,,
 prepareUserEmailMFAReview,tool,Email MFA change,returns a first-party link for the selected email MFA state,independent browser confirmation for the consenting account,Verify account change consent and the recent browser session guard
@@ -291,7 +295,7 @@ testStoredDataSourceConnection,workflow_stage,Stored data source connection test
 updateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateAlertDestination,tool,,,,
 updateAlertPolicy,tool,,,,
-updateDataSource,partial_tool,,"renames a source, changes a supported connection timeout, makes an eligible source read-only, or disables Snowflake and requests workload identity revocation without a provider call",first-party browser for connection settings and write-mode restoration,Snowflake activation via stored workload identity still requires an authorized enablement workflow.
+updateDataSource,tool,,"renames a source, changes a supported connection timeout, makes an eligible source read-only, or disables Snowflake and requests workload identity revocation without a provider call",first-party browser for connection settings and write-mode restoration or Snowflake activation,
 updateDataSourceCredentials,workflow_stage,Data source credential replacement,stores replacement credentials for the selected source,Core credential form,Verify exact source update permission and deny direct delegated credential submission
 updateDataSourceRef,tool,,,,
 updateEnvironment,tool,,,,

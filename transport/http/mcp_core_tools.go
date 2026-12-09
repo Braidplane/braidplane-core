@@ -416,6 +416,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"prepare_data_source_provider_grant_revocation", "prepareDataSourceProviderGrantRevocation", "200", "opens first-party review for revoking the selected source's active OAuth grant", "exact data-source update scope and independent browser confirmation of the reviewed grant", nil},
 	{"refresh_data_source_provider_grant", "refreshDataSourceProviderGrant", "200", "refreshes an authorized saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot or Stripe grant", "exact source update and verified binding for the renewed grant", nil},
 	{"prepare_data_source_configuration_edit", "prepareDataSourceConfigurationEdit", "200", "opens the saved connection settings in the Core browser", "exact source read and update authority and stored connector availability", nil},
+	{"prepare_snowflake_data_source_activation", "prepareSnowflakeDataSourceActivation", "200", "opens browser review to request workload identity provisioning for the saved Snowflake connection", "exact source read and update authority with independent browser confirmation", nil},
 	{"prepare_data_source_write_mode_restoration", "prepareDataSourceWriteModeRestoration", "200", "opens browser review to make the exact saved data source writable", "exact source read and update authority, revision-bound browser confirmation and no provider contact before confirmation", nil},
 	{"prepare_stored_data_source_connection_test", "prepareStoredDataSourceConnectionTest", "200", "opens browser review to test the selected saved connection", "exact source update, no provider contact before independent browser confirmation", nil},
 	{
@@ -820,6 +821,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 		"refreshDataSourceProviderGrant":           {s.prepareMCPRefreshDataSourceProviderGrant, s.mcpDataSourceGrantRefreshAvailable},
 
 		"prepareDataSourceConfigurationEdit":    {s.prepareMCPDataSourceConfigurationEdit, func() bool { _, ok := s.dataSourceSetupAuthority(); return ok }},
+		"prepareSnowflakeDataSourceActivation":  {s.prepareMCPSnowflakeDataSourceActivation, func() bool { _, ok := s.snowflakeActivationAuthority(); return ok }},
 		"prepareDataSourceWriteModeRestoration": {s.prepareMCPDataSourceWriteModeReview, func() bool { _, ok := s.dataSourceSetupAuthority(); return ok }},
 		"prepareStoredDataSourceConnectionTest": {s.prepareMCPStoredDataSourceConnectionTest, func() bool { _, ok := s.dataSourceSetupAuthority(); return ok }},
 
