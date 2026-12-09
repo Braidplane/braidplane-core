@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
@@ -27,20 +28,24 @@ func TestHTTPOAuthPublicSetupConnectReplaceAndStaticFallback(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires PostgreSQL")
 	}
-	tokenCalls, healthCalls := 0, 0
+	var tokenCalls, healthCalls atomic.Int32
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/token":
-			tokenCalls++
+			issued := tokenCalls.Add(1)
 			r.Body = http.MaxBytesReader(w, r.Body, 4096)
 			assert.NoError(t, r.ParseForm())
 			_, secret, ok := r.BasicAuth()
 			assert.True(t, ok)
 			assert.Equal(t, "customer-secret", secret)
-			_, _ = fmt.Fprint(w, `{"access_token":"provider-token","refresh_token":"provider-refresh","token_type":"Bearer","expires_in":3600,"scope":"read"}`)
+			lifetime := 3600
+			if r.Form.Get("grant_type") == "client_credentials" {
+				lifetime = 2
+			}
+			_, _ = fmt.Fprintf(w, `{"access_token":"provider-token-%d","refresh_token":"provider-refresh","token_type":"Bearer","expires_in":%d,"scope":"read"}`, issued, lifetime)
 		case "/v1/health":
-			healthCalls++
-			assert.Contains(t, []string{"Bearer provider-token", "Bearer static-token"}, r.Header.Get("Authorization"))
+			healthCalls.Add(1)
+			assert.Contains(t, []string{fmt.Sprintf("Bearer provider-token-%d", tokenCalls.Load()), "Bearer static-token"}, r.Header.Get("Authorization"))
 			_, _ = fmt.Fprint(w, `{"ok":true}`)
 		default:
 			t.Errorf("unexpected provider path %s", r.URL.Path)
@@ -70,13 +75,13 @@ func TestHTTPOAuthPublicSetupConnectReplaceAndStaticFallback(t *testing.T) {
 			require.NoError(t, err)
 			app := map[string]any{"issuer": provider.URL, "authorization_endpoint": provider.URL + "/authorize", "token_endpoint": provider.URL + "/token", "client_id": "customer-app", "client_secret": "customer-secret", "grant_type": grant, "scopes": []string{"read"}}
 			input := map[string]any{"oauth": app}
-			beforeTokens, beforeHealth := tokenCalls, healthCalls
+			beforeTokens, beforeHealth := tokenCalls.Load(), healthCalls.Load()
 			created, err := svc.Create(t.Context(), org, model.ExternalEventActor(), &datasourcessvc.CreateParams{Name: "HTTP OAuth", Slug: source, Type: model.DataSourceTypeHTTP, ConfigJSON: config, Credentials: input, ReadOnly: true})
 			require.NoError(t, err)
 			require.False(t, created.IsActive)
 			require.Equal(t, credentialssvc.CredentialStatusPending, created.Credential.Status)
-			require.Equal(t, beforeTokens, tokenCalls)
-			require.Equal(t, beforeHealth, healthCalls)
+			require.Equal(t, beforeTokens, tokenCalls.Load())
+			require.Equal(t, beforeHealth, healthCalls.Load())
 			_, err = svc.ConnectHTTPOAuth(t.Context(), other, source, model.ExternalEventActor(), false)
 			require.Error(t, err)
 			connect := func() {
@@ -96,6 +101,19 @@ func TestHTTPOAuthPublicSetupConnectReplaceAndStaticFallback(t *testing.T) {
 				}
 			}
 			connect()
+			require.Equal(t, beforeTokens+1, tokenCalls.Load())
+			require.Equal(t, beforeHealth+1, healthCalls.Load())
+			if grant == "client_credentials" {
+				expired, err := pool.Exec(t.Context(), `UPDATE credential_oauth_grants g
+					SET access_token_expires_at = NOW() - INTERVAL '1 second'
+					FROM data_sources ds JOIN organizations o ON o.id = ds.organization_id
+					WHERE o.slug = $1 AND ds.slug = $2 AND g.credential_id = ds.credential_id`, org, source)
+				require.NoError(t, err)
+				require.EqualValues(t, 1, expired.RowsAffected())
+				require.NoError(t, svc.TestExistingConnection(t.Context(), org, source))
+				require.Equal(t, beforeTokens+2, tokenCalls.Load())
+				require.Equal(t, beforeHealth+2, healthCalls.Load())
+			}
 			active, err := svc.FindBySlug(t.Context(), org, source)
 			require.NoError(t, err)
 			require.True(t, active.IsActive)

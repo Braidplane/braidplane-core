@@ -1328,7 +1328,13 @@ func (s *service) resolveGrant(
 	}
 	refreshBefore := now
 	if !params.RequireUnexpired && (grant.Provider == "http" || stripeOAuthMode(grant.Provider) != "") {
-		refreshBefore = now.Add(30 * time.Second)
+		lead := 30 * time.Second
+		if grant.Provider == "http" && tokenSet.HTTPApp != nil && tokenSet.HTTPApp.Config.GrantType == "client_credentials" {
+			// A fresh machine token can expire within the usual refresh buffer.
+			lifetime := grant.AccessTokenExpires.Sub(grant.GrantUpdatedAt)
+			lead = min(lead, max(0, lifetime/2))
+		}
+		refreshBefore = now.Add(lead)
 	}
 	if grant.AccessTokenExpires.IsZero() || grant.AccessTokenExpires.After(refreshBefore) {
 		runtime, err := grantRuntimeCredential(grant, tokenSet)
