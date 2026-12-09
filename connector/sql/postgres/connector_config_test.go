@@ -3,12 +3,15 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -48,6 +51,21 @@ func TestMapPostgresStartupError_NonCredentialFailure(t *testing.T) {
 
 	require.Error(t, err)
 	require.False(t, xerror.Is(err, xerror.InvalidCredentials()))
+}
+
+func TestNewReportsEarlyStartupEOFAsConnectionFailure(t *testing.T) {
+	t.Parallel()
+
+	conn, err := New(sinkbinding.WithSinkExecution(t.Context()), Config{
+		Host: "127.0.0.1", Port: 5432, Database: "fixture", User: "writer",
+		Password: postgresSecretForTest, ConnectTimeout: 1,
+		DialFunc: func(context.Context, string, string) (net.Conn, error) {
+			return nil, io.EOF
+		},
+	})
+	require.Nil(t, conn)
+	require.ErrorIs(t, err, xerror.ConnectionFailed(xerror.DataSource))
+	require.True(t, writegate.IsUndispatched(err))
 }
 
 func TestNewRejectsPrivateHostWithoutOptIn(t *testing.T) {

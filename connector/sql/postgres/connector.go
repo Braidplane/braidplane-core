@@ -192,7 +192,8 @@ func mapPostgresError(err error) error {
 	if xerror.Is(err, context.DeadlineExceeded) || (xerror.As(err, &networkErr) && networkErr.Timeout()) {
 		return xerror.Timeout(xerror.DataSource).With(err)
 	}
-	if networkErr != nil {
+	var connectErr *pgconn.ConnectError
+	if networkErr != nil || (xerror.As(err, &connectErr) && !xerror.Is(err, context.Canceled)) {
 		return xerror.ConnectionFailed(xerror.DataSource).With(err)
 	}
 	return xerror.Unexpected().With(err)

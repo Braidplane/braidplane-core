@@ -24,10 +24,11 @@ type providerConnector struct {
 func (c providerConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	connection, err := c.Connector.Connect(ctx)
 	if err != nil {
-		if sinkbinding.IsSinkExecution(ctx) && !xerror.Is(err, driver.ErrBadConn) {
-			return nil, writegate.MarkUndispatched(err)
+		if xerror.Is(err, driver.ErrBadConn) {
+			return nil, err
 		}
-		return nil, err
+		// The pool can open a replacement connection without a sink context.
+		return nil, writegate.MarkUndispatched(err)
 	}
 	postgres, ok := connection.(*stdlib.Conn)
 	if !ok {

@@ -41,11 +41,13 @@ func TestConnectionFailurePreservesUndispatchedProof(t *testing.T) {
 		name         string
 		ctx          context.Context
 		cause        error
+		want         error
 		undispatched bool
 	}{
-		{name: "sink startup failure", ctx: sink, cause: refused, undispatched: true},
-		{name: "startup without a sink context", ctx: t.Context(), cause: refused, undispatched: true},
-		{name: "driver can retry", ctx: sink, cause: driver.ErrBadConn},
+		{name: "sink startup failure", ctx: sink, cause: io.EOF, want: refused, undispatched: true},
+		{name: "startup without a sink context", ctx: t.Context(), cause: io.EOF, want: refused, undispatched: true},
+		{name: "credential refusal", ctx: sink, cause: &mysqldriver.MySQLError{Number: 1045}, want: xerror.InvalidCredentials(), undispatched: true},
+		{name: "driver can retry", ctx: sink, cause: driver.ErrBadConn, want: driver.ErrBadConn},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			conn := providerConnector{testDriverConnector{connect: func(context.Context) (driver.Conn, error) {
@@ -53,6 +55,7 @@ func TestConnectionFailurePreservesUndispatchedProof(t *testing.T) {
 			}}}
 			_, err := conn.Connect(tc.ctx)
 			require.ErrorIs(t, err, tc.cause)
+			require.ErrorIs(t, err, tc.want)
 			require.Equal(t, tc.undispatched, writegate.IsUndispatched(err))
 			if xerror.Is(tc.cause, driver.ErrBadConn) {
 				require.Same(t, driver.ErrBadConn, err)

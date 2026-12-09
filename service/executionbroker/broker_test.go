@@ -2629,6 +2629,7 @@ func TestUndispatchedProofAppliesToOrdinarySQLSinks(t *testing.T) {
 		want    bool
 	}{
 		{"PostgreSQL sink", queriessvc.ConnectorExecutionRequest{DataSourceType: model.DataSourceTypePostgres, SinkExecution: true}, true},
+		{"PostgreSQL source", queriessvc.ConnectorExecutionRequest{DataSourceType: model.DataSourceTypePostgres}, false},
 		{"MySQL sink", queriessvc.ConnectorExecutionRequest{DataSourceType: model.DataSourceTypeMySQL, SinkExecution: true}, true},
 		{"MySQL source", queriessvc.ConnectorExecutionRequest{DataSourceType: model.DataSourceTypeMySQL}, false},
 		{"queued MySQL sink", queriessvc.ConnectorExecutionRequest{DataSourceType: model.DataSourceTypeMySQL, SinkExecution: true, QueuedSource: &queriessvc.QueuedConnectorSource{}}, false},

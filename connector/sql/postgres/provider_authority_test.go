@@ -31,8 +31,11 @@ func TestPostgresSinkReconnectPreservesUndispatchedProof(t *testing.T) {
 	require.ErrorIs(t, mapped, xerror.InvalidCredentials())
 
 	_, err = connector.Connect(t.Context())
-	require.False(t, writegate.IsUndispatched(err))
+	require.True(t, writegate.IsUndispatched(err))
 	require.ErrorIs(t, mapPostgresError(err), xerror.InvalidCredentials())
+
+	_, err = (providerConnector{refusedProviderConnector{err: driver.ErrBadConn}}).Connect(t.Context())
+	require.Same(t, driver.ErrBadConn, err)
 }
 
 func TestSinkAcknowledgementError(t *testing.T) {
