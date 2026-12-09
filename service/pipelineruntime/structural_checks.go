@@ -245,14 +245,6 @@ func (j *checkJournal) persist(ctx context.Context) error {
 	if admissions := deploymentplan.Admissions(ctx); len(admissions) > 0 {
 		j.timeline.Admissions = admissions
 	}
-	summary := fullIncrementalRunSummary()
-	if pipelineHasIncrementalSource(j.pipeline) || j.request.Incremental.BackfillSeriesSlug != "" {
-		summary.Mode = incrementalRunMode(j.request.Incremental)
-		summary.CheckpointStatus = "skipped"
-		summary.BackfillSeriesSlug = j.request.Incremental.BackfillSeriesSlug.String()
-		summary.BackfillChunkIndex = j.request.Incremental.BackfillChunkIndex
-		summary.BackfillChunkCount = j.request.Incremental.BackfillChunkCount
-	}
 	j.timeline.Revision++
 	observedAt := j.started
 	if n := len(j.timeline.Events); n > 0 {
@@ -263,7 +255,7 @@ func (j *checkJournal) persist(ctx context.Context) error {
 		DeploymentID: j.request.DeploymentID, DeploymentRevision: j.request.DeploymentRevision,
 		Source: j.request.Source, Status: j.timeline.Status, PipelineVersionID: j.request.PipelineVersionID,
 		DeploymentResolutionDigest: j.request.DeploymentResolutionDigest, StepCount: len(j.pipeline.Steps),
-		DurationMs: durationMilliseconds(j.started, observedAt), Incremental: summary,
+		DurationMs: durationMilliseconds(j.started, observedAt), Incremental: initialIncrementalRunSummary(j.pipeline, j.request.Incremental),
 		ReplayOfRunSlug: j.request.ReplayOfRunSlug, ReplayFromStep: j.request.ReplayFromStep,
 	}, Timeline: *j.timeline, IncrementalDiagnostics: emptyIncrementalRunDiagnostics()}
 	redactRunResultSecrets(result, j.redactor)

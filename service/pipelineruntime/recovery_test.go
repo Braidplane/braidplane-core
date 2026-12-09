@@ -463,7 +463,13 @@ func TestRecordUpdateRecoveryReleasesOnlyOriginalCheckpoint(t *testing.T) {
 			if name == "changed predecessor" {
 				store.current.CommittingRunSlug = "later-run"
 			}
-			recovered, err := runner.Recover(t.Context(), ReplayRequest{OrgSlug: "acme", ProjectSlug: "default", EnvironmentSlug: "prod", SourceRunSlug: "original-window", ReplayRunSlug: "recovery-window", PipelineVersionID: 42, InputMode: ReplayInputModePinned})
+			replay := ReplayRequest{OrgSlug: "acme", ProjectSlug: "default", EnvironmentSlug: "prod", SourceRunSlug: "original-window", ReplayRunSlug: "recovery-window", PipelineVersionID: 42, InputMode: ReplayInputModePinned}
+			if name == "backfill" {
+				replay.BackfillSeriesSlug = "invoice-history"
+				replay.BackfillChunkIndex = 1
+				replay.BackfillChunkCount = 3
+			}
+			recovered, err := runner.Recover(t.Context(), replay)
 			if name == "changed predecessor" {
 				require.ErrorIs(t, err, pipelinerun.ErrRecoveryCheckpointChanged)
 				require.Len(t, keys, 1)
@@ -481,6 +487,10 @@ func TestRecordUpdateRecoveryReleasesOnlyOriginalCheckpoint(t *testing.T) {
 				return
 			}
 			if name == "backfill" {
+				require.Equal(t, "backfill", recovered.Metadata.Incremental.Mode)
+				require.Equal(t, "invoice-history", recovered.Metadata.Incremental.BackfillSeriesSlug)
+				require.Equal(t, 1, recovered.Metadata.Incremental.BackfillChunkIndex)
+				require.Equal(t, 3, recovered.Metadata.Incremental.BackfillChunkCount)
 				require.Equal(t, pipelinerun.IncrementalCheckpointTransitionBlocked, final.Status)
 				require.Nil(t, final.RecoveryPredecessor)
 				return
