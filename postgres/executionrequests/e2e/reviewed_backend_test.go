@@ -59,9 +59,8 @@ JOIN data_sources s ON s.organization_id=o.id JOIN credentials c ON c.id=s.crede
 		return id
 	}
 	id := newRequest("reviewed_backend_template_bootstrap", target)
-	claim, claimed, err := repo.Claim(ctx, pool, id)
-	require.NoError(t, err)
-	require.True(t, claimed)
+	var claimToken uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx, "SELECT claim_token FROM public.claim_execution_request($1,true,true)", id).Scan(&claimToken))
 
 	role := pgx.Identifier{fmt.Sprintf("reviewed_backend_executor_%d", time.Now().UnixNano())}.Sanitize()
 	const function = "public.check_reviewed_backend_dispatch(uuid,uuid)"
@@ -95,17 +94,17 @@ JOIN data_sources s ON s.organization_id=o.id JOIN credentials c ON c.id=s.crede
 		request, token uuid.UUID
 		allowed        bool
 	}{
-		{name: "matching claim", request: id, token: claim.ClaimToken, allowed: true},
-		{name: "valid lease cannot authorize a different request", request: uuid.New(), token: claim.ClaimToken},
+		{name: "matching claim", request: id, token: claimToken, allowed: true},
+		{name: "valid lease cannot authorize a different request", request: uuid.New(), token: claimToken},
 		{name: "request with wrong lease", request: id, token: uuid.New()},
-		{name: "different project revision", request: id, token: claim.ClaimToken, mutation: "UPDATE projects SET updated_at=updated_at+interval '1 second'"},
-		{name: "different source revision", request: id, token: claim.ClaimToken, mutation: "UPDATE data_sources SET connection_test_revision=connection_test_revision+1"},
-		{name: "different source config", request: id, token: claim.ClaimToken, mutation: "UPDATE data_sources SET config='{}'"},
-		{name: "source now read only", request: id, token: claim.ClaimToken, mutation: "UPDATE data_sources SET read_only=true"},
-		{name: "credential replaced", request: id, token: claim.ClaimToken, mutation: "UPDATE credentials SET updated_at=updated_at+interval '1 second'"},
-		{name: "browser account removed", request: id, token: claim.ClaimToken, mutation: "UPDATE users SET deleted_at=clock_timestamp()"},
-		{name: "cancelled request", request: id, token: claim.ClaimToken, mutation: "UPDATE execution_requests SET cancel_requested_at=clock_timestamp()"},
-		{name: "expired lease", request: id, token: claim.ClaimToken, mutation: "UPDATE execution_requests SET lease_expires_at=clock_timestamp()-interval '1 second'"},
+		{name: "different project revision", request: id, token: claimToken, mutation: "UPDATE projects SET updated_at=updated_at+interval '1 second'"},
+		{name: "different source revision", request: id, token: claimToken, mutation: "UPDATE data_sources SET connection_test_revision=connection_test_revision+1"},
+		{name: "different source config", request: id, token: claimToken, mutation: "UPDATE data_sources SET config='{}'"},
+		{name: "source now read only", request: id, token: claimToken, mutation: "UPDATE data_sources SET read_only=true"},
+		{name: "credential replaced", request: id, token: claimToken, mutation: "UPDATE credentials SET updated_at=updated_at+interval '1 second'"},
+		{name: "browser account removed", request: id, token: claimToken, mutation: "UPDATE users SET deleted_at=clock_timestamp()"},
+		{name: "cancelled request", request: id, token: claimToken, mutation: "UPDATE execution_requests SET cancel_requested_at=clock_timestamp()"},
+		{name: "expired lease", request: id, token: claimToken, mutation: "UPDATE execution_requests SET lease_expires_at=clock_timestamp()-interval '1 second'"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			tx, err := pool.Begin(ctx)
@@ -127,17 +126,16 @@ JOIN data_sources s ON s.organization_id=o.id JOIN credentials c ON c.id=s.crede
 	cleanupTarget := target
 	cleanupTarget.Project, cleanupTarget.ProjectUpdatedAt = "", nil
 	cleanupID := newRequest("reviewed_backend_template_cleanup", cleanupTarget)
-	cleanupClaim, claimed, err := repo.Claim(ctx, pool, cleanupID)
-	require.NoError(t, err)
-	require.True(t, claimed)
+	var cleanupClaimToken uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx, "SELECT claim_token FROM public.claim_execution_request($1,true,true)", cleanupID).Scan(&cleanupClaimToken))
 	_, err = pool.Exec(ctx, "UPDATE projects SET updated_at=updated_at+interval '1 second'")
 	require.NoError(t, err)
-	allowed, err := repo.CheckReviewedBackendDispatch(ctx, pool, cleanupID, cleanupClaim.ClaimToken)
+	allowed, err := repo.CheckReviewedBackendDispatch(ctx, pool, cleanupID, cleanupClaimToken)
 	require.NoError(t, err)
 	require.True(t, allowed)
 	_, err = pool.Exec(ctx, "UPDATE credentials SET updated_at=updated_at+interval '1 second'")
 	require.NoError(t, err)
-	allowed, err = repo.CheckReviewedBackendDispatch(ctx, pool, cleanupID, cleanupClaim.ClaimToken)
+	allowed, err = repo.CheckReviewedBackendDispatch(ctx, pool, cleanupID, cleanupClaimToken)
 	require.NoError(t, err)
 	require.False(t, allowed)
 }
