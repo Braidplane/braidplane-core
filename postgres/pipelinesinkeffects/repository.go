@@ -32,6 +32,13 @@ type Repository interface {
 		orgSlug, projectSlug, environmentSlug slug.Slug,
 		attempt pipelinerun.SinkEffectAttempt,
 	) (*pipelinerun.SinkEffect, error)
+	ReleaseUndispatched(
+		ctx context.Context,
+		tx postgres.DBTX,
+		orgSlug, projectSlug, environmentSlug slug.Slug,
+		attempt pipelinerun.SinkEffectAttempt,
+		claimID int,
+	) error
 	MarkSucceeded(
 		ctx context.Context,
 		tx postgres.DBTX,
@@ -103,7 +110,38 @@ func (r *repository) BeginOrGet(
 	if err != nil {
 		return nil, err
 	}
-	return &pipelinerun.SinkEffect{Claimed: row.Claimed, State: state, StartedAt: row.StartedAt.Time}, nil
+	effect := &pipelinerun.SinkEffect{Claimed: row.Claimed, State: state, StartedAt: row.StartedAt.Time}
+	if row.Claimed {
+		effect.ClaimID = row.ID
+	}
+	return effect, nil
+}
+
+// ReleaseUndispatched removes the exact claim when its owner proved that no write was sent.
+func (r *repository) ReleaseUndispatched(
+	ctx context.Context,
+	tx postgres.DBTX,
+	orgSlug, projectSlug, environmentSlug slug.Slug,
+	attempt pipelinerun.SinkEffectAttempt,
+	claimID int,
+) error {
+	released, err := internalpg.New(tx).ReleaseUndispatchedPipelineSinkEffect(ctx, internalpg.ReleaseUndispatchedPipelineSinkEffectParams{
+		OrgSlug:         orgSlug,
+		ProjectSlug:     projectSlug,
+		EnvironmentSlug: environmentSlug,
+		OwnerRunSlug:    optionalText(attempt.OwnerRunSlug),
+		ReplayIdentity:  attempt.ReplayIdentity,
+		SinkStepSlug:    attempt.SinkStepSlug.String(),
+		IdempotencyKey:  attempt.IdempotencyKey,
+		ClaimID:         claimID,
+	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	if released != 1 {
+		return ErrPipelineSinkEffectNotFound
+	}
+	return nil
 }
 
 // MarkSucceeded records the provider-confirmed effect without persisting payload,

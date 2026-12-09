@@ -334,6 +334,7 @@ type encryptedResponse struct {
 	HubSpotUpsertProgress     *crm.UpsertBatchError          `json:"hubspot_upsert_progress,omitempty"`
 	WriteReconciled           bool                           `json:"write_reconciled,omitempty"`
 	WritePrepared             bool                           `json:"write_prepared,omitempty"`
+	UndispatchedWrite         bool                           `json:"undispatched_write,omitempty"`
 	Result                    *result.ExecutionResult        `json:"result,omitempty"`
 	ResultRuntime             *executionResultRuntimePayload `json:"result_runtime,omitempty"`
 	resultRuntimeMaxBytes     int64
@@ -1564,18 +1565,21 @@ func (b *Broker) responseError(response encryptedResponse) error {
 	if !ok || cause == nil {
 		return responseError(response)
 	}
-	return responseErrorWithHubSpotProgress(response.HubSpotUpsertProgress, cause)
+	return decorateResponseError(response, cause)
 }
 
 func responseError(response encryptedResponse) error {
 	if response.ErrorCode == "" {
 		return nil
 	}
-	return responseErrorWithHubSpotProgress(response.HubSpotUpsertProgress, responseErrorCause(response))
+	return decorateResponseError(response, responseErrorCause(response))
 }
 
-func responseErrorWithHubSpotProgress(outcome *crm.UpsertBatchError, cause error) error {
-	if outcome != nil {
+func decorateResponseError(response encryptedResponse, cause error) error {
+	if response.UndispatchedWrite {
+		return writegate.MarkUndispatched(cause)
+	}
+	if outcome := response.HubSpotUpsertProgress; outcome != nil {
 		progress := *outcome
 		progress.Cause = cause
 		return &progress
@@ -1943,6 +1947,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			if err != nil {
 				response.ErrorCode, succeeded = safeQueryErrorCode(err), false
 				response.PublicDetail = xerror.PublicDetail(err)
+				response.UndispatchedWrite = isOrdinaryPostgresSink(payload) && writegate.IsUndispatched(err)
 				if xerror.As(err, &response.HubSpotUpsertProgress) {
 					switch {
 					case response.ErrorCode == delegatedProviderAuthorityLost:
@@ -2390,6 +2395,9 @@ func (b *Broker) executeConnector(
 	)
 	if err != nil {
 		metrics.RecordConnectorAdmission("error")
+		if isOrdinaryPostgresSink(payload) {
+			return nil, writegate.MarkUndispatched(err)
+		}
 		return nil, err
 	}
 	defer func() { _ = release() }()
@@ -2413,6 +2421,10 @@ func (b *Broker) executeConnector(
 		ctx = filestream.WithStore(ctx, store)
 	}
 	return connector.Execute(ctx, conn, payload.StatementJSON, payload.Parameters, payload.ResourceScope, payload.Limits)
+}
+
+func isOrdinaryPostgresSink(payload queriessvc.ConnectorExecutionRequest) bool {
+	return payload.SinkExecution && payload.DataSourceType == model.DataSourceTypePostgres && payload.QueuedSource == nil && payload.DelegatedQuery == nil
 }
 
 func (b *Broker) checkStandardConnectorDispatch(ctx context.Context, requestID, claimToken uuid.UUID, payload queriessvc.ConnectorExecutionRequest) error {

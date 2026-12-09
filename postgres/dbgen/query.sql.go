@@ -1081,6 +1081,7 @@ inserted AS (
         idempotency_class,
         replay_method,
         replay_decision,
+        owner_run_slug,
         diagnostic_code,
         diagnostic_summary
     )
@@ -1092,6 +1093,7 @@ inserted AS (
         $8,
         $9,
         $10,
+        NULLIF($4::text, ''),
         $11,
         $12
     FROM scoped_environment
@@ -1099,9 +1101,9 @@ inserted AS (
     WHERE $4::text = '' OR EXISTS (SELECT 1 FROM running_owner)
     ON CONFLICT (project_environment_id, run_slug, sink_step_slug, idempotency_key)
     DO UPDATE SET updated_at = pse.updated_at
-    RETURNING pse.id, pse.project_environment_id, pse.run_slug, pse.sink_step_slug, pse.idempotency_key, pse.idempotency_class, pse.replay_method, pse.replay_decision, pse.state, pse.diagnostic_code, pse.diagnostic_summary, pse.started_at, pse.succeeded_at, pse.created_at, pse.updated_at, (xmax = 0) AS claimed
+    RETURNING pse.id, pse.project_environment_id, pse.run_slug, pse.sink_step_slug, pse.idempotency_key, pse.idempotency_class, pse.replay_method, pse.replay_decision, pse.state, pse.diagnostic_code, pse.diagnostic_summary, pse.started_at, pse.succeeded_at, pse.created_at, pse.updated_at, pse.owner_run_slug, (xmax = 0) AS claimed
 )
-SELECT id, project_environment_id, run_slug, sink_step_slug, idempotency_key, idempotency_class, replay_method, replay_decision, state, diagnostic_code, diagnostic_summary, started_at, succeeded_at, created_at, updated_at, claimed FROM inserted
+SELECT id, project_environment_id, run_slug, sink_step_slug, idempotency_key, idempotency_class, replay_method, replay_decision, state, diagnostic_code, diagnostic_summary, started_at, succeeded_at, created_at, updated_at, owner_run_slug, claimed FROM inserted
 `
 
 type BeginPipelineSinkEffectParams struct {
@@ -1135,6 +1137,7 @@ type BeginPipelineSinkEffectRow struct {
 	SucceededAt          pgtype.Timestamptz
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+	OwnerRunSlug         pgtype.Text
 	Claimed              bool
 }
 
@@ -1170,6 +1173,7 @@ func (q *Queries) BeginPipelineSinkEffect(ctx context.Context, arg BeginPipeline
 		&i.SucceededAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OwnerRunSlug,
 		&i.Claimed,
 	)
 	return i, err
@@ -33416,7 +33420,7 @@ WHERE pse.project_environment_id = pe.id
     AND pse.sink_step_slug = $8
     AND pse.idempotency_key = $9
     AND pse.state = 'in_progress'
-RETURNING pse.id, pse.project_environment_id, pse.run_slug, pse.sink_step_slug, pse.idempotency_key, pse.idempotency_class, pse.replay_method, pse.replay_decision, pse.state, pse.diagnostic_code, pse.diagnostic_summary, pse.started_at, pse.succeeded_at, pse.created_at, pse.updated_at
+RETURNING pse.id, pse.project_environment_id, pse.run_slug, pse.sink_step_slug, pse.idempotency_key, pse.idempotency_class, pse.replay_method, pse.replay_decision, pse.state, pse.diagnostic_code, pse.diagnostic_summary, pse.started_at, pse.succeeded_at, pse.created_at, pse.updated_at, pse.owner_run_slug
 `
 
 type MarkPipelineSinkEffectSucceededParams struct {
@@ -33460,6 +33464,7 @@ func (q *Queries) MarkPipelineSinkEffectSucceeded(ctx context.Context, arg MarkP
 		&i.SucceededAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OwnerRunSlug,
 	)
 	return i, err
 }
@@ -35868,6 +35873,62 @@ type ReleaseStandingCompletionRepairWorkerParams struct {
 // The dispatcher locks the accepted snapshot for this queued attempt before replacing its job.
 func (q *Queries) ReleaseStandingCompletionRepairWorker(ctx context.Context, arg ReleaseStandingCompletionRepairWorkerParams) (int64, error) {
 	result, err := q.db.Exec(ctx, releaseStandingCompletionRepairWorker, arg.SnapshotID, arg.RunSlug, arg.ExecutionArgs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const releaseUndispatchedPipelineSinkEffect = `-- name: ReleaseUndispatchedPipelineSinkEffect :execrows
+WITH running_owner AS MATERIALIZED (
+    SELECT pr.project_environment_id
+    FROM pipeline_runs pr
+    JOIN project_environments pe ON pe.id = pr.project_environment_id
+    JOIN projects p ON p.id = pe.project_id
+    JOIN organizations o ON o.id = p.organization_id
+    JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+    WHERE o.slug = $6
+        AND p.slug = $7
+        AND e.slug = $8
+        AND e.deleted_at IS NULL
+        AND pe.deleted_at IS NULL
+        AND pr.run_slug = $2
+        AND pr.status = 'running'
+    FOR SHARE OF pr
+)
+DELETE FROM pipeline_sink_effects pse
+USING running_owner
+WHERE pse.project_environment_id = running_owner.project_environment_id
+    AND pse.id = $1
+    AND pse.owner_run_slug = $2
+    AND pse.run_slug = $3
+    AND pse.sink_step_slug = $4
+    AND pse.idempotency_key = $5
+    AND pse.state = 'in_progress'
+`
+
+type ReleaseUndispatchedPipelineSinkEffectParams struct {
+	ClaimID         int
+	OwnerRunSlug    pgtype.Text
+	ReplayIdentity  string
+	SinkStepSlug    string
+	IdempotencyKey  string
+	OrgSlug         slug.Slug
+	ProjectSlug     slug.Slug
+	EnvironmentSlug slug.Slug
+}
+
+func (q *Queries) ReleaseUndispatchedPipelineSinkEffect(ctx context.Context, arg ReleaseUndispatchedPipelineSinkEffectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseUndispatchedPipelineSinkEffect,
+		arg.ClaimID,
+		arg.OwnerRunSlug,
+		arg.ReplayIdentity,
+		arg.SinkStepSlug,
+		arg.IdempotencyKey,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+	)
 	if err != nil {
 		return 0, err
 	}

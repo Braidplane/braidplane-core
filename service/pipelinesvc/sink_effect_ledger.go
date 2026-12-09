@@ -65,6 +65,12 @@ func (s sinkEffectLedgerService) BeginOrGet(
 	return effect, err
 }
 
+func (s sinkEffectLedgerService) ReleaseUndispatched(ctx context.Context, orgSlug, projectSlug, environmentSlug slug.Slug, attempt pipelinerun.SinkEffectAttempt, claimID int) error {
+	return authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
+		return s.repo.ReleaseUndispatched(ctx, tx, orgSlug, projectSlug, environmentSlug, attempt, claimID)
+	})
+}
+
 // MarkSucceeded records a provider-confirmed effect separately from the later
 // terminal-run write, preserving the conservative unknown state on a crash.
 func (s sinkEffectLedgerService) MarkSucceeded(

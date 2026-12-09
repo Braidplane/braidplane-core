@@ -162,9 +162,13 @@ func mapPostgresError(err error) error {
 		return err
 	}
 	if isPostgresCredentialFailure(err) {
-		return xerror.InvalidCredentials().
+		credentials := xerror.InvalidCredentials().
 			WithPublicDetail("PostgreSQL rejected the configured username or password. Check the saved credentials and recheck access.").
 			Detail("PostgreSQL credentials were rejected")
+		if writegate.IsUndispatched(err) {
+			return writegate.MarkUndispatched(credentials)
+		}
+		return credentials
 	}
 
 	var pgErr *pgconn.PgError

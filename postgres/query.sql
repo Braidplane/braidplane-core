@@ -7427,6 +7427,7 @@ inserted AS (
         idempotency_class,
         replay_method,
         replay_decision,
+        owner_run_slug,
         diagnostic_code,
         diagnostic_summary
     )
@@ -7438,6 +7439,7 @@ inserted AS (
         sqlc.arg('idempotency_class'),
         sqlc.arg('replay_method'),
         sqlc.arg('replay_decision'),
+        NULLIF(sqlc.arg('owner_run_slug')::text, ''),
         sqlc.narg('diagnostic_code'),
         sqlc.narg('diagnostic_summary')
     FROM scoped_environment
@@ -7448,6 +7450,33 @@ inserted AS (
     RETURNING pse.*, (xmax = 0) AS claimed
 )
 SELECT * FROM inserted;
+
+-- name: ReleaseUndispatchedPipelineSinkEffect :execrows
+WITH running_owner AS MATERIALIZED (
+    SELECT pr.project_environment_id
+    FROM pipeline_runs pr
+    JOIN project_environments pe ON pe.id = pr.project_environment_id
+    JOIN projects p ON p.id = pe.project_id
+    JOIN organizations o ON o.id = p.organization_id
+    JOIN environments e ON e.id = pe.environment_id AND e.organization_id = o.id
+    WHERE o.slug = sqlc.arg('org_slug')
+        AND p.slug = sqlc.arg('project_slug')
+        AND e.slug = sqlc.arg('environment_slug')
+        AND e.deleted_at IS NULL
+        AND pe.deleted_at IS NULL
+        AND pr.run_slug = sqlc.arg('owner_run_slug')
+        AND pr.status = 'running'
+    FOR SHARE OF pr
+)
+DELETE FROM pipeline_sink_effects pse
+USING running_owner
+WHERE pse.project_environment_id = running_owner.project_environment_id
+    AND pse.id = sqlc.arg('claim_id')
+    AND pse.owner_run_slug = sqlc.arg('owner_run_slug')
+    AND pse.run_slug = sqlc.arg('replay_identity')
+    AND pse.sink_step_slug = sqlc.arg('sink_step_slug')
+    AND pse.idempotency_key = sqlc.arg('idempotency_key')
+    AND pse.state = 'in_progress';
 
 -- name: MarkPipelineSinkEffectSucceeded :one
 UPDATE pipeline_sink_effects pse

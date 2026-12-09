@@ -37,6 +37,7 @@ type SinkEffectAttempt struct {
 // SinkEffect stores the persisted state needed to decide a retry safely.
 type SinkEffect struct {
 	Claimed   bool
+	ClaimID   int
 	State     SinkEffectState
 	StartedAt time.Time
 }

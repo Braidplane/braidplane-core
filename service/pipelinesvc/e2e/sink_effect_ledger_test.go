@@ -17,6 +17,9 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/odcscontracts"
+	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
+	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/postgres/pipelinesinkeffects"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/pipelinesvc"
@@ -96,6 +99,72 @@ func TestSinkEffectLedgerMarkSucceededDoesNotOverwriteCompletedEffect(t *testing
 	require.Equal(t, "SINK_REPLAY_DECISION", diagnosticCode)
 	require.Equal(t, "execute_first_attempt", diagnosticSummary)
 	require.False(t, succeededAt.IsZero())
+}
+
+func TestSinkEffectLedgerReleasesOnlyActiveClaim(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx := t.Context()
+	pool := openIntegrationPool(t)
+	org := must.Slug(fmt.Sprintf("release-sink-claim-%d", time.Now().UnixNano()))
+	project, environment := defaultProjectSlug, must.Slug("prod")
+	seedOrganization(t, pool, org, "Release sink claim fixture")
+	seedPipelineDeploymentEnvironment(t, pool, org, project, environment)
+	t.Cleanup(func() {
+		_, err := pool.Exec(context.Background(), `DELETE FROM project_environments WHERE organization_id = (SELECT id FROM organizations WHERE slug = $1)`, org)
+		require.NoError(t, err)
+		_, err = pool.Exec(context.Background(), `DELETE FROM organizations WHERE slug = $1`, org)
+		require.NoError(t, err)
+	})
+
+	txm := postgres.NewTransactionManager(pool)
+	store, err := pipelinesvc.NewPipelineStore(pool, txm, pipelinesrepo.New(), odcscontracts.NewRepository())
+	require.NoError(t, err)
+	materializePipelines(t, ctx, store, org, project, nativeRepairPipeline())
+	meta, err := store.FindSpec(ctx, org, project, "repair")
+	require.NoError(t, err)
+	for _, owner := range []string{"first", "recovery"} {
+		_, err := pipelineruns.New().CreateRun(ctx, pool, org, project, environment, &pipelineruns.CreateRunParams{
+			PipelineVersionID: *meta.CurrentVersionID, PipelineSlug: "repair", RunSlug: owner,
+			Status: "running", StartedAt: time.Now().UTC(), Timeline: []byte(`{"events":[]}`),
+		})
+		require.NoError(t, err)
+	}
+
+	repo := pipelinesinkeffects.New()
+	attempt := pipelinerun.SinkEffectAttempt{
+		OwnerRunSlug: "first", ReplayIdentity: "first", SinkStepSlug: must.Slug("write"),
+		IdempotencyKey: "fixture-effect", IdempotencyClass: "deduplicated_by_ledger", ReplayMethod: "durable_effect_ledger",
+	}
+	legacyAttempt := attempt
+	legacyAttempt.OwnerRunSlug, legacyAttempt.ReplayIdentity = "", "legacy"
+	legacy, err := repo.BeginOrGet(ctx, pool, org, project, environment, legacyAttempt)
+	require.NoError(t, err)
+	require.True(t, legacy.Claimed)
+	legacyAttempt.OwnerRunSlug = "first"
+	require.ErrorIs(t, repo.ReleaseUndispatched(ctx, pool, org, project, environment, legacyAttempt, legacy.ClaimID), pipelinesinkeffects.ErrPipelineSinkEffectNotFound)
+
+	first, err := repo.BeginOrGet(ctx, pool, org, project, environment, attempt)
+	require.NoError(t, err)
+	require.True(t, first.Claimed)
+	require.NotZero(t, first.ClaimID)
+	invalidOwner := attempt
+	invalidOwner.OwnerRunSlug = "missing-owner"
+	require.ErrorIs(t, repo.ReleaseUndispatched(ctx, pool, org, project, environment, invalidOwner, first.ClaimID), pipelinesinkeffects.ErrPipelineSinkEffectNotFound)
+	invalidOwner.OwnerRunSlug = "recovery"
+	require.ErrorIs(t, repo.ReleaseUndispatched(ctx, pool, org, project, environment, invalidOwner, first.ClaimID), pipelinesinkeffects.ErrPipelineSinkEffectNotFound)
+	require.ErrorIs(t, repo.ReleaseUndispatched(ctx, pool, "other-organization", project, environment, attempt, first.ClaimID), pipelinesinkeffects.ErrPipelineSinkEffectNotFound)
+	require.NoError(t, repo.ReleaseUndispatched(ctx, pool, org, project, environment, attempt, first.ClaimID))
+	oldAttempt := attempt
+	attempt.OwnerRunSlug = "recovery"
+	recovered, err := repo.BeginOrGet(ctx, pool, org, project, environment, attempt)
+	require.NoError(t, err)
+	require.True(t, recovered.Claimed)
+	require.NotEqual(t, first.ClaimID, recovered.ClaimID)
+	require.ErrorIs(t, repo.ReleaseUndispatched(ctx, pool, org, project, environment, oldAttempt, first.ClaimID), pipelinesinkeffects.ErrPipelineSinkEffectNotFound)
+	require.NoError(t, repo.MarkSucceeded(ctx, pool, org, project, environment, attempt))
+	require.ErrorIs(t, repo.ReleaseUndispatched(ctx, pool, org, project, environment, attempt, recovered.ClaimID), pipelinesinkeffects.ErrPipelineSinkEffectNotFound)
 }
 
 type lostAcknowledgementLedger struct {

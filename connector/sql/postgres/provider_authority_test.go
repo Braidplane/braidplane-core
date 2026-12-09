@@ -10,7 +10,30 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
+
+type refusedProviderConnector struct {
+	driver.Connector
+	err error
+}
+
+func (c refusedProviderConnector) Connect(context.Context) (driver.Conn, error) {
+	return nil, c.err
+}
+
+func TestPostgresSinkReconnectPreservesUndispatchedProof(t *testing.T) {
+	connector := providerConnector{refusedProviderConnector{err: &pgconn.PgError{Code: "28P01", Severity: "FATAL"}}}
+	_, err := connector.Connect(sinkbinding.WithSinkExecution(t.Context()))
+	mapped := mapPostgresError(err)
+	require.True(t, writegate.IsUndispatched(mapped))
+	require.ErrorIs(t, mapped, xerror.InvalidCredentials())
+
+	_, err = connector.Connect(t.Context())
+	require.False(t, writegate.IsUndispatched(err))
+	require.ErrorIs(t, mapPostgresError(err), xerror.InvalidCredentials())
+}
 
 func TestSinkAcknowledgementError(t *testing.T) {
 	constraint := &pgconn.PgError{Code: "23514", Severity: "ERROR"}

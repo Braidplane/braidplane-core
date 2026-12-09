@@ -20,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
 	"github.com/Braidplane/braidplane-core/pkg/hubspot/crm"
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	filepayload "github.com/Braidplane/braidplane-core/pkg/payload/file"
@@ -63,6 +64,80 @@ type fakeSinkEffectLedger struct {
 	markCalls   int
 	markErr     error
 	lastAttempt pipelinerun.SinkEffectAttempt
+}
+
+type releasingSinkEffectLedger struct {
+	fakeSinkEffectLedger
+	releasedClaimID int
+	releaseErr      error
+	releaseFn       func(context.Context)
+}
+
+func (l *releasingSinkEffectLedger) ReleaseUndispatched(ctx context.Context, _, _, _ slug.Slug, _ pipelinerun.SinkEffectAttempt, claimID int) error {
+	if l.releaseFn != nil {
+		l.releaseFn(ctx)
+	}
+	l.releasedClaimID = claimID
+	return l.releaseErr
+}
+
+func TestDBSinkReleasesUndispatchedClaimAfterCancellation(t *testing.T) {
+	t.Parallel()
+	type testKey struct{}
+	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), testKey{}, "worker fence"))
+	defer cancel()
+	ledger := &releasingSinkEffectLedger{releaseFn: func(cleanup context.Context) {
+		require.ErrorIs(t, ctx.Err(), context.Canceled)
+		require.NoError(t, cleanup.Err())
+		require.Equal(t, "worker fence", cleanup.Value(testKey{}))
+		_, bounded := cleanup.Deadline()
+		require.True(t, bounded)
+	}}
+	ledger.effect = pipelinerun.SinkEffect{Claimed: true, ClaimID: 53, State: pipelinerun.SinkEffectStateInProgress}
+	executor := &fakeSinkQueryExecutor{executeFn: func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor, map[string]any, ...queriessvc.ExecuteOption) (*result.ExecutionResult, error) {
+		cancel()
+		return nil, writegate.MarkUndispatched(xerror.ConnectionFailed(xerror.DataSource))
+	}}
+	input := sinkEffectTestInput(pipelinespec.SinkIdempotencyClassDeduplicatedByLedger)
+	input.RunSlug, input.ExclusiveEffectClaim = "first", true
+	err := NewSinkRuntime(executor, ledger).Execute(ctx, input)
+	require.ErrorIs(t, err, xerror.ConnectionFailed(xerror.DataSource))
+	require.Equal(t, 53, ledger.releasedClaimID)
+	require.Equal(t, sinkReplayDecisionUndispatched, input.ReplayDecision)
+}
+
+func TestDBSinkReleasesOnlyUndispatchedClaim(t *testing.T) {
+	t.Parallel()
+	const claimID = 53
+	connErr := xerror.ConnectionFailed(xerror.DataSource)
+	for _, test := range []struct {
+		name            string
+		err, releaseErr error
+		wantRelease     int
+		wantState       pipelinerun.SinkEffectState
+		wantDecision    string
+	}{
+		{"connection setup refused", writegate.MarkUndispatched(connErr), nil, claimID, pipelinerun.SinkEffectStateUnknown, "write_not_dispatched"},
+		{"connection failed after possible dispatch", connErr, nil, 0, pipelinerun.SinkEffectStateInProgress, "execute_first_attempt"},
+		{"generic admission error", executiondelivery.MarkNotExecuted(connErr), nil, 0, pipelinerun.SinkEffectStateInProgress, "execute_first_attempt"},
+		{"mixed evidence remains unresolved", xerror.Join(writegate.MarkUndispatched(connErr), writegate.ErrAcknowledgementUncertain), nil, 0, pipelinerun.SinkEffectStateInProgress, "execute_first_attempt"},
+		{"claim release refused", writegate.MarkUndispatched(connErr), xerror.Unexpected(), claimID, pipelinerun.SinkEffectStateInProgress, "execute_first_attempt"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			executor := &fakeSinkQueryExecutor{executeFn: func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor, map[string]any, ...queriessvc.ExecuteOption) (*result.ExecutionResult, error) {
+				return nil, test.err
+			}}
+			ledger := &releasingSinkEffectLedger{releaseErr: test.releaseErr}
+			ledger.effect = pipelinerun.SinkEffect{Claimed: true, ClaimID: claimID, State: pipelinerun.SinkEffectStateInProgress}
+			input := sinkEffectTestInput(pipelinespec.SinkIdempotencyClassDeduplicatedByLedger)
+			input.RunSlug, input.ExclusiveEffectClaim = "first", true
+			err := NewSinkRuntime(executor, ledger).Execute(t.Context(), input)
+			require.ErrorIs(t, err, connErr)
+			require.Equal(t, test.wantRelease, ledger.releasedClaimID)
+			require.Equal(t, test.wantState, input.EffectState)
+			require.Equal(t, test.wantDecision, input.ReplayDecision)
+		})
+	}
 }
 
 // BeginOrGet returns the configured durable state so tests can model worker

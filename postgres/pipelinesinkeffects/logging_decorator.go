@@ -116,3 +116,32 @@ func (_d RepositoryWithLogging) MarkSucceeded(ctx context.Context, tx postgres.D
 	err = _d._base.MarkSucceeded(_ctx, tx, orgSlug, projectSlug, environmentSlug, attempt)
 	return
 }
+
+// ReleaseUndispatched implements Repository.
+func (_d RepositoryWithLogging) ReleaseUndispatched(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, projectSlug slug.Slug, environmentSlug slug.Slug, attempt pipelinerun.SinkEffectAttempt, claimID int) (err error) {
+	_startedAt := time.Now()
+	_ctx := ctx
+	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
+		Layer:     "repository",
+		Package:   "postgres/pipelinesinkeffects",
+		Interface: "Repository",
+		Method:    "ReleaseUndispatched",
+	})
+	defer _span.End()
+	defer func() {
+		if err != nil {
+			tracing.RecordError(_span, err)
+		}
+		logging.LogMethodCompletion(_ctx, _d._logger, logging.MethodCompletion{
+			Layer:       "repository",
+			Package:     "postgres/pipelinesinkeffects",
+			Interface:   "Repository",
+			Method:      "ReleaseUndispatched",
+			StartedAt:   _startedAt,
+			CompletedAt: time.Now(),
+			Err:         err,
+		})
+	}()
+	err = _d._base.ReleaseUndispatched(_ctx, tx, orgSlug, projectSlug, environmentSlug, attempt, claimID)
+	return
+}

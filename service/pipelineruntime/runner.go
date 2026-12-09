@@ -191,6 +191,7 @@ type SinkRuntimeInput struct {
 	ReplayDecision         string
 	EffectState            pipelinerun.SinkEffectState
 	EffectStartedAt        time.Time
+	claimedEffectID        int
 	EmptyInputPolicy       string
 	DeliveryOutcome        string
 	SinkResult             *result.ExecutionResult
@@ -1715,6 +1716,7 @@ func (r *Runner) Run(
 	failedSinks := make(map[slug.Slug]error)
 	var failedStep *slug.Slug
 	var lastCompletedOutputStep slug.Slug
+	retainedInputs := make(map[slug.Slug]bool)
 	saveCheckpoint := func(ctx context.Context, sink *pipelinespec.SinkSpec) error {
 		beforeSink := sink != nil
 		var unavailable error
@@ -1722,7 +1724,7 @@ func (r *Runner) Run(
 			if _, ok := sink.Config["record_updates"]; ok {
 				unavailable = errSinkConfigurationInvalid.WithPublicDetail("Record updates require complete, retainable repair inputs before dispatch.")
 				for _, step := range checkpointPipeline.Steps {
-					if step.Sink == nil && !retainableRecordUpdateInput(completedResults[step.Slug]) {
+					if step.Sink == nil && !retainableCheckpointInput(completedResults[step.Slug]) {
 						return unavailable
 					}
 				}
@@ -1758,7 +1760,16 @@ func (r *Runner) Run(
 		if beforeSink && len(encoded) > 10*1024*1024 {
 			return unavailable
 		}
-		return r.store.SaveCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, timeline.RunSlug, checkpoint)
+		if err := r.store.SaveCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, timeline.RunSlug, checkpoint); err != nil {
+			return err
+		}
+		if secretRedactor.Empty() {
+			clear(retainedInputs)
+			for step, output := range checkpoint.Results {
+				retainedInputs[step] = retainableCheckpointInput(output)
+			}
+		}
+		return nil
 	}
 	for stepIndex, step := range normalizedGraph.TopologicalSteps() {
 		if stepIndex > 0 {
@@ -2873,7 +2884,7 @@ func (r *Runner) Run(
 	persistTerminal := func() error {
 		runResult.Metadata.Incremental, runResult.IncrementalDiagnostics = incrementalRunVisibility(
 			req.Pipeline, req.Incremental, incrementalInputs, incrementalObservations, transitions,
-			timeline, originalGraph, succeededSinks,
+			timeline, originalGraph, retainedInputs,
 		)
 		runResult.Timeline.Events = timeline.Events
 		runResult.Timeline.Events = append(runResult.Timeline.Events, checkpointTimelineEvents(runCompletedAt, transitions, runResult.IncrementalDiagnostics)...)
@@ -2916,7 +2927,7 @@ func (r *Runner) Run(
 }
 
 // Checkpoint JSON omits file bytes. Nonempty files need a reference the run store can pin.
-func retainableRecordUpdateInput(step *pipelinerun.StepResult) bool {
+func retainableCheckpointInput(step *pipelinerun.StepResult) bool {
 	if step == nil {
 		return false
 	}
@@ -2974,25 +2985,12 @@ func (r *Runner) validateReplaySafety(
 		return nil
 	}
 
-	failedSink := sourceTimeline.Failure.Step
 	normalized, err := pipelinegraph.Normalize(pipeline)
 	if err != nil {
 		return xerror.Wrapf("normalize replay pipeline graph: %w", err)
 	}
-	failedInput, ok := normalized.SinkInputStepSlug(failedSink)
-	if !ok {
-		return nil
-	}
-
-	for _, sinkSlug := range successfulSinkStepsBeforeFailure(*sourceTimeline) {
-		siblingInput, ok := normalized.SinkInputStepSlug(sinkSlug)
-		if !ok || siblingInput != failedInput {
-			continue
-		}
-		successfulSinks := map[slug.Slug]bool{sinkSlug: true}
-		if _, reason, blocked := replayUnsafeSiblingSink(normalized, failedSink, successfulSinks); blocked {
-			return ErrReplayUnsafe.Detail(reason).WithPublicDetail(reason + ". Reconcile the provider outcome; do not start a new run to bypass replay safety.")
-		}
+	if _, reason, blocked := replayUnsafeSiblingSink(normalized, *sourceTimeline, releasedUndispatchedSink(*sourceTimeline) != ""); blocked {
+		return ErrReplayUnsafe.Detail(reason).WithPublicDetail(reason + ". Reconcile the provider outcome; do not start a new run to bypass replay safety.")
 	}
 
 	return nil
@@ -4118,18 +4116,21 @@ func incrementalRunVisibility(
 	transitions []pipelinerun.IncrementalCheckpointTransition,
 	timeline pipelinerun.RunTimeline,
 	g *pipelinegraph.Graph,
-	succeededSinks map[slug.Slug]bool,
+	retainedInputs map[slug.Slug]bool,
 ) (pipelinerun.IncrementalRunSummary, pipelinerun.IncrementalRunDiagnostics) {
+	undispatchedSink := releasedUndispatchedSink(timeline)
 	if len(inputs) == 0 && len(observations) == 0 && !pipelineHasIncrementalSource(pipeline) {
 		summary := fullIncrementalRunSummary()
 		diagnostics := emptyIncrementalRunDiagnostics()
-		diagnostics.ReplaySafety = fullRunReplaySafety(timeline, g)
+		replaySafety := fullRunReplaySafety(timeline, g)
+		diagnostics.ReplaySafety = replaySafetyWithRequiredInputs(replaySafety, undispatchedSink, g, retainedInputs)
 		summary.ReplaySafetyStatus = diagnostics.ReplaySafety.Status
 		summary.ReplayBlockedReason = diagnostics.ReplaySafety.BlockedReason
 		return summary, diagnostics
 	}
 
-	replaySafety := incrementalReplaySafety(timeline.Failure, g, succeededSinks)
+	replaySafety := incrementalReplaySafety(timeline, g, undispatchedSink)
+	replaySafety = replaySafetyWithRequiredInputs(replaySafety, undispatchedSink, g, retainedInputs)
 	summary := pipelinerun.IncrementalRunSummary{
 		Mode:                incrementalRunMode(options),
 		ReplaySafetyStatus:  replaySafety.Status,
@@ -4173,12 +4174,17 @@ func incrementalRunVisibility(
 		checkpointStatusSkipped: 3,
 		checkpointStatusBlocked: 4,
 	}
+	var checkpointReplayBlocker string
 	for _, sourceSlug := range sourceSlugs {
 		input := inputs[sourceSlug]
 		observation := observations[sourceSlug]
 		transition, hasTransition := transitionBySource[sourceSlug]
 		sourceDiagnostic := incrementalSourceDiagnostic(sourceSlug, input, observation, transition, hasTransition, options)
 		diagnostics.Sources = append(diagnostics.Sources, sourceDiagnostic)
+		if undispatchedSink != "" && checkpointReplayBlocker == "" &&
+			sourceDiagnostic.CommitResult.Status == checkpointStatusBlocked && transition.BlockedByStep != undispatchedSink {
+			checkpointReplayBlocker = sourceDiagnostic.CommitResult.BlockedReason
+		}
 
 		if summary.CheckpointStatus == "" ||
 			statusPriority[sourceDiagnostic.CommitResult.Status] > statusPriority[summary.CheckpointStatus] {
@@ -4192,13 +4198,14 @@ func incrementalRunVisibility(
 	if len(diagnostics.Sources) == 0 {
 		summary.CheckpointStatus = checkpointStatusSkipped
 	}
-	if summary.CheckpointStatus == checkpointStatusBlocked &&
-		summary.BlockedReason != "" &&
-		summary.ReplaySafetyStatus == "safe" {
+	if undispatchedSink == "" && summary.CheckpointStatus == checkpointStatusBlocked {
+		checkpointReplayBlocker = summary.BlockedReason
+	}
+	if checkpointReplayBlocker != "" && summary.ReplaySafetyStatus == "safe" {
 		summary.ReplaySafetyStatus = checkpointStatusBlocked
-		summary.ReplayBlockedReason = summary.BlockedReason
+		summary.ReplayBlockedReason = checkpointReplayBlocker
 		diagnostics.ReplaySafety.Status = checkpointStatusBlocked
-		diagnostics.ReplaySafety.BlockedReason = summary.BlockedReason
+		diagnostics.ReplaySafety.BlockedReason = checkpointReplayBlocker
 	}
 
 	return summary, diagnostics
@@ -4477,11 +4484,7 @@ func fullRunReplaySafety(timeline pipelinerun.RunTimeline, g *pipelinegraph.Grap
 	if failure == nil || failure.Side != failureSideSink {
 		return pipelinerun.IncrementalReplaySafety{Status: "safe"}
 	}
-	succeededSinks := make(map[slug.Slug]bool)
-	for _, sink := range successfulSinkStepsBeforeFailure(timeline) {
-		succeededSinks[sink] = true
-	}
-	sink, reason, blocked := replayUnsafeSiblingSink(g, failure.Step, succeededSinks)
+	sink, reason, blocked := replayUnsafeSiblingSink(g, timeline, releasedUndispatchedSink(timeline) != "")
 	if !blocked {
 		sink = failure.Step
 		for _, snapshot := range timeline.Snapshots {
@@ -4506,20 +4509,24 @@ func fullRunReplaySafety(timeline pipelinerun.RunTimeline, g *pipelinegraph.Grap
 // incrementalReplaySafety exposes immediate replay blockers for failed sink
 // runs. Broader sibling-sink replay validation still happens in Replay().
 func incrementalReplaySafety(
-	failure *pipelinerun.FailureContext,
+	timeline pipelinerun.RunTimeline,
 	g *pipelinegraph.Graph,
-	succeededSinks map[slug.Slug]bool,
+	undispatchedSink slug.Slug,
 ) pipelinerun.IncrementalReplaySafety {
+	failure := timeline.Failure
 	if failure == nil {
 		return pipelinerun.IncrementalReplaySafety{Status: "safe"}
 	}
 	if failure.Side == failureSideSink {
-		if blockedSink, blockedReason, blocked := replayUnsafeSiblingSink(g, failure.Step, succeededSinks); blocked {
+		if blockedSink, blockedReason, blocked := replayUnsafeSiblingSink(g, timeline, undispatchedSink != ""); blocked {
 			return pipelinerun.IncrementalReplaySafety{
 				Status:        checkpointStatusBlocked,
 				BlockedSink:   blockedSink.String(),
 				BlockedReason: blockedReason,
 			}
+		}
+		if undispatchedSink != "" {
+			return pipelinerun.IncrementalReplaySafety{Status: "safe"}
 		}
 		return pipelinerun.IncrementalReplaySafety{
 			Status:        checkpointStatusBlocked,
@@ -4527,38 +4534,62 @@ func incrementalReplaySafety(
 			BlockedReason: failure.Error,
 		}
 	}
-	if g == nil {
-		return pipelinerun.IncrementalReplaySafety{Status: "safe"}
-	}
 	return pipelinerun.IncrementalReplaySafety{Status: "safe"}
+}
+
+func releasedUndispatchedSink(timeline pipelinerun.RunTimeline) slug.Slug {
+	if timeline.Failure == nil || timeline.Failure.Side != failureSideSink {
+		return ""
+	}
+	for _, snapshot := range timeline.Snapshots {
+		if snapshot.Step == timeline.Failure.Step && snapshot.Input.SinkReplayDecision == sinkReplayDecisionUndispatched && snapshot.Input.SinkEffectState == pipelinerun.SinkEffectStateUnknown {
+			return snapshot.Step
+		}
+	}
+	return ""
+}
+
+func replaySafetyWithRequiredInputs(
+	safety pipelinerun.IncrementalReplaySafety,
+	undispatchedSink slug.Slug,
+	g *pipelinegraph.Graph,
+	retainedInputs map[slug.Slug]bool,
+) pipelinerun.IncrementalReplaySafety {
+	if safety.Status != "safe" || undispatchedSink == "" || g == nil {
+		return safety
+	}
+	for _, step := range g.TopologicalSteps() {
+		if step.Sink == nil && !retainedInputs[step.Slug] {
+			return pipelinerun.IncrementalReplaySafety{
+				Status:        checkpointStatusBlocked,
+				BlockedSink:   undispatchedSink.String(),
+				BlockedReason: fmt.Sprintf("Recovery requires retained output from step %q.", step.Slug),
+			}
+		}
+	}
+	return safety
 }
 
 func replayUnsafeSiblingSink(
 	g *pipelinegraph.Graph,
-	failedSink slug.Slug,
-	succeededSinks map[slug.Slug]bool,
+	timeline pipelinerun.RunTimeline,
+	includeOtherInputs bool,
 ) (slug.Slug, string, bool) {
-	if g == nil {
+	if g == nil || timeline.Failure == nil {
 		return "", "", false
 	}
+	failedSink := timeline.Failure.Step
 	failedInput, ok := g.SinkInputStepSlug(failedSink)
 	if !ok {
 		return "", "", false
 	}
 
-	sinkSlugs := make([]slug.Slug, 0, len(succeededSinks))
-	for sinkSlug := range succeededSinks {
-		sinkSlugs = append(sinkSlugs, sinkSlug)
-	}
-	sort.Slice(sinkSlugs, func(i, j int) bool {
-		return sinkSlugs[i] < sinkSlugs[j]
-	})
-	for _, sinkSlug := range sinkSlugs {
+	for _, sinkSlug := range successfulSinkStepsBeforeFailure(timeline) {
 		if sinkSlug == failedSink {
 			continue
 		}
 		siblingInput, ok := g.SinkInputStepSlug(sinkSlug)
-		if !ok || siblingInput != failedInput {
+		if !ok || (!includeOtherInputs && siblingInput != failedInput) {
 			continue
 		}
 		step, ok := g.Step(sinkSlug)
