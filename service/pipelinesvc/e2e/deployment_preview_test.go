@@ -151,7 +151,7 @@ func TestDeploymentPreviewGuardsResolvedTargets(t *testing.T) {
 	req := pipelinesvc.DeployPipelineRequest{SpecHash: hash, PreviewAccess: allow}
 	_, err = svc.PreviewDeployment(ctx, org, project, "dev", name, req)
 	require.Error(t, err)
-	require.Contains(t, xerror.PublicDetail(err), "Create reference acme-postgres")
+	require.Contains(t, xerror.PublicDetail(err), "Set up reference acme-postgres before reviewing again. Create it for this pipeline if needed")
 	_, err = refs.SyncPipelineDataSourceRefs(ctx, org, project, pipeline, actor)
 	require.NoError(t, err)
 	for _, source := range []slug.Slug{"dev-warehouse", "prod-warehouse", "replacement"} {
