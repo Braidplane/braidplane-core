@@ -5708,6 +5708,35 @@
       }
     },
     {
+      "id": "prepareDataSourceConfigurationEdit",
+      "status": "tool",
+      "effects": "opens the saved connection settings in the Core browser",
+      "sensitiveChannel": "authenticated Core browser",
+      "acceptance": "exact source read and update authority and stored connector availability",
+      "tool": "prepare_data_source_configuration_edit",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/configuration-edit",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT",
+          "API key",
+          "delegated user",
+          "delegated machine"
+        ],
+        "permissions": [
+          "datasources:update",
+          "datasources:read"
+        ],
+        "selectors": [
+          "datasources:update=datasources",
+          "datasources:read=datasources"
+        ],
+        "conditions": "Returns the first-party settings link for the exact saved source"
+      }
+    },
+    {
       "id": "prepareDataSourceProviderGrantRevocation",
       "status": "tool",
       "effects": "opens first-party review for revoking the selected source's active OAuth grant",
@@ -7182,8 +7211,9 @@
       "id": "updateDataSource",
       "status": "partial_tool",
       "effects": "renames a source, updates a supported connection timeout, makes an eligible source read-only, or disables Snowflake without a connection test",
+      "sensitiveChannel": "first-party browser for connection settings and write-mode restoration",
       "acceptance": "exact source read and update permissions and durable audit",
-      "pendingVariant": "Other delegated connection settings and activation require live provider authorization. Use the first-party write-mode review to restore write access.",
+      "pendingVariant": "Snowflake activation via stored workload identity still requires an authorized enablement workflow.",
       "tool": "update_data_source",
       "policy": {
         "method": "PATCH",
@@ -61438,6 +61468,104 @@
       }
     },
     {
+      "name": "prepare_data_source_configuration_edit",
+      "operation": "prepareDataSourceConfigurationEdit",
+      "successStatus": "200",
+      "effect": "opens the saved connection settings in the Core browser",
+      "acceptance": "exact source read and update authority and stored connector availability",
+      "contract": {
+        "method": "GET",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/configuration-edit",
+        "description": "Returns a link to the selected source's settings in the signed-in Core browser. Requires read and update permission on the source. Save changes in the browser so Core can verify the configured connection.",
+        "inputSchema": {
+          "$defs": {
+            "Slug": {
+              "description": "URL-friendly identifier",
+              "examples": [
+                "acme-corp"
+              ],
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "type": "string"
+            }
+          },
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "ds_slug": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/Slug"
+                    }
+                  ],
+                  "description": "Slug of the data source"
+                }
+              },
+              "required": [
+                "ds_slug"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "settings_url": {
+              "description": "First-party Core connection settings for the selected source.",
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "settings_url"
+          ],
+          "type": "object"
+        },
+        "responses": [
+          {
+            "status": "200",
+            "description": "First-party settings link for the selected source",
+            "mediaTypes": [
+              "application/json"
+            ]
+          },
+          {
+            "status": "400",
+            "description": "Invalid data source or unavailable connector method"
+          },
+          {
+            "status": "401",
+            "description": "Authentication required"
+          },
+          {
+            "status": "403",
+            "description": "Forbidden"
+          },
+          {
+            "status": "404",
+            "description": "Data source not found"
+          },
+          {
+            "status": "503",
+            "description": "First-party connection settings are unavailable",
+            "mediaTypes": [
+              "application/json"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "prepare_data_source_write_mode_restoration",
       "operation": "prepareDataSourceWriteModeRestoration",
       "successStatus": "200",
@@ -61664,7 +61792,7 @@
       "contract": {
         "method": "PATCH",
         "path": "/organizations/{slug}/data-sources/{ds_slug}",
-        "description": "Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state, plus the active state when disabling Snowflake. Use get_data_source to read the retained configuration or cached schema.",
+        "description": "Partially updates mutable data source fields. Delegated callers need update and read permission on the selected source. They may rename it, make it read-only, disable a Snowflake connection, or change only the connection timeout for a supported connector. These updates do not retest the connection. Use connection_timeout_seconds for PostgreSQL, MySQL, MongoDB, FTP, BigQuery, HTTP, HubSpot or S3. Send 1 to 300 seconds or 0 to restore the connector default. Disabling Snowflake requests revocation of any workload identity binding. A source used as a project pipeline backend must remain writable. With native Core authorization, setting is_active to true requests Snowflake provisioning again. Workload identity remains inactive until explicit verification passes. Operator-provided demo connections keep their configuration and read-only mode fixed. Returns the source slug, display name and read-only state, plus the active state when disabling Snowflake. Use get_data_source to read the retained configuration or cached schema. Use prepare_data_source_configuration_edit to change connection settings in the signed-in Core browser.",
         "inputSchema": {
           "$defs": {
             "Name": {

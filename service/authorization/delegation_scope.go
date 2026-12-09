@@ -336,6 +336,8 @@ func DelegationScopeDescriptions(keys []string) []string {
 			operation = "Refresh an authorized data source’s saved BigQuery, GitLab, Google Workspace, HTTP OAuth, HubSpot or Stripe grant"
 		case "prepareDataSourceProviderGrantRevocation":
 			operation = "Open browser review for revoking an authorized data source's provider grant"
+		case "prepareDataSourceConfigurationEdit":
+			operation = "Open connection settings for an authorized data source"
 		case "prepareDataSourceWriteModeRestoration":
 			operation = "Open browser review for making an authorized source writable"
 		case "prepareStoredDataSourceConnectionTest":

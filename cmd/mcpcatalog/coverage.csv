@@ -239,6 +239,7 @@ prepareProofObservation,tool,,previews the exact observation and provides a link
 prepareEnvironmentSecret,tool,,,,
 preparePipelineWebhookSecretRotation,tool,Webhook secret rotation,returns a link for first-party signing-key issuance or replacement,independent browser confirmation,Verify preparing a review has no key issuance side effect and delegated callers cannot redeem it
 preparePipelineRunRecovery,tool,,returns a first-party review link for the selected run,,
+prepareDataSourceConfigurationEdit,tool,,opens connection settings for an exact saved source,authenticated Core browser,Verify exact source read and update authority and installed connector availability
 prepareDataSourceWriteModeRestoration,tool,,opens an exact first-party source write-mode review,authenticated Core browser,Verify exact source authority and rejection of stale source state
 prepareStoredDataSourceConnectionTest,tool,,,,
 prepareUserEmailMFAReview,tool,Email MFA change,returns a first-party link for the selected email MFA state,independent browser confirmation for the consenting account,Verify account change consent and the recent browser session guard
@@ -290,7 +291,7 @@ testStoredDataSourceConnection,workflow_stage,Stored data source connection test
 updateAPIKey,credential_boundary,Core authority management,product state change,existing Core management flow,Verify credential rejection and no privilege increase on the installed candidate
 updateAlertDestination,tool,,,,
 updateAlertPolicy,tool,,,,
-updateDataSource,partial_tool,,"renames a source, changes a supported connection timeout, makes an eligible source read-only, or disables Snowflake and requests workload identity revocation without a provider call",,Other delegated connection settings and activation require live provider authorization. Use the first-party write-mode review to restore write access.
+updateDataSource,partial_tool,,"renames a source, changes a supported connection timeout, makes an eligible source read-only, or disables Snowflake and requests workload identity revocation without a provider call",first-party browser for connection settings and write-mode restoration,Snowflake activation via stored workload identity still requires an authorized enablement workflow.
 updateDataSourceCredentials,workflow_stage,Data source credential replacement,stores replacement credentials for the selected source,Core credential form,Verify exact source update permission and deny direct delegated credential submission
 updateDataSourceRef,tool,,,,
 updateEnvironment,tool,,,,
