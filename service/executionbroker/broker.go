@@ -1947,7 +1947,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			if err != nil {
 				response.ErrorCode, succeeded = safeQueryErrorCode(err), false
 				response.PublicDetail = xerror.PublicDetail(err)
-				response.UndispatchedWrite = isOrdinaryPostgresSink(payload) && writegate.IsUndispatched(err)
+				response.UndispatchedWrite = acceptsUndispatchedProof(payload) && writegate.IsUndispatched(err)
 				if xerror.As(err, &response.HubSpotUpsertProgress) {
 					switch {
 					case response.ErrorCode == delegatedProviderAuthorityLost:
@@ -2395,7 +2395,7 @@ func (b *Broker) executeConnector(
 	)
 	if err != nil {
 		metrics.RecordConnectorAdmission("error")
-		if isOrdinaryPostgresSink(payload) {
+		if acceptsUndispatchedProof(payload) {
 			return nil, writegate.MarkUndispatched(err)
 		}
 		return nil, err
@@ -2423,8 +2423,9 @@ func (b *Broker) executeConnector(
 	return connector.Execute(ctx, conn, payload.StatementJSON, payload.Parameters, payload.ResourceScope, payload.Limits)
 }
 
-func isOrdinaryPostgresSink(payload queriessvc.ConnectorExecutionRequest) bool {
-	return payload.SinkExecution && payload.DataSourceType == model.DataSourceTypePostgres && payload.QueuedSource == nil && payload.DelegatedQuery == nil
+func acceptsUndispatchedProof(payload queriessvc.ConnectorExecutionRequest) bool {
+	sqlSink := payload.DataSourceType == model.DataSourceTypePostgres || payload.DataSourceType == model.DataSourceTypeMySQL
+	return sqlSink && payload.SinkExecution && payload.QueuedSource == nil && payload.DelegatedQuery == nil
 }
 
 func (b *Broker) checkStandardConnectorDispatch(ctx context.Context, requestID, claimToken uuid.UUID, payload queriessvc.ConnectorExecutionRequest) error {

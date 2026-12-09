@@ -2621,6 +2621,26 @@ func TestUndispatchedWriteSurvivesWorkerBoundary(t *testing.T) {
 	require.False(t, writegate.IsUndispatched(responseError(decoded)))
 }
 
+func TestUndispatchedProofAppliesToOrdinarySQLSinks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		payload queriessvc.ConnectorExecutionRequest
+		want    bool
+	}{
+		{"PostgreSQL sink", queriessvc.ConnectorExecutionRequest{DataSourceType: model.DataSourceTypePostgres, SinkExecution: true}, true},
+		{"MySQL sink", queriessvc.ConnectorExecutionRequest{DataSourceType: model.DataSourceTypeMySQL, SinkExecution: true}, true},
+		{"MySQL source", queriessvc.ConnectorExecutionRequest{DataSourceType: model.DataSourceTypeMySQL}, false},
+		{"queued MySQL sink", queriessvc.ConnectorExecutionRequest{DataSourceType: model.DataSourceTypeMySQL, SinkExecution: true, QueuedSource: &queriessvc.QueuedConnectorSource{}}, false},
+		{"delegated MySQL sink", queriessvc.ConnectorExecutionRequest{DataSourceType: model.DataSourceTypeMySQL, SinkExecution: true, DelegatedQuery: &queriessvc.DelegatedSavedQuery{}}, false},
+		{"other sink", queriessvc.ConnectorExecutionRequest{DataSourceType: model.DataSourceTypeMongoDB, SinkExecution: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, acceptsUndispatchedProof(tc.payload))
+		})
+	}
+}
+
 func TestGitFileConflictSurvivesWorkerBoundary(t *testing.T) {
 	t.Parallel()
 	const guidance = "The destination branch already contains this path. Choose a new path or allow overwrite."

@@ -2,9 +2,12 @@ package mysql
 
 import (
 	"context"
+	"database/sql"
 	"database/sql/driver"
 	"io"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/require"
@@ -12,7 +15,95 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
+
+type testDriverConnector struct {
+	connect func(context.Context) (driver.Conn, error)
+}
+
+func (c testDriverConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	return c.connect(ctx)
+}
+
+func (testDriverConnector) Driver() driver.Driver { return nil }
+
+type pooledTestConnection struct{ mysqlDriverConn }
+
+func (pooledTestConnection) Close() error                       { return nil }
+func (pooledTestConnection) IsValid() bool                      { return true }
+func (pooledTestConnection) ResetSession(context.Context) error { return nil }
+
+func TestConnectionFailurePreservesUndispatchedProof(t *testing.T) {
+	sink := sinkbinding.WithSinkExecution(t.Context())
+	refused := xerror.ConnectionFailed(xerror.DataSource)
+	for _, tc := range []struct {
+		name         string
+		ctx          context.Context
+		cause        error
+		undispatched bool
+	}{
+		{name: "sink startup failure", ctx: sink, cause: refused, undispatched: true},
+		{name: "startup without a sink context", ctx: t.Context(), cause: refused, undispatched: true},
+		{name: "driver can retry", ctx: sink, cause: driver.ErrBadConn},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := providerConnector{testDriverConnector{connect: func(context.Context) (driver.Conn, error) {
+				return nil, tc.cause
+			}}}
+			_, err := conn.Connect(tc.ctx)
+			require.ErrorIs(t, err, tc.cause)
+			require.Equal(t, tc.undispatched, writegate.IsUndispatched(err))
+			if xerror.Is(tc.cause, driver.ErrBadConn) {
+				require.Same(t, driver.ErrBadConn, err)
+			}
+		})
+	}
+}
+
+func TestWaitingSinkReceivesUndispatchedProof(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	refused := xerror.ConnectionFailed(xerror.DataSource)
+	var connections atomic.Int32
+	opener := make(chan bool, 1)
+	db := sql.OpenDB(providerConnector{testDriverConnector{connect: func(ctx context.Context) (driver.Conn, error) {
+		if connections.Add(1) == 1 {
+			return pooledTestConnection{}, nil
+		}
+		opener <- sinkbinding.IsSinkExecution(ctx)
+		return nil, refused
+	}}})
+	t.Cleanup(func() { _ = db.Close() })
+	db.SetMaxOpenConns(1)
+	held, err := db.Conn(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = held.Close() })
+	waiting := make(chan error, 1)
+	go func() {
+		conn, err := db.Conn(sinkbinding.WithSinkExecution(ctx))
+		if conn != nil {
+			_ = conn.Close()
+		}
+		waiting <- err
+	}()
+	require.Eventually(t, func() bool { return db.Stats().WaitCount == 1 }, 3*time.Second, 10*time.Millisecond)
+	require.ErrorIs(t, held.Raw(func(any) error { return driver.ErrBadConn }), driver.ErrBadConn)
+
+	select {
+	case err := <-waiting:
+		select {
+		case sinkContext := <-opener:
+			require.False(t, sinkContext, "the SQL pool opens the replacement with its own context")
+		default:
+			t.Fatal("the SQL pool did not attempt to open a replacement connection")
+		}
+		require.ErrorIs(t, err, refused)
+		require.True(t, writegate.IsUndispatched(err))
+	case <-ctx.Done():
+		t.Fatal("the SQL pool did not return the connection failure")
+	}
+}
 
 func TestSinkAcknowledgementError(t *testing.T) {
 	guarded := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
