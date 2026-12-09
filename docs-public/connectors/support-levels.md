@@ -125,10 +125,33 @@ and disposable fixtures. The evidence links give the date and scope of each chec
 | Google Workspace Docs/Slides | Deterministic native-operation coverage and recorded selected-file acceptance for both native types | Historical acceptance completed 17 October 2026 UTC: structured reads, blank creation, exact text replacement and PDF export under selected-file `drive.file` OAuth. Exact candidate, environment and provider versions are unverified in this matrix. Current-release acceptance remains unverified. |
 | Snowflake | Deterministic SQL/onboarding coverage; recorded isolated live WIF acceptance and hosted source/sink acceptance | Historical isolated/hosted scope includes source/sink identities, renewal, independent revocation and signing-key retirement. Exact last run date, candidate and provider version are unverified in this matrix. |
 
+On 9 December 2026 UTC, Core `v0.5.0-linux-arm64` refused saved upserts to
+PostgreSQL 18.7 and MySQL 26.7.0 after the fixtures retired the passwords
+and closed existing sessions. Independent reads found the original rows.
+Updating each saved password restored the same upsert. Repeating it left
+one updated row in each database. [SQL write password recovery](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7540891744)
+
 On Core v0.5.0 ARM64, PostgreSQL 18.7 and MySQL 26.7.0 exports delivered 1,201
 ordered rows to explicit FTPS. Separate checks confirmed a consistent snapshot
 during concurrent source changes. The destination received no file when a saved
 row limit or deadline stopped a query. [SQL export checks](https://github.com/Braidplane/braidplane-core/issues/249#issuecomment-7525568914)
+
+On 9 December 2026 UTC, signed Core `v0.6.0-rc.14` AMD64 warned after a
+MongoDB 8.2.12 update hit a unique-index conflict. One document changed.
+Retained recovery refused to repeat the update. Independent reads found the
+same documents after recovery. A separate inline update changed only the
+selected document, and Core marked the write confirmed.
+[Partial update](https://github.com/Braidplane/braidplane-core/issues/645#issuecomment-7541024367),
+[Inline update](https://github.com/Braidplane/braidplane-core/issues/646#issuecomment-7541024954)
+
+On the same signed candidate, a static service-account connection to a
+synthetic BigQuery endpoint imported the schema and returned two rows across
+pages. A one-row limit stopped the query without partial results. A saved append
+matched independent readback. On a separate append, the fixture accepted the
+write and dropped its reply. Core told the operator to compare the destination
+with the input. Retained recovery refused a second append.
+[BigQuery read and write checks](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7541120765),
+[BigQuery append check](https://github.com/Braidplane/braidplane-core/issues/639#issuecomment-7541066476)
 
 On Core v0.6.0-rc.6 ARM64, an authored HTTP PATCH sink used an API key on a
 synthetic HTTPS endpoint. Recovery confirmed an unconfirmed update once readback
