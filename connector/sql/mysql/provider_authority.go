@@ -92,7 +92,7 @@ func (c providerConn) ExecContext(ctx context.Context, query string, args []driv
 		return nil, err
 	}
 	result, err := c.mysqlDriverConn.ExecContext(ctx, query, args)
-	return result, sinkAcknowledgementError(ctx, err)
+	return result, sinkExecutionError(ctx, err)
 }
 
 func (c providerConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
@@ -100,7 +100,7 @@ func (c providerConn) QueryContext(ctx context.Context, query string, args []dri
 		return nil, err
 	}
 	rows, err := c.mysqlDriverConn.QueryContext(ctx, query, args)
-	return rows, sinkAcknowledgementError(ctx, err)
+	return rows, sinkExecutionError(ctx, err)
 }
 
 type mysqlDriverStmt interface {
@@ -119,7 +119,7 @@ func (s providerStmt) ExecContext(ctx context.Context, args []driver.NamedValue)
 		return nil, err
 	}
 	result, err := s.mysqlDriverStmt.ExecContext(ctx, args)
-	return result, sinkAcknowledgementError(ctx, err)
+	return result, sinkExecutionError(ctx, err)
 }
 
 func (s providerStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
@@ -127,10 +127,10 @@ func (s providerStmt) QueryContext(ctx context.Context, args []driver.NamedValue
 		return nil, err
 	}
 	rows, err := s.mysqlDriverStmt.QueryContext(ctx, args)
-	return rows, sinkAcknowledgementError(ctx, err)
+	return rows, sinkExecutionError(ctx, err)
 }
 
-func sinkAcknowledgementError(ctx context.Context, err error) error {
+func sinkExecutionError(ctx context.Context, err error) error {
 	if err == nil || !sinkbinding.IsSinkExecution(ctx) {
 		return err
 	}
@@ -141,6 +141,12 @@ func sinkAcknowledgementError(ctx context.Context, err error) error {
 		xerror.Is(err, io.EOF) || xerror.Is(err, io.ErrUnexpectedEOF) || xerror.Is(err, io.ErrShortWrite) ||
 		xerror.As(err, &network) || xerror.Is(err, context.Canceled) || xerror.Is(err, context.DeadlineExceeded) {
 		return writegate.ErrAcknowledgementUncertain
+	}
+	const mysqlCheckConstraintViolated = 3819
+	var serverErr *mysqldriver.MySQLError
+	if xerror.As(err, &serverErr) && serverErr.Number == mysqlCheckConstraintViolated {
+		// A failed check can leave trigger effects. Return the diagnosis without rollback proof.
+		return xerror.DestinationConstraintViolation().WithPublicDetail("Review the destination constraints and the values produced for this write. Verify destination state before repeating a write.")
 	}
 	return err
 }

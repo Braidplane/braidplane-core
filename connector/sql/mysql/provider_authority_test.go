@@ -108,11 +108,12 @@ func TestWaitingSinkReceivesUndispatchedProof(t *testing.T) {
 	}
 }
 
-func TestSinkAcknowledgementError(t *testing.T) {
+func TestSinkExecutionError(t *testing.T) {
 	guarded := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
 	sink := sinkbinding.WithSinkExecution(guarded)
 	ordinarySink := sinkbinding.WithSinkExecution(t.Context())
-	constraint := &mysqldriver.MySQLError{Number: 3819}
+	constraint := &mysqldriver.MySQLError{Number: 3819, Message: "private constraint name"}
+	refused := &mysqldriver.MySQLError{Number: 1142}
 	for _, tc := range []struct {
 		name string
 		ctx  context.Context
@@ -123,17 +124,25 @@ func TestSinkAcknowledgementError(t *testing.T) {
 		{"response malformed", sink, mysqldriver.ErrMalformPkt, writegate.ErrAcknowledgementUncertain},
 		{"partial request sent", sink, io.ErrShortWrite, writegate.ErrAcknowledgementUncertain},
 		{"deadline after dispatch", sink, context.DeadlineExceeded, writegate.ErrAcknowledgementUncertain},
-		{"server rejection", sink, constraint, constraint},
+		{"check constraint", sink, constraint, xerror.DestinationConstraintViolation()},
+		{"other server rejection", sink, refused, refused},
 		{"driver refused before dispatch", sink, driver.ErrBadConn, driver.ErrBadConn},
 		{"driver requires preparation", sink, driver.ErrSkip, driver.ErrSkip},
 		{"source response lost", guarded, mysqldriver.ErrInvalidConn, mysqldriver.ErrInvalidConn},
 		{"ordinary sink response lost", ordinarySink, mysqldriver.ErrInvalidConn, writegate.ErrAcknowledgementUncertain},
-		{"ordinary sink server rejection", ordinarySink, constraint, constraint},
+		{"ordinary sink check constraint", ordinarySink, constraint, xerror.DestinationConstraintViolation()},
+		{"ordinary source check constraint", t.Context(), constraint, constraint},
 		{"ordinary sink refused before dispatch", ordinarySink, driver.ErrBadConn, driver.ErrBadConn},
 		{"ordinary source response lost", t.Context(), mysqldriver.ErrInvalidConn, mysqldriver.ErrInvalidConn},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			require.ErrorIs(t, sinkAcknowledgementError(tc.ctx, tc.err), tc.want)
+			got := sinkExecutionError(tc.ctx, tc.err)
+			require.ErrorIs(t, got, tc.want)
+			if xerror.Is(tc.want, xerror.DestinationConstraintViolation()) {
+				require.False(t, writegate.IsUndispatched(got))
+				require.NotContains(t, got.Error(), constraint.Message)
+				require.Contains(t, xerror.PublicDetail(got), "Verify destination state before repeating a write.")
+			}
 		})
 	}
 }
