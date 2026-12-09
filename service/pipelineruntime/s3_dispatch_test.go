@@ -14,6 +14,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
@@ -40,7 +41,7 @@ func (e s3DispatchExecutor) ExecuteInline(ctx context.Context, _, _ slug.Slug, o
 	for key, value := range values {
 		params[key] = types.TypedParam{Value: value}
 	}
-	output, err := e.connector.Execute(ctx, raw, params)
+	output, err := e.connector.Execute(sinkbinding.WithSinkExecution(ctx), raw, params)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +53,7 @@ func (e s3DispatchExecutor) ExecuteInline(ctx context.Context, _, _ slug.Slug, o
 
 func TestS3PreparationAndDispatchLedger(t *testing.T) {
 	for _, inline := range []bool{false, true} {
-		for _, mode := range []string{"malformed", "serialization", "unsupported_create", "valid", "provider_failure", "completed"} {
+		for _, mode := range []string{"malformed", "serialization", "unsupported_create", "overwrite_conflict", "valid", "provider_failure", "completed"} {
 			t.Run(mode+map[bool]string{false: "_saved", true: "_inline"}[inline], func(t *testing.T) {
 				ledger := &fakeSinkEffectLedger{effect: pipelinerun.SinkEffect{Claimed: true, State: pipelinerun.SinkEffectStateInProgress}}
 				if mode == "completed" {
@@ -88,6 +89,10 @@ func TestS3PreparationAndDispatchLedger(t *testing.T) {
 				input := sinkEffectTestInput(pipelinespec.SinkIdempotencyClassDeduplicatedByLedger)
 				input.SinkBackend = model.SinkBackendS3
 				input.SinkConfig = map[string]any{"key": "out.json"}
+				if mode == "overwrite_conflict" {
+					operation["overwrite"] = true
+					input.SinkConfig["overwrite"] = false
+				}
 				if inline {
 					input.SinkOperationRef = ""
 					input.SinkOperationInline = operation
@@ -104,6 +109,12 @@ func TestS3PreparationAndDispatchLedger(t *testing.T) {
 					require.Empty(t, input.ReplayDecision)
 					require.Contains(t, xerror.PublicDetail(err), "before provider dispatch")
 					require.NotContains(t, xerror.PublicDetail(err), "private-")
+				case "overwrite_conflict":
+					require.ErrorIs(t, err, errSinkConfigurationInvalid)
+					require.Equal(t, "Use the same overwrite value in the S3 operation and sink.config.overwrite.", xerror.PublicDetail(err))
+					require.Zero(t, requests)
+					require.Zero(t, ledger.beginCalls)
+					require.Equal(t, "failed", input.DeliveryOutcome)
 				case "valid":
 					require.NoError(t, err)
 					require.Equal(t, 1, requests)

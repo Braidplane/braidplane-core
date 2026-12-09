@@ -42,7 +42,7 @@ func ClaimFileSink(ctx context.Context) error {
 	return fileSink.claim(ctx)
 }
 
-func (c fileSinkClaim) validate(ctx context.Context, prepared *preparedExecution, dataSourceType model.DataSourceType, configJSON []byte, params map[string]types.TypedParam) error {
+func (c fileSinkClaim) validate(ctx context.Context, prepared *preparedExecution, dataSourceType model.DataSourceType, configJSON []byte, params map[string]types.TypedParam, configuredOverwrite any) error {
 	invalid := writegate.ErrPreparationFailed
 	descriptor, ok := catalog.DescriptorFor(dataSourceType)
 	if !ok || !sinkbinding.IsSinkExecution(ctx) || !descriptor.SupportsPipelineSink || descriptor.SinkBackend != c.backend ||
@@ -57,6 +57,9 @@ func (c fileSinkClaim) validate(ctx context.Context, prepared *preparedExecution
 	stmt, err := remotefile.DecodeStatement(prepared.statementJSON)
 	if err != nil || remotefile.OperationOrDefault(stmt.Operation) != remotefile.OperationWrite {
 		return invalid.With(err).WithPublicDetail(operationField + " must select a file write.")
+	}
+	if overwrite, ok := configuredOverwrite.(bool); ok && stmt.Overwrite != nil && *stmt.Overwrite != overwrite {
+		return invalid.WithPublicDetail("Use the same overwrite value in the saved operation and sink.config.overwrite.")
 	}
 	normalized, err := types.NormalizeParams(params)
 	if err != nil {

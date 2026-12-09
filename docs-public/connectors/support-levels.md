@@ -147,9 +147,15 @@ The v0.6.0-rc.6 AMD64 FTPS candidate preserved the prior file when a buffered
 overwrite ran out of time, leaving a temporary upload. An explicit rename
 refusal preserved the prior file and cleared staging. On the ARM64 candidate,
 a lost rename reply left the complete replacement in place. The run marked
-replay blocked, and retained recovery refused another upload. The specific rename
-warning still needs a tagged check. [Buffered FTPS checks](https://github.com/Braidplane/braidplane-core/issues/612#issuecomment-7532269010),
-[FTPS retained recovery](https://github.com/Braidplane/braidplane-core/issues/612#issuecomment-7532766945)
+replay blocked, and retained recovery refused another upload. On 9 December 2026
+UTC, signed Core v0.6.0-rc.12 AMD64 returned a warning after the fixture renamed
+the file and dropped the reply. Core told the operator to compare the destination
+with the source before retrying. An independent read of the server's file
+matched the complete replacement. Stable release qualification remains open in
+[#246](https://github.com/Braidplane/braidplane-core/issues/246).
+[Buffered FTPS checks](https://github.com/Braidplane/braidplane-core/issues/612#issuecomment-7532269010),
+[FTPS retained recovery](https://github.com/Braidplane/braidplane-core/issues/612#issuecomment-7532766945),
+[Signed warning check](https://github.com/Braidplane/braidplane-core/issues/612#issuecomment-7539062756)
 
 Use the recorded operation, authentication mode and version when comparing test
 results. Metadata-only Proof checks metadata; test extraction, delivery and

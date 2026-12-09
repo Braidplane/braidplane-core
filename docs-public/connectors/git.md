@@ -125,6 +125,7 @@ with a different extension or no extension.
 | `delimiter`, `has_header` | CSV parsing controls |
 | `sheet`, `range`, `has_header` | Worksheet and A1 range controls |
 | `content` | Direct write payload; pipeline input takes precedence |
+| `overwrite` | Set `false` to create a new file only. The default is `true`. |
 | `branch` | Optional branch/ref override; writes need a writable branch |
 | `message` | Commit message for a write |
 
@@ -142,6 +143,10 @@ structured input, so CSV-to-JSON or CSV-to-spreadsheet needs an explicit transfo
 
 Delegated pipeline writes use the saved default branch and credential of an
 HTTPS or SSH connection. For SSH, save the login and trusted host key.
+
+With `overwrite: false`, Core refuses the write if the path already exists.
+If the branch advances before Core pushes, the push can fail. Check the branch
+and choose a new path if another writer created the file.
 
 If Core reports an uncertain push outcome, compare the destination branch and
 file with the intended change before retrying.

@@ -20,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	requestrepo "github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
@@ -41,7 +42,7 @@ func (d *preparationDispatcher) Dispatch(_ context.Context, _ postgres.DBTX, _ u
 }
 
 func TestS3PreparationCrossesEncryptedWorkerBoundary(t *testing.T) {
-	for _, mode := range []string{"malformed", "serialization", "read", "valid", "native", "skip", "old_worker", "reconcile", "reconcile_missing", "old_reconciler"} {
+	for _, mode := range []string{"malformed", "serialization", "read", "overwrite_conflict", "protected_operation_conflict", "matching_overwrite", "valid", "native", "skip", "old_worker", "reconcile", "reconcile_missing", "old_reconciler"} {
 		t.Run(mode, func(t *testing.T) {
 			var writes, claims atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +97,16 @@ func TestS3PreparationCrossesEncryptedWorkerBoundary(t *testing.T) {
 				statement = json.RawMessage(`{"operation":"write","key":"out.csv","format":"csv","delimiter":"||"}`)
 			case "read":
 				statement = json.RawMessage(`{"operation":"read","key":"out.json"}`)
+			case "overwrite_conflict":
+				statement = json.RawMessage(`{"operation":"write","key":"out.bin","format":"file","overwrite":true}`)
+				params["overwrite"] = connectortypes.TypedParam{Value: false}
+				params[sinkbinding.Input] = connectortypes.TypedParam{Value: []byte{0, 0xff, 1}}
+			case "protected_operation_conflict":
+				statement = json.RawMessage(`{"operation":"write","key":"out.json","format":"json","overwrite":false}`)
+				params["overwrite"] = connectortypes.TypedParam{Value: true}
+			case "matching_overwrite":
+				statement = json.RawMessage(`{"operation":"write","key":"out.json","format":"json","overwrite":true}`)
+				params["overwrite"] = connectortypes.TypedParam{Value: true}
 			case "native":
 				statement = json.RawMessage(`{"operation":"write","key":"out.bin","format":"file"}`)
 				params[sinkbinding.Input] = connectortypes.TypedParam{Value: []byte{0, 0xff, 1}}
@@ -127,6 +138,12 @@ func TestS3PreparationCrossesEncryptedWorkerBoundary(t *testing.T) {
 				require.Zero(t, claims.Load())
 				require.Zero(t, writes.Load())
 				require.NotContains(t, err.Error(), "private-")
+				require.Equal(t, []string{kindPrepareS3Write}, dispatcher.kinds)
+			case "overwrite_conflict", "protected_operation_conflict":
+				require.ErrorIs(t, err, writegate.ErrPreparationFailed)
+				require.Equal(t, "Use the same overwrite value in the S3 operation and sink.config.overwrite.", xerror.PublicDetail(err))
+				require.Zero(t, claims.Load())
+				require.Zero(t, writes.Load())
 				require.Equal(t, []string{kindPrepareS3Write}, dispatcher.kinds)
 			case "old_worker":
 				require.Error(t, err)

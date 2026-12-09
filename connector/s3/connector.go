@@ -123,6 +123,9 @@ func (c *Connector) execute(ctx context.Context, queryData json.RawMessage, para
 		return result.NewS3Result(nil, time.Since(start).Milliseconds(), xerror.InvalidInput(xerror.Query).WithPublicDetail("S3 sinks require a write operation")), nil
 	}
 	if operation == operationWrite {
+		if overwrite, ok := normalized["overwrite"].(bool); sinkbinding.IsSinkExecution(ctx) && ok && stmt.Overwrite != nil && *stmt.Overwrite != overwrite {
+			return nil, writegate.ErrPreparationFailed.WithPublicDetail("Use the same overwrite value in the S3 operation and sink.config.overwrite.")
+		}
 		applyWriteParamOverrides(&stmt, normalized)
 	}
 

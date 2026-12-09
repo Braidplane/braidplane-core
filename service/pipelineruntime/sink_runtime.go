@@ -232,8 +232,9 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 			if ctx.Err() != nil {
 				return xerror.Unexpected().With(ctx.Err())
 			}
-			// Keep established credential, scope and connection causes; local preparation has no delivery claim.
-			if execErr != nil && sourceFailureReasonCode(execErr) != pipelinerun.FailureReasonCodeSourceQueryFailed {
+			// Keep known preparation and provider errors before any delivery claim.
+			if execErr != nil && (xerror.Is(execErr, errSinkConfigurationInvalid) ||
+				sourceFailureReasonCode(execErr) != pipelinerun.FailureReasonCodeSourceQueryFailed) {
 				return execErr
 			}
 			return errSinkConfigurationInvalid.With(execErr).WithPublicDetail("S3 sink preparation failed before provider dispatch. Review the selected operation fields and payload format.")

@@ -1469,7 +1469,7 @@ func (s *service) executePrepared(
 		return nil, err
 	}
 	if hasFileSinkClaim {
-		if err := fileSink.validate(ctx, prepared, ds.Type, configJSON, typedParams); err != nil {
+		if err := fileSink.validate(ctx, prepared, ds.Type, configJSON, typedParams, paramValues["overwrite"]); err != nil {
 			return nil, err
 		}
 	}
@@ -1793,7 +1793,8 @@ func isPreservedExecutionError(err error) bool {
 		xerror.Is(err, xerror.ExecutionConcurrencyLimitExceeded()) ||
 		xerror.Is(err, xerror.HTTPAcknowledgementRejected()) ||
 		xerror.Is(err, xerror.HTTPAcknowledgementUncertain()) ||
-		xerror.Is(err, xerror.DestinationConstraintViolation())
+		xerror.Is(err, xerror.DestinationConstraintViolation()) ||
+		xerror.Is(err, xerror.AlreadyExists(xerror.RepoFile))
 }
 
 func (s *service) recordExecutionInNewTx(

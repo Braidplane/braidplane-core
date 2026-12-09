@@ -99,6 +99,7 @@ const (
 	errorCodeAcknowledgementRejected      = "http_acknowledgement_rejected"
 	errorCodeAcknowledgementUncertain     = "http_acknowledgement_uncertain"
 	errorCodeSinkAcknowledgementUncertain = "sink_acknowledgement_uncertain"
+	errorCodeSinkPreparationFailed        = "sink_preparation_failed"
 	errorCodeResourceScope                = "resource_scope_rejected"
 	errorCodeGitFailed                    = "git_failed"
 	errorCodeCreationTargetExists         = "git_creation_target_exists"
@@ -1601,7 +1602,7 @@ func responseErrorCause(response encryptedResponse) error {
 			return writegate.ErrAcknowledgementUncertain.WithPublicDetail(response.PublicDetail)
 		}
 		return writegate.ErrAcknowledgementUncertain
-	case "sink_preparation_failed":
+	case errorCodeSinkPreparationFailed:
 		return writegate.ErrPreparationFailed.WithPublicDetail(response.PublicDetail)
 	case connectorUnavailableCode:
 		return executiondelivery.MarkNotExecuted(connector.ErrConnectorUnavailable.WithPublicDetail(response.PublicDetail))
@@ -1643,7 +1644,7 @@ func responseErrorCause(response encryptedResponse) error {
 	case errorCodeRepositoryForbidden:
 		return xerror.Forbidden(xerror.DataSource)
 	case errorCodeRepositoryConflict:
-		return xerror.AlreadyExists(xerror.RepoFile)
+		return repostore.ErrFileExists.WithPublicDetail(response.PublicDetail)
 	case errorCodeRepositoryInvalid:
 		return xerror.InvalidInput(xerror.RepoFile)
 	case errorCodeReviewedBackendStale:
@@ -1969,7 +1970,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				response = encryptedResponse{ErrorCode: errorCodeResourceScope}
 			}
 			if preparation && !payload.ReconcileOnly && (response.ErrorCode == "" || response.ErrorCode == errorCodeQueryFailed) {
-				response = encryptedResponse{ErrorCode: "sink_preparation_failed", PublicDetail: "S3 sink preparation failed before provider dispatch. Review the selected operation fields and payload format."}
+				response = encryptedResponse{ErrorCode: errorCodeSinkPreparationFailed, PublicDetail: "S3 sink preparation failed before provider dispatch. Review the selected operation fields and payload format."}
 				succeeded = false
 			}
 		case kindSchema, kindDelegatedSchema, kindDelegatedMySQLSchema, kindDelegatedHubSpotSchema, kindDelegatedS3Schema, kindDelegatedFTPSchema,
@@ -2279,8 +2280,12 @@ func safeQueryErrorCode(err error) string {
 		return "sink_effect_unknown"
 	case xerror.Is(err, writegate.ErrAcknowledgementUncertain):
 		return errorCodeSinkAcknowledgementUncertain
+	case xerror.Is(err, writegate.ErrPreparationFailed):
+		return errorCodeSinkPreparationFailed
 	case xerror.Is(err, xerror.DestinationConstraintViolation()):
 		return errorCodeDestinationConstraint
+	case xerror.Is(err, repostore.ErrFileExists):
+		return errorCodeRepositoryConflict
 	case xerror.Is(err, xerror.SourceQueryInvalid()):
 		return errorCodeQueryInvalid
 	case xerror.Is(err, xerror.SourceSchemaReferenceInvalid()):
