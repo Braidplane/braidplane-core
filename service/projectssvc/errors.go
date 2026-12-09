@@ -34,6 +34,11 @@ var (
 		"PROJECT_PIPELINE_BACKEND_PROJECT_CHANGED",
 		"The project changed. Read the current project before adopting its pipeline backend.",
 	)
+	errPipelineBackendCommitUnknown = xerror.New(
+		xerror.KindInternal,
+		"PROJECT_PIPELINE_BACKEND_COMMIT_UNKNOWN",
+		"Core could not confirm the backend attachment. Check the current project before retrying.",
+	)
 	ErrPipelineBackendReconcileFailed = xerror.New(
 		xerror.KindInvalidInput,
 		"PROJECT_PIPELINE_BACKEND_RECONCILE_FAILED",

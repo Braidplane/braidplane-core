@@ -214,18 +214,7 @@ func (s *service) applyAdoptedProjectPipelineBackend(
 	}
 	backend.firstCommitSHA = lastAppliedCommit
 
-	if err := s.reconcileAdoptedProjectPipelineBackend(
-		ctx,
-		orgSlug,
-		projectSlug,
-		backend,
-		repoStore,
-		lastAppliedCommit,
-	); err != nil {
-		return nil, err
-	}
-
-	return s.GetProject(ctx, orgSlug, projectSlug)
+	return s.reconcileAdoptedProjectPipelineBackend(ctx, orgSlug, projectSlug, backend, repoStore, lastAppliedCommit)
 }
 
 func templateRepositoryTarget(owner, name string) (string, string, error) {
@@ -316,6 +305,9 @@ func (s *service) createProjectPipelineBackend(
 	if err == nil {
 		return project, nil
 	}
+	if xerror.Is(err, errPipelineBackendCommitUnknown) {
+		return nil, err
+	}
 	return nil, cleanupBootstrap(err)
 }
 
@@ -325,9 +317,10 @@ func (s *service) reconcileAdoptedProjectPipelineBackend(
 	backend resolvedProjectPipelineBackend,
 	repoStore repostore.RepoStore,
 	lastAppliedCommit *string,
-) error {
-	// Keep the backend, authority, and imported specs atomic so failed attachment cannot grant publishing access.
-	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+) (*model.Project, error) {
+	// Keep the backend, authority, imported specs, and response read in one transaction.
+	var project *model.Project
+	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		if backend.delegatedSource != nil {
 			if err := backend.delegatedSource.VerifyTransaction(ctx, tx); err != nil {
 				return err
@@ -347,8 +340,21 @@ func (s *service) reconcileAdoptedProjectPipelineBackend(
 		if err != nil {
 			return err
 		}
-		return projectPipelineBackendReconcileFailure(result)
+		if err := projectPipelineBackendReconcileFailure(result); err != nil {
+			return err
+		}
+		saved, err := s.projectsRepo.FindBySlug(ctx, tx, orgSlug, projectSlug)
+		if err != nil {
+			return xerror.Wrapf("read attached project pipeline backend: %w", err)
+		}
+		project = toProject(saved)
+		return nil
 	})
+	if err != nil && project != nil {
+		// Once the callback succeeds, a failed commit response may leave the project attached.
+		return nil, errPipelineBackendCommitUnknown.With(err)
+	}
+	return project, err
 }
 
 func markAdoptedGitLabSetupAttached(ctx context.Context, tx postgres.DBTX, org, project slug.Slug, backend resolvedProjectPipelineBackend) error {
