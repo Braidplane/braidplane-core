@@ -239,7 +239,6 @@ prepareProofObservation,tool,,previews the exact observation and provides a link
 prepareEnvironmentSecret,tool,,,,
 preparePipelineWebhookSecretRotation,tool,Webhook secret rotation,returns a link for first-party signing-key issuance or replacement,independent browser confirmation,Verify preparing a review has no key issuance side effect and delegated callers cannot redeem it
 preparePipelineRunRecovery,tool,,returns a first-party review link for the selected run,,
-prepareProjectPipelineBackendTemplateReview,tool,Pipeline backend template creation,returns an exact repository and project review link without provider contact,first-party Core browser,Verify project and source permission parity on both protocol revisions
 prepareStoredDataSourceConnectionTest,tool,,,,
 prepareUserEmailMFAReview,tool,Email MFA change,returns a first-party link for the selected email MFA state,independent browser confirmation for the consenting account,Verify account change consent and the recent browser session guard
 previewODCSRevisionImpact,tool,,,,
@@ -279,6 +278,7 @@ selectDataSourceProviderRepository,tool,,selects a verified GitHub App or GitLab
 setDataSourceProofConfiguration,tool,Repository Proof settings,disables assessments and check publication without changing saved targets,enable_data_source_proof applies enabled settings under retained authority,Verify configure and disable preserve the applicable permissions and leave the last saved targets intact.
 setPipelineExecutionControl,tool,,,,
 setProjectPipelineBackend,tool,Pipeline backend template creation,adopts or replaces an existing Git backend or creates a private template repository through an exact browser review,existing Git source and exact first-party repository review,Verify delegated adoption and independently authorized browser creation with stale project and source rejection
+prepareProjectPipelineBackendTemplateReview,tool,Pipeline backend template creation,returns an exact repository and project review link without provider contact,first-party Core browser,Verify project and source permission parity on both protocol revisions
 setProofObservationPolicy,tool,,,audited replacement of observation limits in one project environment,
 startOrganizationGitHubAppInstall,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 startOrganizationGitLabAuthorization,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
