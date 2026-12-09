@@ -14982,6 +14982,41 @@ WHERE r.id = sqlc.arg('request_id')::uuid AND r.organization_id = o.id AND d.org
   AND o.slug = sqlc.arg('org_slug') AND d.slug = sqlc.arg('source_slug')
   AND d.deleted_at IS NULL AND r.state = 'pending' AND r.scope_data_source_id IS NULL;
 
+-- name: BindReviewedBackendExecution :execrows
+INSERT INTO execution_reviewed_backend_targets (
+    request_id, project_id, project_updated_at, source_id, source_updated_at,
+    connection_revision, source_config_digest, credential_id, credential_updated_at
+)
+SELECT request.id, project.id, project.updated_at, source.id, source.updated_at,
+    source.connection_test_revision, sha256(convert_to(source.config::text, 'UTF8')), credential.id, credential.updated_at
+FROM execution_requests AS request
+JOIN organizations AS organization ON organization.id = request.organization_id
+JOIN data_sources AS source ON source.organization_id = organization.id
+JOIN credentials AS credential ON credential.id = source.credential_id AND credential.organization_id = organization.id
+LEFT JOIN projects AS project ON project.organization_id = organization.id AND project.slug = sqlc.narg('project_slug')::text
+LEFT JOIN users AS member ON member.id = request.initiating_user_id
+WHERE request.id = sqlc.arg('request_id')::uuid AND organization.slug = sqlc.arg('org_slug')::text
+    AND request.state = 'pending' AND request.cancel_requested_at IS NULL
+    AND (
+        (request.kind IN ('reviewed_backend_template_bootstrap', 'reviewed_backend_template_snapshot')
+            AND member.id IS NOT NULL AND member.deleted_at IS NULL
+            AND project.id IS NOT NULL AND project.updated_at = sqlc.narg('project_updated_at')::timestamptz)
+        OR (request.kind = 'reviewed_backend_template_cleanup' AND sqlc.narg('project_slug')::text IS NULL
+            AND sqlc.narg('project_updated_at')::timestamptz IS NULL)
+    )
+    AND source.slug = sqlc.arg('source_slug')::text AND source.type = 'github'
+    AND source.is_active AND NOT source.read_only AND source.deleted_at IS NULL
+    AND source.updated_at = sqlc.arg('source_updated_at')::timestamptz
+    AND source.connection_test_revision = sqlc.arg('connection_revision')::bigint
+    AND COALESCE(source.config #>> '{repository,id}', '') = ''
+    AND credential.slug = sqlc.arg('credential_slug')::text
+    AND credential.updated_at = sqlc.arg('credential_updated_at')::timestamptz
+    AND credential.kind = 'static_secret' AND credential.credential_type = 'git'
+    AND credential.status = 'active' AND credential.revoked_at IS NULL;
+
+-- name: CheckReviewedBackendDispatch :one
+SELECT public.check_reviewed_backend_dispatch(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid);
+
 -- name: ListCredentialCiphertexts :many
 -- Operator-only census includes retained ciphertext for deleted/expired owners.
 WITH payloads AS (

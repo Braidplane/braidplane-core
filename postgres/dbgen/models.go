@@ -633,6 +633,18 @@ type ExecutionRequest struct {
 	ClaimToken        pgtype.UUID
 }
 
+type ExecutionReviewedBackendTarget struct {
+	RequestID           pgtype.UUID
+	ProjectID           pgtype.Int8
+	ProjectUpdatedAt    pgtype.Timestamptz
+	SourceID            int64
+	SourceUpdatedAt     pgtype.Timestamptz
+	ConnectionRevision  int64
+	SourceConfigDigest  []byte
+	CredentialID        int64
+	CredentialUpdatedAt pgtype.Timestamptz
+}
+
 type ExecutionSavedQueryTarget struct {
 	RequestID            pgtype.UUID
 	QueryID              int64
