@@ -3,6 +3,7 @@ package googleworkspace
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	provider "github.com/Braidplane/braidplane-core/pkg/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/api/sheets/v4"
 )
 
 type roundTripper func(*http.Request) (*http.Response, error)
@@ -21,6 +23,20 @@ type roundTripper func(*http.Request) (*http.Response, error)
 func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func response(body string) *http.Response {
 	return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
+}
+
+func worksheetReadResponse(t *testing.T, filter *sheets.DataFilter, values string) *http.Response {
+	t.Helper()
+	echo, err := json.Marshal(filter)
+	require.NoError(t, err)
+	return response(fmt.Sprintf(`{"spreadsheetId":"book","valueRanges":[{"dataFilters":[%s],"valueRange":%s}]}`, echo, values))
+}
+
+func worksheetUpdateResponse(t *testing.T, filter *sheets.DataFilter, rows, columns int) *http.Response {
+	t.Helper()
+	echo, err := json.Marshal(filter)
+	require.NoError(t, err)
+	return response(fmt.Sprintf(`{"spreadsheetId":"book","totalUpdatedRows":%d,"totalUpdatedColumns":%d,"totalUpdatedCells":%d,"totalUpdatedSheets":1,"responses":[{"dataFilter":%s,"updatedRows":%d,"updatedColumns":%d,"updatedCells":%d}]}`, rows, columns, rows*columns, echo, rows, columns, rows*columns))
 }
 
 const metadata = `{"spreadsheetId":"book","properties":{"title":"Budget"},"sheets":[{"properties":{"sheetId":0,"title":"Renamed ' Tab","gridProperties":{"rowCount":100,"columnCount":10}}}]}`
@@ -43,15 +59,20 @@ func testConnector(t *testing.T, handle roundTripper) *Connector {
 func TestReadFreshWorksheetAndPaddedScalars(t *testing.T) {
 	metadataCalls, readCalls := 0, 0
 	conn := testConnector(t, func(r *http.Request) (*http.Response, error) {
-		if !strings.Contains(r.URL.Path, "/values/") {
+		if !strings.Contains(r.URL.Path, "/values:") {
 			metadataCalls++
 			return response(metadata), nil
 		}
 		readCalls++
-		require.Equal(t, "/v4/spreadsheets/book/values/'Renamed '' Tab'!A1:C5", r.URL.Path)
-		require.Equal(t, "UNFORMATTED_VALUE", r.URL.Query().Get("valueRenderOption"))
-		require.Equal(t, "SERIAL_NUMBER", r.URL.Query().Get("dateTimeRenderOption"))
-		return response(`{"values":[[" name ","amount","date"],["=literal",true,45200],[],[7,3.5]]}`), nil
+		require.Equal(t, "/v4/spreadsheets/book/values:batchGetByDataFilter", r.URL.Path)
+		var request sheets.BatchGetValuesByDataFilterRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+		require.Equal(t, "UNFORMATTED_VALUE", request.ValueRenderOption)
+		require.Equal(t, "SERIAL_NUMBER", request.DateTimeRenderOption)
+		require.Len(t, request.DataFilters, 1)
+		filter := request.DataFilters[0]
+		require.Equal(t, &sheets.GridRange{EndRowIndex: 5, EndColumnIndex: 3}, filter.GridRange)
+		return worksheetReadResponse(t, filter, `{"values":[[" name ","amount","date"],["=literal",true,45200],[],[7,3.5]]}`), nil
 	})
 	raw := json.RawMessage(`{"type":"google_workspace","resource":"spreadsheet","spreadsheet_id":"book","operation":"read","worksheet_id":0,"range":"A1:C5"}`)
 	for i := 0; i < 2; i++ {
@@ -65,6 +86,63 @@ func TestReadFreshWorksheetAndPaddedScalars(t *testing.T) {
 	}
 	require.Equal(t, 2, metadataCalls)
 	require.Equal(t, 2, readCalls)
+}
+
+func TestSpreadsheetOperationsKeepSelectedWorksheetAfterRename(t *testing.T) {
+	for _, operation := range []string{"read", "update"} {
+		t.Run(operation, func(t *testing.T) {
+			cells := map[int64]string{7: "selected data", 8: "unrelated data"}
+			tabs := `{"spreadsheetId":"book","sheets":[{"properties":{"sheetId":7,"title":"Orders","gridProperties":{"rowCount":10,"columnCount":1}}},{"properties":{"sheetId":8,"title":"Other","gridProperties":{"rowCount":10,"columnCount":1}}}]}`
+			conn := testConnector(t, func(r *http.Request) (*http.Response, error) {
+				path := r.URL.Path
+				switch {
+				case path == "/v4/spreadsheets/book":
+					return response(tabs), nil
+				case strings.Contains(path, "/values/'Orders'!"):
+					// By the time the values request arrives, tab 8 has taken the old title.
+					if r.Method == http.MethodGet {
+						return response(fmt.Sprintf(`{"values":[["value"],[%q]]}`, cells[8])), nil
+					}
+					var request sheets.ValueRange
+					require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+					cells[8] = request.Values[0][0].(string)
+					return response(`{}`), nil
+				case strings.HasSuffix(path, "/values:batchGetByDataFilter"):
+					var request sheets.BatchGetValuesByDataFilterRequest
+					require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+					require.Len(t, request.DataFilters, 1)
+					filter := request.DataFilters[0]
+					require.NotNil(t, filter.GridRange)
+					return worksheetReadResponse(t, filter, fmt.Sprintf(`{"range":"'Renamed'!A1:A2","values":[["value"],[%q]]}`, cells[filter.GridRange.SheetId])), nil
+				case strings.HasSuffix(path, "/values:batchUpdateByDataFilter"):
+					var request sheets.BatchUpdateValuesByDataFilterRequest
+					require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+					require.Len(t, request.Data, 1)
+					data := request.Data[0]
+					require.NotNil(t, data.DataFilter.GridRange)
+					cells[data.DataFilter.GridRange.SheetId] = data.Values[0][0].(string)
+					return worksheetUpdateResponse(t, data.DataFilter, 1, 1), nil
+				default:
+					t.Errorf("unexpected provider request %s %s", r.Method, path)
+					return nil, io.ErrUnexpectedEOF
+				}
+			})
+			statement := `{"type":"google_workspace","resource":"spreadsheet","spreadsheet_id":"book","worksheet_id":7,"operation":"read","range":"A1:A2"}`
+			if operation == "update" {
+				statement = `{"type":"google_workspace","resource":"spreadsheet","spreadsheet_id":"book","worksheet_id":7,"operation":"update","range":"A2:A2","columns":["value"],"rows":[{"value":"updated selected data"}]}`
+			}
+			res, err := conn.Execute(t.Context(), json.RawMessage(statement), nil)
+			require.NoError(t, err)
+			require.NoError(t, res.Error())
+			if operation == "read" {
+				rows, ok := res.ObjectRows()
+				require.True(t, ok)
+				require.Equal(t, []map[string]any{{"value": "selected data"}}, rows.Rows)
+			} else {
+				require.Equal(t, map[int64]string{7: "updated selected data", 8: "unrelated data"}, cells)
+			}
+		})
+	}
 }
 
 func TestInvalidReadTargetsAndHeaders(t *testing.T) {
@@ -88,8 +166,11 @@ func TestInvalidReadTargetsAndHeaders(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			conn := testConnector(t, func(r *http.Request) (*http.Response, error) {
-				if strings.Contains(r.URL.Path, "/values/") {
-					return response(tc.values), nil
+				if strings.Contains(r.URL.Path, "/values:") {
+					var request sheets.BatchGetValuesByDataFilterRequest
+					require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+					require.Len(t, request.DataFilters, 1)
+					return worksheetReadResponse(t, request.DataFilters[0], tc.values), nil
 				}
 				m := tc.meta
 				if m == "" {
@@ -117,22 +198,21 @@ func TestUpdateLiteralAndBoundRows(t *testing.T) {
 		t.Run(map[bool]string{false: "literal", true: "bound"}[bound], func(t *testing.T) {
 			writes := 0
 			conn := testConnector(t, func(r *http.Request) (*http.Response, error) {
-				if !strings.Contains(r.URL.Path, "/values/") {
+				if !strings.Contains(r.URL.Path, "/values:") {
 					return response(metadata), nil
 				}
 				writes++
-				require.Equal(t, http.MethodPut, r.Method)
-				require.Equal(t, "RAW", r.URL.Query().Get("valueInputOption"))
-				require.Equal(t, "/v4/spreadsheets/book/values/'Renamed '' Tab'!B2:C3", r.URL.Path)
-				var body struct {
-					Range          string
-					MajorDimension string
-					Values         [][]any
-				}
-				require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-				require.Equal(t, "ROWS", body.MajorDimension)
-				require.Equal(t, [][]any{{"=SUM(A1:A3)", ""}, {true, float64(3)}}, body.Values)
-				return response(`{}`), nil
+				require.Equal(t, http.MethodPost, r.Method)
+				require.Equal(t, "/v4/spreadsheets/book/values:batchUpdateByDataFilter", r.URL.Path)
+				var request sheets.BatchUpdateValuesByDataFilterRequest
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+				require.Equal(t, "RAW", request.ValueInputOption)
+				require.Len(t, request.Data, 1)
+				data := request.Data[0]
+				require.Equal(t, "ROWS", data.MajorDimension)
+				require.Equal(t, &sheets.GridRange{StartRowIndex: 1, EndRowIndex: 3, StartColumnIndex: 1, EndColumnIndex: 3}, data.DataFilter.GridRange)
+				require.Equal(t, [][]any{{"=SUM(A1:A3)", ""}, {true, float64(3)}}, data.Values)
+				return worksheetUpdateResponse(t, data.DataFilter, 2, 2), nil
 			})
 			rows := `[{"a":"=SUM(A1:A3)","b":null,"ignored":{"nested":1}},{"a":true,"b":3}]`
 			params := map[string]types.TypedParam{}
@@ -181,7 +261,7 @@ func TestUpdateRejectsBeforeDispatch(t *testing.T) {
 
 func TestExecutionDeadlineCoversMetadataAndValues(t *testing.T) {
 	conn := testConnector(t, func(r *http.Request) (*http.Response, error) {
-		if strings.Contains(r.URL.Path, "/values/") {
+		if strings.Contains(r.URL.Path, "/values:") {
 			<-r.Context().Done()
 			return nil, r.Context().Err()
 		}

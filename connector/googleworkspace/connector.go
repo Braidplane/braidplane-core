@@ -122,11 +122,9 @@ func (c *Connector) Execute(ctx context.Context, raw json.RawMessage, params map
 	if err != nil {
 		return fail(err)
 	}
-	var title string
 	found := false
 	for _, sheet := range metadata.Worksheets {
 		if sheet.WorksheetID == *statement.WorksheetID {
-			title = sheet.Title
 			found = true
 			if rectangle.EndRow > sheet.RowCount || rectangle.EndColumn > sheet.ColumnCount {
 				return fail(xerror.ValidationFailed().Detail("The target rectangle exceeds the current worksheet grid"))
@@ -137,7 +135,6 @@ func (c *Connector) Execute(ctx context.Context, raw json.RawMessage, params map
 	if !found {
 		return fail(xerror.ValidationFailed().Detail("The selected worksheet no longer exists"))
 	}
-	target := "'" + strings.ReplaceAll(title, "'", "''") + "'!" + statement.Range
 	output := &result.ObjectRowsResult{ObjectType: "worksheet", Operation: statement.Operation, Rows: []map[string]any{}, ColumnNames: []string{}, RowCount: rowCount}
 	if statement.Operation == "update" {
 		encoded, err := json.Marshal(output)
@@ -147,20 +144,12 @@ func (c *Connector) Execute(ctx context.Context, raw json.RawMessage, params map
 		if int64(len(encoded)) > pl.MaxResponseBytes {
 			return fail(xerror.ExecutionResponseSizeExceeded())
 		}
-		if providercall.HasCheck(ctx) {
-			err = c.client.UpdateWorksheet(ctx, statement.SpreadsheetID, *statement.WorksheetID, rectangle, values, pl)
-		} else {
-			err = c.client.Update(ctx, statement.SpreadsheetID, target, values, pl)
-		}
+		err = c.client.UpdateWorksheet(ctx, statement.SpreadsheetID, *statement.WorksheetID, rectangle, values, pl)
 		if err != nil {
 			return fail(err)
 		}
 	} else {
-		if providercall.HasCheck(ctx) {
-			values, err = c.client.ReadWorksheet(ctx, statement.SpreadsheetID, *statement.WorksheetID, rectangle, pl)
-		} else {
-			values, err = c.client.Read(ctx, statement.SpreadsheetID, target, pl)
-		}
+		values, err = c.client.ReadWorksheet(ctx, statement.SpreadsheetID, *statement.WorksheetID, rectangle, pl)
 		if err != nil {
 			return fail(err)
 		}

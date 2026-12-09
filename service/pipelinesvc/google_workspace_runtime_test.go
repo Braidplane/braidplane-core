@@ -18,6 +18,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/api/sheets/v4"
 
 	"github.com/Braidplane/braidplane-core/connector"
 	connectortypes "github.com/Braidplane/braidplane-core/connector/types"
@@ -59,22 +60,27 @@ func TestService_ExecuteGoogleWorkspaceTransformedPipeline(t *testing.T) {
 					return response(http.StatusOK, `{"id":"`+strings.TrimPrefix(request.URL.Path, "/drive/v3/files/")+`","mimeType":"application/vnd.google-apps.spreadsheet","isAppAuthorized":true}`)
 				case "/v4/spreadsheets/source-book", "/v4/spreadsheets/sink-book":
 					return response(http.StatusOK, `{"spreadsheetId":"`+strings.TrimPrefix(request.URL.Path, "/v4/spreadsheets/")+`","properties":{"title":"Sheet"},"sheets":[{"properties":{"sheetId":0,"title":"Sheet","gridProperties":{"rowCount":10,"columnCount":10}}}]}`)
-				case "/v4/spreadsheets/source-book/values/'Sheet'!A1:B3":
-					require.Equal(t, http.MethodGet, request.Method)
-					return response(http.StatusOK, `{"values":[["name","score"],["Ada",3],["Ben",null]]}`)
-				case "/v4/spreadsheets/sink-book/values/'Sheet'!D2:E3":
-					require.Equal(t, http.MethodPut, request.Method)
-					require.Equal(t, "RAW", request.URL.Query().Get("valueInputOption"))
-					require.Equal(t, "false", request.URL.Query().Get("includeValuesInResponse"))
-					var body struct {
-						Values [][]any `json:"values"`
-					}
+				case "/v4/spreadsheets/source-book/values:batchGetByDataFilter":
+					require.Equal(t, http.MethodPost, request.Method)
+					var body sheets.BatchGetValuesByDataFilterRequest
 					require.NoError(t, json.NewDecoder(request.Body).Decode(&body))
-					require.Equal(t, [][]any{{"Ada", float64(3)}, {"Ben", ""}}, body.Values)
-					grid[1][3], grid[1][4] = body.Values[0][0], body.Values[0][1]
-					grid[2][3], grid[2][4] = body.Values[1][0], body.Values[1][1]
+					require.Len(t, body.DataFilters, 1)
+					require.Equal(t, &sheets.GridRange{EndRowIndex: 3, EndColumnIndex: 2}, body.DataFilters[0].GridRange)
+					return response(http.StatusOK, `{"spreadsheetId":"source-book","valueRanges":[{"dataFilters":[{"gridRange":{"sheetId":0,"startRowIndex":0,"endRowIndex":3,"startColumnIndex":0,"endColumnIndex":2}}],"valueRange":{"range":"Sheet!A1:B3","values":[["name","score"],["Ada",3],["Ben",null]]}}]}`)
+				case "/v4/spreadsheets/sink-book/values:batchUpdateByDataFilter":
+					require.Equal(t, http.MethodPost, request.Method)
+					var body sheets.BatchUpdateValuesByDataFilterRequest
+					require.NoError(t, json.NewDecoder(request.Body).Decode(&body))
+					require.Equal(t, "RAW", body.ValueInputOption)
+					require.False(t, body.IncludeValuesInResponse)
+					require.Len(t, body.Data, 1)
+					update := body.Data[0]
+					require.Equal(t, &sheets.GridRange{StartRowIndex: 1, EndRowIndex: 3, StartColumnIndex: 3, EndColumnIndex: 5}, update.DataFilter.GridRange)
+					require.Equal(t, [][]any{{"Ada", float64(3)}, {"Ben", ""}}, update.Values)
+					grid[1][3], grid[1][4] = update.Values[0][0], update.Values[0][1]
+					grid[2][3], grid[2][4] = update.Values[1][0], update.Values[1][1]
 					updateCalls++
-					return response(http.StatusOK, `{}`)
+					return response(http.StatusOK, `{"spreadsheetId":"sink-book","totalUpdatedRows":2,"totalUpdatedColumns":2,"totalUpdatedCells":4,"totalUpdatedSheets":1,"responses":[{"dataFilter":{"gridRange":{"sheetId":0,"startRowIndex":1,"endRowIndex":3,"startColumnIndex":3,"endColumnIndex":5}},"updatedRows":2,"updatedColumns":2,"updatedCells":4}]}`)
 				default:
 					t.Fatalf("unexpected Google request: %s %s", request.Method, request.URL.String())
 					return nil, xerror.Unexpected()
