@@ -286,6 +286,7 @@ func (c *Client) Upload(ctx context.Context, id, folder, name, contentType strin
 	ctx, cancel := operationContext(ctx, limits)
 	defer cancel()
 	guarded := providercall.HasCheck(ctx)
+	unconfirmed := writegate.ErrAcknowledgementUncertain.WithPublicDetail("Google Drive did not confirm the write. Check the destination before retrying.")
 	fields := fileFields
 	media := []googleapi.MediaOption{googleapi.ContentType(contentType)}
 	if guarded {
@@ -312,7 +313,7 @@ func (c *Client) Upload(ctx context.Context, id, folder, name, contentType strin
 			mapped = xerror.Timeout(xerror.DataSource)
 		}
 		if xerror.Is(mapped, xerror.Unavailable(xerror.DataSource)) || xerror.Is(mapped, xerror.Timeout(xerror.DataSource)) || xerror.Is(mapped, xerror.ExecutionResponseSizeExceeded()) || xerror.Is(mapped, xerror.ExecutionFailed()) {
-			return nil, xerror.Wrapf("Drive write outcome is ambiguous; inspect the destination before retrying: %w", mapped)
+			return nil, unconfirmed.With(mapped)
 		}
 		return nil, mapped
 	}
@@ -321,7 +322,7 @@ func (c *Client) Upload(ctx context.Context, id, folder, name, contentType strin
 		return confirmDriveUpload(ctx, f, id, folder, name, contentType, int64(len(content)), hex.EncodeToString(digest[:]))
 	}
 	if f == nil || f.Id == "" || id != "" && f.Id != id {
-		return nil, xerror.ExecutionFailed().Detail("Drive write outcome is ambiguous; inspect before retrying")
+		return nil, unconfirmed
 	}
 	return fileMetadata(f), nil
 }

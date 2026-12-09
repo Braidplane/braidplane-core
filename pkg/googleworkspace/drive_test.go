@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -149,8 +150,29 @@ func TestDriveFileLimitsAndProviderFailures(t *testing.T) {
 			return nil, io.ErrUnexpectedEOF
 		})
 		_, err = client.Upload(t.Context(), "", "folder-1", "crm.json", "application/json", []byte("{}"), Limits{RetryAttempts: 5})
-		require.ErrorIs(t, err, xerror.Unavailable(xerror.DataSource))
+		require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+		require.Contains(t, xerror.PublicDetail(err), "Check the destination before retrying")
 		require.Equal(t, 1, calls)
+	})
+
+	t.Run("upload refusal remains explicit", func(t *testing.T) {
+		calls := 0
+		client := newDriveTestClient(t, Credentials{AccessToken: "synthetic", GrantedScopes: []string{"https://www.googleapis.com/auth/drive.file"}}, func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			w.WriteHeader(http.StatusForbidden)
+		})
+		_, err := client.Upload(t.Context(), "file-1", "", "", "application/json", []byte("{}"), Limits{RetryAttempts: 5})
+		require.ErrorIs(t, err, xerror.Forbidden(xerror.DataSource))
+		require.Equal(t, 1, calls)
+	})
+
+	t.Run("another file ID does not confirm the update", func(t *testing.T) {
+		client := newDriveTestClient(t, Credentials{AccessToken: "synthetic", GrantedScopes: []string{"https://www.googleapis.com/auth/drive.file"}}, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"id":"other-file","name":"crm.json","mimeType":"application/json"}`)
+		})
+		_, err := client.Upload(t.Context(), "file-1", "", "", "application/json", []byte("{}"), Limits{})
+		require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+		require.Contains(t, xerror.PublicDetail(err), "Check the destination before retrying")
 	})
 }
 
