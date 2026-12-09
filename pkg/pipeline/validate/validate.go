@@ -448,6 +448,9 @@ func validateIncrementalCheckpointContract(
 			checkpointKind.String(),
 		)
 	}
+	if operationType == pipelinespec.OperationTypeStripe && (contract.Field != "created" || contract.LookbackWindow != "") {
+		return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("A Stripe invoice backfill requires field: created and no lookback_window.")
+	}
 
 	switch checkpointKind {
 	case model.IncrementalCheckpointKindWatermark:

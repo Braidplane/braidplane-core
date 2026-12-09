@@ -85,6 +85,36 @@ limit. It returns rows only after the last page succeeds. Use a smaller window
 if the read exceeds a limit. After a rate limit, wait before rerunning the same
 read. A new read starts the window again.
 
+### Run a bounded invoice backfill
+
+In the pipeline query step, set `incremental.checkpoint_kind: watermark` and
+`incremental.field: created`. Leave `lookback_window` empty. In the Stripe
+operation, set `max_pages` and bind both creation bounds to the backfill request.
+
+```json
+{
+  "type": "stripe",
+  "object_type": "invoices",
+  "max_pages": 5,
+  "created": {
+    "from": "{{runtime.incremental.lower_bound.value}}",
+    "before": "{{runtime.incremental.upper_bound.value}}"
+  }
+}
+```
+
+Named query parameters can supply the bounds if they resolve to the requested
+window. Core rejects a different range before it contacts Stripe.
+
+When you start the backfill, pass the window with the CLI `--backfill-json`
+option. In `source_windows`, use the Stripe step slug as the key. Each bound
+uses a `value` containing a whole-second RFC 3339 timestamp. Use a replay-safe
+destination such as a PostgreSQL upsert keyed by invoice ID.
+
+Each backfill handles one window and leaves the normal checkpoint unchanged.
+Check the destination before retrying an unconfirmed write.
+
 A cursor continues an older page. Re-read the relevant pages to reconcile
-later status changes. Pipeline runs have no automatic incremental checkpoint.
+later status changes. Automatic checkpoints and invoice change tracking remain
+unavailable.
 Canceled subscriptions are included. Canceling a run cancels the in-flight request.

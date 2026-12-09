@@ -2746,6 +2746,11 @@ func (r *Runner) Run(
 			queryFailureKind := failureKindDataSource
 			queryFailureError := dataSourceFailureSummary(execErr, queryFailureReasonCode)
 			queryFailureActionHint := dataSourceActionHint(execErr)
+			if isIncrementalSource && step.Query.OperationType == pipelinespec.OperationTypeStripe && queryFailureReasonCode == pipelinerun.FailureReasonCodeSourceQueryInvalid {
+				if detail := xerror.PublicDetail(execErr); detail != "" {
+					queryFailureActionHint = detail
+				}
+			}
 			if queryFailureReasonCode == pipelinerun.FailureReasonCodeArtifactExpired {
 				queryFailureActionHint = "Run the producer again to deliver a fresh artifact."
 			}

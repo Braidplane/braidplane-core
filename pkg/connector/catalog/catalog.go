@@ -347,7 +347,7 @@ var descriptors = []Descriptor{
 			SourcePayloads: []model.ContractRepresentation{model.ContractRepresentationRows},
 			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"starting_after"}, Scope: "one list page or a fixed invoice window", Limitation: "Each read returns one page by default. Set max_pages and both creation bounds to finish a fixed invoice window in one read.", Throttling: "A rate-limited read fails without an automatic retry. Retry the same read after backing off."},
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"oauth2", "restricted_api_key"}, Renewal: "The credential service refreshes the OAuth grant. Restricted keys require manual rotation.", Recovery: "Reconnect the Stripe account or replace its restricted key, then retest in the same mode."},
-			Limitations:    []string{"Read customers, subscriptions, invoices and PaymentIntents. No automatic incremental checkpoint or deletion tracking."},
+			Limitations:    []string{"Read customers, subscriptions, invoices and PaymentIntents. Invoice watermarks require an explicit bounded backfill. No automatic incremental checkpoint or deletion tracking."},
 		},
 		publicMaturity: model.ConnectorMaturity{
 			Level:         model.ConnectorMaturityBeta,
@@ -365,6 +365,9 @@ var descriptors = []Descriptor{
 		QueryOperationType:     OperationTypeStripe,
 		SupportsPipelineSource: true,
 		ForcedReadOnly:         true,
+		IncrementalSourceCheckpointKinds: []model.IncrementalCheckpointKind{
+			model.IncrementalCheckpointKindWatermark,
+		},
 	},
 	{
 		Type: model.DataSourceTypeHubSpot,

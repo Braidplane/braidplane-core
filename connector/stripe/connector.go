@@ -142,14 +142,22 @@ func invalidInvoiceCreatedWindow() error {
 	)
 }
 
-func invoiceBound(value string) (time.Time, bool) {
+// InvoiceCreationTime parses an invoice creation bound without rounding fractional seconds.
+func InvoiceCreationTime(value string) (time.Time, bool) {
 	bound, err := time.Parse(time.RFC3339, value)
-	return bound, err == nil && bound.Nanosecond() == 0 && bound.Unix() >= 0
+	if err != nil || bound.Unix() < 0 {
+		return bound, false
+	}
+	if fraction := strings.IndexAny(value, ".,"); fraction >= 0 {
+		remaining := strings.TrimLeft(value[fraction+1:], "0")
+		return bound, strings.IndexAny(remaining, "Z+-") == 0
+	}
+	return bound, true
 }
 
 func (w invoiceCreatedWindow) valid() bool {
-	from, fromOK := invoiceBound(w.From)
-	before, beforeOK := invoiceBound(w.Before)
+	from, fromOK := InvoiceCreationTime(w.From)
+	before, beforeOK := InvoiceCreationTime(w.Before)
 	_, fromParam := param.ExactParamName(w.From)
 	_, beforeParam := param.ExactParamName(w.Before)
 	return (fromOK || fromParam) && (beforeOK || beforeParam) &&
@@ -163,8 +171,8 @@ func (w invoiceCreatedWindow) stripeRange(params map[string]types.TypedParam) (*
 			bounds[i], _ = params[name].Value.(string)
 		}
 	}
-	from, fromOK := invoiceBound(bounds[0])
-	before, beforeOK := invoiceBound(bounds[1])
+	from, fromOK := InvoiceCreationTime(bounds[0])
+	before, beforeOK := InvoiceCreationTime(bounds[1])
 	if !fromOK || !beforeOK || !from.Before(before) {
 		return nil, invalidInvoiceCreatedWindow()
 	}
@@ -178,6 +186,22 @@ func validCursor(s string, r resource) bool {
 func IsReadStatement(raw json.RawMessage) bool {
 	_, _, err := parseStatement(raw)
 	return err == nil
+}
+
+// ValidateInvoiceBackfillStatement checks that a Stripe read drains exactly the pinned invoice range.
+func ValidateInvoiceBackfillStatement(raw json.RawMessage, params map[string]types.TypedParam, lowerBound, upperBound string) error {
+	s, _, err := parseStatement(raw)
+	invalid := xerror.SourceQueryInvalid().WithPublicDetail("Set max_pages and use the backfill window bounds for created.from and created.before.")
+	if err != nil || s.Created == nil || s.pageCap == 0 {
+		return invalid
+	}
+	from, fromOK := InvoiceCreationTime(lowerBound)
+	before, beforeOK := InvoiceCreationTime(upperBound)
+	rangeParams, err := s.Created.stripeRange(params)
+	if err != nil || !fromOK || !beforeOK || rangeParams.GreaterThanOrEqual != from.Unix() || rangeParams.LesserThan != before.Unix() {
+		return invalid
+	}
+	return nil
 }
 
 func (c *Connector) TestConnection(ctx context.Context) error {
@@ -364,6 +388,10 @@ func (c *Connector) list(ctx context.Context, r resource, cursor string, limit i
 		args = &sdk.SubscriptionListParams{ListParams: *p, Status: sdk.String("all")}
 	}
 	if created != nil {
+		if created.GreaterThanOrEqual == 0 {
+			// The SDK omits zero-valued range fields.
+			p.Filters.AddFilter("created", "gte", "0")
+		}
 		args = &sdk.InvoiceListParams{ListParams: *p, CreatedRange: created}
 	}
 	var page listPage
