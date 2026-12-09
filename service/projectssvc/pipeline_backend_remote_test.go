@@ -2,7 +2,6 @@ package projectssvc
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -442,8 +441,8 @@ func TestGitLabBackendBindsOrganizationConnectionInSetupTransaction(t *testing.T
 
 func TestBootstrapCleanupRequiresKnownAttachmentFailure(t *testing.T) {
 	t.Parallel()
-	responseErr := errors.New("fixture response read failed")
-	commitErr := errors.New("fixture commit acknowledgement lost")
+	responseErr := xerror.New(xerror.KindInternal, "TEST_BACKEND_RESPONSE_READ_FAILED", "fixture response read failed")
+	commitErr := xerror.New(xerror.KindInternal, "TEST_BACKEND_COMMIT_ACKNOWLEDGEMENT_LOST", "fixture commit acknowledgement lost")
 	for _, tc := range []struct {
 		name                        string
 		readErr, commitErr, wantErr error
