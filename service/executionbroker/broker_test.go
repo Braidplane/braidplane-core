@@ -1069,6 +1069,37 @@ func TestQueuedBigQueryBrokerLossDistinguishesReadAndAppend(t *testing.T) {
 	}
 }
 
+func TestSnowflakeBrokerLossDistinguishesReadAndAppend(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		sink    bool
+		pending bool
+		want    error
+	}{
+		{"read", false, false, ErrAmbiguousExecution},
+		{"append cancelled before execution", true, true, context.Canceled},
+		{"append lost while polling", true, false, writegate.ErrAcknowledgementUncertain},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			cipher, err := crypto.NewAES256(make([]byte, 32))
+			require.NoError(t, err)
+			repo := &fakeRequestRepo{
+				cancelBeforeExecution: test.pending,
+				findHook:              func(ctx context.Context) error { cancel(); return ctx.Err() },
+			}
+			broker := &Broker{txm: fakeTXM{}, repo: repo, cipher: cipher, dispatcher: NewPollerDispatcher(), requestTimeout: testRequestTimeout}
+			_, err = broker.submitAndWait(ctx, "acme", kindQuery, queriessvc.ConnectorExecutionRequest{
+				DataSourceType: model.DataSourceTypeSnowflake,
+				SinkExecution:  test.sink,
+			})
+			require.ErrorIs(t, err, test.want)
+		})
+	}
+}
+
 func TestQueuedQueryCancellationIsNotAmbiguous(t *testing.T) {
 	t.Parallel()
 

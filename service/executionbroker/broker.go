@@ -1091,8 +1091,9 @@ func (b *Broker) submitAndWait(
 	waitCtx, cancelWait := context.WithTimeout(ctx, b.requestTimeout)
 	defer cancelWait()
 	connectorRequest, isConnectorRequest := payload.(queriessvc.ConnectorExecutionRequest)
-	delegatedSink := isPipelineQueryRequest(kind) && isConnectorRequest && connectorRequest.SinkExecution
-	mayWrite := delegatedSink || executionMayHaveExternalSideEffects(kind)
+	requiresSinkAcknowledgement := isConnectorRequest && connectorRequest.SinkExecution &&
+		(isPipelineQueryRequest(kind) || (kind == kindQuery && connectorRequest.DataSourceType == model.DataSourceTypeSnowflake))
+	mayWrite := requiresSinkAcknowledgement || executionMayHaveExternalSideEffects(kind)
 
 	plaintext, err := marshalRequestPlaintext(kind, payload)
 	defer clear(plaintext)
@@ -1331,7 +1332,7 @@ func (b *Broker) submitAndWait(
 		case <-waitCtx.Done():
 			waitErr = waitCtx.Err()
 		case <-ticker.C:
-			response, done, readErr := b.readResponse(waitCtx, id, organizationSlug, delegatedSink)
+			response, done, readErr := b.readResponse(waitCtx, id, organizationSlug, requiresSinkAcknowledgement)
 			if readErr != nil {
 				if !done {
 					waitErr = readErr
@@ -1390,7 +1391,7 @@ func (b *Broker) submitAndWait(
 			recordBrokerOutcome(kind, "ambiguous", startedAt)
 			return encryptedResponse{}, xerror.Wrapf(
 				"%w: cancel execution request: %w",
-				uncertainExecution(kind, delegatedSink),
+				uncertainExecution(kind, requiresSinkAcknowledgement),
 				cancelErr,
 			)
 		}
@@ -1403,9 +1404,9 @@ func (b *Broker) submitAndWait(
 	if mayWrite && !cancelledBeforeExecution {
 		recordBrokerOutcome(kind, "ambiguous", startedAt)
 		if xerror.Is(waitErr, context.DeadlineExceeded) {
-			return encryptedResponse{}, uncertainExecution(kind, delegatedSink).WithPublicDetail("execution.request_timeout or caller deadline elapsed during execution; inspect the destination before retrying.")
+			return encryptedResponse{}, uncertainExecution(kind, requiresSinkAcknowledgement).WithPublicDetail("execution.request_timeout or caller deadline elapsed during execution; inspect the destination before retrying.")
 		}
-		return encryptedResponse{}, uncertainExecution(kind, delegatedSink)
+		return encryptedResponse{}, uncertainExecution(kind, requiresSinkAcknowledgement)
 	}
 	if isQueryRequest(kind) {
 		metrics.RecordConnectorAdmission(contextOutcome(waitErr))
@@ -1444,9 +1445,9 @@ func contextOutcome(err error) string {
 	}
 }
 
-func uncertainExecution(kind string, delegatedSink bool) *xerror.Error {
+func uncertainExecution(kind string, requiresSinkAcknowledgement bool) *xerror.Error {
 	switch {
-	case delegatedSink || isDelegatedProjectGitCleanup(kind):
+	case requiresSinkAcknowledgement || isDelegatedProjectGitCleanup(kind):
 		return writegate.ErrAcknowledgementUncertain
 	case isGuardedProposalWrite(kind):
 		return gitprovider.ErrProposalWriteUncertain
@@ -1473,7 +1474,7 @@ func (b *Broker) readResponse(
 	ctx context.Context,
 	id uuid.UUID,
 	organizationSlug string,
-	delegatedSink bool,
+	requiresSinkAcknowledgement bool,
 ) (encryptedResponse, bool, error) {
 	request, err := postgres.InRead(ctx, b.txm, func(ctx context.Context, db postgres.DBTX) (requestrepo.Request, error) {
 		return b.repo.PollResponse(ctx, db, id, organizationSlug)
@@ -1493,21 +1494,21 @@ func (b *Broker) readResponse(
 		}
 		return encryptedResponse{}, true, context.Canceled
 	case requestrepo.StateAmbiguous:
-		return encryptedResponse{}, true, uncertainExecution(request.Kind, delegatedSink)
+		return encryptedResponse{}, true, uncertainExecution(request.Kind, requiresSinkAcknowledgement)
 	case requestrepo.StateSucceeded, requestrepo.StateFailed:
-		writeMayHaveSucceeded := delegatedSink || isGuardedProposalWrite(request.Kind) || isDelegatedProjectGitCleanup(request.Kind)
+		writeMayHaveSucceeded := requiresSinkAcknowledgement || isGuardedProposalWrite(request.Kind) || isDelegatedProjectGitCleanup(request.Kind)
 		plaintext, err := b.cipher.Decrypt(request.ResultCiphertext)
 		defer clear(plaintext)
 		if err != nil {
 			if writeMayHaveSucceeded {
-				return encryptedResponse{}, true, uncertainExecution(request.Kind, delegatedSink)
+				return encryptedResponse{}, true, uncertainExecution(request.Kind, requiresSinkAcknowledgement)
 			}
 			return encryptedResponse{}, true, xerror.Wrapf("decrypt execution response: %w", err)
 		}
 		response, err := decodeResponsePlaintext(plaintext)
 		if err != nil {
 			if writeMayHaveSucceeded {
-				return encryptedResponse{}, true, uncertainExecution(request.Kind, delegatedSink)
+				return encryptedResponse{}, true, uncertainExecution(request.Kind, requiresSinkAcknowledgement)
 			}
 			return encryptedResponse{}, true, xerror.Wrapf("decode execution response: %w", err)
 		}

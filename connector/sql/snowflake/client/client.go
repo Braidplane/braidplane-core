@@ -6,12 +6,16 @@ import (
 	stdsql "database/sql"
 	"database/sql/driver"
 	"fmt"
+	"io"
+	"net"
 	"strings"
 	"time"
 
 	"github.com/snowflakedb/gosnowflake/v2"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/snowflakewif"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -267,6 +271,19 @@ func mapProviderError(err error, fallback *xerror.Error, safeDetail string) erro
 	return fallback.Detail(safeDetail)
 }
 
+func mapAppendError(ctx context.Context, err error) error {
+	if sinkbinding.IsSinkExecution(ctx) {
+		var networkErr net.Error
+		var providerErr *gosnowflake.SnowflakeError
+		if xerror.Is(err, context.Canceled) || xerror.Is(err, context.DeadlineExceeded) ||
+			xerror.Is(err, io.EOF) || xerror.Is(err, io.ErrUnexpectedEOF) || xerror.As(err, &networkErr) ||
+			(xerror.As(err, &providerErr) && providerErr.Number == gosnowflake.ErrFailedToPostQuery) {
+			return writegate.ErrAcknowledgementUncertain.WithPublicDetail("Snowflake did not confirm the append. Compare the destination with the input before retrying.")
+		}
+	}
+	return mapProviderError(err, xerror.Unexpected(), "Snowflake query failed")
+}
+
 func (c *Client) Close() error {
 	if c.delegated != nil {
 		defer c.delegated.stop(nil)
@@ -344,7 +361,7 @@ func (c *Client) Execute(
 	if !query {
 		execResult, err := c.db.ExecContext(ctx, statement, args...)
 		if err != nil {
-			return Result{}, mapProviderError(err, xerror.Unexpected(), "Snowflake query failed")
+			return Result{}, mapAppendError(ctx, err)
 		}
 		rowsAffected, _ := execResult.RowsAffected()
 		return Result{Rows: []map[string]any{}, ColumnNames: []string{}, RowCount: int(rowsAffected)}, nil
