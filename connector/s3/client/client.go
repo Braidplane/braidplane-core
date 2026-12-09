@@ -6,9 +6,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
@@ -23,7 +25,9 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -309,13 +313,20 @@ func (c *Client) PutObject(ctx context.Context, req PutObjectRequest) (*PutObjec
 		Key:    aws.String(req.Key),
 		Body:   bytes.NewReader(req.Content),
 	}
+	ordinarySink := sinkbinding.IsSinkExecution(ctx) && !providercall.HasCheck(ctx)
 	ctx, options := c.guardedOptions(ctx)
 	if !req.Overwrite {
 		input.IfNoneMatch = aws.String("*")
-		if len(options) == 0 {
-			ctx = WithRedirectsDisabled(ctx)
-			options = append(options, func(o *s3.Options) { o.RetryMaxAttempts = 1 })
-		}
+	}
+	if len(options) == 0 && (!req.Overwrite || ordinarySink) {
+		ctx = WithRedirectsDisabled(ctx)
+		options = append(options, func(o *s3.Options) { o.RetryMaxAttempts = 1 })
+	}
+	var gotConnection atomic.Bool
+	if ordinarySink {
+		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
+			gotConnection.Store(true)
+		}})
 	}
 	if strings.TrimSpace(req.ContentType) != "" {
 		input.ContentType = aws.String(strings.TrimSpace(req.ContentType))
@@ -326,7 +337,8 @@ func (c *Client) PutObject(ctx context.Context, req PutObjectRequest) (*PutObjec
 
 	if _, err := c.client.PutObject(ctx, input, options...); err != nil {
 		var apiErr smithy.APIError
-		if !req.Overwrite && xerror.As(err, &apiErr) {
+		hasAPIError := xerror.As(err, &apiErr)
+		if !req.Overwrite && hasAPIError {
 			switch apiErr.ErrorCode() {
 			case "PreconditionFailed":
 				return nil, xerror.AlreadyExists(xerror.DataSource).With(err).WithPublicDetail("The S3 object already exists. Choose a different key.")
@@ -336,10 +348,29 @@ func (c *Client) PutObject(ctx context.Context, req PutObjectRequest) (*PutObjec
 				return nil, xerror.Unsupported(xerror.DataSource).With(err).WithPublicDetail("The provider rejected the conditional S3 PutObject request.")
 			}
 		}
+		var sendError *smithyhttp.RequestSendError
+		var canceledError *smithy.CanceledError
+		internalError := hasAPIError && apiErr.ErrorCode() == "InternalError"
+		if gotConnection.Load() && (internalError || incompletePutReply(err) || xerror.As(err, &sendError) || xerror.As(err, &canceledError)) {
+			return nil, writegate.ErrAcknowledgementUncertain.WithPublicDetail("S3 did not confirm the write. Compare the destination with the source before retrying.")
+		}
 		return nil, mapProviderError(err)
 	}
 
 	return &PutObjectResult{WrittenBytes: len(req.Content)}, nil
+}
+
+func incompletePutReply(err error) bool {
+	var decodeError *smithy.DeserializationError
+	if !xerror.As(err, &decodeError) {
+		return false
+	}
+	var response interface{ HTTPStatusCode() int }
+	if !xerror.As(err, &response) {
+		return true
+	}
+	status := response.HTTPStatusCode()
+	return status < http.StatusBadRequest || status >= http.StatusInternalServerError
 }
 
 // parseEndpoint validates the optional S3-compatible endpoint URL.
