@@ -2376,6 +2376,8 @@ func (r *Runner) Run(
 					sinkFailure.ActionHint = dataSourceActionHint(execErr)
 					if sinkFailure.ReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain {
 						sinkFailure.ActionHint = "Check the affected records at the destination before recovering this run. Automatic retry is disabled."
+					} else if sinkReasonCode == pipelinerun.FailureReasonCodeDataSourceConnectionFailed && xerror.As(execErr, &progress) && progress.Unresolved > 0 {
+						sinkFailure.ActionHint = "Check the affected records at the destination before retrying."
 					}
 				case xerror.Is(execErr, errSinkConfigurationInvalid):
 					sinkFailure.Error = dataSourceIssueSummary(execErr)
