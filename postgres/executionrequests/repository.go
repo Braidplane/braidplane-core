@@ -62,9 +62,12 @@ type Metrics struct {
 	ConnectorQueuedCount    int64
 }
 
-type Repository struct{}
+type Repository struct{ claimReviewedBackend bool }
 
 func New() Repository { return Repository{} }
+
+// NewReviewedBackendExecutor opts in only for workers that can process reviewed backend jobs.
+func NewReviewedBackendExecutor() Repository { return Repository{claimReviewedBackend: true} }
 
 func (Repository) LockInitiatingAccount(ctx context.Context, tx postgres.DBTX, user slug.Slug) error {
 	active, err := dbgen.New(tx).LockExecutionInitiatingAccount(ctx, user)
@@ -320,9 +323,9 @@ func (Repository) PollResponse(ctx context.Context, db postgres.DBTX, id uuid.UU
 	}, nil
 }
 
-func (Repository) Claim(ctx context.Context, db postgres.DBTX, id uuid.UUID) (Request, bool, error) {
+func (r Repository) Claim(ctx context.Context, db postgres.DBTX, id uuid.UUID) (Request, bool, error) {
 	request := Request{ObservedLocallyAt: time.Now()}
-	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_execution_request($1, true, false) AS request`, id).Scan(
+	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_execution_request($1, true, $2) AS request`, id, r.claimReviewedBackend).Scan(
 		&request.ID,
 		&request.OrganizationSlug,
 		&request.Kind,
@@ -393,9 +396,9 @@ func (Repository) FindForDelivery(
 
 // ClaimNext obtains the next opaque execution capability through a
 // SECURITY DEFINER function. The executor role has no direct table access.
-func (Repository) ClaimNext(ctx context.Context, db postgres.DBTX) (Request, bool, error) {
+func (r Repository) ClaimNext(ctx context.Context, db postgres.DBTX) (Request, bool, error) {
 	request := Request{ObservedLocallyAt: time.Now()}
-	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_next_execution_request(true, false) AS request`).Scan(
+	err := db.QueryRow(ctx, `SELECT request.*, clock_timestamp() FROM claim_next_execution_request(true, $1) AS request`, r.claimReviewedBackend).Scan(
 		&request.ID,
 		&request.OrganizationSlug,
 		&request.Kind,

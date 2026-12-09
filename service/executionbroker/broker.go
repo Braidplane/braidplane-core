@@ -197,7 +197,7 @@ func New(
 	broker := &Broker{
 		admission: admission,
 		audit:     eventrecorder.New(eventssvc.New(txm, eventrepo.New(), nil)),
-		txm:       txm, repo: requestrepo.New(), cipher: cipher,
+		txm:       txm, repo: requestrepo.NewReviewedBackendExecutor(), cipher: cipher,
 		dispatcher: dispatcher, requestTimeout: requestTimeout,
 		factory: factory, logger: logger, heartbeatEvery: heartbeatInterval,
 		maintenanceEvery: maintenanceInterval,
