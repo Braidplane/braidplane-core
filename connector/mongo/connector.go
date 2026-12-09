@@ -415,6 +415,8 @@ func (c *Connector) Execute(
 			}
 			return nil, err
 		}
+	} else {
+		execErr = qd.ordinarySinkError(ctx, execErr)
 	}
 	if resultData != nil {
 		// Add operation type to result
@@ -423,6 +425,17 @@ func (c *Connector) Execute(
 
 	durationMs := time.Since(start).Milliseconds()
 	return result.NewMongoDBResult(resultData, durationMs, execErr), nil
+}
+
+func (qd mongoQueryData) ordinarySinkError(ctx context.Context, err error) error {
+	if !sinkbinding.IsSinkExecution(ctx) || qd.isReadOnly() {
+		return err
+	}
+	var labeled mongo.LabeledError
+	if !xerror.As(err, &labeled) || !labeled.HasErrorLabel(driver.NetworkError) || labeled.HasErrorLabel(driver.NoWritesPerformed) {
+		return err
+	}
+	return writegate.ErrAcknowledgementUncertain.WithPublicDetail("MongoDB did not confirm the write. Check the destination before retrying.")
 }
 
 func (qd mongoQueryData) hasUnsupportedCommandOperator() bool {
