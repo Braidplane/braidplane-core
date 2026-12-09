@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
+
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -269,4 +272,34 @@ UPDATE snowflake_wif_bindings SET desired=true,state='ready',verified_at=now() W
  WHERE organization_id=10 AND entity_slug='update-connection' AND event_class='security_audit' AND action='update'`).Scan(&userEvents, &machineEvents))
 	require.Equal(t, 2, userEvents)
 	require.Equal(t, 1, machineEvents)
+
+	t.Run("write mode preparation hands off the exact saved revision", func(t *testing.T) {
+		const prepareTool = "prepare_data_source_write_mode_restoration"
+		const preparePath = path + "/restore-write-mode"
+		const prepareArgs = `{"path":{"ds_slug":"update-connection"}}`
+		request(t, http.MethodGet, preparePath, reader, "", http.StatusForbidden)
+		requireMCPErrorCode(t, call(reader, prepareTool, prepareArgs, http.StatusOK), "AUTH_FORBIDDEN")
+		requireMCPErrorCode(t, call(writer, prepareTool, `{"path":{"ds_slug":"update-sibling"}}`, http.StatusOK), "AUTH_FORBIDDEN")
+		raw := request(t, http.MethodGet, preparePath, writer, "", http.StatusOK)
+		for _, client := range []struct {
+			token string
+			call  mcpFixtureCall
+		}{{writer, call}, {machine, legacy}} {
+			require.JSONEq(t, raw, mcpStructuredResult(t, client.call(client.token, prepareTool, prepareArgs, http.StatusOK)))
+		}
+		var reviewed api.DataSourceWriteModeReview
+		require.NoError(t, json.Unmarshal([]byte(raw), &reviewed))
+		require.Contains(t, reviewed.ReviewUrl, "/orgs/first/data-sources/update-connection/restore-write-mode/review?review=")
+		require.NotContains(t, raw, "synthetic-private")
+		exec(`UPDATE data_sources SET connection_test_revision=connection_test_revision+1 WHERE id=3961`)
+		var current api.DataSourceWriteModeReview
+		require.NoError(t, json.Unmarshal([]byte(request(t, http.MethodGet, preparePath, writer, "", http.StatusOK)), &current))
+		require.NotEqual(t, reviewed.ReviewDigest, current.ReviewDigest)
+		confirm := fmt.Sprintf(`{"read_only":false,"write_mode_review_digest":%q}`, current.ReviewDigest)
+		request(t, http.MethodPatch, path, writer, confirm, http.StatusForbidden)
+		requireMCPErrorCode(t, legacy(machine, tool, args("update-connection", confirm), http.StatusOK), "VALIDATION_FAILED")
+		var readOnly bool
+		require.NoError(t, db.QueryRow(t.Context(), `SELECT read_only FROM data_sources WHERE id=3961`).Scan(&readOnly))
+		require.True(t, readOnly)
+	})
 }

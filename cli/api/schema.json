@@ -20930,6 +20930,11 @@
             "default": false,
             "description": "",
             "type": "boolean"
+          },
+          "write_mode_review_digest": {
+            "description": "",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
           }
         },
         "type": "object"
@@ -23604,7 +23609,37 @@
             },
             "description": ""
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
           "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
             "content": {
               "application/json": {
                 "schema": {

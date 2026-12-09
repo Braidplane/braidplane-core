@@ -560,6 +560,15 @@ func (s *server) UpdateDataSource(
 		req.ConnectionTimeoutSeconds = new(int(*timeout))
 	}
 
+	if req.WriteModeReviewDigest != nil {
+		if s.authenticatedSource(c) != authorization.SourceSession {
+			return apierror.Forbidden("data source", "confirm write mode from outside a browser session")
+		}
+		if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
+			return err
+		}
+	}
+
 	if authorization.DelegatedSource(c.Context()) != "" || req.ConnectionTimeoutSeconds != nil {
 		if err := s.canOrg(c, orgSlug, model.Read, model.ResourceDataSources); err != nil {
 			return err
@@ -611,11 +620,12 @@ func (s *server) UpdateDataSource(
 	}
 
 	params := &datasourcessvc.UpdateParams{
-		ConfigJSON:         configBytes,
-		ConfigFromCustomer: req.Config != nil,
-		RegisteredConfig:   registeredConfig,
-		ReadOnly:           req.ReadOnly != nil && *req.ReadOnly,
-		IsActive:           req.IsActive,
+		ConfigJSON:            configBytes,
+		ConfigFromCustomer:    req.Config != nil,
+		RegisteredConfig:      registeredConfig,
+		ReadOnly:              req.ReadOnly != nil && *req.ReadOnly,
+		IsActive:              req.IsActive,
+		WriteModeReviewDigest: ptr.Value(req.WriteModeReviewDigest),
 	}
 	if req.Name != nil {
 		params.Name = *req.Name
@@ -651,7 +661,8 @@ func (s *server) updateLocalDataSource(ctx context.Context, org, source slug.Slu
 	}
 	return s.datasourcesService.Update(ctx, org, source, reqctx.AuditActor(ctx), &datasourcessvc.UpdateParams{
 		Name: ptr.Value(req.Name), ReadOnly: ptr.Value(req.ReadOnly), ReadOnlySet: req.ReadOnly != nil, IsActive: req.IsActive,
-		ConnectionTimeoutSeconds: req.ConnectionTimeoutSeconds, ValidateDelegatedResult: validateResult,
+		ConnectionTimeoutSeconds: req.ConnectionTimeoutSeconds, WriteModeReviewDigest: ptr.Value(req.WriteModeReviewDigest),
+		ValidateDelegatedResult: validateResult,
 	})
 }
 

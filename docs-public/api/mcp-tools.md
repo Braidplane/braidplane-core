@@ -2169,6 +2169,22 @@ REST responses
 - `422` The provider could not refresh the grant. For GITLAB_GRANT_RECONNECT_REQUIRED, GOOGLE_GRANT_RECONNECT_REQUIRED, HTTP_GRANT_RECONNECT_REQUIRED, HUBSPOT_GRANT_RECONNECT_REQUIRED or STRIPE_GRANT_RECONNECT_REQUIRED, reconnect the data source in Core. For PROVIDER_REFRESH_UNAVAILABLE, retry later.
 - `429` Credential refresh quota exceeded
 
+## `prepare_data_source_write_mode_restoration`
+
+Returns a link to review the saved read-only source and its exact connection revision in a signed-in Core browser. Requires read and update permission on the source.
+
+OpenAPI operation `prepareDataSourceWriteModeRestoration` uses `GET /organizations/{slug}/data-sources/{ds_slug}/restore-write-mode`.
+
+REST responses
+
+- `200` Write-mode restoration review for the saved source
+- `400` Invalid data source or unavailable connector method
+- `401` Authentication required
+- `403` Forbidden
+- `404` Data source not found
+- `409` The source is already writable
+- `503` First-party review or a writable connector is unavailable
+
 ## `prepare_stored_data_source_connection_test`
 
 Returns a link to confirm testing the selected saved connection in the signed-in Core browser. Requires update permission on that data source.
@@ -2190,16 +2206,19 @@ Partially updates mutable data source fields. Delegated callers need update and 
 
 OpenAPI operation `updateDataSource` uses `PATCH /organizations/{slug}/data-sources/{ds_slug}`.
 
-**Not covered:** Other delegated connection settings and activation or restoration of write access require live provider authorization.
+**Not covered:** Other delegated connection settings and activation require live provider authorization. Use the first-party write-mode review to restore write access.
 
 REST responses
 
 - `200` Data source updated
 - `400` Invalid input (validation error)
 - `401` Authentication required for this organization.
-- `403` The delegated grant does not allow this data-source change.
+- `403` The caller lacks authority for this data-source change or submitted a browser review without a browser session.
 - `404` Data source not found
+- `409` The saved source changed after review or while preparing the update.
+- `422` The connection test ran and could not verify the saved source. The reviewed write-mode change was not applied.
 - `500` The update or its required audit could not be completed.
+- `503` The reviewed source could not be verified because the connection test is unavailable.
 
 **Request body in tool arguments**
 

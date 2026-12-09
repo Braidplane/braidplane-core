@@ -10372,6 +10372,15 @@ type DataSourceSetup struct {
 // Example: postgres
 type DataSourceType string
 
+// DataSourceWriteModeReview defines model for DataSourceWriteModeReview.
+type DataSourceWriteModeReview struct {
+	// ReviewDigest Identifier of the exact source state shown in the browser.
+	ReviewDigest string `json:"review_digest"`
+
+	// ReviewUrl First-party Core browser confirmation for this source and revision.
+	ReviewUrl string `json:"review_url"`
+}
+
 // DeploymentResolutionInput Explicit non-secret string input for a declared ODCS template parameter. Values never come from process environment or credential storage.
 type DeploymentResolutionInput struct {
 	Revision string `json:"revision"`
@@ -20466,6 +20475,9 @@ type UpdateDataSourceRequest struct {
 
 	// ReadOnly Whether the data source is read-only. Read-only data sources cannot be used as pipeline sinks.
 	ReadOnly *bool `json:"read_only,omitempty"`
+
+	// WriteModeReviewDigest First-party review digest when confirming only read_only false with a browser session. A changed source requires a new review.
+	WriteModeReviewDigest *string `json:"write_mode_review_digest,omitempty"`
 }
 
 // UpdateEnvironment Request to update runtime environment catalog metadata.
@@ -31185,6 +31197,9 @@ type ServerInterface interface {
 	// RestoreDataSource Restore a data source
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/restore)
 	RestoreDataSource(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	// PrepareDataSourceWriteModeRestoration Prepare data source write-mode restoration
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/restore-write-mode)
+	PrepareDataSourceWriteModeRestoration(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
 	// IntrospectDataSourceSchema Get cached data source schema
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/schema)
 	IntrospectDataSourceSchema(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
@@ -35449,6 +35464,43 @@ func (siw *ServerInterfaceWrapper) RestoreDataSource(c fiber.Ctx) error {
 
 	handler := func(c fiber.Ctx) error {
 		return siw.Handler.RestoreDataSource(c, slug, dsSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// PrepareDataSourceWriteModeRestoration operation middleware
+func (siw *ServerInterfaceWrapper) PrepareDataSourceWriteModeRestoration(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "ds_slug" -------------
+	var dsSlug DataSourceSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ds_slug", c.Params("ds_slug"), &dsSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.PrepareDataSourceWriteModeRestoration(c, slug, dsSlug)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -44901,6 +44953,8 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/restore", wrapper.RestoreDataSource)
 
+	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/restore-write-mode", wrapper.PrepareDataSourceWriteModeRestoration)
+
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/schema", wrapper.IntrospectDataSourceSchema)
 
 	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/schema", wrapper.RefreshDataSourceSchema)
@@ -47350,11 +47404,38 @@ func (response UpdateDataSource404JSONResponse) VisitUpdateDataSourceResponse(ct
 	return ctx.JSON(&response)
 }
 
+type UpdateDataSource409JSONResponse ErrorResponse
+
+func (response UpdateDataSource409JSONResponse) VisitUpdateDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateDataSource422JSONResponse ErrorResponse
+
+func (response UpdateDataSource422JSONResponse) VisitUpdateDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(422)
+
+	return ctx.JSON(&response)
+}
+
 type UpdateDataSource500JSONResponse ErrorResponse
 
 func (response UpdateDataSource500JSONResponse) VisitUpdateDataSourceResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(500)
+
+	return ctx.JSON(&response)
+}
+
+type UpdateDataSource503JSONResponse ErrorResponse
+
+func (response UpdateDataSource503JSONResponse) VisitUpdateDataSourceResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
 
 	return ctx.JSON(&response)
 }
@@ -49153,6 +49234,73 @@ func (response RestoreDataSource404JSONResponse) VisitRestoreDataSourceResponse(
 	ctx.Status(404)
 
 	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceWriteModeRestorationRequestObject struct {
+	Slug   SlugParam           `json:"slug"`
+	DsSlug DataSourceSlugParam `json:"ds_slug"`
+}
+
+type PrepareDataSourceWriteModeRestorationResponseObject interface {
+	VisitPrepareDataSourceWriteModeRestorationResponse(ctx fiber.Ctx) error
+}
+
+type PrepareDataSourceWriteModeRestoration200JSONResponse DataSourceWriteModeReview
+
+func (response PrepareDataSourceWriteModeRestoration200JSONResponse) VisitPrepareDataSourceWriteModeRestorationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceWriteModeRestoration400JSONResponse ErrorResponse
+
+func (response PrepareDataSourceWriteModeRestoration400JSONResponse) VisitPrepareDataSourceWriteModeRestorationResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type PrepareDataSourceWriteModeRestoration401Response struct {
+}
+
+func (response PrepareDataSourceWriteModeRestoration401Response) VisitPrepareDataSourceWriteModeRestorationResponse(ctx fiber.Ctx) error {
+	ctx.Status(401)
+	return nil
+}
+
+type PrepareDataSourceWriteModeRestoration403Response struct {
+}
+
+func (response PrepareDataSourceWriteModeRestoration403Response) VisitPrepareDataSourceWriteModeRestorationResponse(ctx fiber.Ctx) error {
+	ctx.Status(403)
+	return nil
+}
+
+type PrepareDataSourceWriteModeRestoration404Response struct {
+}
+
+func (response PrepareDataSourceWriteModeRestoration404Response) VisitPrepareDataSourceWriteModeRestorationResponse(ctx fiber.Ctx) error {
+	ctx.Status(404)
+	return nil
+}
+
+type PrepareDataSourceWriteModeRestoration409Response struct {
+}
+
+func (response PrepareDataSourceWriteModeRestoration409Response) VisitPrepareDataSourceWriteModeRestorationResponse(ctx fiber.Ctx) error {
+	ctx.Status(409)
+	return nil
+}
+
+type PrepareDataSourceWriteModeRestoration503Response struct {
+}
+
+func (response PrepareDataSourceWriteModeRestoration503Response) VisitPrepareDataSourceWriteModeRestorationResponse(ctx fiber.Ctx) error {
+	ctx.Status(503)
+	return nil
 }
 
 type IntrospectDataSourceSchemaRequestObject struct {
@@ -58893,6 +59041,9 @@ type StrictServerInterface interface {
 	// RestoreDataSource Restore a data source
 	// (POST /organizations/{slug}/data-sources/{ds_slug}/restore)
 	RestoreDataSource(ctx context.Context, request RestoreDataSourceRequestObject) (RestoreDataSourceResponseObject, error)
+	// PrepareDataSourceWriteModeRestoration Prepare data source write-mode restoration
+	// (GET /organizations/{slug}/data-sources/{ds_slug}/restore-write-mode)
+	PrepareDataSourceWriteModeRestoration(ctx context.Context, request PrepareDataSourceWriteModeRestorationRequestObject) (PrepareDataSourceWriteModeRestorationResponseObject, error)
 	// IntrospectDataSourceSchema Get cached data source schema
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/schema)
 	IntrospectDataSourceSchema(ctx context.Context, request IntrospectDataSourceSchemaRequestObject) (IntrospectDataSourceSchemaResponseObject, error)
@@ -62260,6 +62411,34 @@ func (sh *strictHandler) RestoreDataSource(ctx fiber.Ctx, slug SlugParam, dsSlug
 		return err
 	} else if validResponse, ok := response.(RestoreDataSourceResponseObject); ok {
 		if err := validResponse.VisitRestoreDataSourceResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PrepareDataSourceWriteModeRestoration operation middleware
+func (sh *strictHandler) PrepareDataSourceWriteModeRestoration(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
+	var request PrepareDataSourceWriteModeRestorationRequestObject
+
+	request.Slug = slug
+	request.DsSlug = dsSlug
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.PrepareDataSourceWriteModeRestoration(ctx.Context(), request.(PrepareDataSourceWriteModeRestorationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrepareDataSourceWriteModeRestoration")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PrepareDataSourceWriteModeRestorationResponseObject); ok {
+		if err := validResponse.VisitPrepareDataSourceWriteModeRestorationResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

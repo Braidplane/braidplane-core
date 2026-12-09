@@ -10373,6 +10373,15 @@ type DataSourceSetup struct {
 // Example: postgres
 type DataSourceType string
 
+// DataSourceWriteModeReview defines model for DataSourceWriteModeReview.
+type DataSourceWriteModeReview struct {
+	// ReviewDigest Identifier of the exact source state shown in the browser.
+	ReviewDigest string `json:"review_digest"`
+
+	// ReviewUrl First-party Core browser confirmation for this source and revision.
+	ReviewUrl string `json:"review_url"`
+}
+
 // DeploymentResolutionInput Explicit non-secret string input for a declared ODCS template parameter. Values never come from process environment or credential storage.
 type DeploymentResolutionInput struct {
 	Revision string `json:"revision"`
@@ -20467,6 +20476,9 @@ type UpdateDataSourceRequest struct {
 
 	// ReadOnly Whether the data source is read-only. Read-only data sources cannot be used as pipeline sinks.
 	ReadOnly *bool `json:"read_only,omitempty"`
+
+	// WriteModeReviewDigest First-party review digest when confirming only read_only false with a browser session. A changed source requires a new review.
+	WriteModeReviewDigest *string `json:"write_mode_review_digest,omitempty"`
 }
 
 // UpdateEnvironment Request to update runtime environment catalog metadata.
@@ -31933,6 +31945,13 @@ type ClientInterface interface {
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/restore (the `RestoreDataSource` operationId).
 	RestoreDataSource(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PrepareDataSourceWriteModeRestoration Prepare data source write-mode restoration
+	//
+	// Returns a link to review the saved read-only source and its exact connection revision in a signed-in Core browser. Requires read and update permission on the source.
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/restore-write-mode (the `PrepareDataSourceWriteModeRestoration` operationId).
+	PrepareDataSourceWriteModeRestoration(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// IntrospectDataSourceSchema Get cached data source schema
 	//
 	// Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
@@ -36069,6 +36088,23 @@ func (c *Client) RestoreQuery(ctx context.Context, slug SlugParam, dsSlug DataSo
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/restore (the `RestoreDataSource` operationId).
 func (c *Client) RestoreDataSource(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRestoreDataSourceRequest(c.Server, slug, dsSlug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrepareDataSourceWriteModeRestoration Prepare data source write-mode restoration
+//
+// Returns a link to review the saved read-only source and its exact connection revision in a signed-in Core browser. Requires read and update permission on the source.
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/restore-write-mode (the `PrepareDataSourceWriteModeRestoration` operationId).
+func (c *Client) PrepareDataSourceWriteModeRestoration(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareDataSourceWriteModeRestorationRequest(c.Server, slug, dsSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -45701,6 +45737,47 @@ func NewRestoreDataSourceRequest(server string, slug SlugParam, dsSlug DataSourc
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPrepareDataSourceWriteModeRestorationRequest constructs an http.Request for the PrepareDataSourceWriteModeRestoration method
+func NewPrepareDataSourceWriteModeRestorationRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "ds_slug", dsSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/restore-write-mode", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -58644,6 +58721,15 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/restore (the `RestoreDataSource` operationId).
 	RestoreDataSourceWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*RestoreDataSourceResponse, error)
 
+	// PrepareDataSourceWriteModeRestorationWithResponse Prepare data source write-mode restoration
+	//
+	// Returns a link to review the saved read-only source and its exact connection revision in a signed-in Core browser. Requires read and update permission on the source.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/restore-write-mode (the `PrepareDataSourceWriteModeRestoration` operationId).
+	PrepareDataSourceWriteModeRestorationWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareDataSourceWriteModeRestorationResponse, error)
+
 	// IntrospectDataSourceSchemaWithResponse Get cached data source schema
 	//
 	// Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
@@ -63875,8 +63961,14 @@ type UpdateDataSourceResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
+	// JSON422 the response for an HTTP 422 `application/json` response
+	JSON422 *ErrorResponse
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -63904,9 +63996,24 @@ func (r UpdateDataSourceResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
 }
 
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r UpdateDataSourceResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
+}
+
+// GetJSON422 returns the response for an HTTP 422 `application/json` response
+func (r UpdateDataSourceResponse) GetJSON422() *ErrorResponse {
+	return r.JSON422
+}
+
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
 func (r UpdateDataSourceResponse) GetJSON500() *ErrorResponse {
 	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r UpdateDataSourceResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -66045,6 +66152,54 @@ func (r RestoreDataSourceResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RestoreDataSourceResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PrepareDataSourceWriteModeRestorationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataSourceWriteModeReview
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrepareDataSourceWriteModeRestorationResponse) GetJSON200() *DataSourceWriteModeReview {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PrepareDataSourceWriteModeRestorationResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetBody returns the raw response body bytes
+func (r PrepareDataSourceWriteModeRestorationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrepareDataSourceWriteModeRestorationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrepareDataSourceWriteModeRestorationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrepareDataSourceWriteModeRestorationResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -79781,6 +79936,21 @@ func (c *ClientWithResponses) RestoreDataSourceWithResponse(ctx context.Context,
 	return ParseRestoreDataSourceResponse(rsp)
 }
 
+// PrepareDataSourceWriteModeRestorationWithResponse Prepare data source write-mode restoration
+//
+// Returns a link to review the saved read-only source and its exact connection revision in a signed-in Core browser. Requires read and update permission on the source.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/restore-write-mode (the `PrepareDataSourceWriteModeRestoration` operationId).
+func (c *ClientWithResponses) PrepareDataSourceWriteModeRestorationWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareDataSourceWriteModeRestorationResponse, error) {
+	rsp, err := c.PrepareDataSourceWriteModeRestoration(ctx, slug, dsSlug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareDataSourceWriteModeRestorationResponse(rsp)
+}
+
 // IntrospectDataSourceSchemaWithResponse Get cached data source schema
 //
 // Returns cached schema metadata without contacting the provider. When no cache has been imported yet, the response is the connector-appropriate empty schema shape. Use POST on this endpoint to perform a live refresh/import. MCP clients can use get_cached_data_source_schema_page when a schema exceeds the inline result limit.
@@ -85761,12 +85931,33 @@ func ParseUpdateDataSourceResponse(rsp *http.Response) (*UpdateDataSourceRespons
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -87466,6 +87657,54 @@ func ParseRestoreDataSourceResponse(rsp *http.Response) (*RestoreDataSourceRespo
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePrepareDataSourceWriteModeRestorationResponse parses an HTTP response from a PrepareDataSourceWriteModeRestorationWithResponse call
+func ParsePrepareDataSourceWriteModeRestorationResponse(rsp *http.Response) (*PrepareDataSourceWriteModeRestorationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrepareDataSourceWriteModeRestorationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataSourceWriteModeReview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case rsp.StatusCode == 401:
+		break // No content-type
+
+	case rsp.StatusCode == 403:
+		break // No content-type
+
+	case rsp.StatusCode == 404:
+		break // No content-type
+
+	case rsp.StatusCode == 409:
+		break // No content-type
+
+	case rsp.StatusCode == 503:
+		break // No content-type
 
 	}
 
