@@ -106,13 +106,34 @@ operation, set `max_pages` and bind both creation bounds to the backfill request
 Named query parameters can supply the bounds if they resolve to the requested
 window. Core rejects a different range before it contacts Stripe.
 
-When you start the backfill, pass the window with the CLI `--backfill-json`
-option. In `source_windows`, use the Stripe step slug as the key. Each bound
-uses a `value` containing a whole-second RFC 3339 timestamp. Use a replay-safe
-destination such as a PostgreSQL upsert keyed by invoice ID.
+Deploy the pipeline with a replay-safe destination, such as a PostgreSQL
+upsert keyed by invoice ID. Pass the window in `--backfill-json`. In this
+example, `read-invoices` is the Stripe step slug.
 
-Each backfill handles one window and leaves the normal checkpoint unchanged.
-Check the destination before retrying an unconfirmed write.
+```bash
+braidplane pipeline run start sync-invoices --run-slug invoices-january \
+  --backfill-json '{"source_windows":{"read-invoices":{
+    "lower_bound":{"value":"2026-01-01T00:00:00Z"},
+    "upper_bound":{"value":"2026-02-01T00:00:00Z"}
+  }}}'
+braidplane pipeline run watch invoices-january
+```
+
+Each run handles one window and leaves the normal checkpoint unchanged. For
+the next window, use the previous upper bound as the new lower bound.
+
+If the Stripe read fails before Core saves the rows, start a new run for the
+same window after fixing the cause. If Core saved the rows and reports the
+write can be replayed safely, fix the cause and recover the original run.
+Recovery uses the saved rows. When Core reports an unconfirmed write, inspect
+the destination before starting another run. Core blocks retained recovery for
+an unconfirmed write.
+
+```bash
+braidplane pipeline run recover invoices-january
+braidplane pipeline run list sync-invoices --mode backfill \
+  --backfill-series-slug invoices-january
+```
 
 A cursor continues an older page. Re-read the relevant pages to reconcile
 later status changes. Automatic checkpoints and invoice change tracking remain
