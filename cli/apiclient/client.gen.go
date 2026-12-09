@@ -11188,26 +11188,28 @@ type PipelineDeploymentPreviewRequest struct {
 
 // PipelineDeploymentReferenceExpansion defines model for PipelineDeploymentReferenceExpansion.
 type PipelineDeploymentReferenceExpansion struct {
-	AffectedBindings                 int                       `json:"affected_bindings"`
-	CurrentCapabilities              []DataSourceRefCapability `json:"current_capabilities"`
-	ProtectedEnvironmentConfirmation *Slug                     `json:"protected_environment_confirmation,omitempty"`
-	ReferenceSlug                    Slug                      `json:"reference_slug"`
-	RequiredCapabilities             []DataSourceRefCapability `json:"required_capabilities"`
+	AdditionalProtectedEnvironmentConfirmations *[]Slug                   `json:"additional_protected_environment_confirmations,omitempty"`
+	AffectedBindings                            int                       `json:"affected_bindings"`
+	CurrentCapabilities                         []DataSourceRefCapability `json:"current_capabilities"`
+	ProtectedEnvironmentConfirmation            *Slug                     `json:"protected_environment_confirmation,omitempty"`
+	ReferenceSlug                               Slug                      `json:"reference_slug"`
+	RequiredCapabilities                        []DataSourceRefCapability `json:"required_capabilities"`
 }
 
 // PipelineDeploymentRequest defines model for PipelineDeploymentRequest.
 type PipelineDeploymentRequest struct {
-	CompiledPlanDigest               *string                               `json:"compiled_plan_digest,omitempty"`
-	ExpectedCurrentSpecHash          *string                               `json:"expected_current_spec_hash,omitempty"`
-	ExpectedRevision                 *int64                                `json:"expected_revision,omitempty"`
-	PreviewDigest                    *string                               `json:"preview_digest,omitempty"`
-	ProofReceiptSlug                 *NullableSlug                         `json:"proof_receipt_slug,omitempty"`
-	ProtectedEnvironmentConfirmation *NullableSlug                         `json:"protected_environment_confirmation,omitempty"`
-	RefreshRuntimeInputAuthority     *bool                                 `json:"refresh_runtime_input_authority,omitempty"`
-	ResolutionDigest                 *string                               `json:"resolution_digest,omitempty"`
-	ResolutionInputs                 *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
-	SourceEnvironmentSlug            *NullableSlug                         `json:"source_environment_slug,omitempty"`
-	SpecHash                         string                                `json:"spec_hash"`
+	AdditionalProtectedEnvironmentConfirmations *[]Slug                               `json:"additional_protected_environment_confirmations,omitempty"`
+	CompiledPlanDigest                          *string                               `json:"compiled_plan_digest,omitempty"`
+	ExpectedCurrentSpecHash                     *string                               `json:"expected_current_spec_hash,omitempty"`
+	ExpectedRevision                            *int64                                `json:"expected_revision,omitempty"`
+	PreviewDigest                               *string                               `json:"preview_digest,omitempty"`
+	ProofReceiptSlug                            *NullableSlug                         `json:"proof_receipt_slug,omitempty"`
+	ProtectedEnvironmentConfirmation            *NullableSlug                         `json:"protected_environment_confirmation,omitempty"`
+	RefreshRuntimeInputAuthority                *bool                                 `json:"refresh_runtime_input_authority,omitempty"`
+	ResolutionDigest                            *string                               `json:"resolution_digest,omitempty"`
+	ResolutionInputs                            *map[string]DeploymentResolutionInput `json:"resolution_inputs,omitempty"`
+	SourceEnvironmentSlug                       *NullableSlug                         `json:"source_environment_slug,omitempty"`
+	SpecHash                                    string                                `json:"spec_hash"`
 }
 
 // PipelineDeploymentTarget defines model for PipelineDeploymentTarget.

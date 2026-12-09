@@ -9828,8 +9828,9 @@ paths:
         This operation does not run the pipeline.
         Reviewed reference expansions also require update access to each changed
         reference and read access to all affected environments, bindings, and data sources.
-        Pass the exact protected environment slug from the preview when it is present
-        on a reference expansion.
+        Pass the exact protected deployment target slug when the preview requires it.
+        Collect the additional protected environment slugs from all reviewed reference
+        expansions and confirm that exact set in additional_protected_environment_confirmations.
       tags:
         - pipelines
       operationId: deployPipeline
@@ -22357,6 +22358,12 @@ components:
           $ref: '#/components/schemas/NullableSlug'
         protected_environment_confirmation:
           $ref: '#/components/schemas/NullableSlug'
+        additional_protected_environment_confirmations:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Slug'
+          description: For delegated reviewed deployments, confirm the exact union of additional protected environment slugs shown in the reference expansions. Omit the field or send an empty array when the review lists none. Use protected_environment_confirmation for the deployment target itself.
         proof_receipt_slug:
           description: The same Proof receipt supplied for delegated preview. Its deployed-compatibility evidence must still match the current baseline.
           allOf:
@@ -22448,7 +22455,13 @@ components:
         protected_environment_confirmation:
           allOf:
             - $ref: '#/components/schemas/Slug'
-          description: Pass this exact environment slug at deployment confirmation to expand the reference's capability contract.
+          description: The protected deployment target to confirm when expanding this reference's capability contract.
+        additional_protected_environment_confirmations:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Slug'
+          description: Additional protected environments whose bindings use this reference. Include these slugs in the exact set for confirmation.
 
     PipelineDeploymentTarget:
       type: object

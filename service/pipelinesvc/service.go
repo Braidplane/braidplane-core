@@ -536,18 +536,19 @@ type PipelineVersionDetail struct {
 
 // DeployPipelineRequest points an environment at an existing immutable version.
 type DeployPipelineRequest struct {
-	PreviewDigest                    *string
-	PreviewAccess                    DeploymentPreviewAccess
-	ResolutionInputs                 map[string]odcs.ResolutionValue
-	RefreshRuntimeInputAuthority     bool
-	ExpectedRevision                 *int64
-	CompiledPlanDigest               *string
-	ResolutionDigest                 *string
-	SpecHash                         string
-	ExpectedCurrentSpecHash          *string
-	SourceEnvironmentSlug            *slug.Slug
-	ProtectedEnvironmentConfirmation *slug.Slug
-	ProofReceiptSlug                 *slug.Slug
+	PreviewDigest                               *string
+	PreviewAccess                               DeploymentPreviewAccess
+	ResolutionInputs                            map[string]odcs.ResolutionValue
+	RefreshRuntimeInputAuthority                bool
+	ExpectedRevision                            *int64
+	CompiledPlanDigest                          *string
+	ResolutionDigest                            *string
+	SpecHash                                    string
+	ExpectedCurrentSpecHash                     *string
+	SourceEnvironmentSlug                       *slug.Slug
+	ProtectedEnvironmentConfirmation            *slug.Slug
+	AdditionalProtectedEnvironmentConfirmations []slug.Slug
+	ProofReceiptSlug                            *slug.Slug
 }
 
 type ProofLifecycleLink struct {
@@ -2289,6 +2290,9 @@ func (s *service) Deploy(
 	if delegated && (req.PreviewDigest == nil || req.ExpectedRevision == nil || req.SourceEnvironmentSlug != nil) {
 		return nil, ErrDelegatedDeploymentReviewRequired
 	}
+	if !delegated && len(req.AdditionalProtectedEnvironmentConfirmations) != 0 {
+		return nil, xerror.InvalidInput(xerror.PipelineDeployment).Detail("additional protected environments require a delegated deployment review")
+	}
 	if req.ExpectedRevision != nil && *req.ExpectedRevision < 0 {
 		return nil, xerror.InvalidInput(xerror.PipelineDeployment).Detail("deployment revision must be nonnegative")
 	}
@@ -2416,6 +2420,11 @@ func (s *service) Deploy(
 			}
 			if digest != *req.PreviewDigest {
 				return ErrDeploymentPreviewStale
+			}
+			if delegated {
+				if err := confirmAdditionalProtectedReferenceEnvironments(candidate.reviewedRefExpansions, req.AdditionalProtectedEnvironmentConfirmations); err != nil {
+					return err
+				}
 			}
 			resolved = candidate.resolved
 			if candidate.refSyncRequired {

@@ -10771,6 +10771,14 @@
       },
       "PipelineDeploymentReferenceExpansion": {
         "properties": {
+          "additional_protected_environment_confirmations": {
+            "description": "",
+            "items": {
+              "$ref": "#/components/schemas/Slug"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
           "affected_bindings": {
             "minimum": 0,
             "type": "integer"
@@ -10847,6 +10855,14 @@
         ],
         "description": "",
         "properties": {
+          "additional_protected_environment_confirmations": {
+            "description": "",
+            "items": {
+              "$ref": "#/components/schemas/Slug"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
           "compiled_plan_digest": {
             "description": "",
             "pattern": "^sha256:[0-9a-f]{64}$",

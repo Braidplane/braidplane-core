@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
@@ -91,23 +92,29 @@ func (s *service) reviewRefExpansion(ctx context.Context, tx postgres.DBTX, org,
 	if err != nil {
 		return ReviewedRefExpansion{}, err
 	}
+	var protectedEnvironment slug.Slug
+	var additionalProtectedEnvironments []slug.Slug
 	for _, protection := range protections {
 		if err := checkRefExpansionBindingRead(ctx, org, project, pipeline, protection.EnvironmentSlug, ref.Slug); err != nil {
 			return ReviewedRefExpansion{}, err
 		}
-	}
-	var protectedEnvironment slug.Slug
-	if len(protections) > 0 {
-		if len(protections) != 1 || protections[0].EnvironmentSlug != env {
-			return ReviewedRefExpansion{}, ErrReviewedRefExpansionProtected
+		if !slices.ContainsFunc(bindings, func(binding *datasourcerefs.DataSourceBinding) bool {
+			return binding.EnvironmentSlug == protection.EnvironmentSlug
+		}) {
+			return ReviewedRefExpansion{}, ErrReviewedRefExpansionBindingUnavailable
 		}
-		protectedEnvironment = protections[0].EnvironmentSlug
+		if protection.EnvironmentSlug != env {
+			additionalProtectedEnvironments = append(additionalProtectedEnvironments, protection.EnvironmentSlug)
+			continue
+		}
+		protectedEnvironment = protection.EnvironmentSlug
 		if confirm {
-			if err := protectedenv.Confirm(&protections[0], protectedConfirmation); err != nil {
+			if err := protectedenv.Confirm(&protection, protectedConfirmation); err != nil {
 				return ReviewedRefExpansion{}, err
 			}
 		}
 	}
+	slices.Sort(additionalProtectedEnvironments)
 	existing := toModelRef(ref)
 	if err := s.validateExistingRefRequirements(existing, group.requirements); err != nil {
 		return ReviewedRefExpansion{}, err
@@ -124,7 +131,8 @@ func (s *service) reviewRefExpansion(ctx context.Context, tx postgres.DBTX, org,
 	}
 	expansion := ReviewedRefExpansion{
 		Slug: ref.Slug, CurrentCapabilities: ref.RequiredCapabilities, Capabilities: next, AffectedBindings: len(bindings),
-		Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), ProtectedEnvironment: protectedEnvironment, previous: existing,
+		Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), ProtectedEnvironment: protectedEnvironment,
+		AdditionalProtectedEnvironments: additionalProtectedEnvironments, previous: existing,
 	}
 	if confirm {
 		expansion.lockedIn = tx
@@ -134,7 +142,9 @@ func (s *service) reviewRefExpansion(ctx context.Context, tx postgres.DBTX, org,
 
 var errReviewedRefExpansionForbidden = xerror.New(xerror.KindForbidden, "DATA_SOURCE_REF_EXPANSION_FORBIDDEN", "Permission to update the selected data source reference is required.")
 
-var ErrReviewedRefExpansionProtected = xerror.New(xerror.KindInvalidInput, "DATA_SOURCE_REF_EXPANSION_REQUIRES_CONFIRMATION", "Update the data source reference with explicit protected environment confirmation before deploying.")
+var ErrReviewedRefExpansionProtected = xerror.New(xerror.KindInvalidInput, "DATA_SOURCE_REF_EXPANSION_REQUIRES_CONFIRMATION", "Confirm the exact additional protected environments in the reviewed reference expansions.")
+
+var ErrReviewedRefExpansionBindingUnavailable = xerror.New(xerror.KindInvalidInput, "DATA_SOURCE_REF_EXPANSION_BINDING_UNAVAILABLE", "Restore or replace unavailable protected bindings before reviewing the reference expansion.")
 
 func checkRefExpansionBindingRead(ctx context.Context, org, project, pipeline, env, ref slug.Slug) error {
 	if err := authorization.CheckPipelineInputRead(ctx, org, authorization.Input{

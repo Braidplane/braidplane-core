@@ -102,14 +102,15 @@ type ResolvedPipeline struct {
 
 // ReviewedRefExpansion binds the proposed capability set to the whole affected binding snapshot.
 type ReviewedRefExpansion struct {
-	Slug                 slug.Slug
-	CurrentCapabilities  []model.DataSourceRefCapability
-	Capabilities         []model.DataSourceRefCapability
-	AffectedBindings     int
-	Digest               string
-	ProtectedEnvironment slug.Slug `json:",omitempty"`
-	previous             *model.DataSourceRef
-	lockedIn             postgres.DBTX
+	Slug                            slug.Slug
+	CurrentCapabilities             []model.DataSourceRefCapability
+	Capabilities                    []model.DataSourceRefCapability
+	AffectedBindings                int
+	Digest                          string
+	ProtectedEnvironment            slug.Slug   `json:",omitempty"`
+	AdditionalProtectedEnvironments []slug.Slug `json:",omitempty"`
+	previous                        *model.DataSourceRef
+	lockedIn                        postgres.DBTX
 }
 
 // PipelineDataSourceRefSyncStatus describes the idempotent ref sync action.

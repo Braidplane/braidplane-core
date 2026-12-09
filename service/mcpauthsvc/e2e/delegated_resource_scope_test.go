@@ -323,9 +323,25 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		request(t, http.MethodPost, base+":deploy", user, confirm(candidate, review), http.StatusForbidden)
 		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,role_id,scope,target_kind,target_id)
  VALUES (10,19,NULL,4015,'resource','data_source_refs',4011),(10,NULL,15,4015,'resource','data_source_refs',4011);`)
+		const otherEnvironment = "scoped-deploy-other"
 		exec(`UPDATE environments SET protected=true WHERE id=4012`)
-		requireMCPErrorCode(t, call(user, previewTool, args(candidate), http.StatusOK), "DATA_SOURCE_REF_EXPANSION_REQUIRES_CONFIRMATION")
+		otherProtectedReview := preview(user, candidate, call)
+		require.NotNil(t, otherProtectedReview.ReferenceExpansions)
+		require.Len(t, *otherProtectedReview.ReferenceExpansions, 1)
+		otherExpansion := (*otherProtectedReview.ReferenceExpansions)[0]
+		require.Nil(t, otherExpansion.ProtectedEnvironmentConfirmation)
+		require.Equal(t, new([]api.Slug{otherEnvironment}), otherExpansion.AdditionalProtectedEnvironmentConfirmations)
+		requireMCPErrorCode(t, call(user, deployTool, args(confirm(candidate, otherProtectedReview)), http.StatusOK), "DATA_SOURCE_REF_EXPANSION_REQUIRES_CONFIRMATION")
 		requireMCPErrorCode(t, call(user, deployTool, args(confirm(candidate, review)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+		exec(`UPDATE data_sources SET deleted_at=clock_timestamp() WHERE id=4012`)
+		exec(`DELETE FROM authorization_scoped_grants WHERE member_id=19 AND role_id=4012 AND target_kind='datasources' AND target_id=4012`)
+		requireMCPErrorCode(t, call(user, previewTool, args(candidate), http.StatusOK), "DATA_SOURCE_REF_EXPANSION_BINDING_UNAVAILABLE")
+		confirmArchived := strings.TrimSuffix(confirm(candidate, otherProtectedReview), "}") + fmt.Sprintf(`,"additional_protected_environment_confirmations":[%q]}`, otherEnvironment)
+		requireMCPErrorCode(t, call(user, deployTool, args(confirmArchived), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+		require.False(t, expansionApplied())
+		exec(`UPDATE data_sources SET deleted_at=NULL WHERE id=4012`)
+		exec(`INSERT INTO authorization_scoped_grants (organization_id,member_id,role_id,scope,target_kind,target_id)
+ VALUES (10,19,4012,'resource','datasources',4012)`)
 		exec(`UPDATE environments SET protected=false WHERE id=4012`)
 		exec(`UPDATE data_source_bindings SET updated_at=updated_at+interval '1 second' WHERE id=4012`)
 		requireMCPErrorCode(t, call(user, deployTool, args(confirm(candidate, review)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
@@ -375,9 +391,35 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		requireMCPErrorCode(t, call(user, deployTool, args(confirmProtected(protectedReview, "scoped-deploy-other")), http.StatusOK), "PROTECTED_ENVIRONMENT_CONFIRMATION_REQUIRED")
 
 		exec(`UPDATE environments SET protected=true WHERE id=4012`)
-		requireMCPErrorCode(t, call(user, previewTool, args(candidate), http.StatusOK), "DATA_SOURCE_REF_EXPANSION_REQUIRES_CONFIRMATION")
+		bothProtectedReview := preview(user, candidate, call)
+		require.NotNil(t, bothProtectedReview.ReferenceExpansions)
+		require.Len(t, *bothProtectedReview.ReferenceExpansions, 1)
+		bothExpansion := (*bothProtectedReview.ReferenceExpansions)[0]
+		require.Equal(t, new(targetEnvironment), bothExpansion.ProtectedEnvironmentConfirmation)
+		require.Equal(t, new([]api.Slug{otherEnvironment}), bothExpansion.AdditionalProtectedEnvironmentConfirmations)
 		requireMCPErrorCode(t, call(user, deployTool, args(confirmProtected(protectedReview, targetEnvironment)), http.StatusOK), "PIPELINE_DEPLOYMENT_PREVIEW_STALE")
+		requireMCPErrorCode(t, call(user, deployTool, args(confirmProtected(bothProtectedReview, targetEnvironment)), http.StatusOK), "DATA_SOURCE_REF_EXPANSION_REQUIRES_CONFIRMATION")
+		confirmBothProtected := func(review api.PipelineDeploymentPreview, other string) string {
+			return strings.TrimSuffix(confirmProtected(review, targetEnvironment), "}") + fmt.Sprintf(`,"additional_protected_environment_confirmations":[%q]}`, other)
+		}
+		requireMCPErrorCode(t, call(user, deployTool, args(confirmBothProtected(bothProtectedReview, targetEnvironment)), http.StatusOK), "DATA_SOURCE_REF_EXPANSION_REQUIRES_CONFIRMATION")
+		require.False(t, expansionApplied())
+
+		for _, client := range []struct {
+			token  string
+			invoke mcpFixtureCall
+		}{{user, call}, {machine, legacyCall}} {
+			review := preview(client.token, candidate, client.invoke)
+			mcpStructuredResult(t, client.invoke(client.token, deployTool, args(confirmBothProtected(review, otherEnvironment)), http.StatusOK))
+			require.True(t, expansionApplied())
+			exec(resetContract)
+		}
+		bothProtectedReview = preview(user, candidate, call)
+		request(t, http.MethodPost, base+":deploy", user, confirmBothProtected(bothProtectedReview, otherEnvironment), http.StatusOK)
+		require.True(t, expansionApplied())
+		exec(resetContract)
 		exec(`UPDATE environments SET protected=false WHERE id=4012`)
+		protectedReview = preview(user, candidate, call)
 		exec(`DELETE FROM authorization_scoped_grants WHERE role_id=4015 AND member_id=19`)
 		request(t, http.MethodPost, base+":deploy", user, confirmProtected(protectedReview, targetEnvironment), http.StatusForbidden)
 		require.False(t, expansionApplied())
@@ -394,7 +436,8 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 			exec(resetContract)
 		}
 		review = preview(user, candidate, call)
-		request(t, http.MethodPost, base+":deploy", user, confirmProtected(review, targetEnvironment), http.StatusOK)
+		confirmOnlyTarget := strings.TrimSuffix(confirmProtected(review, targetEnvironment), "}") + `,"additional_protected_environment_confirmations":[]}`
+		request(t, http.MethodPost, base+":deploy", user, confirmOnlyTarget, http.StatusOK)
 		require.True(t, expansionApplied())
 	})
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	pipelinesrepo "github.com/Braidplane/braidplane-core/postgres/pipelines"
 	"github.com/Braidplane/braidplane-core/service/datasourcerefssvc"
@@ -55,4 +56,21 @@ func TestDeploymentPreviewConfirmationErrors(t *testing.T) {
 	require.ErrorIs(t, deploymentPreviewConfirmationError(ErrDeploymentPreviewDenied), ErrDeploymentPreviewDenied)
 	require.ErrorIs(t, deploymentPreviewConfirmationError(datasourcerefssvc.ErrDataSourceRefNotFound), ErrDeploymentPreviewStale)
 	require.ErrorIs(t, deploymentPreviewConfirmationError(&pgconn.PgError{Code: "55P03"}), ErrDeploymentPreviewStale)
+}
+
+func TestConfirmAdditionalProtectedReferenceEnvironmentsRequiresExactUnion(t *testing.T) {
+	expansions := []datasourcerefssvc.ReviewedRefExpansion{
+		{ProtectedEnvironment: "deployment-target", AdditionalProtectedEnvironments: []slug.Slug{"sandbox", "production"}},
+		{AdditionalProtectedEnvironments: []slug.Slug{"production", "recovery"}},
+	}
+	require.NoError(t, confirmAdditionalProtectedReferenceEnvironments(expansions, []slug.Slug{"recovery", "production", "sandbox"}))
+	for _, confirmations := range [][]slug.Slug{
+		nil,
+		{"sandbox", "production"},
+		{"sandbox", "production", "production"},
+		{"sandbox", "production", "deployment-target"},
+		{"sandbox", "production", "recovery", "deployment-target"},
+	} {
+		require.ErrorIs(t, confirmAdditionalProtectedReferenceEnvironments(expansions, confirmations), datasourcerefssvc.ErrReviewedRefExpansionProtected)
+	}
 }
