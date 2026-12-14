@@ -59,7 +59,7 @@ shows the gaps still open for existing Preview scopes.
 | [MySQL](mysql.md) | Preview | Parameterized SQL → rows | Authored database-native SQL; rows | Watermark; no automatic result-page traversal | Static database credentials; customer rotates and grants least privilege. |
 | [BigQuery](bigquery.md) | Preview, provider-limited | Query jobs → rows | `insert_rows` append, not merge/upsert or bulk load | Watermark; bounded internal query-result pagination | Service account or managed Google OAuth; IAM and billing required. Testing-mode OAuth expires after seven days; reconnect is required. |
 | [Snowflake](snowflake.md) | Preview, provider-limited | Parameterized SQL → rows | Authored append-style `INSERT`; no `COPY INTO` or merge helpers | Watermark; no public result pagination | Password where policy permits, or saved-connection customer WIF. WIF needs operator infrastructure and customer-admin grants; unsaved draft WIF tests are unavailable. |
-| [MongoDB](mongodb.md) | Preview, Beta for keyed upserts | Find/aggregate → JSON document array; count metadata | Explicit insert, update and delete. [Keyed upserts](mongodb.md#upsert-by-key) in ordinary pipelines await tagged verification. | Watermark; no change streams or automatic pagination | Static database credentials; customer owns roles and rotation. |
+| [MongoDB](mongodb.md) | Preview, Beta for keyed upserts | Find/aggregate → JSON document array; count metadata | Explicit insert, update and delete. [Keyed upserts](mongodb.md#upsert-by-key) accept rows or JSON arrays in ordinary pipelines. | Watermark; no change streams or automatic pagination | Static database credentials; customer owns roles and rotation. |
 | [HTTP](http.md) | Preview, provider-limited | Explicit requests; JSON/CSV/file/form payloads | Explicit request body; JSON/CSV/file/multipart; provider defines append/upsert semantics | GET cursor/page/next-link traversal; cursor or timestamp watermark | Static headers/API key/bearer/basic, or customer OAuth app. Customer owns endpoint, scopes, API version and operation semantics; reconnect after revocation. |
 | [Stripe](stripe.md) | Beta, source-only | Customers, subscriptions, invoices and PaymentIntents → rows | Unsupported | One page by default. Fixed invoice windows follow the cursor up to a page cap on Core v0.6.0-rc.3 ARM64. Incremental checkpoints and deletion tracking remain open. | Stripe Apps OAuth or a restricted account key, scoped to test or live mode. Tagged test-mode verification is pending for both credential methods. |
 | [HubSpot](hubspot.md) | Preview, provider-limited | List/search contacts, companies, deals and discovered custom objects → rows | Unique-key upsert with explicit field mapping; no generic create/delete sink | Cursor; list/search pagination and bounded throttling | OAuth or private app token. More scopes require reconnect, not token refresh. Custom-object entitlement is account-specific. API `2026-03`. |
@@ -132,6 +132,23 @@ See the [eight individual checks](https://github.com/Braidplane/braidplane-core/
 and [constraint and worker interruption tests](https://github.com/Braidplane/braidplane-core/issues/712#issuecomment-7697030380).
 After worker loss, this release could label an unsafe export as safe even
 though recovery refused it. [Check the sink strategy before recovery](https://github.com/Braidplane/braidplane-core/issues/729).
+
+### What to check before you start a new run
+
+On 14 December 2026, the following failures left different results at the
+destination. The checks used signed Linux ARM64 builds, synthetic data and
+TLS. PostgreSQL and MongoDB used passwords. MinIO used static keys.
+
+| If you see this failure | Check the destination |
+|---|---|
+| [Core RC 36 could not save a PostgreSQL checkpoint](https://github.com/Braidplane/braidplane-core/issues/738#issuecomment-7710793654) | PostgreSQL 18.7 had already committed changes 10 and 11. The checkpoint still read 9. Compare row versions before reading those changes again. The test query skipped versions already present. |
+| [An S3 upload failed on part two](https://github.com/Braidplane/braidplane-core/issues/739#issuecomment-7710794424) | MinIO still served the old object. When cleanup failed, an 8 MiB part also remained. Check incomplete uploads for the same key. |
+| [Core lost the S3 completion reply](https://github.com/Braidplane/braidplane-core/issues/712#issuecomment-7710894082) | MinIO had saved all 9 MiB. Recovery confirmed a matching, naturally idempotent overwrite with one read. It stopped for an unsafe write or a later replacement. |
+| [A MongoDB batch failed on RC 37](https://github.com/Braidplane/braidplane-core/issues/547#issuecomment-7712235875) | MongoDB 8.2.12 saved only the first document when a unique index rejected the second. It saved both when the reply was lost. Compare every input key before sending a fresh batch. |
+
+Both S3 checks used Core v0.6.0-rc.36 and MinIO
+`RELEASE.2025-04-22T22-12-26Z`. The [MongoDB upsert](mongodb.md#upsert-by-key)
+check used Core v0.6.0-rc.37 with PostgreSQL rows and MongoDB document arrays.
 
 ### Other release and provider checks
 
