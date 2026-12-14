@@ -229,6 +229,15 @@ matched the complete replacement. Stable release qualification remains open in
 [FTPS retained recovery](https://github.com/Braidplane/braidplane-core/issues/612#issuecomment-7532766945),
 [Signed warning check](https://github.com/Braidplane/braidplane-core/issues/612#issuecomment-7539062756)
 
+On 14 December 2026, [signed Core v0.6.0-rc.35-linux-arm64](https://github.com/Braidplane/braidplane-core/issues/246#issuecomment-7704457889)
+copied a 256 KiB file with separate reader and writer passwords on pyftpdlib
+2.1.0. Explicit FTPS rejected an untrusted certificate. On both explicit FTPS
+and local development FTP, an interrupted upload left the old file intact.
+When the server refused both rename and cleanup, a complete temporary copy
+remained beside the old file. A lost reply after a successful rename left the
+new file in place. Core blocked replay in all eight failed runs. Recovery
+sent no further writes. An external FTPS server remains unverified.
+
 On 9 December 2026 UTC, a saved Generic Git JSON overwrite on Core
 `v0.5.0-linux-arm64` failed after a Git 2.54.0 fixture retired its HTTPS token.
 Independent reads found the same branch tip and file. Replacing the token
