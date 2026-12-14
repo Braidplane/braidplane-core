@@ -2394,7 +2394,7 @@ func (r *Runner) Run(
 					sinkFailure.DataSourceSlug = string(sinkDSSlug)
 					sinkFailure.ActionHint = dataSourceActionHint(execErr)
 					if sinkFailure.ReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain {
-						sinkFailure.ActionHint = "Check the affected records at the destination before recovering this run. Automatic retry is disabled."
+						sinkFailure.ActionHint = uncertainWriteHint(sinkRuntimeInput)
 					} else if sinkReasonCode == pipelinerun.FailureReasonCodeDataSourceConnectionFailed && xerror.As(execErr, &progress) && progress.Unresolved > 0 {
 						sinkFailure.ActionHint = "Check the affected records at the destination before retrying."
 					}
@@ -3340,6 +3340,16 @@ func sinkFailureReasonCode(
 // should be summarized generically instead of copying provider detail text.
 func isDataSourceCredentialFailure(err error) bool {
 	return xerror.Is(err, xerror.InvalidCredentials())
+}
+
+func uncertainWriteHint(input *SinkRuntimeInput) string {
+	if input != nil && input.SinkBackend == model.SinkBackendS3 {
+		if input.ExclusiveEffectClaim && input.EffectState == pipelinerun.SinkEffectStateInProgress && canReconcileS3Overwrite(input) {
+			return "Check the destination object. If recovery is available, Core can verify the existing object without another upload. If it differs, stop and investigate. Automatic retry is disabled."
+		}
+		return "Compare the destination object with the input. Recovery cannot confirm this upload. Do not repeat the write until you verify the outcome. Automatic retry is disabled."
+	}
+	return "Check the affected records at the destination before recovering this run. Automatic retry is disabled."
 }
 
 // dataSourceActionHint derives recovery guidance from established causes, never provider text.
