@@ -91,5 +91,6 @@ nav:
       - Reference: api/index.md
       - Alpha API contract: api/alpha.md
       - MCP tools: api/mcp-tools.md
+      - Codex CLI with MCP: api/codex-mcp.md
       - Authorization matrix: api/authorization-matrix.md
       - Scoped role grants: api/authorization-migration.md

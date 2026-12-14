@@ -14,6 +14,7 @@ Use the policy and OpenAPI document from the same release as your application.
 
 See the [authorization matrix](authorization-matrix.md) for route permissions, accepted principals and target selection.
 For Streamable HTTP clients, see the [MCP tools and coverage catalog](mcp-tools.md).
+To run a read-only job, [connect Codex CLI directly](codex-mcp.md).
 
 For catalog admission, pipeline mappings and the meaning of contract evidence,
 see [ODCS support and enforcement](../getting-started/odcs-support.md).
