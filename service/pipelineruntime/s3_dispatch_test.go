@@ -11,6 +11,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
@@ -140,5 +141,42 @@ func TestS3PreparationAndDispatchLedger(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestUnconfirmedS3OverwriteGuidance(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		class     pipelinespec.SinkIdempotencyClass
+		overwrite bool
+		wantCheck bool
+	}{
+		{"deterministic overwrite", pipelinespec.SinkIdempotencyClassNaturallyIdempotent, true, true},
+		{"create only", pipelinespec.SinkIdempotencyClassNaturallyIdempotent, false, false},
+		{"unsafe overwrite", pipelinespec.SinkIdempotencyClassUnsafe, true, false},
+		{"ledger only", pipelinespec.SinkIdempotencyClassDeduplicatedByLedger, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := progressTestRequest(t)
+			sink := req.Pipeline.Steps[1].Sink
+			sink.OperationType = "s3"
+			sink.IdempotencyClass = tc.class
+			sink.Config = map[string]any{"key": "catalog.json", "format": "json", "overwrite": tc.overwrite}
+			runner := progressTestRunner(t, &fakeRunStore{}, &fakeSinkRuntime{executeFn: func(_ context.Context, input *SinkRuntimeInput) error {
+				input.EffectState = pipelinerun.SinkEffectStateInProgress
+				return writegate.ErrAcknowledgementUncertain
+			}})
+			run, err := runner.Run(t.Context(), req)
+			require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+			require.Equal(t, "blocked", run.Metadata.Incremental.ReplaySafetyStatus)
+			failure := run.Timeline.Failure
+			require.True(t, failure.AutomaticRetryProhibited)
+			require.Contains(t, failure.ActionHint, "Automatic retry is disabled.")
+			if tc.wantCheck {
+				require.Contains(t, failure.ActionHint, "without another upload")
+			} else {
+				require.Contains(t, failure.ActionHint, "cannot confirm this upload")
+			}
+		})
 	}
 }

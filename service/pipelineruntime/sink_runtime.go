@@ -295,7 +295,7 @@ func (s *sinkRuntime) beginEffect(ctx context.Context, input *SinkRuntimeInput) 
 
 	if input.ExclusiveEffectClaim {
 		input.ReplayDecision = sinkReplayDecisionUnresolvedEffect
-		if input.SinkBackend == model.SinkBackendS3 && input.IdempotencyClass == pipelinespec.SinkIdempotencyClassNaturallyIdempotent && input.SinkConfig["overwrite"] == true {
+		if canReconcileS3Overwrite(input) {
 			return false, writegate.ErrReconcileOnly
 		}
 		return false, writegate.ErrOutcomeUnknown
@@ -395,6 +395,12 @@ func sinkEffectAttempt(input *SinkRuntimeInput) pipelinerun.SinkEffectAttempt {
 		DiagnosticCode:    sinkReplayDecisionDiagnosticCode,
 		DiagnosticSummary: input.ReplayDecision,
 	}
+}
+
+func canReconcileS3Overwrite(input *SinkRuntimeInput) bool {
+	return input != nil && input.SinkBackend == model.SinkBackendS3 &&
+		input.IdempotencyClass == pipelinespec.SinkIdempotencyClassNaturallyIdempotent &&
+		input.SinkConfig["overwrite"] == true
 }
 
 // sinkReplayMethod provides an operator-safe label without exposing the key.
