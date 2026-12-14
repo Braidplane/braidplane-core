@@ -44,9 +44,10 @@ func TestWorkerHostEventRecorderCommittedJobPersistsEvent(t *testing.T) { // Rea
 	seedWorkerE2EOrg(t, pool, orgSlug)
 
 	eventProducer, eventsSvc := newWorkerE2EEventProducer(t, pool)
-	origin := reqctx.WithMCPAudit(ctx, orgSlug, model.APIKeyEventActor("etl-worker"), "fixture-machine")
-	actor := reqctx.AttributedActor(origin, orgSlug, model.APIKeyEventActor("etl-worker"))
+	actor := model.APIKeyEventActor("etl-worker")
+	origin := reqctx.WithMCPAudit(t.Context(), orgSlug, actor, "fixture-machine")
 	queued := enqueueEventRecordInTx(
+		origin,
 		t,
 		pool,
 		eventProducer,
@@ -95,8 +96,7 @@ func TestWorkerHostEventRecorderCommittedJobPersistsEvent(t *testing.T) { // Rea
 	require.Equal(t, model.EventActorTypeAPIKey, events.Items[0].ActorType)
 	require.Equal(t, "daily-users", events.Items[0].Metadata["query_slug"])
 	require.Equal(t, "mcp", events.Items[0].Metadata["channel"])
-	require.NotEmpty(t, actor.MCPClientFingerprint)
-	require.Equal(t, actor.MCPClientFingerprint, events.Items[0].Metadata["mcp_client_fingerprint"])
+	require.Equal(t, "c2860307d791f8c906d07dff", events.Items[0].Metadata["mcp_client_fingerprint"])
 }
 
 func TestWorkerHostEventPruneJobDeletesExpiredEvents(t *testing.T) { // Real River/Postgres worker E2E uses shared external state.
@@ -481,6 +481,7 @@ func TestWorkerHostEventRecorderRollbackPreventsJobVisibility(t *testing.T) { //
 
 	eventProducer, eventsSvc := newWorkerE2EEventProducer(t, pool)
 	_ = enqueueEventRecordInTx(
+		t.Context(),
 		t,
 		pool,
 		eventProducer,
@@ -685,6 +686,7 @@ func newWorkerE2ERetentionService(pool *pgxpool.Pool) retentionsvc.Service {
 }
 
 func enqueueEventRecordInTx(
+	ctx context.Context,
 	t *testing.T,
 	pool *pgxpool.Pool,
 	producer workerproducer.EventProducer,
@@ -696,7 +698,7 @@ func enqueueEventRecordInTx(
 	t.Helper()
 
 	var queued queue.QueuedJob
-	err := postgres.NewTransactionManager(pool).RunInTx(t.Context(), func(ctx context.Context, tx postgres.DBTX) error {
+	err := postgres.NewTransactionManager(pool).RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		eventJob, ok := producer.EnqueueRecord(ctx, tx, orgSlug, actor, event)
 		require.True(t, ok)
 		queued = eventJob.Queued
