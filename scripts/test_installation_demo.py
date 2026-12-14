@@ -189,11 +189,28 @@ class SettlementDemoTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "GET /users/profile returned 502"):
             core.call("/users/profile")
 
+    def test_interrupted_setup_removes_only_owned_staging(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(demo, "STATE", Path(tmp) / ".settlement-demo"):
+            stage = demo.STATE.with_suffix(".init")
+            stage.mkdir()
+            (stage / "ca.key").write_text("synthetic")
+            receipt = demo.STATE.with_suffix(".initializing")
+            receipt.write_text(json.dumps(demo.directory_identity(stage)))
+            original = stage.rename(Path(tmp) / "original")
+            stage.mkdir()
+            with self.assertRaisesRegex(ValueError, "different directory"):
+                demo.operate("cleanup")
+            stage.rmdir()
+            original.rename(stage)
+            demo.operate("cleanup")
+            self.assertFalse(stage.exists())
+            self.assertFalse(receipt.exists())
+
     def test_interrupted_file_cleanup(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(demo, "STATE", Path(tmp) / ".settlement-demo"):
             demo.STATE.mkdir()
             receipt = demo.STATE.with_suffix(".removed")
-            receipt.write_text(json.dumps(demo.directory_identity()))
+            receipt.write_text(json.dumps(demo.directory_identity(demo.STATE)))
             (demo.STATE / "runtime.env").touch()
             demo.operate("cleanup")
             self.assertFalse(demo.STATE.exists())

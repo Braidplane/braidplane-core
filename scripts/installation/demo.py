@@ -9,7 +9,6 @@ import secrets
 import shutil
 import subprocess
 import sys
-import tempfile
 import webbrowser
 from pathlib import Path
 
@@ -101,8 +100,14 @@ def check_demo_runtime(manifest, environment=None):
 
 def initialize():
     check_demo_runtime(read_manifest(ROOT / "release.json"))
-    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".settlement-init-") as temp:
-        path = Path(temp)
+    path = STATE.with_suffix(".init")
+    receipt = STATE.with_suffix(".initializing")
+    path.mkdir(mode=0o700)
+    # Record ownership before writing any private material.
+    pending = path / "owner.json"
+    pending.write_text(json.dumps(directory_identity(path)))
+    pending.rename(receipt)
+    try:
         certificates(path)
         root = path / "demo"
         prepare(
@@ -195,6 +200,8 @@ def initialize():
         }
         (root / "inventory.json").write_text(json.dumps(inventory))
         root.rename(STATE)
+    finally:
+        finish_cleanup(receipt, path)
 
 
 class Demo:
@@ -333,36 +340,39 @@ class Demo:
                 raise ValueError(f"demo {resource} still present, retry cleanup")
         # Keep the deletion receipt outside the tree until the last file is gone.
         pending = STATE / "removed.json"
-        pending.write_text(json.dumps(directory_identity()))
+        pending.write_text(json.dumps(directory_identity(STATE)))
         receipt = STATE.with_suffix(".removed")
         pending.rename(receipt)
-        finish_cleanup(receipt)
+        finish_cleanup(receipt, STATE)
 
 
-def directory_identity():
-    info = STATE.lstat()
-    return [str(STATE), info.st_dev, info.st_ino]
+def directory_identity(directory):
+    info = directory.lstat()
+    return [str(directory), info.st_dev, info.st_ino]
 
 
-def finish_cleanup(receipt):
-    if STATE.is_symlink() or receipt.is_symlink():
+def finish_cleanup(receipt, directory):
+    if directory.is_symlink() or receipt.is_symlink():
         raise ValueError("unexpected link in cleanup state")
     identity = json.loads(receipt.read_text())
-    if not isinstance(identity, list) or len(identity) != 3 or identity[0] != str(STATE):
+    if not isinstance(identity, list) or len(identity) != 3 or identity[0] != str(directory):
         raise ValueError("unrecognized demo cleanup receipt")
-    if STATE.exists():
-        if identity != directory_identity():
+    if directory.exists():
+        if identity != directory_identity(directory):
             raise ValueError("cleanup receipt belongs to a different directory")
-        shutil.rmtree(STATE)
+        shutil.rmtree(directory)
     receipt.unlink()
 
 
 def operate(action):
+    staging = STATE.with_suffix(".initializing")
+    if staging.exists() or staging.is_symlink():
+        finish_cleanup(staging, STATE.with_suffix(".init"))
     receipt = STATE.with_suffix(".removed")
     if receipt.exists() or receipt.is_symlink():
         if action != "cleanup":
             raise ValueError("Interrupted teardown. Run cleanup before starting again.")
-        finish_cleanup(receipt)
+        finish_cleanup(receipt, STATE)
         return
     if not STATE.exists() and not STATE.is_symlink():
         if action == "cleanup":
