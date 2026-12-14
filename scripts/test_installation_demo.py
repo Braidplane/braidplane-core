@@ -162,6 +162,16 @@ class SettlementDemoTest(unittest.TestCase):
                 demo_pipeline.execute(runtime, True)
         runtime.sql.assert_called_once_with("SELECT run_id FROM demo_run;")
 
+    def test_cleanup_refuses_jobs_that_outlive_the_launcher(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(demo, "STATE", Path(tmp)):
+            (demo.STATE / "bootstrapped").touch()
+            runtime = Mock()
+            runtime.compose.side_effect = ["database\nworker", "t"]
+            with self.assertRaisesRegex(ValueError, "still be active"):
+                demo.Demo.clean(runtime)
+            self.assertEqual([call.args[0] for call in runtime.compose.call_args_list], ["ps", "exec"])
+            self.assertTrue((demo.STATE / "bootstrapped").exists())
+
     def test_unrelated_installation_is_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

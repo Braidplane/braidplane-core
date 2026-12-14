@@ -281,6 +281,27 @@ class Demo:
             (STATE / "bootstrapped").touch()
 
     def clean(self):
+        # A submitted job can outlive the launcher lock. Inspect only this
+        # project's disposable database, even if the API certificate expired.
+        if (STATE / "bootstrapped").exists():
+            active = self.compose("ps", "--status", "running", "--services").splitlines()
+            if "database" in active:
+                busy = self.compose(
+                    "exec",
+                    "-T",
+                    "database",
+                    "psql",
+                    "-XAtq",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                    "-U",
+                    "braidplane_operator",
+                    "-d",
+                    "braidplane",
+                    data="SELECT EXISTS (SELECT 1 FROM pipeline_runs WHERE status IN ('queued', 'running'));",
+                )
+                if busy != "f":
+                    raise ValueError("Demo work may still be active. Wait for completion before cleanup.")
         self.compose("down", "--volumes", "--timeout", "45")
         for resource in ("container", "network", "volume"):
             if subprocess.check_output(
