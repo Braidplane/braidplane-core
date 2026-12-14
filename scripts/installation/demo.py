@@ -102,7 +102,12 @@ def initialize():
     check_demo_runtime(read_manifest(ROOT / "release.json"))
     path = STATE.with_suffix(".init")
     receipt = STATE.with_suffix(".initializing")
-    path.mkdir(mode=0o700)
+    try:
+        path.mkdir(mode=0o700)
+    except FileExistsError as error:
+        raise ValueError(
+            f"Unrecognized setup directory {path}. Inspect it and move it aside before retrying."
+        ) from error
     # Record ownership before writing any private material.
     pending = path / "owner.json"
     pending.write_text(json.dumps(directory_identity(path)))
