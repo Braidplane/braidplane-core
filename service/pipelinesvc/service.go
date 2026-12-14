@@ -3715,6 +3715,7 @@ func (s *service) completeQueuedRunFailureForJob(
 		return xerror.Wrapf("encode failed pipeline run timeline: %w", err)
 	}
 
+	timeline.ApplyWorkerLossBlocker(&summary, &requestedDiagnostics)
 	incrementalDiagnosticsJSON, err := json.Marshal(requestedDiagnostics)
 	if err != nil {
 		return xerror.Wrapf("encode failed pipeline run diagnostics: %w", err)

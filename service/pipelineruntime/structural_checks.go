@@ -258,6 +258,7 @@ func (j *checkJournal) persist(ctx context.Context) error {
 		DurationMs: durationMilliseconds(j.started, observedAt), Incremental: initialIncrementalRunSummary(j.pipeline, j.request.Incremental),
 		ReplayOfRunSlug: j.request.ReplayOfRunSlug, ReplayFromStep: j.request.ReplayFromStep,
 	}, Timeline: *j.timeline, IncrementalDiagnostics: emptyIncrementalRunDiagnostics()}
+	result.Timeline.ApplyWorkerLossBlocker(&result.Metadata.Incremental, &result.IncrementalDiagnostics)
 	redactRunResultSecrets(result, j.redactor)
 	j.runRowWrites.Lock()
 	defer j.runRowWrites.Unlock()

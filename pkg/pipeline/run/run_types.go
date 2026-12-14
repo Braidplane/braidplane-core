@@ -110,6 +110,9 @@ type RunResult struct {
 
 // RunTimeline contains a structured event stream and sanitized step snapshots.
 type RunTimeline struct {
+	// WorkerLossBlocker records a known refusal before the worker can lose its claim.
+	// Recovery always checks the pinned pipeline again.
+	WorkerLossBlocker          *IncrementalReplaySafety          `json:"worker_loss_blocker,omitempty"`
 	SinkReplayIdentity         string                            `json:"sink_replay_identity,omitempty"`
 	CompiledPlanDigest         string                            `json:"compiled_plan_digest,omitempty"`
 	WorkerObservedAt           *time.Time                        `json:"worker_observed_at,omitempty"`
@@ -127,6 +130,20 @@ type RunTimeline struct {
 	Events                     []TimelineEvent                   `json:"events"`
 	Snapshots                  []StepSnapshot                    `json:"snapshots"`
 	Failure                    *FailureContext                   `json:"failure,omitempty"`
+}
+
+// ApplyWorkerLossBlocker carries a known sink refusal into a rescued run's summary.
+func (t RunTimeline) ApplyWorkerLossBlocker(summary *IncrementalRunSummary, diagnostics *IncrementalRunDiagnostics) {
+	if t.Failure == nil || t.Failure.ReasonCode != FailureReasonCodeWorkerOwnershipLost || t.WorkerLossBlocker == nil {
+		return
+	}
+	blocker := *t.WorkerLossBlocker
+	if blocker.Status != "blocked" || summary.ReplaySafetyStatus == "blocked" || diagnostics.ReplaySafety.Status == "blocked" {
+		return
+	}
+	summary.ReplaySafetyStatus = blocker.Status
+	summary.ReplayBlockedReason = blocker.BlockedReason
+	diagnostics.ReplaySafety = blocker
 }
 
 // ReplayCheckpoint stores pinned input needed to reproduce a run from a step boundary.
