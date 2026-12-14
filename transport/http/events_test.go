@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -814,7 +815,7 @@ func TestDelegatedEventProjectionRejectsUntrustedMetadata(t *testing.T) {
 		{"channel": "other", "mcp_client_fingerprint": "0123456789abcdef01234567"},
 		{"channel": "mcp", "mcp_client_id": "private-registration"},
 	} {
-		event := &model.Event{Metadata: metadata}
+		event := &model.Event{Metadata: maps.Clone(metadata)}
 		require.Empty(t, eventForPrincipal(event, true).Metadata)
 		require.Equal(t, metadata, eventForPrincipal(event, false).Metadata)
 	}
