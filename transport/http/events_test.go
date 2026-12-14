@@ -812,7 +812,7 @@ func TestDelegatedEventProjectionRejectsUntrustedMetadata(t *testing.T) {
 		{"channel": "mcp", "mcp_client_fingerprint": "https://example.test/secret-canary"},
 		{"channel": "mcp", "mcp_client_fingerprint": []string{"private"}},
 		{"channel": "other", "mcp_client_fingerprint": "0123456789abcdef01234567"},
-		{"mcp_client_id": "private-registration"},
+		{"channel": "mcp", "mcp_client_id": "private-registration"},
 	} {
 		event := &model.Event{Metadata: metadata}
 		require.Empty(t, eventForPrincipal(event, true).Metadata)

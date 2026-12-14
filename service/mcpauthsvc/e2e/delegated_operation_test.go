@@ -2693,6 +2693,7 @@ ARRAY(SELECT k FROM unnest(operation_scope_keys) k WHERE k LIKE 'getProject:%') 
 	}
 	_, err = db.Exec(t.Context(), `DELETE FROM role_permissions rp USING permissions p WHERE rp.role_id=13 AND rp.permission_id=p.id AND p.resource='projects' AND p.action='read'`)
 	require.NoError(t, err)
+	restClients := len(audit.clients)
 	require.Contains(t, request(t, http.MethodPut, first+projectPath, userToken, `{"name":"Renamed by user"}`, http.StatusOK), "Renamed by user")
 	require.Contains(t, request(t, http.MethodPut, first+projectPath, machineToken, `{"name":"Renamed by machine"}`, http.StatusOK), "Renamed by machine")
 	require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker")}, audit.actors)
@@ -2716,7 +2717,7 @@ FROM mcp_oauth_credentials c WHERE g.grant_id=c.grant_id AND c.credential_hash=$
 	var projectName string
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT name FROM projects WHERE id=11`).Scan(&projectName))
 	require.Equal(t, "Renamed by machine", projectName)
-	require.Equal(t, []string{"", ""}, audit.clients)
+	require.Equal(t, []string{"", ""}, audit.clients[restClients:])
 	require.Len(t, audit.actors, 2)
 	admission.afterWriteCheck = nil
 
@@ -2827,6 +2828,7 @@ WHERE organization_id=10 AND api_key_id=15 AND role_id=14 AND target_kind='proje
 			actor       model.EventActor
 		}{{writeUser, "mcp-user-project", model.UserEventActor("member")}, {machineToken, "mcp-machine-project", model.APIKeyEventActor("worker")}} {
 			before := len(audit.actors)
+			beforeClients := len(audit.clients)
 			create := fmt.Sprintf(`{"body":{"name":%q,"slug":%q}}`, subject.slug, subject.slug)
 			created := mcpStructuredResult(t, mcpCall(subject.token, createTool, create, http.StatusOK))
 			require.JSONEq(t, request(t, http.MethodGet, first+"/projects/"+subject.slug, subject.token, "", http.StatusOK), created)
@@ -2838,7 +2840,7 @@ WHERE organization_id=10 AND api_key_id=15 AND role_id=14 AND target_kind='proje
 				id = machine.ClientID
 			}
 			fingerprint := oauthflow.HashState(id)[:24]
-			require.Equal(t, []string{fingerprint, fingerprint}, audit.clients[before:])
+			require.Equal(t, []string{fingerprint, fingerprint}, audit.clients[beforeClients:])
 		}
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM project_environments pe
 JOIN projects p ON p.id=pe.project_id JOIN environments e ON e.id=pe.environment_id
