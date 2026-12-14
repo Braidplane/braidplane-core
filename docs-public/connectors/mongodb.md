@@ -2,11 +2,11 @@
 
 ## Integration status
 
-**Preview.** [Support levels and provider evidence](support-levels.md#evidence-record)
+**Preview. Keyed upserts are Beta.** [Support levels and provider evidence](support-levels.md#evidence-record)
 
-- **Available.** Find, aggregate and count documents, and insert, update or delete documents using explicit operations.
+- **Available.** Find, aggregate and count documents, and insert, update or delete documents. Ordinary pipeline sinks can also [upsert by key](#upsert-by-key).
 - **Limits.** Incremental queries must apply the watermark. Repeating a write requires checking the filter and the effect of the update.
-- **Not integrated.** Change streams (discovery in [#248](https://github.com/Braidplane/braidplane-core/issues/248)), automatic result paging (under evaluation in [#249](https://github.com/Braidplane/braidplane-core/issues/249)) and replace or upsert options.
+- **Not integrated.** Change streams (discovery in [#248](https://github.com/Braidplane/braidplane-core/issues/248)), automatic result paging (under evaluation in [#249](https://github.com/Braidplane/braidplane-core/issues/249)) and whole-document replacement.
 
 Read documents with find, count, and aggregation operations, or write documents
 to a collection. Nested fields remain structured values; inferred schemas are
@@ -94,13 +94,15 @@ duplicates; it is not an upsert.
 |---|---|
 | `type` | `mongodb` |
 | `collection` | Target collection |
-| `operation` | `find`, `aggregate`, `count_documents`, `insert_one`, `update_one`, `update_many`, `delete_one`, or `delete_many` in the public statement contract |
+| `operation` | `find`, `aggregate`, `count_documents`, `insert_one`, `update_one`, `update_many`, `delete_one`, `delete_many`, or `upsert_many` in an ordinary pipeline sink |
 | `filter` | Document filter; use a bounded filter for updates/deletes |
 | `sort` | A single field mapped to `1` (ascending) or `-1` (descending) |
 | `sort_fields` | One to 32 ordered fields for `find`, each with `field` and `direction`. Use this field or `sort`. |
 | `limit_value` | Maximum documents to return from `find` |
 | `projection` | Field names mapped to inclusion/exclusion flags |
-| `document` | Write document; ignored by reads |
+| `document` | Single document for insertion |
+| `documents` | For `upsert_many`, set this to `"{{input}}"` to bind the full batch |
+| `key_field` | Input field whose string value becomes the destination `_id` |
 
 Parameters use `{{name}}`. Declared scalar parameters bind scalar values. To pass
 an object or array, use an undeclared parameter as the entire value of a supported
@@ -142,7 +144,7 @@ later page. If a page fails, retry from the last successful pair. Keep
 
 Use `operation_type: mongodb`. Find/aggregate pipeline output is a JSON document
 array; row-based consumers normalize it to rows. Count results are metadata.
-The public statement exposes no replace or upsert option. Sink operations bind the runtime input
+Sink operations bind the runtime input
 through a supported structured field such as `document`. Match a single-document
 operation to one object; do not pass a row array to `insert_one`.
 
@@ -150,6 +152,48 @@ An `update_many` can change some documents before MongoDB reports a duplicate
 key. If Core warns about a possible partial update, compare the affected
 documents with the input before trying the write again. Retained recovery
 blocks the repeat write.
+
+### Upsert by key
+
+Use this statement in an ordinary MongoDB pipeline sink when a batch can
+contain both new and existing orders. Leave `input` undeclared so Core binds
+the rows or JSON array. Direct queries and delegated sinks cannot run this
+operation.
+
+```json
+{
+  "type": "mongodb",
+  "collection": "orders",
+  "operation": "upsert_many",
+  "key_field": "sku",
+  "documents": "{{input}}"
+}
+```
+
+For `{"sku":"A-1","status":"paid"}`, Core looks for the string `_id`
+`"A-1"` using binary comparison. It inserts the document if absent or sets
+`status` on the existing document. Other fields stay as they were. Core
+stores the key as `_id` only. A string and an ObjectId with the same printed
+value are different keys. Use a collection that enforces unique `_id` values
+across the whole collection. If keys differ only by case, use a collection
+with simple collation. A case-insensitive unique index can reject `"a"`
+when `"A"` exists. The upsert leaves `"A"` unchanged.
+
+Send 1 to 500 flat documents per batch. The statement after substitution
+must fit in 8 MiB of JSON. Give each document a unique, nonblank string key
+and at least one other field. Values can be strings, numbers, booleans or
+null. Omit a field to keep its old value. Use null to set it to null.
+Avoid dots, dollar signs, braces and surrounding spaces in field names.
+If the input includes `_id`, select it as the key. Core checks the whole
+batch for duplicate keys before it sends any updates.
+
+Set `idempotency_class` to `unsafe` if another run can change the same keys.
+Repeating the same batch sets the same values. An older batch can overwrite
+a newer edit. MongoDB applies the updates in order and can stop after some
+succeed. If a batch fails or the reply is lost, compare every input key
+with the destination before starting a new run.
+
+### Incremental reads
 
 Watermark sources must filter with the previous checkpoint and return the
 configured watermark field. Incremental bounds can be referenced inside filters

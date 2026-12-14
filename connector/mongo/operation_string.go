@@ -7,11 +7,11 @@ import (
 	"strings"
 )
 
-const _OperationName = "unknownfindaggregatecount_documentsinsert_oneinsert_manyupdate_onedelete_oneupdate_manydelete_many"
+const _OperationName = "unknownfindaggregatecount_documentsinsert_oneinsert_manyupdate_onedelete_oneupdate_manydelete_manyupsert_many"
 
-var _OperationIndex = [...]uint8{0, 7, 11, 20, 35, 45, 56, 66, 76, 87, 98}
+var _OperationIndex = [...]uint8{0, 7, 11, 20, 35, 45, 56, 66, 76, 87, 98, 109}
 
-const _OperationLowerName = "unknownfindaggregatecount_documentsinsert_oneinsert_manyupdate_onedelete_oneupdate_manydelete_many"
+const _OperationLowerName = "unknownfindaggregatecount_documentsinsert_oneinsert_manyupdate_onedelete_oneupdate_manydelete_manyupsert_many"
 
 func (i Operation) String() string {
 	if i < 0 || i >= Operation(len(_OperationIndex)-1) {
@@ -34,31 +34,34 @@ func _OperationNoOp() {
 	_ = x[OperationDeleteOne-(7)]
 	_ = x[OperationUpdateMany-(8)]
 	_ = x[OperationDeleteMany-(9)]
+	_ = x[OperationUpsertMany-(10)]
 }
 
-var _OperationValues = []Operation{OperationUnknown, OperationFind, OperationAggregate, OperationCountDocuments, OperationInsertOne, OperationInsertMany, OperationUpdateOne, OperationDeleteOne, OperationUpdateMany, OperationDeleteMany}
+var _OperationValues = []Operation{OperationUnknown, OperationFind, OperationAggregate, OperationCountDocuments, OperationInsertOne, OperationInsertMany, OperationUpdateOne, OperationDeleteOne, OperationUpdateMany, OperationDeleteMany, OperationUpsertMany}
 
 var _OperationNameToValueMap = map[string]Operation{
-	_OperationName[0:7]:        OperationUnknown,
-	_OperationLowerName[0:7]:   OperationUnknown,
-	_OperationName[7:11]:       OperationFind,
-	_OperationLowerName[7:11]:  OperationFind,
-	_OperationName[11:20]:      OperationAggregate,
-	_OperationLowerName[11:20]: OperationAggregate,
-	_OperationName[20:35]:      OperationCountDocuments,
-	_OperationLowerName[20:35]: OperationCountDocuments,
-	_OperationName[35:45]:      OperationInsertOne,
-	_OperationLowerName[35:45]: OperationInsertOne,
-	_OperationName[45:56]:      OperationInsertMany,
-	_OperationLowerName[45:56]: OperationInsertMany,
-	_OperationName[56:66]:      OperationUpdateOne,
-	_OperationLowerName[56:66]: OperationUpdateOne,
-	_OperationName[66:76]:      OperationDeleteOne,
-	_OperationLowerName[66:76]: OperationDeleteOne,
-	_OperationName[76:87]:      OperationUpdateMany,
-	_OperationLowerName[76:87]: OperationUpdateMany,
-	_OperationName[87:98]:      OperationDeleteMany,
-	_OperationLowerName[87:98]: OperationDeleteMany,
+	_OperationName[0:7]:         OperationUnknown,
+	_OperationLowerName[0:7]:    OperationUnknown,
+	_OperationName[7:11]:        OperationFind,
+	_OperationLowerName[7:11]:   OperationFind,
+	_OperationName[11:20]:       OperationAggregate,
+	_OperationLowerName[11:20]:  OperationAggregate,
+	_OperationName[20:35]:       OperationCountDocuments,
+	_OperationLowerName[20:35]:  OperationCountDocuments,
+	_OperationName[35:45]:       OperationInsertOne,
+	_OperationLowerName[35:45]:  OperationInsertOne,
+	_OperationName[45:56]:       OperationInsertMany,
+	_OperationLowerName[45:56]:  OperationInsertMany,
+	_OperationName[56:66]:       OperationUpdateOne,
+	_OperationLowerName[56:66]:  OperationUpdateOne,
+	_OperationName[66:76]:       OperationDeleteOne,
+	_OperationLowerName[66:76]:  OperationDeleteOne,
+	_OperationName[76:87]:       OperationUpdateMany,
+	_OperationLowerName[76:87]:  OperationUpdateMany,
+	_OperationName[87:98]:       OperationDeleteMany,
+	_OperationLowerName[87:98]:  OperationDeleteMany,
+	_OperationName[98:109]:      OperationUpsertMany,
+	_OperationLowerName[98:109]: OperationUpsertMany,
 }
 
 var _OperationNames = []string{
@@ -72,6 +75,7 @@ var _OperationNames = []string{
 	_OperationName[66:76],
 	_OperationName[76:87],
 	_OperationName[87:98],
+	_OperationName[98:109],
 }
 
 // OperationString retrieves an enum value from the enum constants string name.

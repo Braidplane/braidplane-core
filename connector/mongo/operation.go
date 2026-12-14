@@ -20,4 +20,5 @@ const (
 	OperationDeleteOne  // delete_one
 	OperationUpdateMany // update_many
 	OperationDeleteMany // delete_many
+	OperationUpsertMany // upsert_many
 )

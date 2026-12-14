@@ -6769,7 +6769,8 @@
                   "update_one",
                   "delete_one",
                   "update_many",
-                  "delete_many"
+                  "delete_many",
+                  "upsert_many"
                 ],
                 "type": "string"
               },
@@ -6853,10 +6854,19 @@
             "description": "",
             "type": "object"
           },
+          "documents": {
+            "description": "",
+            "type": "string"
+          },
           "filter": {
             "additionalProperties": true,
             "description": "",
             "type": "object"
+          },
+          "key_field": {
+            "description": "",
+            "minLength": 1,
+            "type": "string"
           },
           "limit_value": {
             "description": "",
@@ -6873,7 +6883,8 @@
               "update_one",
               "delete_one",
               "update_many",
-              "delete_many"
+              "delete_many",
+              "upsert_many"
             ],
             "type": "string"
           },

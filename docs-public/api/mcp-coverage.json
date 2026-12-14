@@ -72126,7 +72126,8 @@
                         "update_one",
                         "delete_one",
                         "update_many",
-                        "delete_many"
+                        "delete_many",
+                        "upsert_many"
                       ],
                       "examples": [
                         "find"
@@ -74944,6 +74945,13 @@
                   ],
                   "type": "object"
                 },
+                "documents": {
+                  "description": "For ordinary pipeline upsert_many sinks, bind the entire input array with {{input}}. Supply 1 to 500 flat documents and at most 8 MiB of resolved statement JSON.",
+                  "examples": [
+                    "{{input}}"
+                  ],
+                  "type": "string"
+                },
                 "filter": {
                   "additionalProperties": true,
                   "description": "MongoDB query filter (supports {{paramName}} placeholders in values)",
@@ -74953,6 +74961,11 @@
                     }
                   ],
                   "type": "object"
+                },
+                "key_field": {
+                  "description": "For upsert_many, map this top-level string field to MongoDB _id. Each key must be unique within the batch.",
+                  "minLength": 1,
+                  "type": "string"
                 },
                 "limit_value": {
                   "description": "Maximum documents to return from find.",
@@ -74972,7 +74985,8 @@
                     "update_one",
                     "delete_one",
                     "update_many",
-                    "delete_many"
+                    "delete_many",
+                    "upsert_many"
                   ],
                   "examples": [
                     "find"
@@ -76790,7 +76804,8 @@
                         "update_one",
                         "delete_one",
                         "update_many",
-                        "delete_many"
+                        "delete_many",
+                        "upsert_many"
                       ],
                       "examples": [
                         "find"
@@ -83555,6 +83570,13 @@
                   ],
                   "type": "object"
                 },
+                "documents": {
+                  "description": "For ordinary pipeline upsert_many sinks, bind the entire input array with {{input}}. Supply 1 to 500 flat documents and at most 8 MiB of resolved statement JSON.",
+                  "examples": [
+                    "{{input}}"
+                  ],
+                  "type": "string"
+                },
                 "filter": {
                   "additionalProperties": true,
                   "description": "MongoDB query filter (supports {{paramName}} placeholders in values)",
@@ -83564,6 +83586,11 @@
                     }
                   ],
                   "type": "object"
+                },
+                "key_field": {
+                  "description": "For upsert_many, map this top-level string field to MongoDB _id. Each key must be unique within the batch.",
+                  "minLength": 1,
+                  "type": "string"
                 },
                 "limit_value": {
                   "description": "Maximum documents to return from find.",
@@ -83583,7 +83610,8 @@
                     "update_one",
                     "delete_one",
                     "update_many",
-                    "delete_many"
+                    "delete_many",
+                    "upsert_many"
                   ],
                   "examples": [
                     "find"
@@ -86713,6 +86741,13 @@
                   ],
                   "type": "object"
                 },
+                "documents": {
+                  "description": "For ordinary pipeline upsert_many sinks, bind the entire input array with {{input}}. Supply 1 to 500 flat documents and at most 8 MiB of resolved statement JSON.",
+                  "examples": [
+                    "{{input}}"
+                  ],
+                  "type": "string"
+                },
                 "filter": {
                   "additionalProperties": true,
                   "description": "MongoDB query filter (supports {{paramName}} placeholders in values)",
@@ -86722,6 +86757,11 @@
                     }
                   ],
                   "type": "object"
+                },
+                "key_field": {
+                  "description": "For upsert_many, map this top-level string field to MongoDB _id. Each key must be unique within the batch.",
+                  "minLength": 1,
+                  "type": "string"
                 },
                 "limit_value": {
                   "description": "Maximum documents to return from find.",
@@ -86741,7 +86781,8 @@
                     "update_one",
                     "delete_one",
                     "update_many",
-                    "delete_many"
+                    "delete_many",
+                    "upsert_many"
                   ],
                   "examples": [
                     "find"
@@ -100505,7 +100546,8 @@
                         "update_one",
                         "delete_one",
                         "update_many",
-                        "delete_many"
+                        "delete_many",
+                        "upsert_many"
                       ],
                       "examples": [
                         "find"
@@ -103329,6 +103371,13 @@
                   ],
                   "type": "object"
                 },
+                "documents": {
+                  "description": "For ordinary pipeline upsert_many sinks, bind the entire input array with {{input}}. Supply 1 to 500 flat documents and at most 8 MiB of resolved statement JSON.",
+                  "examples": [
+                    "{{input}}"
+                  ],
+                  "type": "string"
+                },
                 "filter": {
                   "additionalProperties": true,
                   "description": "MongoDB query filter (supports {{paramName}} placeholders in values)",
@@ -103338,6 +103387,11 @@
                     }
                   ],
                   "type": "object"
+                },
+                "key_field": {
+                  "description": "For upsert_many, map this top-level string field to MongoDB _id. Each key must be unique within the batch.",
+                  "minLength": 1,
+                  "type": "string"
                 },
                 "limit_value": {
                   "description": "Maximum documents to return from find.",
@@ -103357,7 +103411,8 @@
                     "update_one",
                     "delete_one",
                     "update_many",
-                    "delete_many"
+                    "delete_many",
+                    "upsert_many"
                   ],
                   "examples": [
                     "find"
