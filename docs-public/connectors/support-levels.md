@@ -103,6 +103,38 @@ must remain within the execution deadline; they never imply unlimited retry.
 
 ## Evidence record
 
+### When a write fails
+
+Check the destination before you repeat a write. In one supplier pricing run,
+PostgreSQL committed both prices and the S3 store saved the export. Core
+reported a failed run because it never received the upload confirmation.
+Starting a new run could have repeated both writes.
+
+The following checks used synthetic data on 14 December 2026 UTC with
+[signed Core v0.6.0-rc.32 for Linux ARM64](https://github.com/Braidplane/braidplane-core/releases/tag/v0.6.0-rc.32-linux-arm64).
+They cover the operations and credentials shown here.
+
+| What happened | What recovery did |
+|---|---|
+| A connection to PostgreSQL 18.7 or MySQL 26.7.0 failed before Core sent the statement. Both used password authentication. | Once the connection worked, Core wrote the two saved rows. A lost MySQL commit reply blocked another write. |
+| A constraint rejected a catalog update. | Core refused to repeat it. The target rows stayed unchanged, but a PostgreSQL sequence advanced in one test. A separate MySQL test left two audit rows in a nontransactional table. |
+| MinIO accepted an overwrite and lost the reply. | Core skipped the confirmed PostgreSQL update. For a naturally idempotent overwrite, it verified a matching object without another PUT. A newer, different object stopped recovery. An unsafe overwrite also stopped recovery. |
+| MongoDB 8.2.12 lost an update reply, or Open Mercato v0.10.1 lost an HTTP PUT reply. | Core warned that the write was unconfirmed. The counter changed once and the order received one update. Recovery repeated neither write. |
+| A simulated Snowflake append, Google Docs creation or Slides text replacement lost its reply. | Core asked the operator to check the destination. Recovery sent no second write. |
+
+The MinIO tests used static keys on `RELEASE.2025-04-22T22-12-26Z`. MongoDB and
+the Snowflake fixture used passwords. Open Mercato used separate read and write
+API keys. The Workspace fixture used selected-file OAuth. Live AWS, Snowflake
+and Google Workspace checks remain open.
+
+See the [eight individual checks](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7696388656),
+[pricing run and object versions](https://github.com/Braidplane/braidplane-core/issues/712#issuecomment-7696495471)
+and [constraint and worker interruption tests](https://github.com/Braidplane/braidplane-core/issues/712#issuecomment-7697030380).
+After worker loss, this release could label an unsafe export as safe even
+though recovery refused it. [Check the sink strategy before recovery](https://github.com/Braidplane/braidplane-core/issues/729).
+
+### Other release and provider checks
+
 The table lists recorded checks and their scope. A provider version appears
 where the evidence identifies it. The v0.5.0 checks use published ARM64 images
 and disposable fixtures. The evidence links give the date and scope of each check.
