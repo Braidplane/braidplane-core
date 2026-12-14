@@ -574,6 +574,28 @@ func TestConnector_ExecuteReadOnlyUsesNativeTransaction(t *testing.T) {
 	require.EqualValues(t, 10, verifyResult.Rows[0]["value"])
 }
 
+func TestIntrospectSchemaSingleConnection(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the seeded PostgreSQL fixture")
+	}
+	t.Parallel()
+
+	config := getTestConfig()
+	config.MaxConns = 1 // Match the pinned private PostgreSQL endpoint.
+	conn, err := postgres.New(transportsecurity.WithPlaintext(t.Context()), config)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, conn.Close()) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	schema, err := conn.IntrospectSchema(ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, schema.Tables)
+	for _, table := range schema.Tables {
+		require.NotEmpty(t, table.Columns, "missing columns for %s", table.Name)
+	}
+}
+
 func TestConnector_IntrospectSchema(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping E2E test in short mode")

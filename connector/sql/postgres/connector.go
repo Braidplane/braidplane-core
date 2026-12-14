@@ -623,6 +623,28 @@ func (c *Connector) IntrospectSchema(ctx context.Context) (*sqlconnector.Schema,
 			return nil, err
 		}
 	}
+	// A pinned endpoint has just one connection. Release the table cursor
+	// before requesting columns, even when more tables remain.
+	names, err := c.tableNames(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tables := make([]sqlconnector.Table, 0, len(names))
+	for _, name := range names {
+		columns, err := c.tableColumns(ctx, name.schema, name.table)
+		if err != nil {
+			return nil, err
+		}
+		tables = append(tables, sqlconnector.Table{Name: name.table, Columns: columns})
+	}
+	return &sqlconnector.Schema{Tables: tables}, nil
+}
+
+type tableName struct {
+	schema, table string
+}
+
+func (c *Connector) tableNames(ctx context.Context) ([]tableName, error) {
 	query := `
 		SELECT table_schema, table_name
 		FROM information_schema.tables
@@ -639,64 +661,61 @@ func (c *Connector) IntrospectSchema(ctx context.Context) (*sqlconnector.Schema,
 	}
 	defer func() { _ = rows.Close() }()
 
-	tables := make([]sqlconnector.Table, 0)
+	var names []tableName
 	for rows.Next() {
-		var schema, tableName string
-		if err := rows.Scan(&schema, &tableName); err != nil {
+		var name tableName
+		if err := rows.Scan(&name.schema, &name.table); err != nil {
 			return nil, sqlconnector.ErrSchemaIntrospection.With(err)
 		}
-		if err := schemaquota.Charge(ctx, 1, len(schema)+len(tableName)); err != nil {
+		if err := schemaquota.Charge(ctx, 1, len(name.schema)+len(name.table)); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, sqlconnector.ErrSchemaIntrospection.With(err)
+	}
+	return names, nil
+}
+
+func (c *Connector) tableColumns(ctx context.Context, schema, table string) ([]sqlconnector.Column, error) {
+	columnsQuery := `
+		SELECT column_name, data_type, is_nullable, numeric_precision, numeric_scale
+		FROM information_schema.columns
+		WHERE table_schema = $1 AND table_name = $2
+		ORDER BY ordinal_position
+	`
+	if err := providercall.Check(ctx); err != nil {
+		return nil, err
+	}
+	colRows, err := c.db.QueryContext(ctx, columnsQuery, schema, table)
+	if err != nil {
+		return nil, sqlconnector.ErrSchemaIntrospection.With(err)
+	}
+	defer func() { _ = colRows.Close() }()
+
+	columns := make([]sqlconnector.Column, 0)
+	for colRows.Next() {
+		var colName, dataType, isNullable string
+		var precision, scale stdsql.NullInt64
+		if err := colRows.Scan(&colName, &dataType, &isNullable, &precision, &scale); err != nil {
+			return nil, sqlconnector.ErrSchemaIntrospection.With(err)
+		}
+		if err := schemaquota.Charge(ctx, 0, len(colName)+len(dataType)+len(isNullable)); err != nil {
 			return nil, err
 		}
 
-		columnsQuery := `
-			SELECT column_name, data_type, is_nullable, numeric_precision, numeric_scale
-			FROM information_schema.columns
-			WHERE table_schema = $1 AND table_name = $2
-			ORDER BY ordinal_position
-		`
-		if err := providercall.Check(ctx); err != nil {
-			return nil, err
-		}
-		colRows, err := c.db.QueryContext(ctx, columnsQuery, schema, tableName)
-		if err != nil {
-			return nil, sqlconnector.ErrSchemaIntrospection.With(err)
-		}
-		defer func() { _ = colRows.Close() }()
-
-		columns := make([]sqlconnector.Column, 0)
-		for colRows.Next() {
-			var colName, dataType, isNullable string
-			var precision, scale stdsql.NullInt64
-			if err := colRows.Scan(&colName, &dataType, &isNullable, &precision, &scale); err != nil {
-				return nil, sqlconnector.ErrSchemaIntrospection.With(err)
-			}
-			if err := schemaquota.Charge(ctx, 0, len(colName)+len(dataType)+len(isNullable)); err != nil {
-				return nil, err
-			}
-
-			columns = append(columns, sqlconnector.Column{
-				Name:     colName,
-				Type:     postgresColumnType(dataType, precision, scale),
-				Nullable: isNullable == "YES",
-			})
-		}
-
-		if err = colRows.Err(); err != nil {
-			return nil, sqlconnector.ErrSchemaIntrospection.With(err)
-		}
-
-		tables = append(tables, sqlconnector.Table{
-			Name:    tableName,
-			Columns: columns,
+		columns = append(columns, sqlconnector.Column{
+			Name:     colName,
+			Type:     postgresColumnType(dataType, precision, scale),
+			Nullable: isNullable == "YES",
 		})
 	}
 
-	if err = rows.Err(); err != nil {
+	if err := colRows.Err(); err != nil {
 		return nil, sqlconnector.ErrSchemaIntrospection.With(err)
 	}
-
-	return &sqlconnector.Schema{Tables: tables}, nil
+	return columns, nil
 }
 
 func postgresColumnType(dataType string, precision, scale stdsql.NullInt64) string {
