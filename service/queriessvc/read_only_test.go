@@ -64,6 +64,12 @@ func TestDirectOperationIsReadOnly(t *testing.T) {
 			want:      false,
 		},
 		{
+			name:      "HTTPPostSearchRequiresPostPermission",
+			dsType:    model.DataSourceTypeHTTP,
+			statement: json.RawMessage(`{"method":"POST","path":"/search","body":{},"pagination":{"search_cursor_field":"after","records_path":"items","next_cursor_path":"next","max_pages":3,"timeout_seconds":2}}`),
+			want:      false,
+		},
+		{
 			name:      "HTTPPost",
 			dsType:    model.DataSourceTypeHTTP,
 			statement: json.RawMessage(`{"method":"POST","path":"/users","body":{"id":1}}`),

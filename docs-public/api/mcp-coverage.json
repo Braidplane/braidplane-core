@@ -60226,11 +60226,23 @@
             },
             "HTTPPagination": {
               "additionalProperties": false,
-              "description": "GET-only bounded cursor, page-number or next-link draining. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
+              "description": "Bounded GET traversal or explicitly read-only POST search. POST search requires existing POST permission and does not retry failed pages. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
               "oneOf": [
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "page_param"
@@ -60322,6 +60334,18 @@
                     "anyOf": [
                       {
                         "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
                           "cursor_param"
                         ],
                         "type": [
@@ -60376,6 +60400,18 @@
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "cursor_param"
@@ -60472,6 +60508,107 @@
                     "number",
                     "boolean"
                   ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "cursor_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "next_link_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "total_pages_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_number_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  "required": [
+                    "search_cursor_field",
+                    "next_cursor_path"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
                 }
               ],
               "properties": {
@@ -60519,6 +60656,11 @@
                 "records_path": {
                   "description": "Object-only dot path selecting a JSON array, without array indexing or wildcards.",
                   "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
+                  "type": "string"
+                },
+                "search_cursor_field": {
+                  "description": "Declare a side-effect-free POST search at a fixed path. Omit this top-level field from the JSON body. Core adds the opaque string cursor on subsequent pages. No redirects, write retries or sinks.",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
                   "type": "string"
                 },
                 "timeout_seconds": {
@@ -60570,12 +60712,44 @@
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
               "not": {
-                "properties": {
-                  "method": {
-                    "not": {
-                      "enum": [
-                        "GET"
-                      ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "method": {
+                          "enum": [
+                            "GET"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "not": {
+                            "required": [
+                              "search_cursor_field"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
                       "type": [
                         "object",
                         "array",
@@ -60584,14 +60758,86 @@
                         "boolean"
                       ]
                     },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  }
+                    {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "write_retry"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "acknowledgement"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          }
+                        ]
+                      },
+                      "properties": {
+                        "body": {
+                          "type": "object"
+                        },
+                        "method": {
+                          "enum": [
+                            "POST"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "required": [
+                            "search_cursor_field"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "path": {
+                          "pattern": "^/[^/?#{}][^?#{}]*$",
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ]
                 },
                 "required": [
                   "pagination"
@@ -63472,11 +63718,23 @@
             },
             "HTTPPagination": {
               "additionalProperties": false,
-              "description": "GET-only bounded cursor, page-number or next-link draining. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
+              "description": "Bounded GET traversal or explicitly read-only POST search. POST search requires existing POST permission and does not retry failed pages. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
               "oneOf": [
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "page_param"
@@ -63568,6 +63826,18 @@
                     "anyOf": [
                       {
                         "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
                           "cursor_param"
                         ],
                         "type": [
@@ -63622,6 +63892,18 @@
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "cursor_param"
@@ -63718,6 +64000,107 @@
                     "number",
                     "boolean"
                   ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "cursor_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "next_link_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "total_pages_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_number_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  "required": [
+                    "search_cursor_field",
+                    "next_cursor_path"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
                 }
               ],
               "properties": {
@@ -63765,6 +64148,11 @@
                 "records_path": {
                   "description": "Object-only dot path selecting a JSON array, without array indexing or wildcards.",
                   "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
+                  "type": "string"
+                },
+                "search_cursor_field": {
+                  "description": "Declare a side-effect-free POST search at a fixed path. Omit this top-level field from the JSON body. Core adds the opaque string cursor on subsequent pages. No redirects, write retries or sinks.",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
                   "type": "string"
                 },
                 "timeout_seconds": {
@@ -63816,12 +64204,44 @@
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
               "not": {
-                "properties": {
-                  "method": {
-                    "not": {
-                      "enum": [
-                        "GET"
-                      ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "method": {
+                          "enum": [
+                            "GET"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "not": {
+                            "required": [
+                              "search_cursor_field"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
                       "type": [
                         "object",
                         "array",
@@ -63830,14 +64250,86 @@
                         "boolean"
                       ]
                     },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  }
+                    {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "write_retry"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "acknowledgement"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          }
+                        ]
+                      },
+                      "properties": {
+                        "body": {
+                          "type": "object"
+                        },
+                        "method": {
+                          "enum": [
+                            "POST"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "required": [
+                            "search_cursor_field"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "path": {
+                          "pattern": "^/[^/?#{}][^?#{}]*$",
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ]
                 },
                 "required": [
                   "pagination"
@@ -67559,11 +68051,23 @@
             },
             "HTTPPagination": {
               "additionalProperties": false,
-              "description": "GET-only bounded cursor, page-number or next-link draining. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
+              "description": "Bounded GET traversal or explicitly read-only POST search. POST search requires existing POST permission and does not retry failed pages. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
               "oneOf": [
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "page_param"
@@ -67655,6 +68159,18 @@
                     "anyOf": [
                       {
                         "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
                           "cursor_param"
                         ],
                         "type": [
@@ -67709,6 +68225,18 @@
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "cursor_param"
@@ -67805,6 +68333,107 @@
                     "number",
                     "boolean"
                   ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "cursor_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "next_link_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "total_pages_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_number_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  "required": [
+                    "search_cursor_field",
+                    "next_cursor_path"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
                 }
               ],
               "properties": {
@@ -67852,6 +68481,11 @@
                 "records_path": {
                   "description": "Object-only dot path selecting a JSON array, without array indexing or wildcards.",
                   "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
+                  "type": "string"
+                },
+                "search_cursor_field": {
+                  "description": "Declare a side-effect-free POST search at a fixed path. Omit this top-level field from the JSON body. Core adds the opaque string cursor on subsequent pages. No redirects, write retries or sinks.",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
                   "type": "string"
                 },
                 "timeout_seconds": {
@@ -67903,12 +68537,44 @@
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
               "not": {
-                "properties": {
-                  "method": {
-                    "not": {
-                      "enum": [
-                        "GET"
-                      ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "method": {
+                          "enum": [
+                            "GET"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "not": {
+                            "required": [
+                              "search_cursor_field"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
                       "type": [
                         "object",
                         "array",
@@ -67917,14 +68583,86 @@
                         "boolean"
                       ]
                     },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  }
+                    {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "write_retry"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "acknowledgement"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          }
+                        ]
+                      },
+                      "properties": {
+                        "body": {
+                          "type": "object"
+                        },
+                        "method": {
+                          "enum": [
+                            "POST"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "required": [
+                            "search_cursor_field"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "path": {
+                          "pattern": "^/[^/?#{}][^?#{}]*$",
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ]
                 },
                 "required": [
                   "pagination"
@@ -74141,11 +74879,23 @@
             },
             "HTTPPagination": {
               "additionalProperties": false,
-              "description": "GET-only bounded cursor, page-number or next-link draining. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
+              "description": "Bounded GET traversal or explicitly read-only POST search. POST search requires existing POST permission and does not retry failed pages. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
               "oneOf": [
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "page_param"
@@ -74237,6 +74987,18 @@
                     "anyOf": [
                       {
                         "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
                           "cursor_param"
                         ],
                         "type": [
@@ -74291,6 +75053,18 @@
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "cursor_param"
@@ -74387,6 +75161,107 @@
                     "number",
                     "boolean"
                   ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "cursor_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "next_link_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "total_pages_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_number_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  "required": [
+                    "search_cursor_field",
+                    "next_cursor_path"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
                 }
               ],
               "properties": {
@@ -74436,6 +75311,11 @@
                   "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
                   "type": "string"
                 },
+                "search_cursor_field": {
+                  "description": "Declare a side-effect-free POST search at a fixed path. Omit this top-level field from the JSON body. Core adds the opaque string cursor on subsequent pages. No redirects, write retries or sinks.",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+                  "type": "string"
+                },
                 "timeout_seconds": {
                   "description": "Whole drain deadline including response reads, retries, and backoff; an earlier execution deadline wins.",
                   "maximum": 300,
@@ -74458,12 +75338,44 @@
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
               "not": {
-                "properties": {
-                  "method": {
-                    "not": {
-                      "enum": [
-                        "GET"
-                      ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "method": {
+                          "enum": [
+                            "GET"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "not": {
+                            "required": [
+                              "search_cursor_field"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
                       "type": [
                         "object",
                         "array",
@@ -74472,14 +75384,86 @@
                         "boolean"
                       ]
                     },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  }
+                    {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "write_retry"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "acknowledgement"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          }
+                        ]
+                      },
+                      "properties": {
+                        "body": {
+                          "type": "object"
+                        },
+                        "method": {
+                          "enum": [
+                            "POST"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "required": [
+                            "search_cursor_field"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "path": {
+                          "pattern": "^/[^/?#{}][^?#{}]*$",
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ]
                 },
                 "required": [
                   "pagination"
@@ -82766,11 +83750,23 @@
             },
             "HTTPPagination": {
               "additionalProperties": false,
-              "description": "GET-only bounded cursor, page-number or next-link draining. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
+              "description": "Bounded GET traversal or explicitly read-only POST search. POST search requires existing POST permission and does not retry failed pages. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
               "oneOf": [
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "page_param"
@@ -82862,6 +83858,18 @@
                     "anyOf": [
                       {
                         "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
                           "cursor_param"
                         ],
                         "type": [
@@ -82916,6 +83924,18 @@
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "cursor_param"
@@ -83012,6 +84032,107 @@
                     "number",
                     "boolean"
                   ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "cursor_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "next_link_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "total_pages_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_number_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  "required": [
+                    "search_cursor_field",
+                    "next_cursor_path"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
                 }
               ],
               "properties": {
@@ -83061,6 +84182,11 @@
                   "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
                   "type": "string"
                 },
+                "search_cursor_field": {
+                  "description": "Declare a side-effect-free POST search at a fixed path. Omit this top-level field from the JSON body. Core adds the opaque string cursor on subsequent pages. No redirects, write retries or sinks.",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+                  "type": "string"
+                },
                 "timeout_seconds": {
                   "description": "Whole drain deadline including response reads, retries, and backoff; an earlier execution deadline wins.",
                   "maximum": 300,
@@ -83083,12 +84209,44 @@
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
               "not": {
-                "properties": {
-                  "method": {
-                    "not": {
-                      "enum": [
-                        "GET"
-                      ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "method": {
+                          "enum": [
+                            "GET"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "not": {
+                            "required": [
+                              "search_cursor_field"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
                       "type": [
                         "object",
                         "array",
@@ -83097,14 +84255,86 @@
                         "boolean"
                       ]
                     },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  }
+                    {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "write_retry"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "acknowledgement"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          }
+                        ]
+                      },
+                      "properties": {
+                        "body": {
+                          "type": "object"
+                        },
+                        "method": {
+                          "enum": [
+                            "POST"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "required": [
+                            "search_cursor_field"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "path": {
+                          "pattern": "^/[^/?#{}][^?#{}]*$",
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ]
                 },
                 "required": [
                   "pagination"
@@ -85937,11 +87167,23 @@
             },
             "HTTPPagination": {
               "additionalProperties": false,
-              "description": "GET-only bounded cursor, page-number or next-link draining. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
+              "description": "Bounded GET traversal or explicitly read-only POST search. POST search requires existing POST permission and does not retry failed pages. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
               "oneOf": [
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "page_param"
@@ -86033,6 +87275,18 @@
                     "anyOf": [
                       {
                         "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
                           "cursor_param"
                         ],
                         "type": [
@@ -86087,6 +87341,18 @@
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "cursor_param"
@@ -86183,6 +87449,107 @@
                     "number",
                     "boolean"
                   ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "cursor_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "next_link_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "total_pages_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_number_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  "required": [
+                    "search_cursor_field",
+                    "next_cursor_path"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
                 }
               ],
               "properties": {
@@ -86232,6 +87599,11 @@
                   "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
                   "type": "string"
                 },
+                "search_cursor_field": {
+                  "description": "Declare a side-effect-free POST search at a fixed path. Omit this top-level field from the JSON body. Core adds the opaque string cursor on subsequent pages. No redirects, write retries or sinks.",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+                  "type": "string"
+                },
                 "timeout_seconds": {
                   "description": "Whole drain deadline including response reads, retries, and backoff; an earlier execution deadline wins.",
                   "maximum": 300,
@@ -86254,12 +87626,44 @@
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
               "not": {
-                "properties": {
-                  "method": {
-                    "not": {
-                      "enum": [
-                        "GET"
-                      ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "method": {
+                          "enum": [
+                            "GET"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "not": {
+                            "required": [
+                              "search_cursor_field"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
                       "type": [
                         "object",
                         "array",
@@ -86268,14 +87672,86 @@
                         "boolean"
                       ]
                     },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  }
+                    {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "write_retry"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "acknowledgement"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          }
+                        ]
+                      },
+                      "properties": {
+                        "body": {
+                          "type": "object"
+                        },
+                        "method": {
+                          "enum": [
+                            "POST"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "required": [
+                            "search_cursor_field"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "path": {
+                          "pattern": "^/[^/?#{}][^?#{}]*$",
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ]
                 },
                 "required": [
                   "pagination"
@@ -91807,11 +93283,23 @@
             },
             "HTTPPagination": {
               "additionalProperties": false,
-              "description": "GET-only bounded cursor, page-number or next-link draining. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
+              "description": "Bounded GET traversal or explicitly read-only POST search. POST search requires existing POST permission and does not retry failed pages. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
               "oneOf": [
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "page_param"
@@ -91903,6 +93391,18 @@
                     "anyOf": [
                       {
                         "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
                           "cursor_param"
                         ],
                         "type": [
@@ -91957,6 +93457,18 @@
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "cursor_param"
@@ -92053,6 +93565,107 @@
                     "number",
                     "boolean"
                   ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "cursor_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "next_link_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "total_pages_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_number_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  "required": [
+                    "search_cursor_field",
+                    "next_cursor_path"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
                 }
               ],
               "properties": {
@@ -92100,6 +93713,11 @@
                 "records_path": {
                   "description": "Object-only dot path selecting a JSON array, without array indexing or wildcards.",
                   "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
+                  "type": "string"
+                },
+                "search_cursor_field": {
+                  "description": "Declare a side-effect-free POST search at a fixed path. Omit this top-level field from the JSON body. Core adds the opaque string cursor on subsequent pages. No redirects, write retries or sinks.",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
                   "type": "string"
                 },
                 "timeout_seconds": {
@@ -92151,12 +93769,44 @@
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
               "not": {
-                "properties": {
-                  "method": {
-                    "not": {
-                      "enum": [
-                        "GET"
-                      ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "method": {
+                          "enum": [
+                            "GET"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "not": {
+                            "required": [
+                              "search_cursor_field"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
                       "type": [
                         "object",
                         "array",
@@ -92165,14 +93815,86 @@
                         "boolean"
                       ]
                     },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  }
+                    {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "write_retry"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "acknowledgement"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          }
+                        ]
+                      },
+                      "properties": {
+                        "body": {
+                          "type": "object"
+                        },
+                        "method": {
+                          "enum": [
+                            "POST"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "required": [
+                            "search_cursor_field"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "path": {
+                          "pattern": "^/[^/?#{}][^?#{}]*$",
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ]
                 },
                 "required": [
                   "pagination"
@@ -102567,11 +104289,23 @@
             },
             "HTTPPagination": {
               "additionalProperties": false,
-              "description": "GET-only bounded cursor, page-number or next-link draining. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
+              "description": "Bounded GET traversal or explicitly read-only POST search. POST search requires existing POST permission and does not retry failed pages. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.",
               "oneOf": [
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "page_param"
@@ -102663,6 +104397,18 @@
                     "anyOf": [
                       {
                         "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
                           "cursor_param"
                         ],
                         "type": [
@@ -102717,6 +104463,18 @@
                 {
                   "not": {
                     "anyOf": [
+                      {
+                        "required": [
+                          "search_cursor_field"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
                       {
                         "required": [
                           "cursor_param"
@@ -102813,6 +104571,107 @@
                     "number",
                     "boolean"
                   ]
+                },
+                {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "cursor_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "next_link_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size_param"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_size"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "total_pages_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "page_number_path"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  "required": [
+                    "search_cursor_field",
+                    "next_cursor_path"
+                  ],
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
                 }
               ],
               "properties": {
@@ -102862,6 +104721,11 @@
                   "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
                   "type": "string"
                 },
+                "search_cursor_field": {
+                  "description": "Declare a side-effect-free POST search at a fixed path. Omit this top-level field from the JSON body. Core adds the opaque string cursor on subsequent pages. No redirects, write retries or sinks.",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+                  "type": "string"
+                },
                 "timeout_seconds": {
                   "description": "Whole drain deadline including response reads, retries, and backoff; an earlier execution deadline wins.",
                   "maximum": 300,
@@ -102884,12 +104748,44 @@
             "HTTPStatement": {
               "description": "HTTP API request statement with {{paramName}} placeholders",
               "not": {
-                "properties": {
-                  "method": {
-                    "not": {
-                      "enum": [
-                        "GET"
-                      ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "method": {
+                          "enum": [
+                            "GET"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "not": {
+                            "required": [
+                              "search_cursor_field"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
                       "type": [
                         "object",
                         "array",
@@ -102898,14 +104794,86 @@
                         "boolean"
                       ]
                     },
-                    "type": [
-                      "object",
-                      "array",
-                      "string",
-                      "number",
-                      "boolean"
-                    ]
-                  }
+                    {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "write_retry"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "acknowledgement"
+                            ],
+                            "type": [
+                              "object",
+                              "array",
+                              "string",
+                              "number",
+                              "boolean"
+                            ]
+                          }
+                        ]
+                      },
+                      "properties": {
+                        "body": {
+                          "type": "object"
+                        },
+                        "method": {
+                          "enum": [
+                            "POST"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "pagination": {
+                          "required": [
+                            "search_cursor_field"
+                          ],
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        },
+                        "path": {
+                          "pattern": "^/[^/?#{}][^?#{}]*$",
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "type": [
+                        "object",
+                        "array",
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  ]
                 },
                 "required": [
                   "pagination"

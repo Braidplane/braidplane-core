@@ -5865,6 +5865,11 @@
               "anyOf": [
                 {
                   "required": [
+                    "search_cursor_field"
+                  ]
+                },
+                {
+                  "required": [
                     "page_param"
                   ]
                 },
@@ -5905,6 +5910,11 @@
               "anyOf": [
                 {
                   "required": [
+                    "search_cursor_field"
+                  ]
+                },
+                {
+                  "required": [
                     "cursor_param"
                   ]
                 },
@@ -5931,6 +5941,11 @@
           {
             "not": {
               "anyOf": [
+                {
+                  "required": [
+                    "search_cursor_field"
+                  ]
+                },
                 {
                   "required": [
                     "cursor_param"
@@ -5970,6 +5985,51 @@
             },
             "required": [
               "next_link_path"
+            ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "cursor_param"
+                  ]
+                },
+                {
+                  "required": [
+                    "next_link_path"
+                  ]
+                },
+                {
+                  "required": [
+                    "page_param"
+                  ]
+                },
+                {
+                  "required": [
+                    "page_size_param"
+                  ]
+                },
+                {
+                  "required": [
+                    "page_size"
+                  ]
+                },
+                {
+                  "required": [
+                    "total_pages_path"
+                  ]
+                },
+                {
+                  "required": [
+                    "page_number_path"
+                  ]
+                }
+              ]
+            },
+            "required": [
+              "search_cursor_field",
+              "next_cursor_path"
             ]
           }
         ],
@@ -6020,6 +6080,11 @@
             "pattern": "^[^.*\\[\\]]+(\\.[^.*\\[\\]]+)*$",
             "type": "string"
           },
+          "search_cursor_field": {
+            "description": "",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+            "type": "string"
+          },
           "timeout_seconds": {
             "description": "",
             "maximum": 300,
@@ -6066,14 +6131,62 @@
       "HTTPStatement": {
         "description": "",
         "not": {
-          "properties": {
-            "method": {
-              "not": {
-                "enum": [
-                  "GET"
+          "not": {
+            "anyOf": [
+              {
+                "properties": {
+                  "method": {
+                    "enum": [
+                      "GET"
+                    ]
+                  },
+                  "pagination": {
+                    "not": {
+                      "required": [
+                        "search_cursor_field"
+                      ]
+                    }
+                  }
+                }
+              },
+              {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "write_retry"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "acknowledgement"
+                      ]
+                    }
+                  ]
+                },
+                "properties": {
+                  "body": {
+                    "type": "object"
+                  },
+                  "method": {
+                    "enum": [
+                      "POST"
+                    ]
+                  },
+                  "pagination": {
+                    "required": [
+                      "search_cursor_field"
+                    ]
+                  },
+                  "path": {
+                    "pattern": "^/[^/?#{}][^?#{}]*$"
+                  }
+                },
+                "required": [
+                  "body"
                 ]
               }
-            }
+            ]
           },
           "required": [
             "pagination"

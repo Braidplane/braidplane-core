@@ -42,7 +42,7 @@ func httpExecutionPolicyFields(form QueryEditorFormData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</textarea> <span class=\"mt-1 text-xs text-base-content/70\">GET only. Configure cursor, page-number or next-link traversal with records_path, max_pages and timeout_seconds. Failed drains return no partial result.</span></label> <label class=\"form-control w-full\"><span class=\"label-text text-xs\">Write retry policy (JSON, optional)</span> <textarea class=\"textarea textarea-bordered mt-1 min-h-24 w-full font-mono text-sm\" name=\"http_write_retry\" placeholder=\"Leave empty to disable automatic write retries\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</textarea> <span class=\"mt-1 text-xs text-base-content/70\">For GET, choose a cursor, page number or next link. For a read-only POST search, set search_cursor_field to the JSON field that receives the next token. Include records_path, max_pages and timeout_seconds.</span></label> <label class=\"form-control w-full\"><span class=\"label-text text-xs\">Write retry policy (JSON, optional)</span> <textarea class=\"textarea textarea-bordered mt-1 min-h-24 w-full font-mono text-sm\" name=\"http_write_retry\" placeholder=\"Leave empty to disable automatic write retries\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -19186,10 +19186,28 @@ components:
       description: HTTP API request statement with {{paramName}} placeholders
       not:
         required: [pagination]
-        properties:
-          method:
-            not:
-              enum: [GET]
+        not:
+          anyOf:
+            - properties:
+                method:
+                  enum: [GET]
+                pagination:
+                  not:
+                    required: [search_cursor_field]
+            - required: [body]
+              properties:
+                method:
+                  enum: [POST]
+                path:
+                  pattern: '^/[^/?#{}][^?#{}]*$'
+                body:
+                  type: object
+                pagination:
+                  required: [search_cursor_field]
+              not:
+                anyOf:
+                  - required: [write_retry]
+                  - required: [acknowledgement]
       properties:
         type:
           type: string
@@ -19307,12 +19325,13 @@ components:
     HTTPPagination:
       type: object
       additionalProperties: false
-      description: GET-only bounded cursor, page-number or next-link draining. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.
+      description: Bounded GET traversal or explicitly read-only POST search. POST search requires existing POST permission and does not retry failed pages. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.
       required: [records_path, max_pages, timeout_seconds]
       oneOf:
         - required: [cursor_param, next_cursor_path]
           not:
             anyOf:
+              - required: [search_cursor_field]
               - required: [page_param]
               - required: [page_size_param]
               - required: [page_size]
@@ -19322,12 +19341,14 @@ components:
         - required: [page_param, page_size_param, page_size, total_pages_path, page_number_path]
           not:
             anyOf:
+              - required: [search_cursor_field]
               - required: [cursor_param]
               - required: [next_cursor_path]
               - required: [next_link_path]
         - required: [next_link_path]
           not:
             anyOf:
+              - required: [search_cursor_field]
               - required: [cursor_param]
               - required: [next_cursor_path]
               - required: [page_param]
@@ -19335,7 +19356,21 @@ components:
               - required: [page_size]
               - required: [total_pages_path]
               - required: [page_number_path]
+        - required: [search_cursor_field, next_cursor_path]
+          not:
+            anyOf:
+              - required: [cursor_param]
+              - required: [next_link_path]
+              - required: [page_param]
+              - required: [page_size_param]
+              - required: [page_size]
+              - required: [total_pages_path]
+              - required: [page_number_path]
       properties:
+        search_cursor_field:
+          type: string
+          pattern: '^[A-Za-z_][A-Za-z0-9_]{0,63}$'
+          description: Declare a side-effect-free POST search at a fixed path. Omit this top-level field from the JSON body. Core adds the opaque string cursor on subsequent pages. No redirects, write retries or sinks.
         next_link_path:
           type: string
           pattern: '^[^.*\[\]]+(\.[^.*\[\]]+)*$'

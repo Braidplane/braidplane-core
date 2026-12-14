@@ -11833,7 +11833,7 @@ type HTTPOperationDraft struct {
 	Statement HTTPStatement `json:"statement"`
 }
 
-// HTTPPagination GET-only bounded cursor, page-number or next-link draining. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.
+// HTTPPagination Bounded GET traversal or explicitly read-only POST search. POST search requires existing POST permission and does not retry failed pages. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.
 type HTTPPagination struct {
 	// CursorParam Query parameter receiving the next opaque string cursor; an existing query_params value seeds the first request.
 	CursorParam *string `json:"cursor_param,omitempty"`
@@ -11860,6 +11860,9 @@ type HTTPPagination struct {
 	// RecordsPath Object-only dot path selecting a JSON array, without array indexing or wildcards.
 	RecordsPath string `json:"records_path"`
 
+	// SearchCursorField Declare a side-effect-free POST search at a fixed path. Omit this top-level field from the JSON body. Core adds the opaque string cursor on subsequent pages. No redirects, write retries or sinks.
+	SearchCursorField *string `json:"search_cursor_field,omitempty"`
+
 	// TimeoutSeconds Whole drain deadline including response reads, retries, and backoff; an earlier execution deadline wins.
 	TimeoutSeconds int `json:"timeout_seconds"`
 
@@ -11876,6 +11879,9 @@ type HTTPPagination1 = interface{}
 
 // HTTPPagination2 defines model for HTTPPagination.2.
 type HTTPPagination2 = interface{}
+
+// HTTPPagination3 defines model for HTTPPagination.3.
+type HTTPPagination3 = interface{}
 
 // HTTPSchemaResponse HTTP/OpenAPI schema introspection result
 type HTTPSchemaResponse struct {
@@ -11913,7 +11919,7 @@ type HTTPStatement struct {
 	// Example: GET
 	Method HTTPStatementMethod `json:"method"`
 
-	// Pagination GET-only bounded cursor, page-number or next-link draining. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.
+	// Pagination Bounded GET traversal or explicitly read-only POST search. POST search requires existing POST permission and does not retry failed pages. Choose exactly one traversal pattern. The final envelope contains all selected records; traversal is separate from incremental checkpoints.
 	Pagination *HTTPPagination `json:"pagination,omitempty"`
 
 	// Path API endpoint path with {{paramName}} placeholders
@@ -26254,6 +26260,32 @@ func (t *HTTPPagination) MergeHTTPPagination2(v HTTPPagination2) error {
 	return err
 }
 
+// AsHTTPPagination3 returns the union data inside the HTTPPagination as a HTTPPagination3
+func (t HTTPPagination) AsHTTPPagination3() (HTTPPagination3, error) {
+	var body HTTPPagination3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromHTTPPagination3 overwrites any union data inside the HTTPPagination as the provided HTTPPagination3
+func (t *HTTPPagination) FromHTTPPagination3(v HTTPPagination3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeHTTPPagination3 performs a merge with any union data inside the HTTPPagination, using the provided HTTPPagination3
+func (t *HTTPPagination) MergeHTTPPagination3(v HTTPPagination3) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t HTTPPagination) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
 	if err != nil {
@@ -26324,6 +26356,13 @@ func (t HTTPPagination) MarshalJSON() ([]byte, error) {
 	object["records_path"], err = json.Marshal(t.RecordsPath)
 	if err != nil {
 		return nil, fmt.Errorf("error marshaling 'records_path': %w", err)
+	}
+
+	if t.SearchCursorField != nil {
+		object["search_cursor_field"], err = json.Marshal(t.SearchCursorField)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'search_cursor_field': %w", err)
+		}
 	}
 
 	object["timeout_seconds"], err = json.Marshal(t.TimeoutSeconds)
@@ -26412,6 +26451,13 @@ func (t *HTTPPagination) UnmarshalJSON(b []byte) error {
 		err = json.Unmarshal(raw, &t.RecordsPath)
 		if err != nil {
 			return fmt.Errorf("error reading 'records_path': %w", err)
+		}
+	}
+
+	if raw, found := object["search_cursor_field"]; found {
+		err = json.Unmarshal(raw, &t.SearchCursorField)
+		if err != nil {
+			return fmt.Errorf("error reading 'search_cursor_field': %w", err)
 		}
 	}
 

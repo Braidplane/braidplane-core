@@ -298,17 +298,33 @@ func TestHTTPPaginationCheckpointObservation(t *testing.T) {
 }
 
 func TestHTTPWatermarkPaginationStableWindow(t *testing.T) {
-	for _, traversal := range []string{"cursor", "next_link"} {
+	for _, traversal := range []string{"cursor", "next_link", "search"} {
+		outcomes := []string{"success", "retry", "empty", "invalid", "failure", "cancel"}
+		if traversal == "search" {
+			outcomes = append(outcomes, "pending", "partial")
+		}
 		for _, execution := range []string{"inline", "saved", "snapshot"} {
-			for _, outcome := range []string{"success", "retry", "empty", "invalid", "failure", "cancel"} {
+			for _, outcome := range outcomes {
 				t.Run(fmt.Sprintf("%s/%s/%s", traversal, execution, outcome), func(t *testing.T) {
 					ctx, cancel := context.WithCancel(context.Background())
 					defer cancel()
 					requests := 0
 					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						requests++
-						assert.Equal(t, "2026-05-24T09:55:00Z", r.URL.Query().Get("updated_since"))
-						assert.Equal(t, "2026-05-24T11:00:00Z", r.URL.Query().Get("updated_until"))
+						if traversal == "search" {
+							var body map[string]string
+							assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+							assert.Equal(t, "POST", r.Method)
+							assert.Empty(t, r.URL.RawQuery)
+							assert.Equal(t, "2026-05-24T09:55:00Z", body["updated_since"])
+							assert.Equal(t, "2026-05-24T11:00:00Z", body["updated_until"])
+							if requests > 1 {
+								assert.Equal(t, "page-2", body["after"])
+							}
+						} else {
+							assert.Equal(t, "2026-05-24T09:55:00Z", r.URL.Query().Get("updated_since"))
+							assert.Equal(t, "2026-05-24T11:00:00Z", r.URL.Query().Get("updated_until"))
+						}
 						w.Header().Set("Content-Type", "application/json")
 						if outcome == "empty" {
 							_, _ = fmt.Fprint(w, `{"items":[],"next":null}`)
@@ -324,13 +340,21 @@ func TestHTTPWatermarkPaginationStableWindow(t *testing.T) {
 							_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]string{{"updated_at": "2026-05-24T10:30:00Z"}}, "next": next})
 							return
 						}
-						assert.Equal(t, "page-2", r.URL.Query().Get("after"))
+						if traversal != "search" {
+							assert.Equal(t, "page-2", r.URL.Query().Get("after"))
+						}
 						if outcome == "retry" && requests == 2 {
 							w.Header().Set("Retry-After", "0")
 							w.WriteHeader(http.StatusTooManyRequests)
 							return
 						}
 						switch outcome {
+						case "pending":
+							w.WriteHeader(http.StatusAccepted)
+							_, _ = fmt.Fprint(w, `{"items":[],"status":"pending"}`)
+						case "partial":
+							w.WriteHeader(http.StatusPartialContent)
+							_, _ = fmt.Fprint(w, `{"items":[]}`)
 						case "failure":
 							w.WriteHeader(http.StatusServiceUnavailable)
 						case "cancel":
@@ -345,6 +369,14 @@ func TestHTTPWatermarkPaginationStableWindow(t *testing.T) {
 					defer server.Close()
 					ds := must.Slug("customer-api")
 					operation := map[string]any{"method": "GET", "path": "/items", "query_params": map[string]any{"updated_since": "{{runtime.incremental.lower_bound.value}}", "updated_until": "{{runtime.incremental.upper_bound.value}}"}, "pagination": map[string]any{"cursor_param": "after", "records_path": "items", "next_cursor_path": "next", "max_pages": 3, "timeout_seconds": 2}}
+					if traversal == "search" {
+						operation["method"] = "POST"
+						operation["body"] = operation["query_params"]
+						delete(operation, "query_params")
+						pagination := operation["pagination"].(map[string]any)
+						delete(pagination, "cursor_param")
+						pagination["search_cursor_field"] = "after"
+					}
 					if traversal == "next_link" {
 						pagination := operation["pagination"].(map[string]any)
 						delete(pagination, "cursor_param")
@@ -385,7 +417,7 @@ func TestHTTPWatermarkPaginationStableWindow(t *testing.T) {
 					default:
 						_, observation, err = svc.ExecuteInlineIncremental(ctx, must.Slug("acme"), ds, operation, nil, checkpoint)
 					}
-					if outcome == "success" || outcome == "retry" || outcome == "empty" {
+					if outcome == "success" || (outcome == "retry" && traversal != "search") || outcome == "empty" {
 						require.NoError(t, err)
 						require.NotNil(t, observation)
 						require.JSONEq(t, `{"value":"2026-05-24T11:00:00Z"}`, string(observation.ObservedUpperBound))
