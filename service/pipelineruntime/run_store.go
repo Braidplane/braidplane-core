@@ -26,6 +26,19 @@ import (
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 )
 
+// CheckpointCommitError identifies the failed source without exposing its
+// checkpoint value or the storage error in the public run report.
+type CheckpointCommitError struct {
+	Source slug.Slug
+	Kind   string
+	Err    error
+}
+
+func (e *CheckpointCommitError) Error() string {
+	return "Core could not confirm the source checkpoint."
+}
+func (e *CheckpointCommitError) Unwrap() error { return e.Err }
+
 type runWriter struct {
 	notifier                notificationsvc.CandidateProducer
 	txm                     postgres.TransactionManager
@@ -208,7 +221,9 @@ func (p *runWriter) PersistRun(
 		return xerror.Unexpected().With(err)
 	}
 
-	return authorization.RunQueuedPublication(ctx, p.txm, func(ctx context.Context, tx postgres.DBTX) error {
+	// A successful statement does not confirm the surrounding transaction.
+	var pending *CheckpointCommitError
+	err = authorization.RunQueuedPublication(ctx, p.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		var errorSummary *string
 		var failureKind *string
 		var failureSide *string
@@ -276,6 +291,10 @@ func (p *runWriter) PersistRun(
 		for _, transition := range runResult.IncrementalCheckpointTransitions {
 			switch transition.Status {
 			case pipelinerun.IncrementalCheckpointTransitionCommitted:
+				// Keep the original diagnosis for a failed branch or recovery.
+				if runResult.Metadata.Status == runStatusSucceeded && transition.RecoveryPredecessor == nil {
+					pending = &CheckpointCommitError{Source: transition.SourceStepSlug, Kind: transition.CheckpointKind}
+				}
 				if err := p.incrementalCheckpointDB.CommitObservation(
 					ctx,
 					tx,
@@ -314,6 +333,11 @@ func (p *runWriter) PersistRun(
 
 		return nil
 	})
+	if err != nil && pending != nil {
+		pending.Err = err
+		return pending
+	}
+	return err
 }
 
 func optionalResolutionDigest(digest string) *string {

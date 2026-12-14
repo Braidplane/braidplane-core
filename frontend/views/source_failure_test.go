@@ -21,3 +21,19 @@ func TestRunFailureRendersDataSourceDiagnostics(t *testing.T) {
 		})
 	}
 }
+
+func TestRunFailureShowsCheckpointReconciliationAdvice(t *testing.T) {
+	t.Parallel()
+	reason := api.CheckpointCommitFailed
+	hint := "Compare the destination with the last committed checkpoint before starting a new run."
+	failure := &api.PipelineRunFailureContext{
+		Side:       "source",
+		ReasonCode: &reason,
+		Error:      "Core could not confirm the source checkpoint.",
+		ActionHint: &hint,
+	}
+	var out bytes.Buffer
+	require.NoError(t, PipelineRunFailureDiagnostic(failure).Render(t.Context(), &out))
+	require.Contains(t, out.String(), failure.Error)
+	require.Contains(t, out.String(), hint)
+}

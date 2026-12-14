@@ -18,6 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/incrementalcheckpoints"
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 )
 
@@ -394,6 +395,46 @@ func TestRunWriter_PersistRun_MapsIncrementalVisibilityFields(t *testing.T) {
 		`{"sources":[{"source_step_slug":"fetch-users","checkpoint_kind":"watermark","previous_checkpoint":{"summary":"up to 10:00","raw_value_exposed":false},"window":{"summary":"","raw_value_exposed":false},"observed_checkpoint":{"summary":"up to 11:00","raw_value_exposed":false},"commit_result":{"status":"committed"}}],"replay_safety":{"status":""}}`,
 		string(storage.lastCreateRunParams.IncrementalDiagnostics),
 	)
+
+	writer.incrementalCheckpointDB = checkpointCommitStub{err: pgx.ErrNoRows}
+	runResult.IncrementalCheckpointTransitions = []pipelinerun.IncrementalCheckpointTransition{{
+		Status: pipelinerun.IncrementalCheckpointTransitionCommitted, SourceStepSlug: "fetch-users", CheckpointKind: "watermark",
+	}}
+	err = writer.PersistRun(t.Context(), "acme", "default", "prod", pipeline, runResult)
+	var failed *CheckpointCommitError
+	require.ErrorAs(t, err, &failed)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	require.Equal(t, slug.Slug("fetch-users"), failed.Source)
+	require.Equal(t, "watermark", failed.Kind)
+	runResult.Metadata.Status = "failed"
+	err = writer.PersistRun(t.Context(), "acme", "default", "prod", pipeline, runResult)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	require.NotErrorAs(t, err, &failed)
+
+	runResult.Metadata.Status = runStatusSucceeded
+	writer.incrementalCheckpointDB = checkpointCommitStub{}
+	writer.txm = &fakeTransactionManager{runInTxFn: func(ctx context.Context, fn func(context.Context, postgres.DBTX) error) error {
+		require.NoError(t, fn(ctx, &fakeDBTX{}))
+		return pgx.ErrTxCommitRollback
+	}}
+	err = writer.PersistRun(t.Context(), "acme", "default", "prod", pipeline, runResult)
+	require.ErrorAs(t, err, &failed)
+	require.ErrorIs(t, err, pgx.ErrTxCommitRollback)
+	require.Equal(t, slug.Slug("fetch-users"), failed.Source)
+	require.Equal(t, "watermark", failed.Kind)
+	runResult.IncrementalCheckpointTransitions = nil
+	err = writer.PersistRun(t.Context(), "acme", "default", "prod", pipeline, runResult)
+	require.ErrorIs(t, err, pgx.ErrTxCommitRollback)
+	require.NotErrorAs(t, err, &failed)
+}
+
+type checkpointCommitStub struct {
+	err error
+	incrementalcheckpoints.Repository
+}
+
+func (stub checkpointCommitStub) CommitObservation(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, pipelinerun.IncrementalCheckpointTransition) error {
+	return stub.err
 }
 
 func TestRunWriter_PersistRun_WrapsCreateRunErrors(t *testing.T) {

@@ -13132,6 +13132,7 @@
           "sink_acknowledgement_uncertain",
           "s3_object_write_failed",
           "worker_ownership_lost",
+          "checkpoint_commit_failed",
           "event_input_rejected",
           "destination_constraint_violation",
           "artifact_read_transient",
