@@ -9913,6 +9913,17 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PipelineSpec'
+            example:
+              metadata:
+                slug: settlement
+                name: Settlement
+              steps:
+                - kind: query
+                  slug: fetch-payments
+                  query:
+                    data_source_ref: payments
+                    operation_type: sql
+                    operation_ref: read-nightly
       responses:
         '200':
           description: Comparison against the selected deployment revision

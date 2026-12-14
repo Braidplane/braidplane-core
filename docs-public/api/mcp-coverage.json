@@ -57582,6 +57582,23 @@
           ],
           "type": "object"
         },
+        "bodyExample": {
+          "metadata": {
+            "name": "Settlement",
+            "slug": "settlement"
+          },
+          "steps": [
+            {
+              "kind": "query",
+              "query": {
+                "data_source_ref": "payments",
+                "operation_ref": "read-nightly",
+                "operation_type": "sql"
+              },
+              "slug": "fetch-payments"
+            }
+          ]
+        },
         "responses": [
           {
             "status": "200",

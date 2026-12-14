@@ -331,7 +331,11 @@ func (s *server) callMCPTool(ctx context.Context, entry mcpCatalogEntry, req *mc
 	}
 	arguments, err := mcpToolArguments(entry.input, raw, entry.PolicyOperation)
 	if err != nil {
-		return mcpToolError(apierror.CodeValidationFailed, "Arguments do not match the tool schema")
+		message := xerror.PublicDetail(err)
+		if message == "" {
+			message = "Arguments do not match the tool schema"
+		}
+		return mcpToolError(apierror.CodeValidationFailed, message)
 	}
 	invocation, err := entry.Prepare(arguments)
 	if err != nil || (invocation.Execute == nil && !invocation.inspectOwnPermissions) {
@@ -459,13 +463,12 @@ func mcpStructuredResult(output []byte, id jsonrpc.ID, responseLimit int) *mcp.C
 }
 
 func mcpToolArguments(schema *jsonschema.Schema, raw json.RawMessage, operation string) (json.RawMessage, error) {
-	value, ok := validatedMCPValue(schema, raw)
-	if !ok {
-		return nil, xerror.ValidationFailed().Detail("arguments do not match the tool schema")
+	value, err := validatedMCPValue(schema, raw)
+	if err != nil {
+		return nil, xerror.ValidationFailed().WithPublicDetail(mcpArgumentDetail(schema, operation, value, err))
 	}
 	switch operation {
 	case "createQuery", "updateQuery", "updateDataSource", "compilePipelineVersion", "savePipelineDraft", "compileOperationalProofReceipt", "setProofObservationPolicy", "verifyGoogleWorkspaceFiles":
-		var err error
 		value, err = normalizeMCPIntegers(schema, value, operation == "savePipelineDraft")
 		if err != nil {
 			return nil, err
@@ -480,13 +483,19 @@ func mcpToolArguments(schema *jsonschema.Schema, raw json.RawMessage, operation 
 }
 
 func validMCPValue(schema *jsonschema.Schema, raw []byte) bool {
-	_, ok := validatedMCPValue(schema, raw)
-	return ok
+	_, err := validatedMCPValue(schema, raw)
+	return err == nil
 }
 
-func validatedMCPValue(schema *jsonschema.Schema, raw []byte) (any, bool) {
+func validatedMCPValue(schema *jsonschema.Schema, raw []byte) (any, error) {
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-	return value, err == nil && mcpNumbersWithinBounds(value) && schema.Validate(value) == nil
+	if err != nil || !mcpNumbersWithinBounds(value) {
+		return nil, xerror.ValidationFailed()
+	}
+	if err := schema.Validate(value); err != nil {
+		return value, xerror.ValidationFailed().With(err)
+	}
+	return value, nil
 }
 
 func mcpNumbersWithinBounds(value any) bool {

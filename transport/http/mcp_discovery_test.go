@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,8 +164,10 @@ func TestMCPFailedRunGuideRequiresBothToolsInScope(t *testing.T) {
 }
 
 func TestMCPDiscoveryJourneys(t *testing.T) {
+	var policyCalls atomic.Int32
 	denyAuthored := false
 	policy, err := authorization.New(nil, func(_ context.Context, org, user, key slug.Slug, target model.AuthorizationTarget) (model.AuthorizationFacts, error) {
+		policyCalls.Add(1)
 		selected := target.ProjectSlug == "finance" && (target.EnvironmentSlug == "production" || (target.Kind == "pipelines" && !denyAuthored))
 		selectedSource := target.Kind == "datasources" && target.Slug == "payments"
 		valid := org == "first" && user == "member" && key == "" && (selected || selectedSource)
@@ -180,7 +183,7 @@ func TestMCPDiscoveryJourneys(t *testing.T) {
 		return facts, nil
 	})
 	require.NoError(t, err)
-	s := &server{authorizationService: policy, pipelinesService: mcpDiscoveryPipelineService{t: t}}
+	s := &server{authorizationService: policy, projectsService: &mcpFixtureProjects{t: t}, pipelinesService: mcpDiscoveryPipelineService{t: t}}
 	catalog, err := s.newMCPCatalog(nil)
 	require.NoError(t, err)
 	app := fiber.New()
@@ -267,6 +270,59 @@ func TestMCPDiscoveryJourneys(t *testing.T) {
 		denied := call(t, session, "read_run_progress", map[string]any{"path": progressPath, "query": map[string]any{"limit": 1}})
 		require.True(t, denied.IsError)
 		require.Contains(t, denied.Content[0].(*mcp.TextContent).Text, "AUTH_FORBIDDEN")
+	})
+	t.Run("schema feedback before dispatch", func(t *testing.T) {
+		contracts, err := PublicMCPToolContracts()
+		require.NoError(t, err)
+		var example any
+		for _, tool := range contracts {
+			if tool.Name == "compare_deployment_candidate" {
+				example = tool.Contract.BodyExample
+			}
+		}
+		require.NotNil(t, example)
+		for _, protocol := range []string{mcpModern, mcpLegacy} {
+			t.Run(protocol, func(t *testing.T) {
+				session := startSession(t, protocol, "fixture", "compare_deployment_candidate", "list_projects")
+				before := policyCalls.Load()
+				rejected := func(tool string, args any, want ...string) {
+					t.Helper()
+					result := call(t, session, tool, args)
+					require.True(t, result.IsError)
+					require.Nil(t, result.StructuredContent)
+					require.Len(t, result.Content, 1)
+					text := result.Content[0].(*mcp.TextContent).Text
+					require.NotContains(t, text, "private-canary")
+					var failure struct{ Code, Message string }
+					require.NoError(t, json.Unmarshal([]byte(text), &failure))
+					require.Equal(t, "VALIDATION_FAILED", failure.Code)
+					for _, part := range want {
+						require.Contains(t, failure.Message, part)
+					}
+					require.Equal(t, before, policyCalls.Load())
+				}
+				args := map[string]any{"path": map[string]string{"project_slug": "finance", "environment_slug": "production", "pipeline_slug": "settlement"}}
+				for _, key := range []string{"spec", "candidate_spec"} {
+					args["body"] = map[string]any{key: "private-canary"}
+					rejected("compare_deployment_candidate", args, "body."+key, "body.metadata is required", "body.steps is required")
+				}
+				for _, test := range []struct {
+					query map[string]any
+					want  string
+				}{
+					{map[string]any{"limit": 0}, "query.limit must be at least 1"},
+					{map[string]any{"limit": 101}, "query.limit must be at most 100"},
+					{map[string]any{"limit": "private-canary"}, "query.limit must be of type integer"},
+					{map[string]any{"private-canary": "private-canary"}, "query contains an unknown field"},
+				} {
+					rejected("list_projects", map[string]any{"query": test.query}, test.want)
+				}
+				args["body"] = example
+				result := call(t, session, "compare_deployment_candidate", args)
+				require.False(t, result.IsError, "%v", result.Content)
+				require.Greater(t, policyCalls.Load(), before)
+			})
+		}
 	})
 	t.Run("deployment comparison without preview scope", func(t *testing.T) {
 		for _, protocol := range []string{mcpModern, mcpLegacy} {

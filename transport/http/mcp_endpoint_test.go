@@ -83,6 +83,35 @@ func TestMCPSchemaBoundsNumbers(t *testing.T) {
 	require.False(t, validMCPValue(schema, []byte(`{"values":[`+strings.Repeat("1", 1025)+`]}`)))
 }
 
+func TestMCPArgumentDetailBoundsAndRedaction(t *testing.T) {
+	t.Parallel()
+	schema, err := compileMCPObject([]byte(`{
+		"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object",
+		"properties":{
+			"list":{"type":"array","items":{"type":"integer"}},
+			"labels":{"type":"object","additionalProperties":{"type":"integer"}}
+		}
+	}`))
+	require.NoError(t, err)
+	raw := `{"list":[` + strings.Repeat(`"private-canary",`, 99) + `false]}`
+	_, err = mcpToolArguments(schema, []byte(raw), "")
+	require.Error(t, err)
+	message := xerror.PublicDetail(err)
+	require.Contains(t, message, "list[0] must be of type integer")
+	require.Equal(t, 4, strings.Count(message, "list["))
+	require.NotContains(t, message, "private-canary")
+
+	for _, input := range []string{
+		`{"labels":{"private-canary":"private-value"}}`,
+		`{"list":[1e9999]}`,
+		`{"list":`,
+	} {
+		_, err = mcpToolArguments(schema, []byte(input), "")
+		require.Error(t, err)
+		require.Empty(t, xerror.PublicDetail(err))
+	}
+}
+
 func TestMCPQueryStatementsNormalizeDeclaredIntegers(t *testing.T) {
 	contracts, err := PublicMCPToolContracts()
 	require.NoError(t, err)
