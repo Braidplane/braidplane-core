@@ -492,7 +492,10 @@ func validatedMCPValue(schema *jsonschema.Schema, raw []byte) (any, error) {
 	if err != nil || !mcpNumbersWithinBounds(value) {
 		return nil, xerror.ValidationFailed()
 	}
-	return value, schema.Validate(value)
+	if err := schema.Validate(value); err != nil {
+		return value, xerror.ValidationFailed().With(err)
+	}
+	return value, nil
 }
 
 func mcpNumbersWithinBounds(value any) bool {

@@ -99,13 +99,11 @@ func mcpArgumentDetail(schema *jsonschema.Schema, operation string, value any, e
 func mcpSchemaPath(schema *jsonschema.Schema, location []string) (string, bool) {
 	var path string
 	for _, part := range location {
-		for depth := 0; depth < 8; depth++ {
+		for depth := 0; depth < 8 && (schema.Ref != nil || len(schema.AllOf) == 1); depth++ {
 			if schema.Ref != nil {
 				schema = schema.Ref
-			} else if len(schema.AllOf) == 1 {
-				schema = schema.AllOf[0]
 			} else {
-				break
+				schema = schema.AllOf[0]
 			}
 		}
 		if child := schema.Properties[part]; child != nil {
