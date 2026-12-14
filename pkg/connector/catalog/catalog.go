@@ -324,7 +324,7 @@ var descriptors = []Descriptor{
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"password"}, Renewal: "Static encrypted database credentials; no automatic credential renewal.", Recovery: "Customer rotates credentials and repairs database roles; retest access."},
 			Limitations:    []string{"Find/aggregate pipeline output is a JSON document array; count/write results are metadata. Keyed upserts are Beta. Ordinary pipeline sinks can upsert up to 500 flat documents by string _id. No replacement or delegated upsert. Watermark filtering is authored; no CDC."},
 		},
-		publicMaturity:         model.ConnectorMaturity{Level: model.ConnectorMaturityPreview, Qualification: "Keyed upserts are Beta. Compare each key with the destination after a partial write or a lost reply."},
+		publicMaturity:         model.ConnectorMaturity{Level: model.ConnectorMaturityPreview, Qualification: "Keyed upserts are Beta. After a partial write or lost reply, pause competing writes while you check each key and until any fresh batch finishes. A fresh batch can overwrite later edits."},
 		ProofMetadata:          ProofMetadataCapability{Operations: []string{"mongodb.collection_metadata"}, SourceClaimSuffix: "/source/selected_resource", SinkClaimSuffix: "/destination/selected_resource"},
 		SchemaFamily:           SchemaFamilyDocument,
 		QueryOperationType:     OperationTypeMongoDB,
