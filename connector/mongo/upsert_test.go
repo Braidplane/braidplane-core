@@ -8,6 +8,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestUpsertManyOperation(t *testing.T) {
+	t.Parallel()
+	var op Operation
+	require.NoError(t, op.UnmarshalText([]byte("upsert_many")))
+	require.Equal(t, OperationUpsertMany, op)
+	require.Equal(t, "upsert_many", op.String())
+}
+
 func TestUpsertManyValidatesEveryDocumentBeforeDispatch(t *testing.T) {
 	t.Parallel()
 	statement := map[string]any{"collection": "orders", "operation": "upsert_many", "documents": "{{input}}", "key_field": "sku"}

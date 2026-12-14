@@ -1097,6 +1097,8 @@ func TestPipelineUpsertManyByStringKey(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, owner.Disconnect(context.WithoutCancel(ctx))) })
 	collection := fmt.Sprintf("orders_%d", time.Now().UnixNano())
+	require.NoError(t, owner.Database(cfg.Database).CreateCollection(ctx, collection,
+		options.CreateCollection().SetCollation(&options.Collation{Locale: "en", Strength: 2})))
 	docs := owner.Database(cfg.Database).Collection(collection)
 	t.Cleanup(func() { require.NoError(t, docs.Drop(context.WithoutCancel(ctx))) })
 	_, err = docs.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "value", Value: 1}}, Options: options.Index().SetUnique(true)})
@@ -1113,6 +1115,11 @@ func TestPipelineUpsertManyByStringKey(t *testing.T) {
 	require.ErrorIs(t, err, xerror.InvalidInput(xerror.Query))
 	_, err = executeMongoWithLimits(sink, conn, op, params, types.ExecutionLimits{ReadOnly: true})
 	require.ErrorIs(t, err, xerror.DataSourceReadOnly())
+	blocked := writegate.WithBeforeWrite(sink, func(context.Context) error { return writegate.ErrSkipped })
+	_, err = executeMongo(blocked, conn, op, params)
+	require.ErrorIs(t, err, writegate.ErrSkipped)
+	require.True(t, writegate.IsUndispatched(err))
+	require.NoError(t, docs.FindOne(ctx, bson.M{"_id": "old", "value": "before"}).Err())
 	for attempt := 0; attempt < 2; attempt++ {
 		v, err := executeMongo(sink, conn, op, params)
 		require.NoError(t, err)
@@ -1134,4 +1141,17 @@ func TestPipelineUpsertManyByStringKey(t *testing.T) {
 	require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
 	require.NoError(t, docs.FindOne(ctx, bson.M{"_id": "third", "value": "committed"}).Err())
 	require.ErrorIs(t, docs.FindOne(ctx, bson.M{"_id": "fourth"}).Err(), mongo.ErrNoDocuments)
+	// Binary matching does not update "old". The case-insensitive unique
+	// index then refuses to insert "OLD".
+	params["input"] = []any{map[string]any{"sku": "OLD", "value": "uppercase"}}
+	_, err = executeMongo(sink, conn, op, params)
+	require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+	exact := options.FindOne().SetCollation(&options.Collation{Locale: "simple"})
+	require.NoError(t, docs.FindOne(ctx, bson.M{"_id": "old", "value": "after"}, exact).Err())
+	require.ErrorIs(t, docs.FindOne(ctx, bson.M{"_id": "OLD"}, exact).Err(), mongo.ErrNoDocuments)
+	params["input"] = []any{map[string]any{"sku": "four", "value": "fourth"}, map[string]any{"sku": "five", "value": "fifth"}}
+	_, err = executeMongo(sink, conn, op, params)
+	require.NoError(t, err)
+	require.NoError(t, docs.FindOne(ctx, bson.M{"_id": "four", "value": "fourth"}, exact).Err())
+	require.NoError(t, docs.FindOne(ctx, bson.M{"_id": "five", "value": "fifth"}, exact).Err())
 }

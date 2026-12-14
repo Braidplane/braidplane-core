@@ -77,6 +77,9 @@ func executeUpsertMany(ctx context.Context, coll *mongo.Collection, q mongoQuery
 	if err != nil {
 		return nil, writegate.ErrPreparationFailed.With(err).WithPublicDetail(xerror.PublicDetail(err))
 	}
+	if err := writegate.BeforeWrite(ctx); err != nil {
+		return nil, writegate.MarkUndispatched(err)
+	}
 	reply, err := coll.BulkWrite(ctx, models, options.BulkWrite().SetOrdered(true))
 	// An ordered bulk write can stop after a committed prefix. A lost
 	// acknowledgement also leaves the set of applied keys unknown.

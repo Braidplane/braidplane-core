@@ -175,7 +175,9 @@ For `{"sku":"A-1","status":"paid"}`, Core looks for the string `_id`
 `status` on the existing document. Other fields stay as they were. Core
 stores the key as `_id` only. A string and an ObjectId with the same printed
 value are different keys. Use a collection that enforces unique `_id` values
-across the whole collection.
+across the whole collection. If keys differ only by case, use a collection
+with simple collation. A case-insensitive unique index can reject `"a"`
+when `"A"` exists. The upsert leaves `"A"` unchanged.
 
 Send 1 to 500 flat documents per batch. The statement after substitution
 must fit in 8 MiB of JSON. Give each document a unique, nonblank string key
@@ -185,6 +187,7 @@ Avoid dots, dollar signs, braces and surrounding spaces in field names.
 If the input includes `_id`, select it as the key. Core checks the whole
 batch for duplicate keys before it sends any updates.
 
+Set `idempotency_class` to `unsafe` if another run can change the same keys.
 Repeating the same batch sets the same values. An older batch can overwrite
 a newer edit. MongoDB applies the updates in order and can stop after some
 succeed. If a batch fails or the reply is lost, compare every input key
