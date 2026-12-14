@@ -8,6 +8,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/logging"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -94,7 +95,7 @@ func (p *eventProducer) enqueue(
 		return EventRecordJob{}, xerror.Unexpected().Detail("durable event producer unavailable")
 	}
 
-	params, err := eventrecorder.ParamsFor(orgSlug, actor, event)
+	params, err := eventrecorder.ParamsFor(orgSlug, reqctx.AttributedActor(ctx, orgSlug, actor), event)
 	if err != nil {
 		return EventRecordJob{}, err
 	}

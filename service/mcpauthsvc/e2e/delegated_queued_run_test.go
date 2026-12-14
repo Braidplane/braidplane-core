@@ -120,7 +120,11 @@ INSERT INTO authorization_scoped_grants (organization_id,api_key_id,role_id,scop
 				require.Equal(t, model.PipelineRunSourceEntrypointAPI, job.Args.Source.Entrypoint)
 				require.Equal(t, json.Number("9007199254740993"), job.Args.RuntimeInput["fixture_number"])
 				require.Contains(t, job.Args.Source.ParameterKeys, "input.fixture_number")
-				require.Equal(t, model.EventActor{Type: job.Args.Source.ActorType, Slug: job.Args.Source.ActorSlug}, job.Args.Actor)
+				require.Equal(t, job.Args.Source.ActorType, job.Args.Actor.Type)
+				require.Equal(t, job.Args.Source.ActorSlug, job.Args.Actor.Slug)
+				require.Regexp(t, "^[0-9a-f]{24}$", job.Args.Actor.MCPClientFingerprint)
+			} else {
+				require.Empty(t, job.Args.Actor.MCPClientFingerprint)
 			}
 			if tc.revokeAt == "legacy-queue" {
 				job.Queue = jobs.LegacyDelegatedPipelineRunQueue

@@ -15,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -43,12 +44,15 @@ func TestWorkerHostEventRecorderCommittedJobPersistsEvent(t *testing.T) { // Rea
 	seedWorkerE2EOrg(t, pool, orgSlug)
 
 	eventProducer, eventsSvc := newWorkerE2EEventProducer(t, pool)
+	actor := model.APIKeyEventActor("etl-worker")
+	origin := reqctx.WithMCPAudit(t.Context(), orgSlug, actor, "fixture-machine")
 	queued := enqueueEventRecordInTx(
+		origin,
 		t,
 		pool,
 		eventProducer,
 		orgSlug,
-		model.APIKeyEventActor(slug.Slug("etl-worker")),
+		actor,
 		workerE2ETestEvent{record: eventrecorder.Record{
 			SlugPrefix: slug.Slug("evt-query-execute"),
 			EntityType: model.EventEntityTypeQueryExecution,
@@ -91,6 +95,8 @@ func TestWorkerHostEventRecorderCommittedJobPersistsEvent(t *testing.T) { // Rea
 	require.Len(t, events.Items, 1)
 	require.Equal(t, model.EventActorTypeAPIKey, events.Items[0].ActorType)
 	require.Equal(t, "daily-users", events.Items[0].Metadata["query_slug"])
+	require.Equal(t, "mcp", events.Items[0].Metadata["channel"])
+	require.Equal(t, "c2860307d791f8c906d07dff", events.Items[0].Metadata["mcp_client_fingerprint"])
 }
 
 func TestWorkerHostEventPruneJobDeletesExpiredEvents(t *testing.T) { // Real River/Postgres worker E2E uses shared external state.
@@ -475,6 +481,7 @@ func TestWorkerHostEventRecorderRollbackPreventsJobVisibility(t *testing.T) { //
 
 	eventProducer, eventsSvc := newWorkerE2EEventProducer(t, pool)
 	_ = enqueueEventRecordInTx(
+		t.Context(),
 		t,
 		pool,
 		eventProducer,
@@ -679,6 +686,7 @@ func newWorkerE2ERetentionService(pool *pgxpool.Pool) retentionsvc.Service {
 }
 
 func enqueueEventRecordInTx(
+	ctx context.Context,
 	t *testing.T,
 	pool *pgxpool.Pool,
 	producer workerproducer.EventProducer,
@@ -690,7 +698,7 @@ func enqueueEventRecordInTx(
 	t.Helper()
 
 	var queued queue.QueuedJob
-	err := postgres.NewTransactionManager(pool).RunInTx(t.Context(), func(ctx context.Context, tx postgres.DBTX) error {
+	err := postgres.NewTransactionManager(pool).RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		eventJob, ok := producer.EnqueueRecord(ctx, tx, orgSlug, actor, event)
 		require.True(t, ok)
 		queued = eventJob.Queued

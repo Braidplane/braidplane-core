@@ -45,7 +45,7 @@ DELETE FROM roles WHERE id=182;
 	exec(`
 INSERT INTO events (organization_id,slug,actor_type,actor_slug,entity_type,entity_slug,action,event_class,request_id,metadata)
 VALUES (10,'fixture-activity','user','member','project','visible','update','activity','fixture-private-activity','{"details":"fixture-private-activity-metadata"}'),
-       (10,'fixture-audit','user','member','project','visible','update','security_audit','fixture-private-request','{"details":"fixture-private-audit-metadata"}'),
+       (10,'fixture-audit','user','member','project','visible','update','security_audit','fixture-private-request','{"details":"fixture-private-audit-metadata","channel":"mcp","mcp_client_fingerprint":"0123456789abcdef01234567"}'),
        (20,'fixture-foreign-audit','user','member','project','visible','update','security_audit','fixture-foreign-request','{}');
 INSERT INTO roles (id,organization_id,name,slug) VALUES (182,10,'Event reader','event-reader');
 INSERT INTO permissions (resource,action) VALUES ('events','read') ON CONFLICT DO NOTHING;
@@ -75,7 +75,7 @@ VALUES (10,19,NULL,182,'organization','organizations',10),(10,NULL,15,182,'organ
 		require.JSONEq(t, general, mcpStructuredResult(t, call(token, activityTool, query)))
 		log := request(t, http.MethodGet, audit+"?entity_slug=visible", token, "", http.StatusOK)
 		require.Contains(t, log, "fixture-audit")
-		require.Contains(t, log, `"metadata":{}`)
+		require.Contains(t, log, `"mcp_client_fingerprint":"0123456789abcdef01234567"`)
 		require.Contains(t, log, `"request_id":null`)
 		require.NotContains(t, log, "fixture-activity")
 		require.NotContains(t, log, "fixture-private")
@@ -106,7 +106,7 @@ VALUES (10,19,NULL,182,'organization','organizations',10),(10,NULL,15,182,'organ
 		require.Equal(t, "member", rows[1][6])
 		require.Equal(t, "visible", rows[1][8])
 		require.Empty(t, rows[1][10])
-		require.Equal(t, "{}", rows[1][11])
+		require.JSONEq(t, `{"channel":"mcp","mcp_client_fingerprint":"0123456789abcdef01234567"}`, rows[1][11])
 		for _, path := range []string{audit, export} {
 			request(t, http.MethodGet, path+"?request_id=fixture-private-request", token, "", http.StatusBadRequest)
 			request(t, http.MethodGet, strings.Replace(path, "/first/", "/second/", 1), token, "", http.StatusUnauthorized)

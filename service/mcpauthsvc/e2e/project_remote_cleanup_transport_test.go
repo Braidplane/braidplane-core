@@ -157,6 +157,9 @@ WHERE grant_id=(SELECT grant_id FROM mcp_oauth_credentials WHERE credential_hash
 SELECT count(*) FROM river_job job JOIN queued_delegated_authorizations binding ON binding.cleanup_job_id=job.id
 WHERE job.kind='project_git_cleanup' AND job.queue='project_git_cleanup_delegated'
   AND job.args->>'project_slug' IN ('remote-fixture-rest','remote-fixture-modern','remote-fixture-legacy')
+  AND CASE WHEN job.args->>'project_slug'='remote-fixture-rest'
+    THEN job.args #>> '{actor,mcp_client_fingerprint}' IS NULL
+    ELSE job.args #>> '{actor,mcp_client_fingerprint}' ~ '^[0-9a-f]{24}$' END
   AND job.args #>> '{provider,provider}' = CASE job.args->>'project_slug'
     WHEN 'remote-fixture-rest' THEN 'git' WHEN 'remote-fixture-modern' THEN 'github' WHEN 'remote-fixture-legacy' THEN 'gitlab' END
   AND job.args->>'data_source_slug'='remote-fixture-source-' || (job.args #>> '{provider,provider}')

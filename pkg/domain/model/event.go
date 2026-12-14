@@ -32,8 +32,9 @@ const (
 const CurrentEventSchemaVersion = 1
 
 type EventActor struct {
-	Type EventActorType
-	Slug *slug.Slug
+	Type                 EventActorType
+	Slug                 *slug.Slug
+	MCPClientFingerprint string `json:"mcp_client_fingerprint,omitempty"`
 }
 
 func UserEventActor(actorSlug slug.Slug) EventActor {

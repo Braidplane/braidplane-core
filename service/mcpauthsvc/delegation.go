@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -37,6 +38,7 @@ func (s *TokenService) authenticateDelegated(ctx context.Context, token, resourc
 		principal authorization.DelegatedPrincipal
 		scopeKeys []string
 		grantID   int64
+		clientID  string
 	}
 	read := func(ctx context.Context, db postgres.DBTX) (authenticated, error) {
 		user, err := mcpauth.AuthenticateAccessToken(ctx, db, issuance.Issuer, issuance.Audience, hash)
@@ -62,6 +64,7 @@ func (s *TokenService) authenticateDelegated(ctx context.Context, token, resourc
 				principal: authorization.DelegatedPrincipal{Organization: user.Organization, User: user.User, PrincipalID: principalID, InstanceInventory: user.InstanceInventory},
 				scopeKeys: user.ScopeKeys,
 				grantID:   user.GrantID,
+				clientID:  user.ClientID,
 			}, nil
 		}
 		if !xerror.Is(err, mcpauth.ErrNotFound) {
@@ -88,6 +91,7 @@ func (s *TokenService) authenticateDelegated(ctx context.Context, token, resourc
 			},
 			scopeKeys: machine.ScopeKeys,
 			grantID:   machine.GrantID,
+			clientID:  machine.ClientID,
 		}, nil
 	}
 	identity, err := postgres.InRead(postgres.WithoutTransactionChecks(ctx), s.txm, read)
@@ -96,10 +100,14 @@ func (s *TokenService) authenticateDelegated(ctx context.Context, token, resourc
 	}
 	ctx = authorization.WithDelegatedPrincipal(ctx, identity.principal, identity.scopeKeys, func(ctx context.Context, db postgres.DBTX) error {
 		current, err := read(ctx, db)
-		if xerror.Is(err, ErrInvalidAccessToken) || (err == nil && (current.grantID != identity.grantID || current.principal != identity.principal || !slices.Equal(current.scopeKeys, identity.scopeKeys))) {
+		if xerror.Is(err, ErrInvalidAccessToken) || (err == nil && (current.clientID != identity.clientID || current.grantID != identity.grantID || current.principal != identity.principal || !slices.Equal(current.scopeKeys, identity.scopeKeys))) {
 			return authorization.ErrDelegatedAuthorizationChanged
 		}
 		return err
 	})
+	// Only the MCP resource endpoint authenticates without a REST route organization.
+	if org == "" {
+		ctx = reqctx.WithMCPAudit(ctx, identity.principal.Organization, identity.principal.EventActor(), identity.clientID)
+	}
 	return authorization.WithDelegatedCredential(ctx, identity.grantID, issuance.Issuer, issuance.Audience, hash), identity.principal, nil
 }

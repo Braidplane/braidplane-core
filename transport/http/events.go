@@ -15,6 +15,7 @@ import (
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/server"
 	"github.com/Braidplane/braidplane-core/pkg/apierror"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	shared "github.com/Braidplane/braidplane-core/pkg/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
@@ -488,10 +489,15 @@ func eventForPrincipal(event *model.Event, delegated bool) *model.Event {
 	if !delegated {
 		return event
 	}
+	metadata := map[string]any{}
+	if client := shared.EventMCPClient(event.Metadata); client != "" {
+		metadata["channel"] = "mcp"
+		metadata["mcp_client_fingerprint"] = client
+	}
 	return &model.Event{
 		Slug: event.Slug, SchemaVersion: event.SchemaVersion, EventClass: event.EventClass,
 		ActorType: event.ActorType, ActorSlug: event.ActorSlug, EntityType: event.EntityType, EntitySlug: event.EntitySlug,
-		Action: event.Action, OccurredAt: event.OccurredAt, CreatedAt: event.CreatedAt, Metadata: map[string]any{},
+		Action: event.Action, OccurredAt: event.OccurredAt, CreatedAt: event.CreatedAt, Metadata: metadata,
 	}
 }
 

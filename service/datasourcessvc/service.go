@@ -23,6 +23,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	pipelinedrift "github.com/Braidplane/braidplane-core/pkg/pipeline/drift"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/pkg/validate"
@@ -2508,7 +2509,7 @@ func (s *service) refreshSchema(ctx context.Context, orgSlug, dsSlug slug.Slug, 
 			DataSourceSlug:    dsSlug,
 			AttemptID:         attemptID,
 			RequestedAt:       requestedAt,
-			Actor:             actor,
+			Actor:             reqctx.AttributedActor(ctx, orgSlug, actor),
 			Provider:          provider,
 		}
 		queued, err := s.schemaImportProducer.EnqueueDataSourceSchemaImport(ctx, tx, args)

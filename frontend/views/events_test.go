@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"testing"
 
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
 	"github.com/stretchr/testify/require"
 )
 
@@ -119,4 +120,18 @@ func TestEventMetadataJSONRemovesProhibitedFieldsRecursively(t *testing.T) {
 	require.NotContains(t, rendered, "password")
 	require.NotContains(t, rendered, "session_token")
 	require.NotContains(t, rendered, "hidden")
+}
+
+func TestEventViewsShowMCPAttribution(t *testing.T) {
+	t.Parallel()
+	for _, class := range []string{EventClassGeneric, EventClassSecurityAudit} {
+		var out bytes.Buffer
+		events := []api.EventRecord{
+			{ActorType: "user", Metadata: map[string]any{"channel": "mcp", "mcp_client_fingerprint": "0123456789abcdef01234567"}},
+			{ActorType: "user"},
+		}
+		require.NoError(t, EventsPageContent("acme", events, false, "", "", EventFilters{EventClass: class}, 30).Render(t.Context(), &out))
+		require.Equal(t, 1, bytes.Count(out.Bytes(), []byte("via MCP")))
+		require.Contains(t, out.String(), "0123456789abcdef01234567")
+	}
 }

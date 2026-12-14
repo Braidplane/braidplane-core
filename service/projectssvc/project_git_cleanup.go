@@ -15,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -109,7 +110,7 @@ func (s *service) enqueueDelegatedProjectGitCleanup(ctx context.Context, tx post
 		ptr.Value(saved.PipelineBackendDataSourceSlug) != source.SourceSlug {
 		return ErrPipelineBackendDataSourceChanged
 	}
-	actor := authorization.DelegatedActor(ctx)
+	actor := reqctx.AttributedActor(ctx, org, authorization.DelegatedActor(ctx))
 	args := jobs.ProjectGitCleanupArgs{
 		OrganizationSlug: org, ProjectSlug: project, DataSourceSlug: source.SourceSlug,
 		SourceID: source.SourceID, CredentialID: source.CredentialID, ConnectionRevision: source.ConnectionTestRevision,

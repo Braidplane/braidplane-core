@@ -7,6 +7,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -38,7 +39,7 @@ func (p *notificationCandidateProducer) EnqueueCandidate(ctx context.Context, tx
 	var reads []authorization.Input
 	if authorization.DelegatedSource(ctx) != "" && candidate.SourceEntityType == model.EventEntityTypePipeline &&
 		candidate.SourceAction == model.EventActionValidate {
-		actor := authorization.DelegatedActor(ctx)
+		actor := reqctx.AttributedActor(ctx, candidate.OrgSlug, authorization.DelegatedActor(ctx))
 		args.Delegated, args.DelegatedActor = true, &actor
 		args.AllowSlack = authorization.DelegatedOperationInScope(ctx, authorization.OperationDeliverValidationSlackNotification)
 		args.AllowEmail = authorization.DelegatedOperationInScope(ctx, authorization.OperationDeliverValidationEmailNotification)

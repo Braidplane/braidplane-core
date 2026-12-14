@@ -2777,7 +2777,7 @@ func (s *service) startRun(
 			DeploymentResolutionDigest: deployment.CurrentResolutionDigest,
 			RunSlug:                    acceptedRunSlug,
 			AcceptedAt:                 acceptedAt,
-			Actor:                      actor,
+			Actor:                      reqctx.AttributedActor(ctx, orgSlug, actor),
 			Source:                     source,
 			RuntimeInput:               runtimeInput,
 			Incremental:                incremental,

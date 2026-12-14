@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+	"github.com/Braidplane/braidplane-core/pkg/model"
 )
 
 templ EventsPage(
@@ -186,6 +187,9 @@ templ EventsPageContent(
 							<td>
 								<div class="text-sm font-medium text-base-content">{ eventTypeLabel(string(event.ActorType)) }</div>
 								<code class="mt-1 block font-mono text-xs text-base-content/70">{ eventSlugLabel(event.ActorSlug) }</code>
+								if client := model.EventMCPClient(event.Metadata); client != "" {
+									<div class="mt-1 text-xs text-base-content/70">via MCP · client <code class="break-all">{ client }</code></div>
+								}
 							</td>
 							<td>
 								<div class="text-sm font-medium text-base-content">{ eventTypeLabel(string(event.EntityType)) }</div>
