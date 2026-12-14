@@ -537,6 +537,45 @@ func TestRunner_RunFailureReasonCodeForSourceQueryError(t *testing.T) {
 	require.Equal(t, "data source unavailable", runResult.Timeline.Failure.Error)
 }
 
+func TestSearchPageActionHint(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status int
+		hint   string
+		reason pipelinerun.FailureReasonCode
+	}{
+		{http.StatusAccepted, "synchronous", pipelinerun.FailureReasonCodeSourceQueryFailed},
+		{http.StatusPartialContent, "synchronous", pipelinerun.FailureReasonCodeSourceQueryFailed},
+		{http.StatusTooManyRequests, "rate limits", pipelinerun.FailureReasonCodeSourceQueryFailed},
+		{http.StatusServiceUnavailable, "availability", pipelinerun.FailureReasonCodeSourceQueryFailed},
+		{http.StatusUnauthorized, "credentials", pipelinerun.FailureReasonCodeDataSourceCredentialsFailed},
+		{http.StatusForbidden, "permission", pipelinerun.FailureReasonCodeDataSourcePermissionDenied},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = fmt.Fprint(w, `{"items":[],"next":"private-cursor","detail":"private-body"}`)
+			}))
+			defer server.Close()
+			ctx := transportsecurity.WithPlaintext(t.Context())
+			c, err := connectorhttp.New(ctx, connectorhttp.Config{BaseURL: server.URL, AllowPrivateHosts: true}, connectorhttp.Credentials{})
+			require.NoError(t, err)
+			execution, err := c.Execute(ctx, json.RawMessage(`{"method":"POST","path":"/search","body":{"filter":"private-filter"},"pagination":{"search_cursor_field":"after","records_path":"items","next_cursor_path":"next","max_pages":3,"timeout_seconds":2}}`), nil)
+			require.NoError(t, err)
+			cause := execution.Error()
+			require.Error(t, cause)
+			require.Equal(t, tc.reason, sourceFailureReasonCode(cause))
+			hint := dataSourceActionHint(cause)
+			require.Contains(t, hint, tc.hint)
+			require.NotContains(t, hint+dataSourceFailureSummary(cause, tc.reason), "private-")
+			if tc.status != http.StatusUnauthorized {
+				require.NotContains(t, hint, "credentials")
+			}
+		})
+	}
+}
+
 func TestRunnerRejectsHTTPSourceErrorsBeforeDelivery(t *testing.T) {
 	t.Parallel()
 	const privateBody = `{"error":"private provider detail"}`

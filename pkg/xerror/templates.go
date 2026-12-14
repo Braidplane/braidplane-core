@@ -736,6 +736,16 @@ func DataSourceBindingUnavailable() *Error {
 	)
 }
 
+// HTTPPageIncomplete identifies a search response that did not supply a complete page.
+func HTTPPageIncomplete() *Error {
+	return newStandalone(KindInvalidInput, "HTTP_PAGE_INCOMPLETE", "Incomplete HTTP search page")
+}
+
+// HTTPPageUnavailable identifies a search endpoint that refused or could not serve a page temporarily.
+func HTTPPageUnavailable() *Error {
+	return newStandalone(KindUnavailable, "HTTP_PAGE_UNAVAILABLE", "HTTP search page unavailable")
+}
+
 // HTTPAcknowledgementRejected reports an explicit negative response without asserting rollback.
 func HTTPAcknowledgementRejected() *Error {
 	return newStandalone(KindInvalidInput, "HTTP_ACKNOWLEDGEMENT_REJECTED", "HTTP acknowledgement rejected")

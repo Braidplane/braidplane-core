@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -10,9 +11,24 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
 var searchField = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+
+func searchPageError(status int) error {
+	err := invalidPagination(fmt.Sprintf("POST search returned status %d. Each page must return 200 OK.", status))
+	switch {
+	case status == http.StatusUnauthorized:
+		return err.With(xerror.InvalidCredentials())
+	case status == http.StatusForbidden:
+		return err.With(xerror.Forbidden(xerror.DataSource))
+	case status == http.StatusTooManyRequests || status >= 500:
+		return err.With(xerror.HTTPPageUnavailable())
+	default:
+		return err.With(xerror.HTTPPageIncomplete())
+	}
+}
 
 // A provider's search contract does not confer POST permission. In particular,
 // a caller cannot opt into this mode on a read-only or delegated connection.
