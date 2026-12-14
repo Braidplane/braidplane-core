@@ -2715,8 +2715,21 @@ func (s *service) startRun(
 	if err != nil {
 		return nil, err
 	}
+	var incremental pipelinerun.IncrementalRunOptions
 	if windows != nil {
-		if err := validateBackfillWindows(pipeline, windows); err != nil {
+		scope := ExecutionScope{Org: orgSlug, Project: projectSlug, Environment: environmentSlug, Pipeline: pipelineSlug}
+		incremental, err = s.backfillOptions(ctx, scope, pipeline, deployment, runSlug, runtimeInput, windows)
+		if err != nil {
+			return nil, err
+		}
+		if incremental.BackfillChunkIndex > 0 {
+			next, err := slug.New(fmt.Sprintf("%s-part-%d", incremental.BackfillSeriesSlug, incremental.BackfillChunkIndex+1))
+			if err != nil {
+				return nil, err
+			}
+			runSlug = &next
+		}
+		if err := validateBackfillWindows(pipeline, incremental.SourceWindows); err != nil {
 			return nil, err
 		}
 	}
@@ -2731,14 +2744,8 @@ func (s *service) startRun(
 	if err != nil {
 		return nil, err
 	}
-	incremental := pipelinerun.IncrementalRunOptions{}
-	if windows != nil {
-		incremental = pipelinerun.IncrementalRunOptions{
-			SourceWindows:        windows,
-			SkipCheckpointCommit: true,
-			BackfillSeriesSlug:   acceptedRunSlug,
-			BackfillChunkCount:   1,
-		}
+	if windows != nil && incremental.BackfillSeriesSlug == "" {
+		incremental.BackfillSeriesSlug = acceptedRunSlug
 	}
 	source = pipelinerun.NormalizeAttemptSource(source, acceptedRunSlug)
 

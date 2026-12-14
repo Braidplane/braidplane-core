@@ -111,6 +111,7 @@ func (s *service) RecoverRun(ctx context.Context, orgSlug, projectSlug, environm
 			BackfillSeriesSlug: slug.Slug(originalIncremental.BackfillSeriesSlug),
 			BackfillChunkIndex: originalIncremental.BackfillChunkIndex,
 			BackfillChunkCount: originalIncremental.BackfillChunkCount,
+			TimeSeries:         original.IncrementalDiagnostics.TimeSeries,
 		})
 		return err
 	})

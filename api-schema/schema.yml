@@ -27792,17 +27792,40 @@ components:
     PipelineBackfillWindow:
       type: object
       additionalProperties: false
-      description: Source bounds in normalized checkpoint envelopes; use value for watermarks or cursor for opaque cursors. Source operations must bind both runtime.incremental bounds.
+      description: Supply both checkpoint bounds, or start or continue a single-source Stripe invoice series. Each request queues one window. Use value for watermarks or cursor for opaque cursors.
+      minProperties: 1
+      maxProperties: 2
       properties:
         lower_bound:
           type: object
           additionalProperties: true
           x-go-type: json.RawMessage
+          x-go-type-skip-optional-pointer: true
         upper_bound:
           type: object
           additionalProperties: true
           x-go-type: json.RawMessage
-      required: [lower_bound, upper_bound]
+          x-go-type-skip-optional-pointer: true
+        time_series:
+          $ref: '#/components/schemas/PipelineBackfillTimeSeries'
+        after_run_slug:
+          type: string
+          description: Continue after this successful series run or its successful recovery. Omit run_slug and input. Core derives the next run slug.
+
+    PipelineBackfillTimeSeries:
+      type: object
+      additionalProperties: false
+      description: Start a series with an explicit run_slug of at most 88 characters and no runtime input. Use UTC timestamps in YYYY-MM-DDTHH:MM:SSZ form. Core splits the half-open interval into 2 to 10000 windows and clips the last window to the exclusive end.
+      properties:
+        start:
+          type: string
+        end:
+          type: string
+        window_seconds:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+      required: [start, end, window_seconds]
 
     QueryExecutionResult:
       oneOf:

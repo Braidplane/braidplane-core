@@ -38,6 +38,15 @@ func (s *server) prepareMCPExecutePipeline(raw json.RawMessage) (MCPInvocation, 
 				ActorType: actor.Type, ActorSlug: actor.Slug, RequestID: reqctx.GetRequestID(ctx), TraceID: traceIDFromContext(ctx),
 				ParameterKeys: executePipelineSourceParameterKeys(args.Body, req.Input),
 			}
+			if err := authorizeBackfillPredecessors(req, path.executionScope(org), func(target model.AuthorizationTarget) error {
+				input, err := mcpAuthorizedInput(ctx)
+				if err != nil {
+					return err
+				}
+				return (relatedReadAccess{server: s, input: input}).readBackfillRun(ctx, target)
+			}); err != nil {
+				return nil, err
+			}
 			admission, err := s.admitPipelineRun(ctx, org, req)
 			if err != nil {
 				return nil, err

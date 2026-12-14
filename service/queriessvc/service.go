@@ -1473,6 +1473,9 @@ func (s *service) executePrepared(
 		}
 	}
 
+	if err := deploymentplan.PinSource(ctx, dsSlug, configVersion, credentialReference); err != nil {
+		return nil, err
+	}
 	if err := deploymentplan.Admit(ctx, dsSlug, credentialReference); err != nil {
 		return nil, err
 	}

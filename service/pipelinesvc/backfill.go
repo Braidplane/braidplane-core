@@ -149,6 +149,7 @@ func requestedIncrementalState(options pipelinerun.IncrementalRunOptions) (pipel
 	if options.BackfillSeriesSlug == "" {
 		return summary, diagnostics
 	}
+	diagnostics.TimeSeries = options.TimeSeries
 	summary.Mode = "backfill"
 	summary.CheckpointStatus = "skipped"
 	summary.BackfillSeriesSlug = options.BackfillSeriesSlug.String()

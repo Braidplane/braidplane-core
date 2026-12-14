@@ -10975,10 +10975,19 @@ type PipelineBackfillRequest struct {
 	SourceWindows map[string]PipelineBackfillWindow `json:"source_windows"`
 }
 
+// PipelineBackfillTimeSeries defines model for PipelineBackfillTimeSeries.
+type PipelineBackfillTimeSeries struct {
+	End           string `json:"end"`
+	Start         string `json:"start"`
+	WindowSeconds int    `json:"window_seconds"`
+}
+
 // PipelineBackfillWindow defines model for PipelineBackfillWindow.
 type PipelineBackfillWindow struct {
-	LowerBound json.RawMessage `json:"lower_bound"`
-	UpperBound json.RawMessage `json:"upper_bound"`
+	AfterRunSlug *string                     `json:"after_run_slug,omitempty"`
+	LowerBound   json.RawMessage             `json:"lower_bound,omitempty"`
+	TimeSeries   *PipelineBackfillTimeSeries `json:"time_series,omitempty"`
+	UpperBound   json.RawMessage             `json:"upper_bound,omitempty"`
 }
 
 // PipelineComparisonFinding defines model for PipelineComparisonFinding.

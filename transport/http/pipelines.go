@@ -1575,6 +1575,12 @@ func (s *server) ExecutePipeline(
 	source := pipelineRunSourceSummary(c, actor, executePipelineSourceParameterKeys(c.Body(), req.Input))
 	scope := pipelinesvc.ExecutionScope{Org: orgSlug, Project: projectSlug, Environment: environmentSlug, Pipeline: pipelineSlug}
 	ctx := c.Context()
+	access := s.restRelatedReadAccess(c, orgSlug)
+	if err := authorizeBackfillPredecessors(req, scope, func(target model.AuthorizationTarget) error {
+		return access.readBackfillRun(ctx, target)
+	}); err != nil {
+		return err
+	}
 	admission, err := s.admitPipelineRun(ctx, orgSlug, req)
 	if err != nil {
 		return pipelineRunStartupError(ctx, err)
@@ -1592,6 +1598,36 @@ func (s *server) ExecutePipeline(
 type executePipelineBody struct {
 	api.ExecutePipelineRequest
 	Input pipelineruntimevars.Input `json:"input"`
+}
+
+// Continuing requires both executePipeline and getPipelineRun. Keep the
+// initiating execution context for the queued job.
+func (a relatedReadAccess) readBackfillRun(ctx context.Context, target model.AuthorizationTarget) error {
+	a.input.Operation = "getPipelineRun"
+	a.input.Action = model.Read
+	return a.check(ctx, model.ResourcePipelines, target, "", "")
+}
+
+func authorizeBackfillPredecessors(req executePipelineBody, scope pipelinesvc.ExecutionScope, check func(model.AuthorizationTarget) error) error {
+	if req.Backfill == nil {
+		return nil
+	}
+	for _, window := range req.Backfill.SourceWindows {
+		if window.AfterRunSlug == nil {
+			continue
+		}
+		if len(req.Backfill.SourceWindows) != 1 {
+			return apierror.ValidationFailed("A series requires one source.")
+		}
+		previous, err := slug.New(*window.AfterRunSlug)
+		if err != nil {
+			return apierror.ValidationFailed("Invalid previous run slug")
+		}
+		if err := check(model.AuthorizationTarget{Kind: "runs", ProjectSlug: scope.Project, EnvironmentSlug: scope.Environment, Slug: previous}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type pipelineRunAdmission struct {
@@ -1630,7 +1666,14 @@ func (s *server) startPipelineRun(ctx context.Context, scope pipelinesvc.Executi
 			if parseErr != nil {
 				return nil, apierror.ValidationFailed("Invalid backfill source step slug")
 			}
-			windows[stepSlug] = pipelinerun.IncrementalSourceWindow{LowerBound: window.LowerBound, UpperBound: window.UpperBound}
+			requested := pipelinerun.IncrementalSourceWindow{LowerBound: window.LowerBound, UpperBound: window.UpperBound}
+			if plan := window.TimeSeries; plan != nil {
+				requested.TimeSeries = &pipelinerun.BackfillTimeSeries{Start: plan.Start, End: plan.End, WindowSeconds: plan.WindowSeconds}
+			}
+			if window.AfterRunSlug != nil {
+				requested.AfterRunSlug = slug.Slug(*window.AfterRunSlug)
+			}
+			windows[stepSlug] = requested
 		}
 		return s.pipelinesService.StartBackfill(ctx, scope.Org, scope.Project, scope.Environment, scope.Pipeline, admission.runSlug, admission.protectedEnvironmentConfirmation, actor, source, runtimeInput, windows)
 	}
