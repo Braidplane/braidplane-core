@@ -2,7 +2,7 @@
 
 ## Integration status
 
-**Preview.** [Support levels and provider evidence](support-levels.md#evidence-record)
+**Preview. Keyed upserts are Beta.** [Support levels and provider evidence](support-levels.md#evidence-record)
 
 - **Available.** Find, aggregate and count documents, and insert, update or delete documents. Ordinary pipeline sinks can also [upsert by key](#upsert-by-key).
 - **Limits.** Incremental queries must apply the watermark. Repeating a write requires checking the filter and the effect of the update.

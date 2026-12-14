@@ -43,6 +43,7 @@ func TestCapabilityMetadataDoesNotAdvertiseUnavailableOperations(t *testing.T) {
 	require.Equal(t, []string{"insert_rows"}, bigquery.Capabilities.WriteOperations)
 	mongo, _ := DescriptorFor(model.DataSourceTypeMongoDB)
 	require.Equal(t, []model.ContractRepresentation{model.ContractRepresentationJSON}, mongo.Capabilities.SourcePayloads)
+	require.Contains(t, mongo.Maturity().Qualification, "Keyed upserts are Beta")
 	require.Contains(t, mongo.Capabilities.LoadModes, "upsert")
 	require.Contains(t, mongo.Capabilities.WriteOperations, "upsert_many")
 	require.NotContains(t, mongo.Capabilities.WriteOperations, "replace_one")
