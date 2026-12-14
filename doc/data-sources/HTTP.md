@@ -244,6 +244,13 @@ this contract adds neither per-record recovery nor an exactly-once guarantee.
 
 ## Cursor pagination
 
+For a [read-only POST search](../../docs-public/connectors/http.md#page-through-a-post-search),
+use `search_cursor_field` instead of `cursor_param`. Keep the initial JSON
+body free of that field. Core inserts the token after resolving parameters.
+The operation requires POST permission and a fixed path. Search pages have
+no automatic retry. A missing next field ends traversal, so verify the
+response path against a known multi-page search.
+
 Saved and inline GET operations may add an explicit `pagination` object. Author
 it through the API or CLI; the query form preserves existing settings.
 
@@ -303,7 +310,7 @@ values retain the previous lower bound.
 
 ## Page-number pagination
 
-Use the same GET-only `pagination` object with page-number fields instead of
+For GET, use the `pagination` object with page-number fields instead of
 `cursor_param` and `next_cursor_path`:
 
 ```json

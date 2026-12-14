@@ -752,6 +752,9 @@ func TestHTTPPaginationTraversalPatterns(t *testing.T) {
 	}{
 		{`"next_link_path":"paging.next"`, true},
 		{`"cursor_param":"after","next_cursor_path":"next"`, true},
+		{`"search_cursor_field":"after","next_cursor_path":"next"`, true},
+		{`"search_cursor_field":"filter.after","next_cursor_path":"next"`, false},
+		{`"search_cursor_field":"after","cursor_param":"after","next_cursor_path":"next"`, false},
 		{`"page_param":"page","page_size_param":"size","page_size":1,"page_number_path":"page","total_pages_path":"total"`, true},
 		{`"next_link_path":"next","cursor_param":"after","next_cursor_path":"cursor"`, false},
 		{`"next_link_path":"next","page_param":"page"`, false},
@@ -815,5 +818,27 @@ func TestBackfillWindowAlternatives(t *testing.T) {
 		} else {
 			require.Error(t, err, "%v", window)
 		}
+	}
+}
+
+func TestHTTPPaginationSearchStatement(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromFile("schema.yml")
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		method, field, extra string
+		valid                bool
+	}{
+		{"GET", "cursor_param", "", true},
+		{"POST", "search_cursor_field", `,"body":{}`, true},
+		{"POST", "search_cursor_field", "", false},
+		{"GET", "search_cursor_field", `,"body":{}`, false},
+		{"POST", "cursor_param", `,"body":{}`, false},
+		{"POST", "search_cursor_field", `,"body":{},"write_retry":{}`, false},
+		{"PATCH", "search_cursor_field", `,"body":{}`, false},
+	} {
+		var value any
+		require.NoError(t, json.Unmarshal([]byte(`{"type":"http","method":"`+tc.method+`","path":"/search","pagination":{"`+tc.field+`":"after","next_cursor_path":"next","records_path":"items","max_pages":3,"timeout_seconds":2}`+tc.extra+`}`), &value))
+		err := doc.Components.Schemas["HTTPStatement"].Value.VisitJSON(value)
+		require.Equal(t, tc.valid, err == nil, "%v: %v", tc, err)
 	}
 }

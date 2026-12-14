@@ -24,6 +24,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
+	"github.com/Braidplane/braidplane-core/pkg/jsonvalue"
 
 	"github.com/Braidplane/braidplane-core/connector/param"
 	"github.com/Braidplane/braidplane-core/connector/types"
@@ -331,7 +332,12 @@ func (c *Connector) executeSingle(
 	}
 
 	var qd httpQueryData
-	if err := json.Unmarshal(queryData, &qd); err != nil {
+	search := cursor != nil && cursor.bodyField != ""
+	decode := json.Unmarshal
+	if search {
+		decode = jsonvalue.Unmarshal
+	}
+	if err := decode(queryData, &qd); err != nil {
 		durationMs := time.Since(start).Milliseconds()
 		return result.NewHTTPResult(
 			nil,
@@ -433,7 +439,16 @@ func (c *Connector) executeSingle(
 		}
 	}
 
-	if cursor != nil && cursor.name != "" {
+	if search {
+		// Substitute first so a provider token can never become a template.
+		body, ok := resolvedBody.(map[string]any)
+		if !ok {
+			return result.NewHTTPResult(nil, 0, invalidPagination("A POST search requires a JSON object.")), nil
+		}
+		if cursor.value != "" {
+			body[cursor.bodyField] = cursor.value
+		}
+	} else if cursor != nil && cursor.name != "" {
 		if resolvedQueryParams == nil {
 			resolvedQueryParams = map[string]any{}
 		}
@@ -468,6 +483,12 @@ func (c *Connector) executeSingle(
 	if bodySet ||
 		(qd.Method == http.MethodPost || qd.Method == http.MethodPut || qd.Method == http.MethodPatch) {
 		switch {
+		case search:
+			bodyBytes, err = json.Marshal(resolvedBody)
+			if err != nil {
+				return result.NewHTTPResult(nil, 0, invalidPagination("Invalid JSON search body.")), nil
+			}
+			contentType = httpContentTypeJSON
 		case isNativeFileInputBodyTemplate(qd.Body, normalized):
 			if ref, ok := resolvedBody.(filepayload.Reference); ok {
 				if _, err := filestream.ParseReference(ref, execLimits.MaxFileBytes); err != nil {
@@ -654,6 +675,12 @@ func (c *Connector) executeSingle(
 	}
 
 	c.authenticate(req)
+	if search {
+		if !isJSONContentType(req.Header.Get("Content-Type")) || req.Header.Get("Idempotency-Key") != "" || req.Header.Get("X-Idempotency-Key") != "" {
+			return result.NewHTTPResult(nil, 0, invalidPagination("Use a JSON POST search without idempotency headers.")), nil
+		}
+		req.GetBody = nil
+	}
 
 	writeRetry := false
 	if raw, present := rawQuery["write_retry"]; present {

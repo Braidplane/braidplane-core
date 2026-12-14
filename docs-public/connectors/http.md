@@ -2,11 +2,11 @@
 
 ## Integration status
 
-**Preview.** [Support levels and provider evidence](support-levels.md#evidence-record)
+**Preview. POST search pagination is Beta.** [Support levels and provider evidence](support-levels.md#evidence-record)
 
-- **Available.** Send explicit API requests, traverse configured GET pages and deliver request bodies. A bounded record sink can send one PUT or PATCH per input row.
+- **Available.** Send explicit API requests, page through GET results or a [POST search](#page-through-a-post-search) and deliver request bodies. A bounded record sink can send one PUT or PATCH per input row.
 - **Limits.** Retrying a mutating request requires a verified provider idempotency contract and a durable keyed pipeline effect.
-- **Not integrated.** Link-header pagination, asynchronous job polling and spreadsheet parsing. Spreadsheet handling is tracked in [#37](https://github.com/Braidplane/braidplane-core/issues/37). Bounded cursor pagination for read-only POST searches is tracked separately in [#191](https://github.com/Braidplane/braidplane-core/issues/191).
+- **Not integrated.** Link-header pagination, asynchronous job polling and spreadsheet parsing. Spreadsheet handling is tracked in [#37](https://github.com/Braidplane/braidplane-core/issues/37).
 
 Read HTTP APIs or send results to an endpoint with explicit requests. HTTP
 supports source and sink roles, with response/request media types determining
@@ -112,7 +112,7 @@ defined by your endpoint; a POST is not automatically safe to replay.
 | `query_params` | Query string values |
 | `headers` | Non-secret request headers |
 | `body` | JSON value or supported native input binding |
-| `pagination` | Optional bounded GET cursor or page-number drain, authored through API/CLI |
+| `pagination` | GET cursor, page number or next link, or a read-only POST search cursor |
 
 Parameters can appear in the path, query parameters, headers, and body. For
 URL-encoded scalar forms use `Content-Type: application/x-www-form-urlencoded`;
@@ -151,6 +151,51 @@ Missing, null, or empty next cursors end the drain. The final envelope contains
 all selected records and retains other fields from the last page. Repeated cursors,
 empty continuing pages, non-2xx responses, and exceeded limits fail without partial
 success. Pagination redirects stay on the original origin.
+
+### Page through a POST search
+
+Use this option only when the provider documents a POST endpoint that
+searches without changing data. Core needs permission to send POST requests.
+Use credentials limited to the search. Read-only connections, delegated
+calls and sinks cannot use this option.
+
+Suppose `/contacts/search` returns
+`{"items":[{"id":"a"}],"paging":{"next":"b"}}`. Start with the filters alone.
+
+```json
+{
+  "type": "http",
+  "method": "POST",
+  "path": "/contacts/search",
+  "body": {"status": "active"},
+  "pagination": {
+    "search_cursor_field": "after",
+    "records_path": "items",
+    "next_cursor_path": "paging.next",
+    "max_pages": 20,
+    "timeout_seconds": 30
+  }
+}
+```
+
+Core sends `{"status":"active","after":"b"}` next. It keeps the endpoint,
+filters and incremental bounds fixed. Use strings for large identifiers
+when your client rounds JSON numbers. Choose a top-level cursor field of
+1–64 ASCII letters, digits or underscores. Start with a letter or underscore.
+Leave that field out of the initial body.
+
+Test with a search you know spans two pages. A missing, null or empty next
+cursor ends the search, so a misspelled path can hide later records. Core
+rejects repeated tokens, whitespace-only tokens, non-string tokens other
+than null, and tokens over 4,096 bytes. It also rejects an empty page with
+a next token. A final empty page counts toward the limit.
+
+Choose 1–1,000 pages and 1–300 seconds. Core holds the combined records in
+memory and applies the response byte and row limits across pages. The
+default row limit is 1,000. POST searches cannot redirect or use write
+retries or acknowledgement rules. If a page fails, Core returns no partial
+result. An incremental pipeline keeps its last committed checkpoint. A new
+run starts a new search from that checkpoint.
 
 ## Limits and troubleshooting
 

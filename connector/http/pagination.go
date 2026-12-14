@@ -16,20 +16,21 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
-type paginationCursor struct{ name, value, targetURL string }
+type paginationCursor struct{ name, value, targetURL, bodyField string }
 
 type httpPagination struct {
-	PageNumberPath string `json:"page_number_path"`
-	PageParam      string `json:"page_param"`
-	PageSizeParam  string `json:"page_size_param"`
-	PageSize       int    `json:"page_size"`
-	TotalPagesPath string `json:"total_pages_path"`
-	CursorParam    string `json:"cursor_param"`
-	RecordsPath    string `json:"records_path"`
-	NextCursorPath string `json:"next_cursor_path"`
-	NextLinkPath   string `json:"next_link_path"`
-	MaxPages       int    `json:"max_pages"`
-	TimeoutSeconds int    `json:"timeout_seconds"`
+	PageNumberPath    string `json:"page_number_path"`
+	PageParam         string `json:"page_param"`
+	PageSizeParam     string `json:"page_size_param"`
+	PageSize          int    `json:"page_size"`
+	TotalPagesPath    string `json:"total_pages_path"`
+	SearchCursorField string `json:"search_cursor_field"`
+	CursorParam       string `json:"cursor_param"`
+	RecordsPath       string `json:"records_path"`
+	NextCursorPath    string `json:"next_cursor_path"`
+	NextLinkPath      string `json:"next_link_path"`
+	MaxPages          int    `json:"max_pages"`
+	TimeoutSeconds    int    `json:"timeout_seconds"`
 }
 
 func invalidPagination(detail string) *xerror.Error {
@@ -50,12 +51,19 @@ func (c *Connector) executePaginated(ctx context.Context, data json.RawMessage, 
 	}
 	p := definition.Pagination
 	pageNumber := p.PageParam != "" || p.PageSizeParam != "" || p.PageSize != 0 || p.TotalPagesPath != "" || p.PageNumberPath != ""
-	if definition.Method != http.MethodGet || p.MaxPages < 1 || p.MaxPages > 1000 || p.TimeoutSeconds < 1 || p.TimeoutSeconds > 300 {
-		return fail(invalidPagination("HTTP pagination requires GET, max_pages (1-1000), and timeout_seconds (1-300)"))
+	search := p.SearchCursorField != ""
+	if p.MaxPages < 1 || p.MaxPages > 1000 || p.TimeoutSeconds < 1 || p.TimeoutSeconds > 300 {
+		return fail(invalidPagination("HTTP pagination requires max_pages (1-1000), and timeout_seconds (1-300)"))
 	}
 	terminalPath := p.NextCursorPath
 	nextLink := p.NextLinkPath != ""
 	switch {
+	case search:
+		if pageNumber || nextLink || p.CursorParam != "" {
+			return fail(invalidPagination("A POST search cannot use GET pagination options."))
+		}
+	case definition.Method != http.MethodGet:
+		return fail(invalidPagination("Use GET for pagination or declare a POST search with search_cursor_field."))
 	case nextLink:
 		if pageNumber || p.CursorParam != "" || p.NextCursorPath != "" {
 			return fail(invalidPagination("next-link pagination cannot be combined with cursor or page options"))
@@ -92,6 +100,9 @@ func (c *Connector) executePaginated(ctx context.Context, data json.RawMessage, 
 	paged := *c
 	client := *c.client
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if search {
+			return invalidPagination("POST searches cannot follow redirects.")
+		}
 		if len(via) > 0 && !sameOrigin(req.URL, via[0].URL) {
 			return invalidPagination("HTTP pagination redirects must remain on the original origin")
 		}
@@ -104,6 +115,11 @@ func (c *Connector) executePaginated(ctx context.Context, data json.RawMessage, 
 	var operation map[string]json.RawMessage
 	if err := json.Unmarshal(data, &operation); err != nil {
 		return fail(invalidPagination("invalid HTTP pagination operation"))
+	}
+	if search {
+		if err := validateSearch(ctx, definition, operation, limits); err != nil {
+			return fail(err)
+		}
 	}
 	delete(operation, "pagination")
 	if pageNumber {
@@ -126,7 +142,7 @@ func (c *Connector) executePaginated(ctx context.Context, data json.RawMessage, 
 		return fail(err)
 	}
 	seen := map[string]bool{}
-	if seed := query[p.CursorParam]; !pageNumber && !nextLink && seed != nil && fmt.Sprint(seed) != "" {
+	if seed := query[p.CursorParam]; !search && !pageNumber && !nextLink && seed != nil && fmt.Sprint(seed) != "" {
 		seen[fmt.Sprint(seed)] = true
 	}
 	maxBytes := effectiveHTTPMaxResponseBytes(limits)
@@ -144,7 +160,9 @@ func (c *Connector) executePaginated(ctx context.Context, data json.RawMessage, 
 	var usedBytes int64
 	records := make([]json.RawMessage, 0)
 	var next *paginationCursor
-	if nextLink {
+	if search {
+		next = &paginationCursor{bodyField: p.SearchCursorField}
+	} else if nextLink {
 		next = &paginationCursor{}
 	}
 	var origin *url.URL
@@ -282,6 +300,9 @@ func (c *Connector) executePaginated(ctx context.Context, data json.RawMessage, 
 			response.PaginationRecordCount = &count
 			return result.NewHTTPResult(response, time.Since(start).Milliseconds(), nil), nil
 		}
+		if search && (len(cursor) > 4096 || strings.TrimSpace(cursor) == "") {
+			return fail(invalidPagination("A POST search cursor must be a nonblank string of at most 4096 bytes."))
+		}
 		if seen[cursor] || len(batch) == 0 {
 			return fail(invalidPagination("HTTP pagination did not progress: repeated cursor or empty continuing page"))
 		}
@@ -291,7 +312,7 @@ func (c *Connector) executePaginated(ctx context.Context, data json.RawMessage, 
 		}
 		seen[cursor] = true
 		// Cursors are opaque values, never URLs or templates.
-		next = &paginationCursor{name: p.CursorParam, value: cursor}
+		next = &paginationCursor{name: p.CursorParam, value: cursor, bodyField: p.SearchCursorField}
 	}
 	return fail(invalidPagination("HTTP pagination page limit exceeded; no partial result was returned"))
 }
