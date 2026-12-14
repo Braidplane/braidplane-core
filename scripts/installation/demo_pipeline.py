@@ -36,7 +36,7 @@ class Core:
         self.call("/sessions", {"email": "owner@demo.test", "password": demo.info["owner"]})
         self.call("/users/profile")
 
-    def call(self, path, body=None, method=None, optional_session=False, allow_missing_run=False):
+    def call(self, path, body=None, method=None, optional_session=False):
         data = None if body is None else json.dumps(body).encode()
         req = request.Request(self.base + path, data, self.headers, method=method)
         try:
@@ -50,8 +50,6 @@ class Core:
             if optional_session and exc.code == 401:
                 return None
             message = f"{req.get_method()} {path} returned {exc.code}"
-            if allow_missing_run and exc.code == 404:
-                return None
             try:
                 payload = json.loads(exc.read())
             except ValueError:
@@ -212,11 +210,14 @@ def execute(demo, reset):
         run_id, recorded_version = previous.split("|")
         if not re.fullmatch("review-[0-9a-f]{20}", run_id):
             raise ValueError("unrecognized previous run")
-        old = core.call(ENV + "/runs/" + run_id, allow_missing_run=True)
-        if old is None:
+        # Core can return 403 for an unknown run. Check existence in this
+        # isolated stack without interpreting an authorization failure as absence.
+        if demo.operator_exists(f"SELECT 1 FROM pipeline_runs WHERE run_slug = '{run_id}'"):
+            old = core.call(ENV + "/runs/" + run_id)
+            if old["metadata"]["status"] not in ("failed", "canceled", "succeeded"):
+                raise ValueError(f"run {run_id} is still active, retry later")
+        else:
             resume = (run_id, recorded_version)
-        elif old["metadata"]["status"] not in ("failed", "canceled", "succeeded"):
-            raise ValueError(f"run {run_id} is still active, retry later")
     core.setup(demo)
     version = core.deploy(demo)
     if resume:
