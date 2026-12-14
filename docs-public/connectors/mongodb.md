@@ -191,7 +191,8 @@ Set `idempotency_class` to `unsafe` if another run can change the same keys.
 Repeating the same batch sets the same values. An older batch can overwrite
 a newer edit. MongoDB applies the updates in order and can stop after some
 succeed. If a batch fails or the reply is lost, compare every input key
-with the destination before starting a new run.
+with the destination before starting a new run. Keep competing writes paused
+from the start of that check until the new batch finishes.
 
 ### Incremental reads
 
