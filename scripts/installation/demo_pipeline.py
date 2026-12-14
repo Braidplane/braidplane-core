@@ -36,7 +36,7 @@ class Core:
         self.call("/sessions", {"email": "owner@demo.test", "password": demo.info["owner"]})
         self.call("/users/profile")
 
-    def call(self, path, body=None, method=None, optional_session=False):
+    def call(self, path, body=None, method=None, optional_session=False, allow_missing_run=False):
         data = None if body is None else json.dumps(body).encode()
         req = request.Request(self.base + path, data, self.headers, method=method)
         try:
@@ -50,8 +50,8 @@ class Core:
             if optional_session and exc.code == 401:
                 return None
             message = f"{req.get_method()} {path} returned {exc.code}"
-            if exc.code == 404 and path.startswith(ENV + "/runs/"):
-                raise ValueError(f"{message}. Previous submission unconfirmed. Retry later or clean up.") from exc
+            if allow_missing_run and exc.code == 404:
+                return None
             try:
                 payload = json.loads(exc.read())
             except ValueError:
@@ -206,21 +206,39 @@ class Core:
 
 def execute(demo, reset):
     core = Core(demo)
-    previous = demo.sql("SELECT run_id FROM demo_run;")
+    previous = demo.sql("SELECT run_id, spec_hash FROM demo_run;")
+    resume = None
     if previous:
-        if not re.fullmatch("review-[0-9a-f]{20}", previous):
+        run_id, recorded_version = previous.split("|")
+        if not re.fullmatch("review-[0-9a-f]{20}", run_id):
             raise ValueError("unrecognized previous run")
-        old = core.call(ENV + "/runs/" + previous)
-        if old["metadata"]["status"] not in ("failed", "canceled", "succeeded"):
-            raise ValueError(f"run {previous} is still active, retry later")
+        old = core.call(ENV + "/runs/" + run_id, allow_missing_run=True)
+        if old is None:
+            resume = (run_id, recorded_version)
+        elif old["metadata"]["status"] not in ("failed", "canceled", "succeeded"):
+            raise ValueError(f"run {run_id} is still active, retry later")
     core.setup(demo)
     version = core.deploy(demo)
+    if resume:
+        # A late submission and its retry share Core's unique environment/run key.
+        # Leave both reports intact until the original attempt reaches a terminal state.
+        run_id, recorded_version = resume
+        if recorded_version != version:
+            raise ValueError("Cannot resume the interrupted submission on a different version")
+        if not reset:
+            return submit(demo, core, run_id, version)
+        core.run(run_id, version)
     if reset:
         demo.sql((ASSETS / "seed.sql").read_text())
     run_id = "review-" + secrets.token_hex(10)
     demo.sql(
-        f"BEGIN; TRUNCATE demo_run, settlement_comparisons, settlement_totals; INSERT INTO demo_run VALUES ('{run_id}'); COMMIT;"
+        "BEGIN; TRUNCATE demo_run, settlement_comparisons, settlement_totals; "
+        f"INSERT INTO demo_run VALUES ('{run_id}', '{version}'); COMMIT;"
     )
+    return submit(demo, core, run_id, version)
+
+
+def submit(demo, core, run_id, version):
     print("Run", run_id, flush=True)
     record = core.run(run_id, version)
     from .demo_report import publish

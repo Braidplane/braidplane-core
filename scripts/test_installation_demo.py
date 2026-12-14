@@ -157,12 +157,12 @@ class SettlementDemoTest(unittest.TestCase):
 
     def test_busy_run_blocks_reset(self):
         runtime = Mock()
-        runtime.sql.return_value = "review-" + "0" * 20
+        runtime.sql.return_value = "review-" + "0" * 20 + "|" + "a" * 64
         with patch.object(demo_pipeline, "Core") as core:
             core.return_value.call.return_value = {"metadata": {"status": "running"}}
             with self.assertRaisesRegex(ValueError, "still active"):
                 demo_pipeline.execute(runtime, True)
-        runtime.sql.assert_called_once_with("SELECT run_id FROM demo_run;")
+        runtime.sql.assert_called_once_with("SELECT run_id, spec_hash FROM demo_run;")
 
     def test_cleanup_refuses_jobs_that_outlive_the_launcher(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(demo, "STATE", Path(tmp)):

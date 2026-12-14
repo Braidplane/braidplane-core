@@ -160,6 +160,12 @@ try {
 		"p95",
 		warm[Math.ceil(0.95 * warm.length) - 1],
 	);
+	// Simulate a launcher exit after committing the ID but before submission.
+	sql(
+		"BEGIN; TRUNCATE settlement_comparisons, settlement_totals; UPDATE demo_run SET run_id='review-00000000000000000000'; COMMIT;",
+	);
+	await check();
+	assert(seen.has("review-00000000000000000000"));
 	sql(
 		"UPDATE settlement_demo_lines SET reported_gross=-1400, reported_net=-1450 WHERE event_type='refund'",
 	);

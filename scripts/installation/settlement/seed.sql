@@ -9,7 +9,8 @@ END $$;
 SET LOCAL search_path = public;
 
 CREATE TABLE IF NOT EXISTS demo_run (
-    run_id text NOT NULL CHECK (run_id <> '')
+    run_id text NOT NULL CHECK (run_id <> ''),
+    spec_hash text NOT NULL CHECK (spec_hash ~ '^[0-9a-f]{64}$')
 );
 CREATE UNIQUE INDEX IF NOT EXISTS demo_run_singleton ON demo_run ((true));
 

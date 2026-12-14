@@ -55,7 +55,7 @@ class InstallationDatabaseTest(unittest.TestCase):
                 self.assertEqual(counts, "3|2|0|0|0")
                 # Exercise the report columns independently of the pipeline.
                 actual = query("""
-                    INSERT INTO demo_run VALUES ('fixture-check');
+                    INSERT INTO demo_run VALUES ('fixture-check', repeat('a', 64));
                     INSERT INTO settlement_comparisons
                     SELECT s.*, l.order_id, l.ledger_gross, s.reported_gross - l.ledger_gross,
                            (l.provider_event_id IS NULL)::int, run_id
