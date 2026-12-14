@@ -34,7 +34,9 @@ type CheckpointCommitError struct {
 	Err    error
 }
 
-func (e *CheckpointCommitError) Error() string { return "Core could not save the source checkpoint." }
+func (e *CheckpointCommitError) Error() string {
+	return "Core could not confirm the source checkpoint."
+}
 func (e *CheckpointCommitError) Unwrap() error { return e.Err }
 
 type runWriter struct {
@@ -219,7 +221,9 @@ func (p *runWriter) PersistRun(
 		return xerror.Unexpected().With(err)
 	}
 
-	return authorization.RunQueuedPublication(ctx, p.txm, func(ctx context.Context, tx postgres.DBTX) error {
+	// A successful statement does not confirm the surrounding transaction.
+	var pending *CheckpointCommitError
+	err = authorization.RunQueuedPublication(ctx, p.txm, func(ctx context.Context, tx postgres.DBTX) error {
 		var errorSummary *string
 		var failureKind *string
 		var failureSide *string
@@ -287,6 +291,10 @@ func (p *runWriter) PersistRun(
 		for _, transition := range runResult.IncrementalCheckpointTransitions {
 			switch transition.Status {
 			case pipelinerun.IncrementalCheckpointTransitionCommitted:
+				// Keep the original diagnosis for a failed branch or recovery.
+				if runResult.Metadata.Status == runStatusSucceeded && transition.RecoveryPredecessor == nil {
+					pending = &CheckpointCommitError{Source: transition.SourceStepSlug, Kind: transition.CheckpointKind}
+				}
 				if err := p.incrementalCheckpointDB.CommitObservation(
 					ctx,
 					tx,
@@ -295,10 +303,6 @@ func (p *runWriter) PersistRun(
 					environmentSlug,
 					transition,
 				); err != nil {
-					// Preserve the original diagnosis if another branch failed.
-					if runResult.Metadata.Status == runStatusSucceeded && transition.RecoveryPredecessor == nil {
-						return &CheckpointCommitError{Source: transition.SourceStepSlug, Kind: transition.CheckpointKind, Err: err}
-					}
 					return xerror.Wrapf("commit incremental checkpoint: %w", err)
 				}
 			case pipelinerun.IncrementalCheckpointTransitionBlocked:
@@ -329,6 +333,11 @@ func (p *runWriter) PersistRun(
 
 		return nil
 	})
+	if err != nil && pending != nil {
+		pending.Err = err
+		return pending
+	}
+	return err
 }
 
 func optionalResolutionDigest(digest string) *string {

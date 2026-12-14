@@ -2319,3 +2319,19 @@ func TestQueuedCheckpointFailurePreservesConfirmedWrite(t *testing.T) {
 	require.Len(t, row.IncrementalDiagnostics.Sources, 1)
 	require.Equal(t, "blocked", row.IncrementalDiagnostics.Sources[0].CommitResult.Status)
 }
+
+func TestCheckpointFailureKeepsSourceDiagnostics(t *testing.T) {
+	t.Parallel()
+	other := pipelinerun.IncrementalSourceDiagnostic{SourceStepSlug: "other", CheckpointKind: "cursor"}
+	source := pipelinerun.IncrementalSourceDiagnostic{
+		SourceStepSlug: "read", CheckpointKind: "watermark",
+		PreviousCheckpoint: pipelinerun.IncrementalCheckpointSummary{Summary: "previous"},
+		ObservedCheckpoint: pipelinerun.IncrementalCheckpointSummary{Summary: "observed"},
+		Window:             pipelinerun.IncrementalCheckpointWindowSummary{Summary: "range"},
+	}
+	diagnostics := pipelinerun.IncrementalRunDiagnostics{Sources: []pipelinerun.IncrementalSourceDiagnostic{other, source}}
+	checkpoint := &pipelineruntime.CheckpointCommitError{Source: "read", Kind: "watermark"}
+	recordCheckpointFailure(checkpoint, &pipelinerun.FailureContext{}, &pipelinerun.IncrementalRunSummary{}, &diagnostics)
+	source.CommitResult = pipelinerun.IncrementalCheckpointCommitResult{Status: "blocked", BlockedReason: checkpoint.Error()}
+	require.Equal(t, []pipelinerun.IncrementalSourceDiagnostic{other, source}, diagnostics.Sources)
+}

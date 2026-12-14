@@ -3139,10 +3139,18 @@ func recordCheckpointFailure(checkpoint *pipelineruntime.CheckpointCommitError, 
 	summary.ReplaySafetyStatus = "blocked"
 	summary.ReplayBlockedReason = hint
 	diagnostics.ReplaySafety = pipelinerun.IncrementalReplaySafety{Status: "blocked", BlockedReason: hint}
-	diagnostics.Sources = []pipelinerun.IncrementalSourceDiagnostic{{
-		SourceStepSlug: summary.SourceStepSlug, CheckpointKind: checkpoint.Kind,
-		CommitResult: pipelinerun.IncrementalCheckpointCommitResult{Status: "blocked", BlockedReason: failure.Error},
-	}}
+	blocked := pipelinerun.IncrementalCheckpointCommitResult{Status: "blocked", BlockedReason: failure.Error}
+	for i := range diagnostics.Sources {
+		source := &diagnostics.Sources[i]
+		if source.SourceStepSlug == summary.SourceStepSlug {
+			source.CheckpointKind = checkpoint.Kind
+			source.CommitResult = blocked
+			return
+		}
+	}
+	diagnostics.Sources = append(diagnostics.Sources, pipelinerun.IncrementalSourceDiagnostic{
+		SourceStepSlug: summary.SourceStepSlug, CheckpointKind: checkpoint.Kind, CommitResult: blocked,
+	})
 }
 
 // failedQueuedPipelineRunTimeline preserves failure context when execution fails before runtime persistence.

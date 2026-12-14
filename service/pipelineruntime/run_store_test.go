@@ -396,7 +396,7 @@ func TestRunWriter_PersistRun_MapsIncrementalVisibilityFields(t *testing.T) {
 		string(storage.lastCreateRunParams.IncrementalDiagnostics),
 	)
 
-	writer.incrementalCheckpointDB = rejectCheckpointCommit{}
+	writer.incrementalCheckpointDB = checkpointCommitStub{err: pgx.ErrNoRows}
 	runResult.IncrementalCheckpointTransitions = []pipelinerun.IncrementalCheckpointTransition{{
 		Status: pipelinerun.IncrementalCheckpointTransitionCommitted, SourceStepSlug: "fetch-users", CheckpointKind: "watermark",
 	}}
@@ -410,14 +410,31 @@ func TestRunWriter_PersistRun_MapsIncrementalVisibilityFields(t *testing.T) {
 	err = writer.PersistRun(t.Context(), "acme", "default", "prod", pipeline, runResult)
 	require.ErrorIs(t, err, pgx.ErrNoRows)
 	require.NotErrorAs(t, err, &failed)
+
+	runResult.Metadata.Status = runStatusSucceeded
+	writer.incrementalCheckpointDB = checkpointCommitStub{}
+	writer.txm = &fakeTransactionManager{runInTxFn: func(ctx context.Context, fn func(context.Context, postgres.DBTX) error) error {
+		require.NoError(t, fn(ctx, &fakeDBTX{}))
+		return pgx.ErrTxCommitRollback
+	}}
+	err = writer.PersistRun(t.Context(), "acme", "default", "prod", pipeline, runResult)
+	require.ErrorAs(t, err, &failed)
+	require.ErrorIs(t, err, pgx.ErrTxCommitRollback)
+	require.Equal(t, slug.Slug("fetch-users"), failed.Source)
+	require.Equal(t, "watermark", failed.Kind)
+	runResult.IncrementalCheckpointTransitions = nil
+	err = writer.PersistRun(t.Context(), "acme", "default", "prod", pipeline, runResult)
+	require.ErrorIs(t, err, pgx.ErrTxCommitRollback)
+	require.NotErrorAs(t, err, &failed)
 }
 
-type rejectCheckpointCommit struct {
+type checkpointCommitStub struct {
+	err error
 	incrementalcheckpoints.Repository
 }
 
-func (rejectCheckpointCommit) CommitObservation(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, pipelinerun.IncrementalCheckpointTransition) error {
-	return pgx.ErrNoRows
+func (stub checkpointCommitStub) CommitObservation(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, pipelinerun.IncrementalCheckpointTransition) error {
+	return stub.err
 }
 
 func TestRunWriter_PersistRun_WrapsCreateRunErrors(t *testing.T) {

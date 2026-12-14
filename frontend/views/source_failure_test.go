@@ -29,7 +29,7 @@ func TestRunFailureShowsCheckpointReconciliationAdvice(t *testing.T) {
 	failure := &api.PipelineRunFailureContext{
 		Side:       "source",
 		ReasonCode: &reason,
-		Error:      "Core could not save the source checkpoint.",
+		Error:      "Core could not confirm the source checkpoint.",
 		ActionHint: &hint,
 	}
 	var out bytes.Buffer
