@@ -62,7 +62,7 @@ func TestReadObjectToEnforcesLimit(t *testing.T) {
 func TestPutObjectStreamVerifiesBeforePublication(t *testing.T) {
 	t.Parallel()
 	content := bytes.Repeat([]byte("a"), streamPartBytes+3)
-	for _, scenario := range []string{"success", "checksum", "short", "long", "limit", "cancel", "completion", "part denied", "abort denied"} {
+	for _, scenario := range []string{"success", "checksum", "short", "long", "limit", "cancel", "completion", "part denied", "abort denied", "abort credentials"} {
 		t.Run(scenario, func(t *testing.T) {
 			var sizes []int
 			uploadedHash := sha256.New()
@@ -78,7 +78,7 @@ func TestPutObjectStreamVerifiesBeforePublication(t *testing.T) {
 					body, err := io.ReadAll(r.Body)
 					assert.NoError(t, err)
 					sizes = append(sizes, len(body))
-					if len(sizes) == 2 && (scenario == "part denied" || scenario == "abort denied") {
+					if len(sizes) == 2 && (scenario == "part denied" || scenario == "abort denied" || scenario == "abort credentials") {
 						w.WriteHeader(http.StatusForbidden)
 						_, _ = io.WriteString(w, "<Error><Code>AccessDenied</Code></Error>")
 						return
@@ -99,6 +99,11 @@ func TestPutObjectStreamVerifiesBeforePublication(t *testing.T) {
 					_, _ = io.WriteString(w, `<CompleteMultipartUploadResult><ETag>"complete"</ETag></CompleteMultipartUploadResult>`)
 				case r.Method == http.MethodDelete:
 					aborted = true
+					if scenario == "abort credentials" {
+						w.WriteHeader(http.StatusForbidden)
+						_, _ = io.WriteString(w, "<Error><Code>ExpiredToken</Code></Error>")
+						return
+					}
 					if scenario == "abort denied" {
 						w.WriteHeader(http.StatusForbidden)
 						_, _ = io.WriteString(w, "<Error><Code>AccessDenied</Code></Error>")
@@ -131,9 +136,10 @@ func TestPutObjectStreamVerifiesBeforePublication(t *testing.T) {
 				require.True(t, published)
 				require.False(t, aborted)
 				require.Equal(t, int64(len(content)), result.WrittenBytes)
-			case "part denied", "abort denied":
+			case "part denied", "abort denied", "abort credentials":
 				require.ErrorIs(t, err, xerror.Forbidden(xerror.DataSource))
-				require.Equal(t, scenario == "abort denied", xerror.Is(err, filestream.ErrCleanupUnconfirmed))
+				require.NotErrorIs(t, err, xerror.InvalidCredentials())
+				require.Equal(t, scenario != "part denied", xerror.Is(err, filestream.ErrCleanupUnconfirmed))
 				require.True(t, aborted)
 				require.False(t, published)
 			case "completion":
