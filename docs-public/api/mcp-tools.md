@@ -8,6 +8,8 @@ Call `tools/list` to discover tools available to your grant on the running insta
 Each call checks permission again for the selected resource.
 A tool call can return HTTP 200 with a JSON-RPC result whose `isError` field is true. Transport failures use HTTP error statuses.
 
+For `VALIDATION_FAILED`, check the field paths in the message against the tool input schema. For example, `list_projects` requires `query.limit` to be at least 1 when provided. For `compare_deployment_candidate`, put `metadata` and `steps` directly under `body`.
+
 MCP is disabled by default. An administrator enables `MCP_OAUTH_ENABLED` on both the API and frontend.
 Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.
 Set `Content-Type: application/json` and `Accept: application/json, text/event-stream` on POST requests.
@@ -1814,6 +1816,30 @@ REST responses
 - `401` Authentication required
 - `403` Forbidden
 - `404` Deployment or immutable version not found
+
+**Request body in tool arguments**
+
+```json
+{
+  "body": {
+    "metadata": {
+      "name": "Settlement",
+      "slug": "settlement"
+    },
+    "steps": [
+      {
+        "kind": "query",
+        "query": {
+          "data_source_ref": "payments",
+          "operation_ref": "read-nightly",
+          "operation_type": "sql"
+        },
+        "slug": "fetch-payments"
+      }
+    ]
+  }
+}
+```
 
 ## `compare_runtime_variables`
 

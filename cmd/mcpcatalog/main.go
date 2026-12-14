@@ -345,6 +345,7 @@ func renderReference(catalog catalog) string {
 	out.WriteString("Call `tools/list` to discover tools available to your grant on the running installation.\n")
 	out.WriteString("Each call checks permission again for the selected resource.\n")
 	out.WriteString("A tool call can return HTTP 200 with a JSON-RPC result whose `isError` field is true. Transport failures use HTTP error statuses.\n\n")
+	out.WriteString("For `VALIDATION_FAILED`, check the field paths in the message against the tool input schema. For example, `list_projects` requires `query.limit` to be at least 1 when provided. For `compare_deployment_candidate`, put `metadata` and `steps` directly under `body`.\n\n")
 	out.WriteString("MCP is disabled by default. An administrator enables `MCP_OAUTH_ENABLED` on both the API and frontend.\n")
 	out.WriteString("Use `POST /api/mcp` over HTTPS with an OAuth access token for this installation.\n")
 	out.WriteString("Set `Content-Type: application/json` and `Accept: application/json, text/event-stream` on POST requests.\n")
