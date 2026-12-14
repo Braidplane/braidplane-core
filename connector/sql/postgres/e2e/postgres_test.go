@@ -578,7 +578,8 @@ func TestIntrospectSchemaSingleConnection(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires the seeded PostgreSQL fixture")
 	}
-	t.Parallel()
+	// Run before parallel tests can drop a table between listing it and
+	// reading its columns on the same connection.
 
 	config := getTestConfig()
 	config.MaxConns = 1 // Match the pinned private PostgreSQL endpoint.
