@@ -12,7 +12,7 @@ from cli.scripts.release import add_tar_file
 from .release import IMAGE, read_manifest
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOLS = ("release.py", "prepare.py", "preflight.py", "lifecycle.py", "upgrade.py", "backup.py", "restore_probe.py", "restore.py", "compose.json", "Caddyfile", "execution-grants.sql")
+TOOLS = ("demo.py", "demo_pipeline.py", "demo_report.py", "release.py", "prepare.py", "preflight.py", "lifecycle.py", "upgrade.py", "backup.py", "restore_probe.py", "restore.py", "compose.json", "Caddyfile", "execution-grants.sql")
 
 
 def package(manifest_path, output, release_metadata=None, *, checkout=ROOT, postgres_predecessors=None):
@@ -39,6 +39,12 @@ def package(manifest_path, output, release_metadata=None, *, checkout=ROOT, post
         files.update(release_metadata)
     for name in ("first-result.pipeline.json", "input.json", "expected.json", "write-operation.json"):
         files[f"first-result/{name}"] = (source / "first-result" / name).read_bytes()
+    for name in ("index.html", "page.js", "page.css", "seed.sql", "git.pl", "Caddyfile", "settlement.pipeline.yaml", "compare-lines.sql",
+                 "write-comparisons.sql", "write-totals.sql"):
+        files[f"scripts/installation/settlement/{name}"] = (source / "settlement" / name).read_bytes()
+    for extension in ("js", "css"):
+        name = f"settlement-review.{extension}"
+        files[f"scripts/installation/settlement/{name}"] = (checkout / "frontend/assets" / extension / name).read_bytes()
     files["SHA256SUMS"] = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in sorted(files.items())).encode()
     output = Path(output)
     # Build beside the destination, then publish without replacing an existing artifact.

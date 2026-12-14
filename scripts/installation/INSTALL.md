@@ -37,6 +37,66 @@ The archive contains tools, configuration assets and immutable image references.
 Customer credentials, keys, certificates and database contents are excluded.
 No private checkout, Task, Go, npm or personal secret store is needed.
 
+## Try Settlement Review locally
+
+From a writable, verified copy of this extracted bundle, run
+
+```sh
+python3 -m scripts.installation.demo
+```
+
+Use Python 3.11+, OpenSSL 3, a local Linux Docker daemon on the matching
+architecture and Compose with readiness waits. Allow two free loopback ports.
+Docker downloads missing backend, migrator, PostgreSQL and edge images on first use.
+Once these digests are cached, the demo works offline. No external Git account,
+customer credentials, SMTP service or existing installation is needed.
+
+The command prints the run ID, waits for both reports, prints the local URL and
+asks your browser to open it. For a terminal-only session, run
+`python3 -m scripts.installation.demo --headless` and open the printed URL on
+the Docker host. Keep it on loopback. Other users on that machine can read the
+synthetic results.
+
+The demo adapts the [Settlement Review recipe](https://github.com/Braidplane/examples/tree/main/recipes/settlement-review).
+A local PostgreSQL table replaces the S3 CSV input. A second table holds the ledger.
+A private Git service supplies the pipeline. Core joins the two inputs in a
+saved query and writes the comparisons and batch totals separately. The local
+page checks both reports against the completed run and source rows. **View run**
+opens the recorded Core response for that run. **View lineage** shows the two
+writes from its comparison step.
+
+With the original inputs, expect three transactions, €106.50 net and €3.50 in
+fees. One €100 capture matches. The −€15 refund differs from the ledger's
+−€20 by €5. The €25 capture has no ledger entry, so its difference is unknown.
+
+### Repeat, recover or remove the demo
+
+Run the command again for a new run using the current inputs. To restore the
+original inputs and run again, use
+
+```sh
+python3 -m scripts.installation.demo reset
+```
+
+If setup stops, check Docker access, image availability and free ports. Retry
+from the same directory with the same Docker context. If a run is active,
+wait for it to finish. A failed or partial write leaves no current report.
+A retry starts a new run and replaces both reports. If login, bootstrap or
+certificate checks keep failing, remove the disposable demo and start again.
+The demo certificates last 29 days.
+
+```sh
+python3 -m scripts.installation.demo cleanup
+```
+
+Cleanup stops the demo services and removes their networks, database volume,
+local keys, session and run history. Repeating cleanup is safe. Docker keeps
+the downloaded images. The command uses the project and daemon recorded in
+`.settlement-demo/inventory.json`. Keep that directory private. Leave it in
+place until cleanup and never store your own files there. If the inventory
+disagrees with the directory or daemon, restore the original location and
+Docker context. Keep customer installations separate.
+
 ## Prepare a new installation
 
 Provide a customer DNS hostname, a host IPv4 bind address, SMTP endpoint and

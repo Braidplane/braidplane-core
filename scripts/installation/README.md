@@ -207,6 +207,70 @@ and 3002 for frontend. Probes ignore proxies, reject redirects, require HTTP 200
 and allow two seconds. The edge waits for frontend readiness. Docker restart
 policies restart exited processes; unhealthy status alone does not restart them.
 
+## Settlement fixture
+
+The local demo adapts the public [Settlement Review recipe](https://github.com/Braidplane/examples/tree/main/recipes/settlement-review).
+It stores the three S3 CSV lines in PostgreSQL as `settlement_demo_lines`.
+The two ledger entries and both reports share the same disposable `settlement`
+database, separate from the application database. Amounts use signed integer
+cents. The €15 refund differs from the €20 ledger refund by +€5.
+The separate €25 capture has no ledger entry, so its ledger fields and
+difference stay null.
+
+[seed.sql](settlement/seed.sql) clears the demo run ID and both reports
+before restoring the inputs. Run it only in the demo database with no active run.
+The database test below seeds twice, changes the inputs between attempts
+and checks a separate SQL calculation against the recipe's
+[expected results](settlement/expected.json). Only an actual pipeline run
+can supply observed results and its run ID.
+
+### Check an installed demo
+
+From the repository root, install the pinned frontend dependencies and Chromium.
+Pass the path to a verified, native installation archive.
+
+```sh
+task frontend-install
+bash scripts/node-toolchain.sh npm --prefix frontend exec -- playwright install chromium
+bash scripts/node-toolchain.sh node scripts/settlement-smoke.mjs /path/to/installation.tar.gz 10
+```
+
+The smoke test extracts a clean copy. It compares Chromium's displayed values
+and both destination tables with the recipe, follows the run and lineage links,
+changes the refund and forces the totals write to fail. It checks that the page
+clears the previous amounts, resets the data, cleans up twice and starts again.
+The final argument selects the number of warm runs. The timer stops when
+Chromium can read the unmatched capture. The assertions then check that run.
+
+### Local timing sample, 14 December 2026
+
+This development bundle used Core `8907283b` with the #747 installer changes,
+version `v0.0.0-demo`, Linux arm64. Its archive SHA-256 was
+`e4f486a333b6f326aee37e3049151e7b6f5a451512c8a1dd27cb51a1ece2b6ce`.
+The host was an Apple M3 Pro with 36 GiB RAM. OrbStack exposed 12 CPUs
+and 23.5 GiB to Docker Engine 29.8.2 with Compose 5.5.0. Chromium was
+already open. Times include navigation to the printed URL.
+
+| Scope | Samples | p50 | p95 | Unexpected failures |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh project with local downloads | 1 | 21.85 s | 21.85 s | 0 |
+| Warm command to visible result | 10 | 2.25 s | 2.56 s | 0 |
+
+For the first row, downloading the installer and a 379,389,647-byte gzip
+archive of the four runtime images over loopback and loading them with
+`docker load` took 2.92 s. Extraction through the first visible result took
+18.93 s. The daemon already had matching layers. This gives a local setup
+time only. A public registry download with an empty Docker cache remains
+unmeasured. One fresh sample cannot establish typical setup time.
+
+Warm runs kept the stack running. The nearest-rank p95 met the 30-second
+target on this machine. The ten elapsed times in seconds were 2.562, 2.292,
+2.325, 2.251, 2.353, 2.248, 2.189, 2.208, 2.164 and 2.172. Earlier builds
+hit HTTP 429 on repeated logins and Git reconciliations. The demo now reuses
+its local session and applies the Git version when creating the binding.
+Skipping that initial apply failed with HTTP 403. The smoke test injects a
+separate write failure outside the timing sample to check recovery.
+
 ## Validation
 
 ```sh

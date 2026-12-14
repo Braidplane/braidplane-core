@@ -1,0 +1,90 @@
+.settlement-review {
+    --review-border: var(--braidplane-border, #d6dfe8);
+    background: var(--braidplane-surface, white);
+    color: var(--braidplane-text, #172231);
+    border: 1px solid var(--review-border);
+    border-radius: var(--radius-box, 0.75rem);
+    font-variant-numeric: tabular-nums;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.settlement-review dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: 1rem;
+    padding: 1.25rem;
+    margin: 0;
+}
+
+.settlement-review dt,
+.settlement-review thead {
+    color: var(--braidplane-muted, #46596f);
+    font-size: 0.875rem;
+}
+
+.settlement-review dd {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 0;
+}
+
+.settlement-comparisons {
+    overflow-x: auto;
+}
+
+.settlement-comparisons table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.9375rem;
+    text-align: left;
+}
+
+.settlement-comparisons caption {
+    padding: 0.75rem 1.25rem;
+    background: var(--braidplane-elevated, #f1f5f9);
+    text-align: left;
+    font-weight: 600;
+}
+
+.settlement-comparisons :is(th, td) {
+    padding: 0.875rem 1.25rem;
+    border-bottom: 1px solid var(--review-border);
+    white-space: nowrap;
+}
+
+.settlement-comparisons tbody th {
+    min-width: 8rem;
+    max-width: 20rem;
+    white-space: normal;
+}
+
+.settlement-comparisons tr > :nth-child(n+3):nth-child(-n+5) {
+    text-align: right;
+}
+
+.settlement-comparisons td:last-child {
+    color: var(--color-success, #126741);
+    font-weight: 600;
+}
+
+.settlement-comparisons [data-review="true"] td:last-child {
+    color: var(--color-warning, #88430b);
+}
+
+.settlement-review :is(nav, p) {
+    margin: 0;
+    padding: 1rem 1.25rem;
+}
+
+.settlement-review nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+}
+
+.settlement-review a {
+    color: var(--color-info, #125cb4);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}

@@ -112,3 +112,37 @@ Follow [quality gates](QUALITY_GATES.md) and the
 Regenerate Templ from source and inspect relevant rendered desktop and compact
 states. Capture useful masked evidence without credentials. HTML reports are
 appropriate for substantial redesigns or when requested, not every small edit.
+
+## Embed a settlement review
+
+Load [settlement-review.css](../frontend/assets/css/settlement-review.css) and import
+[settlement-review.js](../frontend/assets/js/settlement-review.js) from a browser module.
+Give the component a container under your page heading. This synthetic example
+renders a refund with a difference of €5.00. It runs without a demo server or API.
+
+```js
+import { renderSettlementReview } from "/assets/js/settlement-review.js";
+
+const root = document.getElementById("settlements");
+renderSettlementReview(root, {
+    state: "ready",
+    currency: "EUR",
+    net: -1500,
+    fees: 0,
+    comparisons: [
+        { reference: "refund-1", kind: "Refund", gross: -1500, expected: -2000 },
+    ],
+    runUrl: "./run.html",
+    lineageUrl: "./lineage.html",
+});
+```
+
+The caller fetches both reports and verifies they belong to the same completed run.
+Pass only same-origin links the viewer may follow. Omit either link when unavailable.
+Use one ISO currency per batch and signed safe integers in minor units for every
+amount. Set `expected` to `null` for a missing ledger entry. A zero means the ledger
+records zero. The component subtracts the ledger amount from gross for each match.
+
+Render `{ state: "loading" }` before fetching a new run to clear previous amounts.
+Use `partial` for incomplete reports, `error` for failed runs and `unavailable` when
+you cannot verify the evidence. Check the run before retrying.
