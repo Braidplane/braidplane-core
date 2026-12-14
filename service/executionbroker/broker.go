@@ -88,6 +88,8 @@ const (
 	errorCodeQueryInvalid                 = "source_query_invalid"
 	errorCodeSchemaReferenceInvalid       = "source_schema_reference_invalid"
 	errorCodeDestinationConstraint        = "destination_constraint_violation"
+	errorCodeHTTPPageIncomplete           = "http_page_incomplete"
+	errorCodeHTTPPageUnavailable          = "http_page_unavailable"
 	errorCodeQueryFailed                  = "query_failed"
 	errorCodeDataSourceCredentials        = "data_source_credentials_failed" // #nosec G101 -- Error classification code, not a credential.
 	errorCodeDataSourcePermission         = "data_source_permission_denied"
@@ -1633,6 +1635,10 @@ func responseErrorCause(response encryptedResponse) error {
 		return xerror.SourceSchemaReferenceInvalid()
 	case errorCodeDestinationConstraint:
 		return xerror.DestinationConstraintViolation().WithPublicDetail(response.PublicDetail)
+	case errorCodeHTTPPageIncomplete:
+		return xerror.HTTPPageIncomplete().WithPublicDetail(response.PublicDetail)
+	case errorCodeHTTPPageUnavailable:
+		return xerror.HTTPPageUnavailable().WithPublicDetail(response.PublicDetail)
 	case errorCodeQueryFailed:
 		return xerror.ExecutionUnavailable().WithPublicDetail(response.PublicDetail).Detail("query execution failed")
 	case errorCodeQueryRowLimit:
@@ -2290,6 +2296,10 @@ func safeQueryErrorCode(err error) string {
 		return errorCodeSinkPreparationFailed
 	case xerror.Is(err, xerror.DestinationConstraintViolation()):
 		return errorCodeDestinationConstraint
+	case xerror.Is(err, xerror.HTTPPageIncomplete()):
+		return errorCodeHTTPPageIncomplete
+	case xerror.Is(err, xerror.HTTPPageUnavailable()):
+		return errorCodeHTTPPageUnavailable
 	case xerror.Is(err, repostore.ErrFileExists):
 		return errorCodeRepositoryConflict
 	case xerror.Is(err, xerror.SourceQueryInvalid()):

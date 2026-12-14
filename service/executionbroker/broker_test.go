@@ -2621,6 +2621,21 @@ func TestQueuedGitLabProposalRequiresEnabledConnector(t *testing.T) {
 	}
 }
 
+func TestSearchPageFailureSurvivesWorkerBoundary(t *testing.T) {
+	t.Parallel()
+	for _, cause := range []*xerror.Error{xerror.HTTPPageIncomplete(), xerror.HTTPPageUnavailable()} {
+		original := xerror.InvalidInput(xerror.Query).With(cause.Detail("private-cursor")).WithPublicDetail("Each page must return 200 OK.")
+		wire, err := json.Marshal(encryptedResponse{ErrorCode: safeQueryErrorCode(original), PublicDetail: xerror.PublicDetail(original)})
+		require.NoError(t, err)
+		require.NotContains(t, string(wire), "private-cursor")
+		var decoded encryptedResponse
+		require.NoError(t, json.Unmarshal(wire, &decoded))
+		restored := responseError(decoded)
+		require.ErrorIs(t, restored, cause)
+		require.Equal(t, xerror.PublicDetail(original), xerror.PublicDetail(restored))
+	}
+}
+
 func TestDestinationConstraintSurvivesWorkerBoundary(t *testing.T) {
 	t.Parallel()
 	original := xerror.DestinationConstraintViolation().Detail("private-row-value").WithPublicDetail("Review destination constraints before retrying.")
