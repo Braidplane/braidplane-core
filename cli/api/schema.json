@@ -10011,6 +10011,30 @@
         "description": "",
         "maxProperties": 2,
         "minProperties": 1,
+        "not": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "required": [
+                    "lower_bound"
+                  ]
+                },
+                {
+                  "required": [
+                    "upper_bound"
+                  ]
+                }
+              ]
+            },
+            {
+              "required": [
+                "time_series",
+                "after_run_slug"
+              ]
+            }
+          ]
+        },
         "properties": {
           "after_run_slug": {
             "description": "",

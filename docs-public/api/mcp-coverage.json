@@ -105872,6 +105872,51 @@
               "description": "Supply both checkpoint bounds, or start or continue a single-source Stripe invoice series. Each request queues one window. Use value for watermarks or cursor for opaque cursors.",
               "maxProperties": 2,
               "minProperties": 1,
+              "not": {
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "required": [
+                          "lower_bound"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "upper_bound"
+                        ],
+                        "type": [
+                          "object",
+                          "array",
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "required": [
+                      "time_series",
+                      "after_run_slug"
+                    ],
+                    "type": [
+                      "object",
+                      "array",
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                ]
+              },
               "properties": {
                 "after_run_slug": {
                   "description": "Continue after this successful series run or its successful recovery. Omit run_slug and input. Core derives the next run slug.",

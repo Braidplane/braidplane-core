@@ -468,7 +468,7 @@ func TestRecordUpdateRecoveryReleasesOnlyOriginalCheckpoint(t *testing.T) {
 				replay.BackfillSeriesSlug = "invoice-history"
 				replay.BackfillChunkIndex = 1
 				replay.BackfillChunkCount = 3
-				replay.TimeSeries = &pipelinerun.BackfillTimeSeries{Source: "fetch", WindowSeconds: 3600}
+				replay.TimeSeries = &pipelinerun.BackfillTimeSeries{Source: "fetch", WindowSeconds: 3600, SourcePin: "retained-source"}
 			}
 			recovered, err := runner.Recover(t.Context(), replay)
 			if name == "changed predecessor" {

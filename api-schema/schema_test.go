@@ -792,3 +792,28 @@ func TestSavedQueryRowQuotaAcceptsOperatorPolicy(t *testing.T) {
 		require.Error(t, quota.VisitJSON(float64(-1)))
 	}
 }
+
+func TestBackfillWindowAlternatives(t *testing.T) {
+	t.Parallel()
+	document, err := openapi3.NewLoader().LoadFromFile("schema.yml")
+	require.NoError(t, err)
+	schema := document.Components.Schemas["PipelineBackfillWindow"].Value
+	fields := []string{"lower_bound", "upper_bound", "time_series", "after_run_slug"}
+	values := []any{map[string]any{"value": 1}, map[string]any{"value": 2}, map[string]any{
+		"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z", "window_seconds": 86400,
+	}, "history"}
+	for mask := 0; mask < 1<<len(fields); mask++ {
+		window := map[string]any{}
+		for i, key := range fields {
+			if mask&(1<<i) != 0 {
+				window[key] = values[i]
+			}
+		}
+		err := schema.VisitJSON(window)
+		if mask == 0b0011 || mask == 0b0100 || mask == 0b1000 {
+			require.NoError(t, err, "%v", window)
+		} else {
+			require.Error(t, err, "%v", window)
+		}
+	}
+}

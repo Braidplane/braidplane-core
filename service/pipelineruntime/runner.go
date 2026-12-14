@@ -1684,6 +1684,7 @@ func (r *Runner) Run(
 			EdgeDiagnostics:        edgeDiagnostics,
 			IncrementalDiagnostics: emptyIncrementalRunDiagnostics(),
 		}
+		runResult.IncrementalDiagnostics.TimeSeries = recordedTimeSeries(ctx, req.Incremental.TimeSeries)
 
 		runResult.Timeline.Revision++
 		redactRunResultSecrets(runResult, secretRedactor)
@@ -4118,7 +4119,9 @@ func recordedTimeSeries(ctx context.Context, series *pipelinerun.BackfillTimeSer
 		return nil
 	}
 	recorded := *series
-	recorded.SourcePin = deploymentplan.SourcePin(ctx)
+	if pin := deploymentplan.SourcePin(ctx); pin != "" {
+		recorded.SourcePin = pin
+	}
 	return &recorded
 }
 

@@ -27795,6 +27795,13 @@ components:
       description: Supply both checkpoint bounds, or start or continue a single-source Stripe invoice series. Each request queues one window. Use value for watermarks or cursor for opaque cursors.
       minProperties: 1
       maxProperties: 2
+      # The bounds must appear together. The two single-field forms exclude each other.
+      not:
+        anyOf:
+          - oneOf:
+              - required: [lower_bound]
+              - required: [upper_bound]
+          - required: [time_series, after_run_slug]
       properties:
         lower_bound:
           type: object
