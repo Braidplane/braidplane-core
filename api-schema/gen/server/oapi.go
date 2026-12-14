@@ -1046,6 +1046,8 @@ func (e EventClass) Valid() bool {
 
 // Defines values for EventEntityType.
 const (
+	EventEntityTypeAlertDestination   EventEntityType = "alert_destination"
+	EventEntityTypeAlertPolicy        EventEntityType = "alert_policy"
 	EventEntityTypeApiKey             EventEntityType = "api_key"
 	EventEntityTypeDataSource         EventEntityType = "data_source"
 	EventEntityTypeDataSourceBinding  EventEntityType = "data_source_binding"
@@ -1072,6 +1074,10 @@ const (
 // Valid indicates whether the value is a known member of the EventEntityType enum.
 func (e EventEntityType) Valid() bool {
 	switch e {
+	case EventEntityTypeAlertDestination:
+		return true
+	case EventEntityTypeAlertPolicy:
+		return true
 	case EventEntityTypeApiKey:
 		return true
 	case EventEntityTypeDataSource:
@@ -9127,7 +9133,7 @@ type AlertPolicy struct {
 	// Example: execute
 	SourceAction *AlertPolicySourceAction `json:"source_action"`
 
-	// SourceKind Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.
+	// SourceKind Optional notification source entity selector. Choose a supported kind from `listAlertPolicySourceMetadata`. Null or omitted matches any supported source entity. Source refs match the candidate's generic `source_refs.source_ref` value. Pipeline-run notifications also expose pipeline slug refs.
 	//
 	// Example: pipeline_run
 	SourceKind *AlertPolicySourceKind `json:"source_kind"`
@@ -9220,7 +9226,7 @@ type AlertPolicySeverity = NotificationSeverity
 // AlertPolicySourceAction Optional notification source action selector. Null or omitted matches any source action.
 type AlertPolicySourceAction = EventAction
 
-// AlertPolicySourceKind Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.
+// AlertPolicySourceKind Optional notification source entity selector. Choose a supported kind from `listAlertPolicySourceMetadata`. Null or omitted matches any supported source entity. Source refs match the candidate's generic `source_refs.source_ref` value. Pipeline-run notifications also expose pipeline slug refs.
 type AlertPolicySourceKind = EventEntityType
 
 // AlertPolicySourceMetadata Supported event source entity and action choices for alert policies.
@@ -12713,7 +12719,7 @@ type NewAlertPolicy struct {
 	// Example: execute
 	SourceAction *AlertPolicySourceAction `json:"source_action,omitempty"`
 
-	// SourceKind Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.
+	// SourceKind Optional notification source entity selector. Choose a supported kind from `listAlertPolicySourceMetadata`. Null or omitted matches any supported source entity. Source refs match the candidate's generic `source_refs.source_ref` value. Pipeline-run notifications also expose pipeline slug refs.
 	//
 	// Example: pipeline_run
 	SourceKind *AlertPolicySourceKind `json:"source_kind,omitempty"`
@@ -20514,7 +20520,7 @@ type UpdateAlertPolicy struct {
 	// Example: execute
 	SourceAction *AlertPolicySourceAction `json:"source_action,omitempty"`
 
-	// SourceKind Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.
+	// SourceKind Optional notification source entity selector. Choose a supported kind from `listAlertPolicySourceMetadata`. Null or omitted matches any supported source entity. Source refs match the candidate's generic `source_refs.source_ref` value. Pipeline-run notifications also expose pipeline slug refs.
 	//
 	// Example: pipeline_run
 	SourceKind *AlertPolicySourceKind `json:"source_kind,omitempty"`
@@ -21549,7 +21555,7 @@ type ListAlertPolicySourceMetadataParams struct {
 	// EnvironmentSlug Environment slug used to constrain query results.
 	EnvironmentSlug *EnvironmentSlugQueryParam `form:"environment_slug,omitempty" json:"environment_slug,omitempty"`
 
-	// SourceKind Optional source entity kind filter.
+	// SourceKind Optional source entity kind filter. Omit this filter to discover supported alert policy sources. Alert destination and policy events cannot trigger alert policies.
 	SourceKind *EventEntityType `form:"source_kind,omitempty" json:"source_kind,omitempty"`
 
 	// SourceAction Optional source action filter.

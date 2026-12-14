@@ -11343,7 +11343,7 @@ paths:
         - $ref: '#/components/parameters/EnvironmentSlugQueryParam'
         - name: source_kind
           in: query
-          description: Optional source entity kind filter.
+          description: Optional source entity kind filter. Omit this filter to discover supported alert policy sources. Alert destination and policy events cannot trigger alert policies.
           required: false
           schema:
             $ref: '#/components/schemas/EventEntityType'
@@ -26658,13 +26658,15 @@ components:
         - pipeline_checkpoint
         - pipeline_trigger
         - notification
+        - alert_destination
+        - alert_policy
       example: pipeline
 
     AlertPolicySourceKind:
       allOf:
         - $ref: '#/components/schemas/EventEntityType'
       nullable: true
-      description: Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.
+      description: Optional notification source entity selector. Choose a supported kind from `listAlertPolicySourceMetadata`. Null or omitted matches any supported source entity. Source refs match the candidate's generic `source_refs.source_ref` value. Pipeline-run notifications also expose pipeline slug refs.
       example: pipeline_run
 
     AlertPolicySourceAction:

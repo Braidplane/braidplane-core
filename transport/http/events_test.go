@@ -23,6 +23,14 @@ import (
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 )
 
+func TestEventEntityTypesCoverDomain(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range model.EventEntityTypeStrings() {
+		assert.True(t, api.EventEntityType(name).Valid(), "missing EventEntityType %q in the public API", name)
+	}
+}
+
 func TestListEvents(t *testing.T) {
 	t.Parallel()
 

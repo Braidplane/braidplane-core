@@ -142,9 +142,44 @@ VALUES (10,'fixture-page-activity-one','system','project','fixture-event-paging'
        (10,'fixture-page-activity-two','system','project','fixture-event-paging','update','activity'),
        (10,'fixture-page-audit-one','system','project','fixture-event-paging','update','security_audit'),
        (10,'fixture-page-audit-two','system','project','fixture-event-paging','update','security_audit');
+INSERT INTO events (organization_id,slug,actor_type,actor_slug,entity_type,entity_slug,action,event_class,request_id,metadata)
+VALUES (10,'fixture-page-destination','user','member','alert_destination','fixture-event-paging','update','security_audit','fixture-private-destination','{"type":"email","enabled":true}'),
+       (10,'fixture-page-policy','user','member','alert_policy','fixture-event-paging','delete','security_audit','fixture-private-policy','{"scope":"project","destination_count":1}');
 `)
 	for _, token := range []string{user, machine} {
 		for _, target := range []struct{ tool, path string }{{activityTool, activity}, {auditTool, audit}} {
+			readEvents := func(entityType string) []api.EventRecord {
+				t.Helper()
+				query := map[string]string{"entity_slug": "fixture-event-paging"}
+				path := target.path + "?entity_slug=fixture-event-paging"
+				if entityType != "" {
+					query["entity_type"] = entityType
+					path += "&entity_type=" + entityType
+				}
+				wire, err := json.Marshal(map[string]any{"query": query})
+				require.NoError(t, err)
+				want := request(t, http.MethodGet, path, token, "", http.StatusOK)
+				require.JSONEq(t, want, mcpStructuredResult(t, modern(token, target.tool, string(wire), http.StatusOK)))
+				require.JSONEq(t, want, mcpStructuredResult(t, legacy(token, target.tool, string(wire), http.StatusOK)))
+				var page api.EventListResponse
+				require.NoError(t, json.Unmarshal([]byte(want), &page))
+				return page.Events
+			}
+			actions := make(map[api.EventEntityType]api.EventAction)
+			for _, event := range readEvents("") {
+				require.Nil(t, event.RequestId)
+				require.Empty(t, event.Metadata)
+				actions[event.EntityType] = event.Action
+			}
+			require.Equal(t, map[api.EventEntityType]api.EventAction{
+				"project": "update", "alert_destination": "update", "alert_policy": "delete",
+			}, actions)
+			for _, kind := range []string{"alert_destination", "alert_policy"} {
+				filtered := readEvents(kind)
+				require.Len(t, filtered, 1)
+				require.Equal(t, api.EventEntityType(kind), filtered[0].EntityType)
+			}
+
 			readPage := func(direction, cursor string) api.EventListResponse {
 				t.Helper()
 				query := map[string]any{"entity_slug": "fixture-event-paging", "limit": 1, "direction": direction}
