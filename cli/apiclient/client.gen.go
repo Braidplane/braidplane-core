@@ -1008,6 +1008,8 @@ func (e EventClass) Valid() bool {
 
 // Defines values for EventEntityType.
 const (
+	EventEntityTypeAlertDestination   EventEntityType = "alert_destination"
+	EventEntityTypeAlertPolicy        EventEntityType = "alert_policy"
 	EventEntityTypeApiKey             EventEntityType = "api_key"
 	EventEntityTypeDataSource         EventEntityType = "data_source"
 	EventEntityTypeDataSourceBinding  EventEntityType = "data_source_binding"
@@ -1034,6 +1036,10 @@ const (
 // Valid indicates whether the value is a known member of the EventEntityType enum.
 func (e EventEntityType) Valid() bool {
 	switch e {
+	case EventEntityTypeAlertDestination:
+		return true
+	case EventEntityTypeAlertPolicy:
+		return true
 	case EventEntityTypeApiKey:
 		return true
 	case EventEntityTypeDataSource:

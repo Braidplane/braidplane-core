@@ -9641,7 +9641,7 @@
                       "$ref": "#/$defs/EventEntityType"
                     }
                   ],
-                  "description": "Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.",
+                  "description": "Optional notification source entity selector. Choose a supported kind from `listAlertPolicySourceMetadata`. Null or omitted matches any supported source entity. Source refs match the candidate's generic `source_refs.source_ref` value. Pipeline-run notifications also expose pipeline slug refs.",
                   "examples": [
                     "pipeline_run"
                   ]
@@ -9722,7 +9722,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -10025,7 +10027,7 @@
                       "$ref": "#/$defs/EventEntityType"
                     }
                   ],
-                  "description": "Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.",
+                  "description": "Optional notification source entity selector. Choose a supported kind from `listAlertPolicySourceMetadata`. Null or omitted matches any supported source entity. Source refs match the candidate's generic `source_refs.source_ref` value. Pipeline-run notifications also expose pipeline slug refs.",
                   "examples": [
                     "pipeline_run"
                   ]
@@ -10106,7 +10108,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -10526,7 +10530,7 @@
                       "$ref": "#/$defs/EventEntityType"
                     }
                   ],
-                  "description": "Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.",
+                  "description": "Optional notification source entity selector. Choose a supported kind from `listAlertPolicySourceMetadata`. Null or omitted matches any supported source entity. Source refs match the candidate's generic `source_refs.source_ref` value. Pipeline-run notifications also expose pipeline slug refs.",
                   "examples": [
                     "pipeline_run"
                   ]
@@ -10607,7 +10611,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -10895,7 +10901,7 @@
                       "$ref": "#/$defs/EventEntityType"
                     }
                   ],
-                  "description": "Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.",
+                  "description": "Optional notification source entity selector. Choose a supported kind from `listAlertPolicySourceMetadata`. Null or omitted matches any supported source entity. Source refs match the candidate's generic `source_refs.source_ref` value. Pipeline-run notifications also expose pipeline slug refs.",
                   "examples": [
                     "pipeline_run"
                   ]
@@ -10976,7 +10982,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -11417,7 +11425,7 @@
                       "$ref": "#/$defs/EventEntityType"
                     }
                   ],
-                  "description": "Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.",
+                  "description": "Optional notification source entity selector. Choose a supported kind from `listAlertPolicySourceMetadata`. Null or omitted matches any supported source entity. Source refs match the candidate's generic `source_refs.source_ref` value. Pipeline-run notifications also expose pipeline slug refs.",
                   "examples": [
                     "pipeline_run"
                   ]
@@ -11498,7 +11506,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -11769,7 +11779,7 @@
                       "$ref": "#/$defs/EventEntityType"
                     }
                   ],
-                  "description": "Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.",
+                  "description": "Optional notification source entity selector. Choose a supported kind from `listAlertPolicySourceMetadata`. Null or omitted matches any supported source entity. Source refs match the candidate's generic `source_refs.source_ref` value. Pipeline-run notifications also expose pipeline slug refs.",
                   "examples": [
                     "pipeline_run"
                   ]
@@ -11850,7 +11860,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -12242,7 +12254,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -12304,7 +12318,7 @@
                       "$ref": "#/$defs/EventEntityType"
                     }
                   ],
-                  "description": "Optional source entity kind filter."
+                  "description": "Optional source entity kind filter. Omit this filter to discover supported alert policy sources. Alert destination and policy events cannot trigger alert policies."
                 }
               },
               "type": "object"
@@ -12411,7 +12425,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -19777,7 +19793,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -19997,7 +20015,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -20280,7 +20300,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -20518,7 +20540,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -20801,7 +20825,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -25588,7 +25614,7 @@
                       "$ref": "#/$defs/EventEntityType"
                     }
                   ],
-                  "description": "Optional notification source entity selector. Null or omitted matches any source entity. Source refs match the candidate's generic `source_refs.source_ref` value; pipeline-run notifications also expose pipeline slug refs.",
+                  "description": "Optional notification source entity selector. Choose a supported kind from `listAlertPolicySourceMetadata`. Null or omitted matches any supported source entity. Source refs match the candidate's generic `source_refs.source_ref` value. Pipeline-run notifications also expose pipeline slug refs.",
                   "examples": [
                     "pipeline_run"
                   ]
@@ -25669,7 +25695,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -25907,7 +25935,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -26344,7 +26374,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -27459,7 +27491,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"
@@ -27852,7 +27886,9 @@
                 "pipeline_run",
                 "pipeline_checkpoint",
                 "pipeline_trigger",
-                "notification"
+                "notification",
+                "alert_destination",
+                "alert_policy"
               ],
               "examples": [
                 "pipeline"

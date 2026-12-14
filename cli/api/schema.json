@@ -4112,7 +4112,9 @@
           "pipeline_run",
           "pipeline_checkpoint",
           "pipeline_trigger",
-          "notification"
+          "notification",
+          "alert_destination",
+          "alert_policy"
         ],
         "type": "string"
       },
