@@ -1890,6 +1890,7 @@ const (
 	MongoDBExecutionResultPayloadOperationTypeInsertOne      MongoDBExecutionResultPayloadOperationType = "insert_one"
 	MongoDBExecutionResultPayloadOperationTypeUpdateMany     MongoDBExecutionResultPayloadOperationType = "update_many"
 	MongoDBExecutionResultPayloadOperationTypeUpdateOne      MongoDBExecutionResultPayloadOperationType = "update_one"
+	MongoDBExecutionResultPayloadOperationTypeUpsertMany     MongoDBExecutionResultPayloadOperationType = "upsert_many"
 )
 
 // Valid indicates whether the value is a known member of the MongoDBExecutionResultPayloadOperationType enum.
@@ -1912,6 +1913,8 @@ func (e MongoDBExecutionResultPayloadOperationType) Valid() bool {
 	case MongoDBExecutionResultPayloadOperationTypeUpdateMany:
 		return true
 	case MongoDBExecutionResultPayloadOperationTypeUpdateOne:
+		return true
+	case MongoDBExecutionResultPayloadOperationTypeUpsertMany:
 		return true
 	default:
 		return false
@@ -1982,6 +1985,7 @@ const (
 	MongoDBStatementOperationInsertOne      MongoDBStatementOperation = "insert_one"
 	MongoDBStatementOperationUpdateMany     MongoDBStatementOperation = "update_many"
 	MongoDBStatementOperationUpdateOne      MongoDBStatementOperation = "update_one"
+	MongoDBStatementOperationUpsertMany     MongoDBStatementOperation = "upsert_many"
 )
 
 // Valid indicates whether the value is a known member of the MongoDBStatementOperation enum.
@@ -2002,6 +2006,8 @@ func (e MongoDBStatementOperation) Valid() bool {
 	case MongoDBStatementOperationUpdateMany:
 		return true
 	case MongoDBStatementOperationUpdateOne:
+		return true
+	case MongoDBStatementOperationUpsertMany:
 		return true
 	default:
 		return false
@@ -10094,7 +10100,9 @@ type MongoDBSortFieldDirection int
 type MongoDBStatement struct {
 	Collection string                                 `json:"collection"`
 	Document   *map[string]interface{}                `json:"document,omitempty"`
+	Documents  *string                                `json:"documents,omitempty"`
 	Filter     *map[string]interface{}                `json:"filter,omitempty"`
+	KeyField   *string                                `json:"key_field,omitempty"`
 	LimitValue *int                                   `json:"limit_value,omitempty"`
 	Operation  MongoDBStatementOperation              `json:"operation"`
 	Projection *map[string]MongoDBStatementProjection `json:"projection,omitempty"`

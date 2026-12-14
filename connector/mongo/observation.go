@@ -127,7 +127,7 @@ func (o CollectionMetadataObserver) MatchesResource(config, operation json.RawMe
 	if op.UnmarshalText([]byte(statement.Operation)) != nil {
 		return false
 	}
-	return op == OperationInsertOne || op == OperationInsertMany || op == OperationUpdateOne || op == OperationUpdateMany || op == OperationDeleteOne || op == OperationDeleteMany
+	return op == OperationInsertOne || op == OperationInsertMany || op == OperationUpsertMany || op == OperationUpdateOne || op == OperationUpdateMany || op == OperationDeleteOne || op == OperationDeleteMany
 }
 
 func (o CollectionMetadataObserver) AssessMetadata(raw json.RawMessage) (model.ProofVerdict, []model.ProofDiagnostic, error) {

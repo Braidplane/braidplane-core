@@ -219,7 +219,7 @@ type mongoQueryData struct {
 	Limit      int64            `json:"limit,omitempty"`
 	LimitValue *int64           `json:"limit_value,omitempty"`
 	Document   map[string]any   `json:"document,omitempty"`  // For insertOne
-	Documents  []map[string]any `json:"documents,omitempty"` // For insertMany
+	Documents  []map[string]any `json:"documents,omitempty"` // For insertMany or upsertMany
 	Update     map[string]any   `json:"update,omitempty"`    // For updateOne/updateMany
 }
 
@@ -233,7 +233,7 @@ type mongoSortField struct {
 // queryData must be a JSON object with at least "collection" and "operation" fields.
 // Supported operations:
 //   - Read: OperationFind, OperationAggregate, OperationCountDocuments
-//   - Write: OperationInsertOne, OperationInsertMany, OperationUpdateOne, OperationDeleteOne,
+//   - Write: OperationInsertOne, OperationInsertMany, OperationUpsertMany, OperationUpdateOne, OperationDeleteOne,
 //     OperationUpdateMany, OperationDeleteMany
 //
 // params are merged into the filter for read operations and write operations that use filters.
@@ -384,6 +384,8 @@ func (c *Connector) Execute(
 		resultData, execErr = c.executeInsertOne(ctx, coll, qd)
 	case qd.Operation == OperationInsertMany:
 		resultData, execErr = c.executeInsertMany(ctx, coll, qd)
+	case qd.Operation == OperationUpsertMany:
+		resultData, execErr = executeUpsertMany(ctx, coll, qd, rawStatement, len(resolvedStatementJSON))
 	case qd.Operation == OperationUpdateOne:
 		resultData, execErr = c.executeUpdateOne(ctx, coll, filter, qd)
 	case qd.Operation == OperationDeleteOne:

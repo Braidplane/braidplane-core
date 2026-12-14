@@ -1082,3 +1082,56 @@ func TestMongoDBConnectorIntrospectSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestPipelineUpsertManyByStringKey(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires MongoDB")
+	}
+	t.Parallel()
+	ctx := t.Context()
+	cfg, creds := testMongoConfig(), testMongoCredentials()
+	cfg.Database += "_upsert"
+	address := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
+	owner, err := mongo.Connect(options.Client().SetHosts([]string{address}).SetDirect(true).
+		SetAuth(options.Credential{AuthSource: cfg.AuthDatabase, Username: creds.Username, Password: creds.Password}))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, owner.Disconnect(context.WithoutCancel(ctx))) })
+	collection := fmt.Sprintf("orders_%d", time.Now().UnixNano())
+	docs := owner.Database(cfg.Database).Collection(collection)
+	t.Cleanup(func() { require.NoError(t, docs.Drop(context.WithoutCancel(ctx))) })
+	_, err = docs.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "value", Value: 1}}, Options: options.Index().SetUnique(true)})
+	require.NoError(t, err)
+	_, err = docs.InsertOne(ctx, bson.M{"_id": "old", "value": "before", "keep": true})
+	require.NoError(t, err)
+	conn, err := mongoconnector.New(transportsecurity.WithPlaintext(ctx), cfg, creds)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	sink := sinkbinding.WithSinkExecution(ctx)
+	op := map[string]any{"collection": collection, "operation": "upsert_many", "key_field": "sku", "documents": "{{input}}"}
+	params := map[string]any{"input": []map[string]any{{"sku": "old", "value": "after"}, {"sku": "new", "value": "added"}}}
+	_, err = executeMongo(ctx, conn, op, params)
+	require.ErrorIs(t, err, xerror.InvalidInput(xerror.Query))
+	_, err = executeMongoWithLimits(sink, conn, op, params, types.ExecutionLimits{ReadOnly: true})
+	require.ErrorIs(t, err, xerror.DataSourceReadOnly())
+	for attempt := 0; attempt < 2; attempt++ {
+		v, err := executeMongo(sink, conn, op, params)
+		require.NoError(t, err)
+		counts := as.Must[map[string]any](t, v)
+		require.InDelta(t, float64(1+attempt), counts["matchedCount"], 0)
+		require.InDelta(t, float64(1-attempt), counts["modifiedCount"], 0)
+		require.InDelta(t, float64(1-attempt), counts["upsertedCount"], 0)
+	}
+	var existing bson.M
+	require.NoError(t, docs.FindOne(ctx, bson.M{"_id": "old"}).Decode(&existing))
+	require.Equal(t, bson.M{"_id": "old", "value": "after", "keep": true}, existing)
+	params["input"] = []map[string]any{{"sku": "new", "value": "wrong"}, {"sku": "new", "value": "duplicate"}}
+	_, err = executeMongo(sink, conn, op, params)
+	require.ErrorIs(t, err, xerror.InvalidInput(xerror.Query))
+	require.ErrorIs(t, err, writegate.ErrPreparationFailed)
+	require.NoError(t, docs.FindOne(ctx, bson.M{"_id": "new", "value": "added"}).Err())
+	params["input"] = []map[string]any{{"sku": "third", "value": "committed"}, {"sku": "fourth", "value": "added"}}
+	_, err = executeMongo(sink, conn, op, params)
+	require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+	require.NoError(t, docs.FindOne(ctx, bson.M{"_id": "third", "value": "committed"}).Err())
+	require.ErrorIs(t, docs.FindOne(ctx, bson.M{"_id": "fourth"}).Err(), mongo.ErrNoDocuments)
+}

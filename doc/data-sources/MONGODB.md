@@ -81,7 +81,7 @@ by selecting the maximum returned value from the configured `field`.
 Watermark contracts may declare a positive duration `lookback_window` when the
 query should intentionally overlap reads for late-arriving documents.
 
-**As a sink**: the pipeline step uses `operation_type: mongodb`. The public statement exposes `insert_one`, `update_one`, `update_many`, `delete_one` and `delete_many`. It exposes no replace or upsert option. Saved operations bind runtime payloads through whole-field placeholders such as `document: "{{input}}"`, `filter: "{{input}}"` or `update: "{{input}}"`. Keep `input` undeclared for whole filter and update bindings, and match the operation's object or array shape. Contextual CSV/file bindings do not provide automatic CSV-to-document or native binary ingestion.
+**As a sink**: the pipeline step uses `operation_type: mongodb`. The public statement exposes `insert_one`, `update_one`, `update_many`, `delete_one` and `delete_many`. Ordinary pipeline sinks also support `upsert_many` with `documents: "{{input}}"` and a string `key_field` mapped to `_id`. See [batch limits and replay behavior](../../docs-public/connectors/mongodb.md#upsert-by-key). Saved operations bind runtime payloads through whole-field placeholders such as `document: "{{input}}"`, `filter: "{{input}}"` or `update: "{{input}}"`. Keep `input` undeclared for whole filter and update bindings, and match the operation's object or array shape. Contextual CSV/file bindings do not provide automatic CSV-to-document or native binary ingestion.
 
 ## Known limitations
 

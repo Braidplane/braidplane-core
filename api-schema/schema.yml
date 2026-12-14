@@ -19116,9 +19116,17 @@ components:
           example: "users"
         operation:
           type: string
-          enum: [find, aggregate, count_documents, insert_one, update_one, delete_one, update_many, delete_many]
+          enum: [find, aggregate, count_documents, insert_one, update_one, delete_one, update_many, delete_many, upsert_many]
           description: MongoDB operation type
           example: "find"
+        key_field:
+          type: string
+          minLength: 1
+          description: For upsert_many, map this top-level string field to MongoDB _id. Each key must be unique within the batch.
+        documents:
+          type: string
+          description: For ordinary pipeline upsert_many sinks, bind the entire input array with {{input}}. Supply 1 to 500 flat documents and at most 8 MiB of resolved statement JSON.
+          example: "{{input}}"
         filter:
           type: object
           additionalProperties: true
@@ -27954,7 +27962,7 @@ components:
             operation_type:
               type: string
               description: MongoDB operation that was executed
-              enum: [find, aggregate, count_documents, insert_one, insert_many, update_one, delete_one, update_many, delete_many]
+              enum: [find, aggregate, count_documents, insert_one, insert_many, update_one, delete_one, update_many, delete_many, upsert_many]
               example: "find"
             documents:
               type: array

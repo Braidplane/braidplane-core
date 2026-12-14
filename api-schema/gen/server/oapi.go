@@ -1946,6 +1946,7 @@ const (
 	MongoDBExecutionResultPayloadOperationTypeInsertOne      MongoDBExecutionResultPayloadOperationType = "insert_one"
 	MongoDBExecutionResultPayloadOperationTypeUpdateMany     MongoDBExecutionResultPayloadOperationType = "update_many"
 	MongoDBExecutionResultPayloadOperationTypeUpdateOne      MongoDBExecutionResultPayloadOperationType = "update_one"
+	MongoDBExecutionResultPayloadOperationTypeUpsertMany     MongoDBExecutionResultPayloadOperationType = "upsert_many"
 )
 
 // Valid indicates whether the value is a known member of the MongoDBExecutionResultPayloadOperationType enum.
@@ -1968,6 +1969,8 @@ func (e MongoDBExecutionResultPayloadOperationType) Valid() bool {
 	case MongoDBExecutionResultPayloadOperationTypeUpdateMany:
 		return true
 	case MongoDBExecutionResultPayloadOperationTypeUpdateOne:
+		return true
+	case MongoDBExecutionResultPayloadOperationTypeUpsertMany:
 		return true
 	default:
 		return false
@@ -2038,6 +2041,7 @@ const (
 	MongoDBStatementOperationInsertOne      MongoDBStatementOperation = "insert_one"
 	MongoDBStatementOperationUpdateMany     MongoDBStatementOperation = "update_many"
 	MongoDBStatementOperationUpdateOne      MongoDBStatementOperation = "update_one"
+	MongoDBStatementOperationUpsertMany     MongoDBStatementOperation = "upsert_many"
 )
 
 // Valid indicates whether the value is a known member of the MongoDBStatementOperation enum.
@@ -2058,6 +2062,8 @@ func (e MongoDBStatementOperation) Valid() bool {
 	case MongoDBStatementOperationUpdateMany:
 		return true
 	case MongoDBStatementOperationUpdateOne:
+		return true
+	case MongoDBStatementOperationUpsertMany:
 		return true
 	default:
 		return false
@@ -12507,10 +12513,18 @@ type MongoDBStatement struct {
 	// Example: {"email":"value","full_name":"value","is_active":true}
 	Document *map[string]interface{} `json:"document,omitempty"`
 
+	// Documents For ordinary pipeline upsert_many sinks, bind the entire input array with {{input}}. Supply 1 to 500 flat documents and at most 8 MiB of resolved statement JSON.
+	//
+	// Example: {{input}}
+	Documents *string `json:"documents,omitempty"`
+
 	// Filter MongoDB query filter (supports {{paramName}} placeholders in values)
 	//
 	// Example: {"_id":"{{user_id}}"}
 	Filter *map[string]interface{} `json:"filter,omitempty"`
+
+	// KeyField For upsert_many, map this top-level string field to MongoDB _id. Each key must be unique within the batch.
+	KeyField *string `json:"key_field,omitempty"`
 
 	// LimitValue Maximum documents to return from find.
 	//
