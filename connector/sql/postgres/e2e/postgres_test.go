@@ -590,10 +590,7 @@ func TestIntrospectSchemaSingleConnection(t *testing.T) {
 	defer cancel()
 	schema, err := conn.IntrospectSchema(ctx)
 	require.NoError(t, err)
-	require.NotEmpty(t, schema.Tables)
-	for _, table := range schema.Tables {
-		require.NotEmpty(t, table.Columns, "missing columns for %s", table.Name)
-	}
+	requireSeededSchema(t, schema)
 }
 
 func TestConnector_IntrospectSchema(t *testing.T) {
@@ -614,9 +611,13 @@ func TestConnector_IntrospectSchema(t *testing.T) {
 		assert.NoError(t, closeErr)
 	}()
 
-	// Introspect schema (should contain seeded tables from init.sql)
 	schema, err := conn.IntrospectSchema(ctx)
 	require.NoError(t, err)
+	requireSeededSchema(t, schema)
+}
+
+func requireSeededSchema(t *testing.T, schema *sqlconnector.Schema) {
+	t.Helper()
 	require.NotNil(t, schema)
 	require.NotNil(t, schema.Tables)
 
@@ -626,7 +627,8 @@ func TestConnector_IntrospectSchema(t *testing.T) {
 		tableMap[schema.Tables[i].Name] = &schema.Tables[i]
 	}
 
-	// Verify expected tables from init.sql exist
+	// Parallel tests can drop their own tables between the table and column
+	// queries. Only the tables seeded by init.sql are guaranteed to persist.
 	expectedTables := []string{"users", "products", "orders", "order_items"}
 	for _, tableName := range expectedTables {
 		table, exists := tableMap[tableName]
