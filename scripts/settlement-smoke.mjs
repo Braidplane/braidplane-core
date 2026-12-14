@@ -14,13 +14,7 @@ import { join, resolve } from "node:path";
 import { chromium } from "../frontend/node_modules/playwright/index.mjs";
 
 const archive = resolve(process.argv[2]);
-const temp = mkdtempSync(join(tmpdir(), "settlement-smoke-"));
-const browser = await chromium.launch();
-const page = await browser.newPage();
-const start = performance.now();
-execFileSync("tar", ["-xzf", archive, "-C", temp]);
-const root = join(temp, readdirSync(temp)[0]);
-const state = join(root, ".settlement-demo");
+let browser, page, root, state;
 const inventory = () => JSON.parse(readFileSync(join(state, "inventory.json")));
 const command = (action = "run") =>
 	execFileSync(
@@ -141,7 +135,18 @@ function cleanup() {
 		"synthetic sentinel",
 	);
 }
+const temp = mkdtempSync(join(tmpdir(), "settlement-smoke-"));
 try {
+	browser = await chromium.launch();
+	page = await browser.newPage();
+	const start = performance.now();
+	execFileSync("tar", ["-xzf", archive, "-C", temp]);
+	const bundles = readdirSync(temp, { withFileTypes: true }).filter(
+		(entry) => entry.isDirectory() && entry.name.startsWith("braidplane-"),
+	);
+	assert.equal(bundles.length, 1, "Expected one extracted Core bundle");
+	root = join(temp, bundles[0].name);
+	state = join(root, ".settlement-demo");
 	writeFileSync(join(root, "runtime.env"), "synthetic sentinel");
 	console.log("fresh", await check("run", false, start));
 	for (let n = 0; n < Number(process.argv[3] || 3); n++)
@@ -160,6 +165,13 @@ try {
 	);
 	await check("run", true);
 	await page.locator("table").waitFor();
+	await page.route("**/report.json", (route) =>
+		route.fulfill({ contentType: "application/json", body: "null" }),
+	);
+	await page.getByRole("alert").waitFor({ timeout: 5000 });
+	assert.equal(await page.locator("table").count(), 0);
+	await page.unroute("**/report.json");
+	await page.locator("table").waitFor({ timeout: 5000 });
 	sql(
 		"ALTER TABLE settlement_totals ADD CONSTRAINT reject_report CHECK (false) NOT VALID",
 	);
@@ -181,7 +193,16 @@ try {
 	console.error(error.stderr || error);
 	process.exitCode = 1;
 } finally {
-	await browser.close();
-	if (existsSync(state)) command("cleanup");
-	rmSync(temp, { recursive: true });
+	try {
+		await browser?.close();
+	} finally {
+		try {
+			if (state && existsSync(state)) command("cleanup");
+		} finally {
+			// Preserve the inventory and keys if Docker still needs teardown.
+			if (state && existsSync(state))
+				console.error("Retry demo cleanup in", root);
+			else rmSync(temp, { recursive: true, force: true });
+		}
+	}
 }

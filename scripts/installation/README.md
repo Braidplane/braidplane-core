@@ -224,6 +224,12 @@ and checks a separate SQL calculation against the recipe's
 [expected results](settlement/expected.json). Only an actual pipeline run
 can supply observed results and its run ID.
 
+Both sinks use Core’s durable effect ledger. For a replay of the same run,
+Core skips a confirmed write and blocks retries when delivery is uncertain.
+The SQL inserts alone cannot deduplicate a replay. Each new demo run instead
+clears both reporting tables and sets a fresh run ID in one transaction
+after the previous run finishes. The source rows stay in place until reset.
+
 ### Run from a checkout
 
 Extract one verified Core installer archive under `.worktree/settlement/`.
