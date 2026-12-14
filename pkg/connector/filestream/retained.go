@@ -19,6 +19,9 @@ const (
 	MaxRetainedBytes = int64(1<<31-1) * ChunkBytes
 )
 
+// ErrCleanupUnconfirmed means the provider may still hold staged file parts.
+var ErrCleanupUnconfirmed = xerror.New(xerror.KindUnavailable, "FILE_CLEANUP_UNCONFIRMED", "file upload cleanup unconfirmed")
+
 var ErrUnavailable = xerror.ExecutionUnavailable().WithPublicDetail("Retained file input is unavailable, expired or invalid; recovery cannot proceed.")
 
 // Claim scopes retained input access to one live execution request.

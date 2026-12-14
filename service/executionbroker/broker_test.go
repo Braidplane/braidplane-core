@@ -20,6 +20,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector"
 	connectortypes "github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
@@ -2768,4 +2769,20 @@ func TestReviewedPinProviderAuthorizationRequiresCurrentTriggerPermission(t *tes
 	repo.pipelineConnectorFacts.StandingCompletion = model.AuthorizationFacts{}
 	repo.pipelineConnectorFacts.StandingUpdate.Bindings = nil
 	require.ErrorIs(t, broker.checkPipelineConnector(ctx, request, claim, target, false), authorization.ErrQueuedAuthorityLost)
+}
+
+func TestUploadCleanupWarningSurvivesWorkerBoundary(t *testing.T) {
+	for _, cause := range []error{xerror.Forbidden(xerror.DataSource), writegate.ErrAcknowledgementUncertain} {
+		response := encryptedResponse{ErrorCode: safeQueryErrorCode(cause)}
+		require.NotErrorIs(t, responseError(response), filestream.ErrCleanupUnconfirmed)
+		response.UploadCleanupUnconfirmed = true
+		raw, err := json.Marshal(response)
+		require.NoError(t, err)
+		var decoded encryptedResponse
+		require.NoError(t, json.Unmarshal(raw, &decoded))
+		restored := responseError(decoded)
+		require.ErrorIs(t, restored, cause)
+		require.ErrorIs(t, restored, filestream.ErrCleanupUnconfirmed)
+		require.False(t, writegate.IsUndispatched(restored))
+	}
 }

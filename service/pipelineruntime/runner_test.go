@@ -21,6 +21,7 @@ import (
 	connectorhttp "github.com/Braidplane/braidplane-core/connector/http"
 	connectortypes "github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/clock"
+	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/metrics"
@@ -5987,4 +5988,18 @@ func TestStripeSavedQueryFeedsRevenueTransform(t *testing.T) {
 	require.Len(t, run.Timeline.Snapshots, 2)
 	require.Equal(t, "stripe", run.Timeline.Snapshots[0].Output.VendorType)
 	require.Equal(t, 1, *run.Timeline.Snapshots[1].Output.Details.RowCount)
+}
+
+func TestUploadCleanupHintPreservesOriginalAdvice(t *testing.T) {
+	denied := xerror.Forbidden(xerror.DataSource).Detail("private fixture upload ID")
+	hint := dataSourceActionHint(denied)
+	require.NotEmpty(t, hint)
+	require.Equal(t, hint, withUploadCleanupHint(hint, denied))
+	err := xerror.Join(denied, filestream.ErrCleanupUnconfirmed)
+	for _, prior := range []string{hint, uncertainWriteHint(nil), ""} {
+		got := withUploadCleanupHint(prior, err)
+		require.Contains(t, got, prior)
+		require.Contains(t, got, "incomplete multipart uploads")
+		require.NotContains(t, got, "private fixture")
+	}
 }

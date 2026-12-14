@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/stretchr/testify/assert"
@@ -61,7 +62,7 @@ func TestReadObjectToEnforcesLimit(t *testing.T) {
 func TestPutObjectStreamVerifiesBeforePublication(t *testing.T) {
 	t.Parallel()
 	content := bytes.Repeat([]byte("a"), streamPartBytes+3)
-	for _, scenario := range []string{"success", "checksum", "short", "long", "limit", "cancel", "completion"} {
+	for _, scenario := range []string{"success", "checksum", "short", "long", "limit", "cancel", "completion", "part denied", "abort denied", "abort credentials"} {
 		t.Run(scenario, func(t *testing.T) {
 			var sizes []int
 			uploadedHash := sha256.New()
@@ -77,6 +78,11 @@ func TestPutObjectStreamVerifiesBeforePublication(t *testing.T) {
 					body, err := io.ReadAll(r.Body)
 					assert.NoError(t, err)
 					sizes = append(sizes, len(body))
+					if len(sizes) == 2 && (scenario == "part denied" || scenario == "abort denied" || scenario == "abort credentials") {
+						w.WriteHeader(http.StatusForbidden)
+						_, _ = io.WriteString(w, "<Error><Code>AccessDenied</Code></Error>")
+						return
+					}
 					_, _ = uploadedHash.Write(body)
 					w.Header().Set("ETag", fmt.Sprintf(`"part-%d"`, len(sizes)))
 					if scenario == "cancel" {
@@ -93,6 +99,16 @@ func TestPutObjectStreamVerifiesBeforePublication(t *testing.T) {
 					_, _ = io.WriteString(w, `<CompleteMultipartUploadResult><ETag>"complete"</ETag></CompleteMultipartUploadResult>`)
 				case r.Method == http.MethodDelete:
 					aborted = true
+					if scenario == "abort credentials" {
+						w.WriteHeader(http.StatusForbidden)
+						_, _ = io.WriteString(w, "<Error><Code>ExpiredToken</Code></Error>")
+						return
+					}
+					if scenario == "abort denied" {
+						w.WriteHeader(http.StatusForbidden)
+						_, _ = io.WriteString(w, "<Error><Code>AccessDenied</Code></Error>")
+						return
+					}
 					w.WriteHeader(http.StatusNoContent)
 				default:
 					t.Errorf("unexpected request: %s", r.Method)
@@ -120,6 +136,12 @@ func TestPutObjectStreamVerifiesBeforePublication(t *testing.T) {
 				require.True(t, published)
 				require.False(t, aborted)
 				require.Equal(t, int64(len(content)), result.WrittenBytes)
+			case "part denied", "abort denied", "abort credentials":
+				require.ErrorIs(t, err, xerror.Forbidden(xerror.DataSource))
+				require.NotErrorIs(t, err, xerror.InvalidCredentials())
+				require.Equal(t, scenario != "part denied", xerror.Is(err, filestream.ErrCleanupUnconfirmed))
+				require.True(t, aborted)
+				require.False(t, published)
 			case "completion":
 				require.ErrorIs(t, err, xerror.Unexpected())
 				require.True(t, result.OutcomeUnknown)

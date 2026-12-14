@@ -117,7 +117,13 @@ func (c *Client) PutObjectStream(ctx context.Context, req StreamWriteRequest) (_
 		defer cancel()
 		_, abortErr := c.client.AbortMultipartUpload(cleanupCtx, &s3.AbortMultipartUploadInput{Bucket: aws.String(req.Bucket), Key: aws.String(req.Key), UploadId: created.UploadId}, partOptions...)
 		if abortErr != nil {
-			retErr = xerror.Unexpected().With(xerror.Join(retErr, mapProviderError(abortErr))).Detail("multipart cleanup failed; provider lifecycle cleanup is required")
+			// Secondary provider errors must not replace the upload failure.
+			// Keep a revoked dispatch visible to the authority checks.
+			var denied providercall.DispatchDeniedError
+			if xerror.As(abortErr, &denied) {
+				retErr = xerror.Join(retErr, denied)
+			}
+			retErr = xerror.Join(retErr, filestream.ErrCleanupUnconfirmed)
 		}
 	}()
 	hash := sha256.New()
