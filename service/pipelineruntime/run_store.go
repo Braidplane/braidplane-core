@@ -26,6 +26,17 @@ import (
 	"github.com/Braidplane/braidplane-core/service/notificationsvc"
 )
 
+// CheckpointCommitError identifies the failed source without exposing its
+// checkpoint value or the storage error in the public run report.
+type CheckpointCommitError struct {
+	Source slug.Slug
+	Kind   string
+	Err    error
+}
+
+func (e *CheckpointCommitError) Error() string { return "Core could not save the source checkpoint." }
+func (e *CheckpointCommitError) Unwrap() error { return e.Err }
+
 type runWriter struct {
 	notifier                notificationsvc.CandidateProducer
 	txm                     postgres.TransactionManager
@@ -284,6 +295,10 @@ func (p *runWriter) PersistRun(
 					environmentSlug,
 					transition,
 				); err != nil {
+					// Preserve the original diagnosis if another branch failed.
+					if runResult.Metadata.Status == runStatusSucceeded && transition.RecoveryPredecessor == nil {
+						return &CheckpointCommitError{Source: transition.SourceStepSlug, Kind: transition.CheckpointKind, Err: err}
+					}
 					return xerror.Wrapf("commit incremental checkpoint: %w", err)
 				}
 			case pipelinerun.IncrementalCheckpointTransitionBlocked:

@@ -3691,6 +3691,7 @@ const (
 	ArtifactExpired                PipelineRunFailureReasonCode = "artifact_expired"
 	ArtifactReadTransient          PipelineRunFailureReasonCode = "artifact_read_transient"
 	ArtifactReadUnavailable        PipelineRunFailureReasonCode = "artifact_read_unavailable"
+	CheckpointCommitFailed         PipelineRunFailureReasonCode = "checkpoint_commit_failed"
 	DataSourceConnectionFailed     PipelineRunFailureReasonCode = "data_source_connection_failed"
 	DataSourceCredentialsFailed    PipelineRunFailureReasonCode = "data_source_credentials_failed"
 	DataSourcePermissionDenied     PipelineRunFailureReasonCode = "data_source_permission_denied"
@@ -3722,6 +3723,8 @@ func (e PipelineRunFailureReasonCode) Valid() bool {
 	case ArtifactReadTransient:
 		return true
 	case ArtifactReadUnavailable:
+		return true
+	case CheckpointCommitFailed:
 		return true
 	case DataSourceConnectionFailed:
 		return true

@@ -2278,3 +2278,44 @@ func TestQueuedRunCompletesUnpersistedPrevalidationFailure(t *testing.T) {
 	require.Equal(t, diagnosis.Step, timeline.Failure.Step)
 	require.Equal(t, diagnosis.ReasonCode, timeline.Failure.ReasonCode)
 }
+
+func TestQueuedCheckpointFailurePreservesConfirmedWrite(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	args := jobs.PipelineRunExecutionArgs{RunSlug: "change-run", OrganizationSlug: "acme", ProjectSlug: "etl", EnvironmentSlug: "dev", PipelineSlug: "changes", Actor: model.UserEventActor("alice")}
+	snapshot := pipelinerun.StepSnapshot{Step: "write", Kind: "sink", Input: pipelinerun.StepInputSnapshot{SinkDeliveryOutcome: "confirmed"}}
+	row := &pipelineruns.PipelineRun{
+		RunSlug: args.RunSlug.String(), StartedAt: now, Incremental: pipelinerun.IncrementalRunSummary{Mode: "incremental", CheckpointStatus: "skipped", ReplaySafetyStatus: "safe"},
+		Timeline: mustJSON(t, pipelinerun.RunTimeline{Revision: 3, Status: "running", Snapshots: []pipelinerun.StepSnapshot{snapshot}}),
+	}
+	repo := &fakeRunRepository{
+		findRunBySlugFn: func(context.Context, postgres.DBTX, slug.Slug, slug.Slug, slug.Slug, string) (*pipelineruns.PipelineRun, error) {
+			return row, nil
+		},
+		completeRunFn: func(_ context.Context, _ postgres.DBTX, _, _, _ slug.Slug, _ string, p *pipelineruns.CompleteRunParams) (*pipelineruns.PipelineRun, error) {
+			row.Status, row.Timeline, row.Incremental = p.Status, p.Timeline, p.Incremental
+			require.NoError(t, json.Unmarshal(p.IncrementalDiagnostics, &row.IncrementalDiagnostics))
+			require.Equal(t, "read", p.StepSlug)
+			require.NotContains(t, string(mustJSON(t, p)), "private detail")
+			return row, nil
+		},
+	}
+	svc := &service{executionClock: fixedClock{at: now}, txm: &recordingPipelineGitTxManager{}, runRepo: repo, eventProducer: eventtest.NewProducer(&fakePipelineEventRecorder{})}
+	err := ErrPipelineExecutionFailed.With(&pipelineruntime.CheckpointCommitError{Source: "read", Kind: "watermark", Err: xerror.Unexpected().Detail("private detail")})
+	require.NoError(t, svc.completeQueuedRunFailure(t.Context(), args, now, err))
+	var timeline pipelinerun.RunTimeline
+	require.NoError(t, json.Unmarshal(row.Timeline, &timeline))
+	require.Equal(t, "failed", row.Status)
+	require.Equal(t, []pipelinerun.StepSnapshot{snapshot}, timeline.Snapshots)
+	require.NotNil(t, timeline.Failure)
+	require.Equal(t, pipelinerun.FailureReasonCodeCheckpointCommitFailed, timeline.Failure.ReasonCode)
+	require.Equal(t, "source", timeline.Failure.Side)
+	require.True(t, timeline.Failure.AutomaticRetryProhibited)
+	require.Contains(t, timeline.Failure.ActionHint, "last committed checkpoint")
+	require.Equal(t, "blocked", row.Incremental.CheckpointStatus)
+	require.Equal(t, "blocked", row.Incremental.ReplaySafetyStatus)
+	require.Equal(t, "blocked", row.IncrementalDiagnostics.ReplaySafety.Status)
+	require.Equal(t, row.Incremental.ReplayBlockedReason, row.IncrementalDiagnostics.ReplaySafety.BlockedReason)
+	require.Len(t, row.IncrementalDiagnostics.Sources, 1)
+	require.Equal(t, "blocked", row.IncrementalDiagnostics.Sources[0].CommitResult.Status)
+}

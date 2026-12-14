@@ -3124,6 +3124,27 @@ func runningPipelineRunTimeline(
 	}
 }
 
+func recordCheckpointFailure(checkpoint *pipelineruntime.CheckpointCommitError, failure *pipelinerun.FailureContext, summary *pipelinerun.IncrementalRunSummary, diagnostics *pipelinerun.IncrementalRunDiagnostics) {
+	const hint = "Compare the destination with the last committed checkpoint before starting a new run. The same rows may be delivered again."
+	failure.Error = checkpoint.Error()
+	failure.Step = checkpoint.Source
+	failure.Side = "source"
+	failure.ReasonCode = pipelinerun.FailureReasonCodeCheckpointCommitFailed
+	failure.AutomaticRetryProhibited = true
+	failure.ActionHint = hint
+	summary.Mode = "incremental"
+	summary.SourceStepSlug = checkpoint.Source.String()
+	summary.CheckpointStatus = "blocked"
+	summary.BlockedReason = failure.Error
+	summary.ReplaySafetyStatus = "blocked"
+	summary.ReplayBlockedReason = hint
+	diagnostics.ReplaySafety = pipelinerun.IncrementalReplaySafety{Status: "blocked", BlockedReason: hint}
+	diagnostics.Sources = []pipelinerun.IncrementalSourceDiagnostic{{
+		SourceStepSlug: summary.SourceStepSlug, CheckpointKind: checkpoint.Kind,
+		CommitResult: pipelinerun.IncrementalCheckpointCommitResult{Status: "blocked", BlockedReason: failure.Error},
+	}}
+}
+
 // failedQueuedPipelineRunTimeline preserves failure context when execution fails before runtime persistence.
 func failedQueuedPipelineRunTimeline(
 	args jobs.PipelineRunExecutionArgs,
@@ -3709,6 +3730,11 @@ func (s *service) completeQueuedRunFailureForJob(
 			timeline.Failure.OutcomeUncertain = progress.Unresolved > 0
 			timeline.Failure.AutomaticRetryProhibited = true
 		}
+	}
+	var checkpoint *pipelineruntime.CheckpointCommitError
+	if status == pipelineRunStatusFailed && timeline.Failure.ReasonCode == pipelinerun.FailureReasonCodeUnknown && xerror.As(runErr, &checkpoint) {
+		recordCheckpointFailure(checkpoint, timeline.Failure, &summary, &requestedDiagnostics)
+		stepSlug = checkpoint.Source.String()
 	}
 	errorSummary = timeline.Failure.Error
 	if timeline.Failure.Kind != "" {

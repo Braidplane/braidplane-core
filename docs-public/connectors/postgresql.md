@@ -118,6 +118,39 @@ in the query and configure the watermark contract; a placeholder alone does
 not enable incremental execution. Positive lookback windows can overlap reads
 for late-arriving records. This is not CDC.
 
+## When a write succeeds but the checkpoint fails
+
+If a queued run reports `checkpoint_commit_failed`, check the destination
+before starting another run. PostgreSQL may have committed the rows even
+though Core could not save the source checkpoint. Retained sink recovery
+cannot repair that checkpoint. A new run can read the same changes again.
+
+For example, suppose Core saved event 9 and PostgreSQL already applied
+events 10 and 11. Compare the keys and versions in those events with the
+destination. If repeating the batch would duplicate an effect, reconcile
+it first.
+
+One way to handle repeats is to keep the latest version for each key.
+This sink expects an existing `customer_state` table with a text primary key
+`id`, a non-null `bigint` column `version` and text columns `state` and `value`.
+Each change must carry the full row. Versions must increase per key, and
+two rows with the same key and version must have identical contents.
+
+```sql
+INSERT INTO public.customer_state AS dest (id, version, state, value)
+SELECT DISTINCT ON (id) id, version::bigint, state, value
+FROM input
+ORDER BY id, version::bigint DESC
+ON CONFLICT (id) DO UPDATE
+SET version = EXCLUDED.version, state = EXCLUDED.state, value = EXCLUDED.value
+WHERE dest.version < EXCLUDED.version
+```
+
+The query picks the newest change per key in the batch. Keep a deleted
+row with `state = 'deleted'` and its version so an older update cannot
+restore it. Check triggers and defaults separately. For example, an insert
+can consume sequence values even if the table contents stay the same.
+
 ## Results, limitations, and troubleshooting
 
 - Query results include `column_names`, `rows`, and `row_count`. Use `RETURNING` for generated values; `last_insert_id` is not populated.

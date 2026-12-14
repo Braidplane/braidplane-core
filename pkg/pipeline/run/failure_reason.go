@@ -49,4 +49,6 @@ const (
 	FailureReasonCodeArtifactExpired         // artifact_expired
 	// FailureReasonCodeSinkAcknowledgementUncertain means the executor returned without confirming an outbound batch.
 	FailureReasonCodeSinkAcknowledgementUncertain // sink_acknowledgement_uncertain
+	// FailureReasonCodeCheckpointCommitFailed means Core could not save an incremental source checkpoint.
+	FailureReasonCodeCheckpointCommitFailed // checkpoint_commit_failed
 )
