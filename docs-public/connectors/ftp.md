@@ -139,19 +139,28 @@ Sink operations receive upstream `input`; it takes precedence over saved inline
 content. CSV input stays raw for CSV output. JSON and spreadsheet output require
 structured input, so CSV-to-JSON or CSV-to-spreadsheet needs an explicit transform.
 
-Structured reads are bounded full-file/full-object operations; `format: file`
-uses retained streaming. There is no watermark or cursor
-checkpoints. Results expose row counts and fields for structured reads, write
-counts where available, and safe file metadata. Raw bytes are not retained in
-historical run diagnostics for later download.
+Core reads a structured file in full up to the configured size limit.
+With `format: file`, Core streams the bytes and retains them for the run.
+Neither mode saves a watermark or cursor. Run history shows field names,
+row counts, write counts when available, and file metadata. You cannot
+download the original file from the run diagnostics.
+
+### Check a failed overwrite
 
 For raw writes and ordinary buffered writes with `overwrite: true`, Core
-uploads a temporary file in the destination directory. It renames the file to
-the target after the server confirms the upload.
-The account needs permission to create, rename, and delete temporary files in
-that directory. The server must allow rename to replace the target.
-If Core loses the rename reply, compare the destination with the source before
-retrying. The server may already have published the file.
+uploads a temporary file in the destination directory. Once the server
+confirms the upload, Core asks it to rename the file over the target.
+The account needs permission to create, rename and delete temporary files.
+The server must allow a rename to replace the target.
+
+Check both the target and any `.braidplane-stream-*.part` file before
+retrying.
+
+- If Core lost the rename reply, compare the target with the source. The
+  server may already have published the complete file.
+- If the server rejected the rename, the old target can still be in place
+  alongside a complete temporary copy. An interrupted upload can leave a
+  partial copy. Confirm which run owns the temporary file before removing it.
 
 ### Spreadsheet example
 
@@ -190,9 +199,7 @@ metadata and does not evaluate formulas. OpenDocument workbooks are unsupported.
 - A buffered write uploads directly to the target when it uses delegated
   authority or sets `overwrite: false`. After a failure, inspect the target
   for partial bytes before retrying.
-- A canceled or timed-out buffered overwrite can leave a temporary
-  `.braidplane-stream-*.part` file in the destination directory. Check for it
-  before retrying.
+- For a failed staged upload, [check both files](#check-a-failed-overwrite).
 
 See [operation and pipeline basics](connect-a-system.md#use-the-examples) for
 where to use these statements, parameters, environment bindings, and replay
