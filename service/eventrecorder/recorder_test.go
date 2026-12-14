@@ -8,6 +8,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/must"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
 )
@@ -111,4 +112,35 @@ func TestParamsForMapsSecurityAuditContract(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, model.EventClassSecurityAudit, params.EventClass)
 	require.Equal(t, model.CurrentEventSchemaVersion, params.SchemaVersion)
+}
+
+func TestProjectAttributionIsScopedAndDoesNotMutateMetadata(t *testing.T) {
+	t.Parallel()
+	events := &fakeEventService{}
+	recorder := New(events)
+	actor := model.UserEventActor("member")
+	ctx := reqctx.WithMCPAudit(t.Context(), "acme", actor, "https://example.test/secret-canary")
+	event := testEvent{record: Record{
+		SlugPrefix: "evt-project-update", EntityType: model.EventEntityTypeProject, EntitySlug: "same",
+		Action: model.EventActionUpdate, Metadata: map[string]any{"existing": true},
+	}}
+	for _, tc := range []struct {
+		ctx   context.Context
+		org   slug.Slug
+		actor model.EventActor
+	}{
+		{ctx, "acme", actor},
+		{t.Context(), "acme", actor},
+		{ctx, "other", actor},
+		{ctx, "acme", model.APIKeyEventActor("member")},
+	} {
+		_, err := recorder.Record(tc.ctx, tc.org, tc.actor, event)
+		require.NoError(t, err)
+	}
+	require.Equal(t, "mcp", events.calls[0].Metadata["channel"])
+	require.Regexp(t, "^[0-9a-f]{24}$", events.calls[0].Metadata["mcp_client_fingerprint"])
+	require.Equal(t, true, events.calls[0].Metadata["existing"])
+	for _, call := range events.calls[1:] {
+		require.Equal(t, map[string]any{"existing": true}, call.Metadata)
+	}
 }

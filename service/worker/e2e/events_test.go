@@ -15,6 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/clock"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -43,12 +44,14 @@ func TestWorkerHostEventRecorderCommittedJobPersistsEvent(t *testing.T) { // Rea
 	seedWorkerE2EOrg(t, pool, orgSlug)
 
 	eventProducer, eventsSvc := newWorkerE2EEventProducer(t, pool)
+	origin := reqctx.WithMCPAudit(ctx, orgSlug, model.APIKeyEventActor("etl-worker"), "fixture-machine")
+	actor := reqctx.AttributedActor(origin, orgSlug, model.APIKeyEventActor("etl-worker"))
 	queued := enqueueEventRecordInTx(
 		t,
 		pool,
 		eventProducer,
 		orgSlug,
-		model.APIKeyEventActor(slug.Slug("etl-worker")),
+		actor,
 		workerE2ETestEvent{record: eventrecorder.Record{
 			SlugPrefix: slug.Slug("evt-query-execute"),
 			EntityType: model.EventEntityTypeQueryExecution,
@@ -91,6 +94,9 @@ func TestWorkerHostEventRecorderCommittedJobPersistsEvent(t *testing.T) { // Rea
 	require.Len(t, events.Items, 1)
 	require.Equal(t, model.EventActorTypeAPIKey, events.Items[0].ActorType)
 	require.Equal(t, "daily-users", events.Items[0].Metadata["query_slug"])
+	require.Equal(t, "mcp", events.Items[0].Metadata["channel"])
+	require.NotEmpty(t, actor.MCPClientFingerprint)
+	require.Equal(t, actor.MCPClientFingerprint, events.Items[0].Metadata["mcp_client_fingerprint"])
 }
 
 func TestWorkerHostEventPruneJobDeletesExpiredEvents(t *testing.T) { // Real River/Postgres worker E2E uses shared external state.

@@ -10396,7 +10396,7 @@ paths:
   /organizations/{slug}/events:
     get:
       summary: List organization events
-      description: List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The request ID field is null and metadata is an empty object.
+      description: List tenant-scoped durable event records with optional actor, entity, and action filters. Delegated reads return the event, actor and entity identifiers, action, and timestamps. The delegated request ID field is null. Delegated metadata contains only channel=mcp and mcp_client_fingerprint when recorded, otherwise an empty object. The fingerprint is the first 24 lowercase hexadecimal digits of SHA-256 over the verified OAuth client ID.
       tags:
         - events
       operationId: listEvents
@@ -10466,7 +10466,7 @@ paths:
   /organizations/{slug}/security-audit-events:
     get:
       summary: List organization security audit events
-      description: List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null, metadata is an empty object, and request ID filtering is unavailable.
+      description: List tenant-scoped security and administrative audit events retained in the online event history. Generic pre-prune archive and export workflows remain outside this endpoint. For delegated reads, the request ID field is null and request ID filtering is unavailable. Delegated metadata contains only channel=mcp and mcp_client_fingerprint when recorded, otherwise an empty object. The fingerprint is the first 24 lowercase hexadecimal digits of SHA-256 over the verified OAuth client ID.
       tags:
         - events
       operationId: listSecurityAuditEvents
@@ -10514,7 +10514,7 @@ paths:
   /organizations/{slug}/security-audit-events/export:
     get:
       summary: Export organization security audit events
-      description: Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank, put an empty JSON object in the metadata column, and disable request ID filtering.
+      description: Exports up to 10,000 matching tenant-scoped security audit events currently retained online as deterministic CSV ordered by occurrence time and event slug. Callers must narrow the occurred_from and occurred_before window when more records match. This is not the generic pre-prune archive workflow. Delegated exports leave the request ID column blank and disable request ID filtering. Delegated metadata contains only channel=mcp and mcp_client_fingerprint when recorded, otherwise an empty object. The fingerprint is the first 24 lowercase hexadecimal digits of SHA-256 over the verified OAuth client ID.
       tags:
         - events
       operationId: exportSecurityAuditEvents

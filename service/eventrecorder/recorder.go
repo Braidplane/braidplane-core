@@ -2,9 +2,11 @@ package eventrecorder
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
@@ -55,7 +57,7 @@ func (r *recorder) Record(
 	actor model.EventActor,
 	event Event,
 ) (*model.Event, error) {
-	params, err := ParamsFor(orgSlug, actor, event)
+	params, err := ParamsFor(orgSlug, reqctx.AttributedActor(ctx, orgSlug, actor), event)
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +95,13 @@ func createEventParams(
 		return eventssvc.CreateEventParams{}, xerror.Wrapf("prepare event slug: %w", err)
 	}
 
+	if actor.MCPClientFingerprint != "" {
+		metadata := map[string]any{}
+		maps.Copy(metadata, record.Metadata)
+		metadata["channel"] = "mcp"
+		metadata["mcp_client_fingerprint"] = actor.MCPClientFingerprint
+		record.Metadata = metadata
+	}
 	return eventssvc.CreateEventParams{
 		OrgSlug:       orgSlug,
 		Slug:          eventSlug,

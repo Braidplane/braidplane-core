@@ -10,6 +10,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/executiondelivery"
 	"github.com/Braidplane/braidplane-core/pkg/queue"
+	"github.com/Braidplane/braidplane-core/pkg/reqctx"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -61,7 +62,7 @@ func (s *service) enqueueDelegatedAlertTest(ctx context.Context, tx postgres.DBT
 	payloads := make([]jobs.AlertTestArgs, 0, size)
 	base := jobs.AlertTestArgs{
 		Delegated: true, OrganizationSlug: destination.OrgSlug, DestinationSlug: destination.Slug,
-		DestinationHash: hash, CredentialRevision: credentialRevision, Actor: actor,
+		DestinationHash: hash, CredentialRevision: credentialRevision, Actor: reqctx.AttributedActor(ctx, destination.OrgSlug, actor),
 	}
 	for index := range size {
 		args := base

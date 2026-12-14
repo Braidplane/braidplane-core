@@ -99,17 +99,19 @@ import (
 type projectAudit struct {
 	workerproducer.EventProducer
 	actors  []model.EventActor
+	clients []string
 	records []eventrecorder.Record
 }
 
 // Resolving a Git source would require a live repository. This fixture only reads retained artifacts.
 
-func (a *projectAudit) EnqueueRequired(_ context.Context, _ postgres.DBTX, _ slug.Slug, actor model.EventActor, event eventrecorder.Event) (workerproducer.EventRecordJob, error) {
+func (a *projectAudit) EnqueueRequired(ctx context.Context, _ postgres.DBTX, org slug.Slug, actor model.EventActor, event eventrecorder.Event) (workerproducer.EventRecordJob, error) {
 	record, err := event.EventRecord()
 	if err != nil {
 		return workerproducer.EventRecordJob{}, err
 	}
 	a.actors = append(a.actors, actor)
+	a.clients = append(a.clients, reqctx.AttributedActor(ctx, org, actor).MCPClientFingerprint)
 	a.records = append(a.records, record)
 	return workerproducer.EventRecordJob{}, nil
 }
@@ -2714,6 +2716,7 @@ FROM mcp_oauth_credentials c WHERE g.grant_id=c.grant_id AND c.credential_hash=$
 	var projectName string
 	require.NoError(t, db.QueryRow(t.Context(), `SELECT name FROM projects WHERE id=11`).Scan(&projectName))
 	require.Equal(t, "Renamed by machine", projectName)
+	require.Equal(t, []string{"", ""}, audit.clients)
 	require.Len(t, audit.actors, 2)
 	admission.afterWriteCheck = nil
 
@@ -2830,6 +2833,12 @@ WHERE organization_id=10 AND api_key_id=15 AND role_id=14 AND target_kind='proje
 			updated := mcpStructuredResult(t, mcpCall(subject.token, updateTool, strings.Replace(updateArgs, "Unapproved project", subject.slug+"-rename", 1), http.StatusOK))
 			require.JSONEq(t, request(t, http.MethodGet, first+projectPath, subject.token, "", http.StatusOK), updated)
 			require.Equal(t, []model.EventActor{subject.actor, subject.actor}, audit.actors[before:])
+			id := clientID
+			if subject.token == machineToken {
+				id = machine.ClientID
+			}
+			fingerprint := oauthflow.HashState(id)[:24]
+			require.Equal(t, []string{fingerprint, fingerprint}, audit.clients[before:])
 		}
 		require.NoError(t, db.QueryRow(t.Context(), `SELECT count(*) FROM project_environments pe
 JOIN projects p ON p.id=pe.project_id JOIN environments e ON e.id=pe.environment_id

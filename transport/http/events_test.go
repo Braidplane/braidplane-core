@@ -805,3 +805,17 @@ func TestListAlertPolicySourceMetadataRejectsInvalidFilters(t *testing.T) {
 		})
 	}
 }
+
+func TestDelegatedEventProjectionRejectsUntrustedMetadata(t *testing.T) {
+	t.Parallel()
+	for _, metadata := range []map[string]any{
+		{"channel": "mcp", "mcp_client_fingerprint": "https://example.test/secret-canary"},
+		{"channel": "mcp", "mcp_client_fingerprint": []string{"private"}},
+		{"channel": "other", "mcp_client_fingerprint": "0123456789abcdef01234567"},
+		{"mcp_client_id": "private-registration"},
+	} {
+		event := &model.Event{Metadata: metadata}
+		require.Empty(t, eventForPrincipal(event, true).Metadata)
+		require.Equal(t, metadata, eventForPrincipal(event, false).Metadata)
+	}
+}
