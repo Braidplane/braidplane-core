@@ -334,6 +334,7 @@ type encryptedResponse struct {
 	HubSpotUpsertProgress     *crm.UpsertBatchError          `json:"hubspot_upsert_progress,omitempty"`
 	WriteReconciled           bool                           `json:"write_reconciled,omitempty"`
 	WritePrepared             bool                           `json:"write_prepared,omitempty"`
+	UploadCleanupUnconfirmed  bool                           `json:"upload_cleanup_unconfirmed,omitempty"`
 	UndispatchedWrite         bool                           `json:"undispatched_write,omitempty"`
 	Result                    *result.ExecutionResult        `json:"result,omitempty"`
 	ResultRuntime             *executionResultRuntimePayload `json:"result_runtime,omitempty"`
@@ -1585,6 +1586,9 @@ func decorateResponseError(response encryptedResponse, cause error) error {
 		progress.Cause = cause
 		return &progress
 	}
+	if response.UploadCleanupUnconfirmed {
+		return xerror.Join(cause, filestream.ErrCleanupUnconfirmed)
+	}
 	return cause
 }
 
@@ -1948,6 +1952,7 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 			if err != nil {
 				response.ErrorCode, succeeded = safeQueryErrorCode(err), false
 				response.PublicDetail = xerror.PublicDetail(err)
+				response.UploadCleanupUnconfirmed = xerror.Is(err, filestream.ErrCleanupUnconfirmed)
 				response.UndispatchedWrite = acceptsUndispatchedProof(payload) && writegate.IsUndispatched(err)
 				if xerror.As(err, &response.HubSpotUpsertProgress) {
 					switch {

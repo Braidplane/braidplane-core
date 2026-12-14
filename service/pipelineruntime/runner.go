@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
+	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
@@ -2406,6 +2407,7 @@ func (r *Runner) Run(
 				default:
 					sinkFailure.ActionHint = "The sink step configuration is invalid. Review the pipeline sink step settings."
 				}
+				sinkFailure.ActionHint = withUploadCleanupHint(sinkFailure.ActionHint, execErr)
 				if xerror.Is(execErr, errSinkReplayBlocked) {
 					sinkFailure.ActionHint = "Do not start a new run to bypass this refusal. Verify the prior provider outcome; unsafe and ledger-unknown attempts require operator reconciliation outside automatic recovery."
 				}
@@ -3340,6 +3342,13 @@ func sinkFailureReasonCode(
 // should be summarized generically instead of copying provider detail text.
 func isDataSourceCredentialFailure(err error) bool {
 	return xerror.Is(err, xerror.InvalidCredentials())
+}
+
+func withUploadCleanupHint(hint string, err error) string {
+	if !xerror.Is(err, filestream.ErrCleanupUnconfirmed) {
+		return hint
+	}
+	return strings.TrimSpace(hint + " Core could not confirm cleanup. Check the bucket for incomplete multipart uploads to this key.")
 }
 
 func uncertainWriteHint(input *SinkRuntimeInput) string {

@@ -117,7 +117,7 @@ func (c *Client) PutObjectStream(ctx context.Context, req StreamWriteRequest) (_
 		defer cancel()
 		_, abortErr := c.client.AbortMultipartUpload(cleanupCtx, &s3.AbortMultipartUploadInput{Bucket: aws.String(req.Bucket), Key: aws.String(req.Key), UploadId: created.UploadId}, partOptions...)
 		if abortErr != nil {
-			retErr = xerror.Unexpected().With(xerror.Join(retErr, mapProviderError(abortErr))).Detail("multipart cleanup failed; provider lifecycle cleanup is required")
+			retErr = xerror.Unexpected().With(xerror.Join(retErr, mapProviderError(abortErr), filestream.ErrCleanupUnconfirmed)).Detail("multipart cleanup failed; provider lifecycle cleanup is required")
 		}
 	}()
 	hash := sha256.New()
