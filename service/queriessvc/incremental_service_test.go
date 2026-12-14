@@ -299,8 +299,12 @@ func TestHTTPPaginationCheckpointObservation(t *testing.T) {
 
 func TestHTTPWatermarkPaginationStableWindow(t *testing.T) {
 	for _, traversal := range []string{"cursor", "next_link", "search"} {
+		outcomes := []string{"success", "retry", "empty", "invalid", "failure", "cancel"}
+		if traversal == "search" {
+			outcomes = append(outcomes, "pending", "partial")
+		}
 		for _, execution := range []string{"inline", "saved", "snapshot"} {
-			for _, outcome := range []string{"success", "retry", "empty", "invalid", "failure", "cancel"} {
+			for _, outcome := range outcomes {
 				t.Run(fmt.Sprintf("%s/%s/%s", traversal, execution, outcome), func(t *testing.T) {
 					ctx, cancel := context.WithCancel(context.Background())
 					defer cancel()
@@ -345,6 +349,12 @@ func TestHTTPWatermarkPaginationStableWindow(t *testing.T) {
 							return
 						}
 						switch outcome {
+						case "pending":
+							w.WriteHeader(http.StatusAccepted)
+							_, _ = fmt.Fprint(w, `{"items":[],"status":"pending"}`)
+						case "partial":
+							w.WriteHeader(http.StatusPartialContent)
+							_, _ = fmt.Fprint(w, `{"items":[]}`)
 						case "failure":
 							w.WriteHeader(http.StatusServiceUnavailable)
 						case "cancel":

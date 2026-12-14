@@ -103,6 +103,8 @@ func TestSearchNoPartialResults(t *testing.T) {
 		{"page limit", "", 1, types.ExecutionLimits{}},
 		{"redirect", "", 2, types.ExecutionLimits{}},
 		{"unavailable", "", 2, types.ExecutionLimits{}},
+		{"accepted", "", 2, types.ExecutionLimits{}},
+		{"partial", "", 2, types.ExecutionLimits{}},
 		{"rate limited", "", 2, types.ExecutionLimits{}},
 		{"transport", "", 2, types.ExecutionLimits{}},
 		{"deadline", "", 2, types.ExecutionLimits{}},
@@ -126,6 +128,12 @@ func TestSearchNoPartialResults(t *testing.T) {
 					w.WriteHeader(http.StatusTooManyRequests)
 				case "unavailable":
 					w.WriteHeader(http.StatusServiceUnavailable)
+				case "accepted":
+					w.WriteHeader(http.StatusAccepted)
+					_, _ = fmt.Fprint(w, `{"items":[],"status":"pending"}`)
+				case "partial":
+					w.WriteHeader(http.StatusPartialContent)
+					_, _ = fmt.Fprint(w, `{"items":[2]}`)
 				case "transport":
 					panic(http.ErrAbortHandler)
 				case "deadline":

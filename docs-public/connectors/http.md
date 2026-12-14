@@ -184,6 +184,8 @@ when your client rounds JSON numbers. Choose a top-level cursor field of
 1–64 ASCII letters, digits or underscores. Start with a letter or underscore.
 Leave that field out of the initial body.
 
+Every page must return HTTP 200. Core stops on a pending job (202) or
+partial response (206), even if the body contains an empty list.
 Test with a search you know spans two pages. A missing, null or empty next
 cursor ends the search, so a misspelled path can hide later records. Core
 rejects repeated tokens, whitespace-only tokens, non-string tokens other

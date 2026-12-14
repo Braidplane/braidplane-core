@@ -193,6 +193,11 @@ func (c *Connector) executePaginated(ctx context.Context, data json.RawMessage, 
 		if !ok || response == nil || response.File != nil {
 			return fail(invalidPagination("HTTP pagination requires a successful JSON object response; no partial result was returned"))
 		}
+		// A pending job (202) or partial response (206) can look like a
+		// terminal envelope. Only a completed search page may advance.
+		if search && response.StatusCode != http.StatusOK {
+			return fail(invalidPagination(fmt.Sprintf("POST search returned status %d. Each page must return 200 OK.", response.StatusCode)))
+		}
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
 			return fail(invalidPagination(fmt.Sprintf("HTTP pagination request failed with status %d; no partial result was returned", response.StatusCode)))
 		}
