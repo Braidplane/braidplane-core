@@ -68,8 +68,16 @@ func TestTriggerIntakeRecordsOnlyAvailableFactsAndStartsOnce(t *testing.T) {
 }
 
 func TestWorkerReconciliationRetainsEvidenceAndNeverDispatchesEffects(t *testing.T) {
+	t.Run("previous timeline", func(t *testing.T) { checkWorkerReconciliation(t, nil) })
+	t.Run("unsafe sink", func(t *testing.T) {
+		checkWorkerReconciliation(t, &pipelinerun.IncrementalReplaySafety{Status: "blocked", BlockedSink: "export", BlockedReason: "Requires a repeat-safe sink."})
+	})
+}
+
+func checkWorkerReconciliation(t *testing.T, blocker *pipelinerun.IncrementalReplaySafety) {
+	t.Helper()
 	now := time.Now().UTC()
-	prior := pipelinerun.RunTimeline{RunSlug: "attempt", Revision: 4, CompiledPlanDigest: "compiled", Events: []pipelinerun.TimelineEvent{{At: now.Add(-time.Minute), Type: "step_started", Step: "sink", Status: "running"}}}
+	prior := pipelinerun.RunTimeline{WorkerLossBlocker: blocker, RunSlug: "attempt", Revision: 4, CompiledPlanDigest: "compiled", Events: []pipelinerun.TimelineEvent{{At: now.Add(-time.Minute), Type: "step_started", Step: "sink", Status: "running"}}}
 	raw, err := json.Marshal(prior)
 	require.NoError(t, err)
 	replayOf, replayFrom := "root-run", "fetch"
@@ -96,8 +104,14 @@ func TestWorkerReconciliationRetainsEvidenceAndNeverDispatchesEffects(t *testing
 			require.Equal(t, pipelinerun.FailureReasonCodeWorkerOwnershipLost, timeline.Failure.ReasonCode)
 			require.Equal(t, "failed", p.Status)
 			require.EqualValues(t, 3, p.StepCount)
-			require.Equal(t, row.Incremental, p.Incremental)
-			diagnostics, err := json.Marshal(row.IncrementalDiagnostics)
+			wantSummary, wantDiagnostics := row.Incremental, row.IncrementalDiagnostics
+			if blocker != nil {
+				wantSummary.ReplaySafetyStatus = "blocked"
+				wantSummary.ReplayBlockedReason = blocker.BlockedReason
+				wantDiagnostics.ReplaySafety = *blocker
+			}
+			require.Equal(t, wantSummary, p.Incremental)
+			diagnostics, err := json.Marshal(wantDiagnostics)
 			require.NoError(t, err)
 			require.JSONEq(t, string(diagnostics), string(p.IncrementalDiagnostics))
 			require.Equal(t, row.ReplayOfRunSlug, p.ReplayOfRunSlug)

@@ -1193,11 +1193,10 @@ func (r *Runner) Replay(
 			if step.Sink == nil {
 				continue
 			}
-			if workerLoss && !sinkIdempotencyClassForStep(step).IsReplaySafe() {
-				return nil, ErrReplayUnsafe.WithPublicDetail("Worker-loss recovery requires a repeat-safe strategy for every sink. Reconcile unknown or unsafe provider effects first.")
-			}
-			if workerLoss && sinkBackendForStep(step) == model.SinkBackendS3 && sinkIdempotencyClassForStep(step) == pipelinespec.SinkIdempotencyClassNaturallyIdempotent && step.Sink.Config["overwrite"] != true {
-				return nil, ErrReplayUnsafe.WithPublicDetail("Worker-loss recovery of a naturally idempotent S3 sink requires deterministic overwrite with overwrite: true.")
+			if workerLoss {
+				if reason := workerLossSinkRefusal(step); reason != "" {
+					return nil, ErrReplayUnsafe.WithPublicDetail(reason)
+				}
 			}
 			for _, value := range []any{step.Sink.Config, step.Sink.OperationInline} {
 				if err := stableExecutionValue(value); err != nil {
@@ -1467,6 +1466,7 @@ func (r *Runner) Run(
 
 	workerObservedAt := runStartedAt.UTC()
 	timeline := pipelinerun.RunTimeline{
+		WorkerLossBlocker:  workerLossBlocker(checkpointPipeline),
 		SinkReplayIdentity: sinkReplayIdentity(runSlugValue, req.ReplayOfRunSlug, req.Source),
 		CompiledPlanDigest: req.CompiledPlanDigest, WorkerObservedAt: &workerObservedAt,
 		ExecutionContext:           snapshot,
@@ -4760,6 +4760,29 @@ func dependentSinkSteps(g *pipelinegraph.Graph, sourceSlug slug.Slug) []slug.Slu
 		return sinks[i] < sinks[j]
 	})
 	return sinks
+}
+
+func workerLossSinkRefusal(step pipelinespec.Step) string {
+	class := sinkIdempotencyClassForStep(step)
+	if !class.IsReplaySafe() {
+		return "Worker-loss recovery requires a repeat-safe strategy for every sink. Reconcile unknown or unsafe provider effects first."
+	}
+	if sinkBackendForStep(step) == model.SinkBackendS3 && class == pipelinespec.SinkIdempotencyClassNaturallyIdempotent && step.Sink.Config["overwrite"] != true {
+		return "Worker-loss recovery of a naturally idempotent S3 sink requires deterministic overwrite with overwrite: true."
+	}
+	return ""
+}
+
+func workerLossBlocker(pipeline *pipelinespec.Pipeline) *pipelinerun.IncrementalReplaySafety {
+	for _, step := range pipeline.Steps {
+		if step.Sink == nil {
+			continue
+		}
+		if reason := workerLossSinkRefusal(step); reason != "" {
+			return &pipelinerun.IncrementalReplaySafety{Status: checkpointStatusBlocked, BlockedSink: step.Slug.String(), BlockedReason: reason}
+		}
+	}
+	return nil
 }
 
 func sinkIdempotencyClassForStep(step pipelinespec.Step) pipelinespec.SinkIdempotencyClass {

@@ -246,3 +246,43 @@ func TestWorkerObservationRecoversWithinStaleWindow(t *testing.T) {
 	require.NoError(t, stop())
 	require.NoError(t, ctx.Err(), "terminal publication still needs the worker context")
 }
+
+func TestWorkerLossBlockerSavedBeforeSinkDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		class     pipelinespec.SinkIdempotencyClass
+		overwrite bool
+		reason    string
+	}{
+		{"unsafe", pipelinespec.SinkIdempotencyClassUnsafe, true, "repeat-safe strategy"},
+		{"create only", pipelinespec.SinkIdempotencyClassNaturallyIdempotent, false, "overwrite: true"},
+		{"deterministic overwrite", pipelinespec.SinkIdempotencyClassNaturallyIdempotent, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := progressTestRequest(t)
+			sink := req.Pipeline.Steps[1].Sink
+			sink.OperationType = "s3"
+			sink.IdempotencyClass = tc.class
+			sink.Config = map[string]any{"key": "catalog.json", "format": "json", "overwrite": tc.overwrite}
+			store, saved := durableCheckStore(t, nil)
+			called := false
+			runner := progressTestRunner(t, store, &fakeSinkRuntime{executeFn: func(context.Context, *SinkRuntimeInput) error {
+				called = true
+				var timeline pipelinerun.RunTimeline
+				require.NoError(t, json.Unmarshal((*saved)[len(*saved)-1], &timeline))
+				if tc.reason == "" {
+					require.Nil(t, timeline.WorkerLossBlocker)
+				} else {
+					require.NotNil(t, timeline.WorkerLossBlocker)
+					require.Equal(t, "deliver", timeline.WorkerLossBlocker.BlockedSink)
+					require.Contains(t, timeline.WorkerLossBlocker.BlockedReason, tc.reason)
+				}
+				return nil
+			}})
+			run, err := runner.Run(t.Context(), req)
+			require.NoError(t, err)
+			require.True(t, called)
+			require.Equal(t, "safe", run.Metadata.Incremental.ReplaySafetyStatus)
+		})
+	}
+}
