@@ -8,6 +8,7 @@ import os
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import webbrowser
 from pathlib import Path
@@ -313,11 +314,44 @@ def operate(action):
     return execute(demo, action == "reset")
 
 
+def bundle_directory(root):
+    if (root / "release.json").is_file():
+        return root
+    location = root / ".worktree/settlement"
+    bundles = [
+        path
+        for path in location.glob("braidplane-*")
+        if path.resolve() == path
+        and (path / "release.json").is_file()
+        and (path / "scripts/installation/demo.py").is_file()
+    ]
+    if not bundles:
+        raise ValueError(
+            "No installed demo found. Extract a verified Core installer under .worktree/settlement/ "
+            "or run this command from the extracted directory containing release.json."
+        )
+    if len(bundles) != 1:
+        raise ValueError("Multiple demo bundles found. Run this command from the intended bundle directory.")
+    return bundles[0]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", nargs="?", choices=["run", "cleanup", "reset"], default="run")
     parser.add_argument("--headless", action="store_true")
     args = parser.parse_args()
+    try:
+        bundle = bundle_directory(ROOT)
+    except ValueError as error:
+        parser.exit(1, f"{error}\n")
+    if bundle != ROOT:
+        # Keep the installed code, manifest, lock and resource inventory together.
+        result = subprocess.run(
+            [sys.executable, "-E", "-s", "-m", "scripts.installation.demo", *sys.argv[1:]],
+            cwd=bundle,
+            check=False,
+        )
+        parser.exit(result.returncode)
     os.umask(0o077)
     try:
         lock = os.open(ROOT, os.O_RDONLY)

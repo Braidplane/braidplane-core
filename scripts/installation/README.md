@@ -224,6 +224,21 @@ and checks a separate SQL calculation against the recipe's
 [expected results](settlement/expected.json). Only an actual pipeline run
 can supply observed results and its run ID.
 
+### Run from a checkout
+
+Extract one verified Core installer archive under `.worktree/settlement/`.
+Keep the archive’s top-level `braidplane-*` directory. From the checkout root, run
+
+```sh
+python3 -m scripts.installation.demo
+```
+
+The command runs the installed copy, including its packaged pipeline and UI.
+Use `--headless` to print the URL without opening a browser. The same command
+accepts `reset` and `cleanup`. If you keep several bundles, run it from the
+directory containing the intended `release.json`. See the
+[installation guide](INSTALL.md#try-settlement-review-locally) for prerequisites.
+
 ### Check an installed demo
 
 From the repository root, install the pinned frontend dependencies and Chromium.

@@ -9,6 +9,39 @@ from unittest.mock import Mock, patch
 from scripts.installation import demo, demo_pipeline, demo_report
 
 
+class BundleDirectoryTest(unittest.TestCase):
+    def test_selects_only_one_installed_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            with self.assertRaisesRegex(ValueError, "Extract a verified"):
+                demo.bundle_directory(root)
+            for name in ("braidplane-one", "braidplane-two"):
+                bundle = root / ".worktree/settlement" / name
+                (bundle / "scripts/installation").mkdir(parents=True)
+                (bundle / "scripts/installation/demo.py").touch()
+                (bundle / "release.json").touch()
+                if name == "braidplane-one":
+                    self.assertEqual(demo.bundle_directory(root), bundle)
+            with self.assertRaisesRegex(ValueError, "Multiple demo bundles"):
+                demo.bundle_directory(root)
+            (root / "release.json").touch()
+            self.assertEqual(demo.bundle_directory(root), root)
+
+    def test_checkout_forwards_options_and_exit_status(self):
+        with (
+            patch.object(demo, "bundle_directory", return_value=Path("/fixture")) as select,
+            patch.object(demo.subprocess, "run") as run,
+            patch.object(demo.sys, "argv", ["demo", "reset", "--headless"]),
+            self.assertRaises(SystemExit) as exit_status,
+        ):
+            run.return_value.returncode = 1
+            demo.main()
+        select.assert_called_once_with(demo.ROOT)
+        self.assertEqual(run.call_args.kwargs["cwd"], Path("/fixture"))
+        self.assertEqual(run.call_args.args[0][-2:], ["reset", "--headless"])
+        self.assertEqual(exit_status.exception.code, 1)
+
+
 class SettlementDemoTest(unittest.TestCase):
     def setUp(self):
         fixture = json.loads((demo.ASSETS / "expected.json").read_text())
