@@ -49,7 +49,7 @@ returns a conflict and does not enqueue another run. Use a new slug only when
 intentionally requesting another execution of the window.
 
 Accepted records, failed-before-execution records, and completed runs retain the
-`backfill` mode, series/run identity, one-chunk metadata, and redacted source-window
+`backfill` mode, series/run identity, chunk index and count, and redacted source-window
 diagnostics. Exact request windows are persisted with the queued execution job;
 request input values and raw cursor tokens stay out of audit metadata and user
 visible summaries. A required `backfill_requested` security-audit event is atomic
@@ -57,7 +57,14 @@ with run acceptance. Backfill execution and recovery of a backfill leave normal 
 unchanged. A normal incremental source feeding [bounded per-record HTTP updates](../docs-public/getting-started/pipeline-specifications.md#update-http-records-from-rows)
 can commit its retained window after recovery confirms all dependent sinks.
 The original predecessor checkpoint must still be current. Other retained-payload
-recoveries skip checkpoint promotion. Automatic chunk scheduling, checkpoint reset, and
+recoveries skip checkpoint promotion. For a [Stripe invoice series](../docs-public/connectors/stripe.md#resume-an-invoice-backfill-across-windows),
+the first request fixes the range and window size. Each continuation requires
+read access to the previous successful run or recovery and permission to execute
+the pipeline. Core numbers chunks from zero and derives the next run slug from
+the series slug and the one-based part number. The final window ends at the
+original upper bound. Each request queues at most one run.
+
+Automatic chunk scheduling, checkpoint reset, and
 backfill endpoint promotion remain deferred. Numeric bounds
 follow the pipeline numeric contract. UI, CLI, and API requests preserve exact
 numeric tokens when passing checkpoint values to connectors.

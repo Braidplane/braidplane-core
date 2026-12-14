@@ -14185,10 +14185,22 @@ type PipelineBackfillRequest struct {
 	SourceWindows map[string]PipelineBackfillWindow `json:"source_windows"`
 }
 
-// PipelineBackfillWindow Source bounds in normalized checkpoint envelopes; use value for watermarks or cursor for opaque cursors. Source operations must bind both runtime.incremental bounds.
+// PipelineBackfillTimeSeries Start a series with an explicit run_slug of at most 88 characters and no runtime input. Use UTC timestamps in YYYY-MM-DDTHH:MM:SSZ form. Core splits the half-open interval into 2 to 10000 windows and clips the last window to the exclusive end.
+type PipelineBackfillTimeSeries struct {
+	End           string `json:"end"`
+	Start         string `json:"start"`
+	WindowSeconds int    `json:"window_seconds"`
+}
+
+// PipelineBackfillWindow Supply both checkpoint bounds, or start or continue a single-source Stripe invoice series. Each request queues one window. Use value for watermarks or cursor for opaque cursors.
 type PipelineBackfillWindow struct {
-	LowerBound json.RawMessage `json:"lower_bound"`
-	UpperBound json.RawMessage `json:"upper_bound"`
+	// AfterRunSlug Continue after this successful series run or its successful recovery. Omit run_slug and input. Core derives the next run slug.
+	AfterRunSlug *string         `json:"after_run_slug,omitempty"`
+	LowerBound   json.RawMessage `json:"lower_bound,omitempty"`
+
+	// TimeSeries Start a series with an explicit run_slug of at most 88 characters and no runtime input. Use UTC timestamps in YYYY-MM-DDTHH:MM:SSZ form. Core splits the half-open interval into 2 to 10000 windows and clips the last window to the exclusive end.
+	TimeSeries *PipelineBackfillTimeSeries `json:"time_series,omitempty"`
+	UpperBound json.RawMessage             `json:"upper_bound,omitempty"`
 }
 
 // PipelineComparisonFinding defines model for PipelineComparisonFinding.

@@ -244,6 +244,7 @@ type IncrementalRunSummary struct {
 
 // IncrementalRunDiagnostics contains sanitized per-source checkpoint diagnostics.
 type IncrementalRunDiagnostics struct {
+	TimeSeries   *BackfillTimeSeries           `json:"time_series,omitempty"`
 	Sources      []IncrementalSourceDiagnostic `json:"sources"`
 	ReplaySafety IncrementalReplaySafety       `json:"replay_safety"`
 }

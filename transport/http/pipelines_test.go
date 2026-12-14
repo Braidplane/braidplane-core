@@ -5178,3 +5178,39 @@ func TestServer_BootstrapPipelineCheckpointsRequiresUpdate(t *testing.T) {
 		})
 	}
 }
+
+func TestContinueBackfillRequiresReadOnPreviousRun(t *testing.T) {
+	t.Parallel()
+	for _, allowed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("authorized=%t", allowed), func(t *testing.T) {
+			checked, started := false, false
+			app, store := newTestApp(t, testServerConfig{
+				authService: fakeAuthService{CanFn: func(_ context.Context, input authorization.Input) (bool, error) {
+					if input.Resource == model.ResourcePipelines && input.Action == model.Read {
+						require.Equal(t, model.AuthorizationTarget{Kind: "runs", ProjectSlug: "default", EnvironmentSlug: "prod", Slug: "previous"}, input.Target)
+						require.Equal(t, "getPipelineRun", input.Operation)
+						checked = true
+						return allowed, nil
+					}
+					return true, nil
+				}},
+				pipelinesService: &fakePipelinesService{StartBackfillFn: func(_ context.Context, _, _, _, pipeline slug.Slug, run, _ *slug.Slug, _ model.EventActor, _ pipelinerun.RunSourceSummary, _ map[string]any, windows map[slug.Slug]pipelinerun.IncrementalSourceWindow) (*pipelinesvc.PipelineRunDetail, error) {
+					started = true
+					require.Nil(t, run)
+					require.Equal(t, slug.Slug("previous"), windows["read"].AfterRunSlug)
+					return &pipelinesvc.PipelineRunDetail{Metadata: pipelinesvc.PipelineRunMetadata{PipelineSlug: pipeline.String(), RunSlug: "previous-part-2", Status: "queued", EnvironmentSlug: "prod"}}, nil
+				}},
+			})
+			req := jsonRequest(t, http.MethodPost, "/organizations/acme/projects/default/environments/prod/pipelines/sync:execute", json.RawMessage(`{"backfill":{"source_windows":{"read":{"after_run_slug":"previous"}}}}`))
+			resp := authenticatedRequest(t, app, store, "test-user", req)
+			defer func() { _ = resp.Body.Close() }()
+			require.True(t, checked)
+			require.Equal(t, allowed, started)
+			if allowed {
+				require.Equal(t, http.StatusAccepted, resp.StatusCode)
+			} else {
+				require.Equal(t, http.StatusForbidden, resp.StatusCode)
+			}
+		})
+	}
+}

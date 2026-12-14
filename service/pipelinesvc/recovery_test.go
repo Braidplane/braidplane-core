@@ -82,6 +82,7 @@ func TestRecoverRunPinsVersionScopeAndRequiresAuditBeforeDispatch(t *testing.T) 
 					}
 					row := &pipelineruns.PipelineRun{PipelineSlug: "export", PipelineVersionID: 42, PipelineVersionSpecHash: "pinned-hash", EnvironmentSlug: "dev", RunSlug: run, Status: status}
 					if mode == "backfill" {
+						row.IncrementalDiagnostics.TimeSeries = &pipelinerun.BackfillTimeSeries{Source: "source", WindowSeconds: 3600, SourcePin: "retained-source"}
 						row.Incremental = pipelinerun.IncrementalRunSummary{Mode: "backfill", BackfillSeriesSlug: "invoice-history", BackfillChunkIndex: 1, BackfillChunkCount: 3}
 					}
 					timeline := pipelinerun.RunTimeline{Failure: failure}
@@ -105,6 +106,7 @@ func TestRecoverRunPinsVersionScopeAndRequiresAuditBeforeDispatch(t *testing.T) 
 						require.Equal(t, slug.Slug("invoice-history"), req.BackfillSeriesSlug)
 						require.Equal(t, 1, req.BackfillChunkIndex)
 						require.Equal(t, 3, req.BackfillChunkCount)
+						require.Equal(t, &pipelinerun.BackfillTimeSeries{Source: "source", WindowSeconds: 3600, SourcePin: "retained-source"}, req.TimeSeries)
 					} else {
 						require.Empty(t, req.BackfillSeriesSlug)
 					}

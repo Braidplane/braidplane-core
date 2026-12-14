@@ -959,6 +959,7 @@ type ReplayRequest struct {
 	BackfillSeriesSlug slug.Slug
 	BackfillChunkIndex int
 	BackfillChunkCount int
+	TimeSeries         *pipelinerun.BackfillTimeSeries
 }
 
 // TimelineByRunSlug returns a previously recorded run timeline by run slug.
@@ -1253,6 +1254,7 @@ func (r *Runner) Replay(
 			BackfillSeriesSlug: req.BackfillSeriesSlug,
 			BackfillChunkIndex: req.BackfillChunkIndex,
 			BackfillChunkCount: req.BackfillChunkCount,
+			TimeSeries:         req.TimeSeries,
 			// Only explicitly retained record-update windows may release their checkpoint.
 			SkipCheckpointCommit: true,
 		},
@@ -1411,6 +1413,9 @@ func (r *Runner) Run(
 	attemptSnapshot.RunSlug = runSlugValue
 	snapshot = &attemptSnapshot
 	req.executionContext = snapshot
+	if series := req.Incremental.TimeSeries; series != nil {
+		ctx = deploymentplan.WithSourcePin(ctx, series.Source, series.SourcePin)
+	}
 	ctx = pipelineruntimevars.WithExecutionContext(ctx, *snapshot)
 	if err := pipelineruntimevars.ResolvePipelineExecution(inputPipeline, *snapshot); err != nil {
 		return nil, err
@@ -1679,6 +1684,7 @@ func (r *Runner) Run(
 			EdgeDiagnostics:        edgeDiagnostics,
 			IncrementalDiagnostics: emptyIncrementalRunDiagnostics(),
 		}
+		runResult.IncrementalDiagnostics.TimeSeries = recordedTimeSeries(ctx, req.Incremental.TimeSeries)
 
 		runResult.Timeline.Revision++
 		redactRunResultSecrets(runResult, secretRedactor)
@@ -2895,6 +2901,7 @@ func (r *Runner) Run(
 			timeline, originalGraph, retainedInputs,
 		)
 		runResult.Timeline.Events = timeline.Events
+		runResult.IncrementalDiagnostics.TimeSeries = recordedTimeSeries(ctx, req.Incremental.TimeSeries)
 		runResult.Timeline.Events = append(runResult.Timeline.Events, checkpointTimelineEvents(runCompletedAt, transitions, runResult.IncrementalDiagnostics)...)
 		runResult.Timeline.Events = append(runResult.Timeline.Events,
 			pipelinerun.TimelineEvent{At: runCompletedAt, Type: "run_completed", Status: overallStatus})
@@ -4105,6 +4112,17 @@ func incrementalCheckpointTransitions(
 	}
 
 	return transitions
+}
+
+func recordedTimeSeries(ctx context.Context, series *pipelinerun.BackfillTimeSeries) *pipelinerun.BackfillTimeSeries {
+	if series == nil {
+		return nil
+	}
+	recorded := *series
+	if pin := deploymentplan.SourcePin(ctx); pin != "" {
+		recorded.SourcePin = pin
+	}
+	return &recorded
 }
 
 func fullIncrementalRunSummary() pipelinerun.IncrementalRunSummary {

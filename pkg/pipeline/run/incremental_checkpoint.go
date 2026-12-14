@@ -83,6 +83,9 @@ type IncrementalCheckpointInput struct {
 }
 
 type IncrementalSourceWindow struct {
+	// Admission resolves these alternatives before the worker receives the window.
+	TimeSeries   *BackfillTimeSeries `json:"-"`
+	AfterRunSlug slug.Slug           `json:"-"`
 	// RecoveryPredecessor permits a retained normal-run window to advance only from its original checkpoint.
 	RecoveryPredecessor *string         `json:"recovery_predecessor,omitempty"`
 	LowerBound          json.RawMessage `json:"lower_bound,omitempty"`
@@ -90,7 +93,18 @@ type IncrementalSourceWindow struct {
 	DisplayMetadata     json.RawMessage `json:"display_metadata,omitempty"`
 }
 
+// BackfillTimeSeries freezes a non-secret UTC range and its deployment identity.
+type BackfillTimeSeries struct {
+	Start         string    `json:"start"`
+	End           string    `json:"end"`
+	WindowSeconds int       `json:"window_seconds"`
+	Source        slug.Slug `json:"source"`
+	Deployment    string    `json:"deployment"`
+	SourcePin     string    `json:"source_pin,omitempty"`
+}
+
 type IncrementalRunOptions struct {
+	TimeSeries           *BackfillTimeSeries `json:"time_series,omitempty"`
 	CheckpointNamespace  string
 	SourceWindows        map[slug.Slug]IncrementalSourceWindow
 	SkipCheckpointCommit bool

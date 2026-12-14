@@ -9983,25 +9983,79 @@
         ],
         "type": "object"
       },
-      "PipelineBackfillWindow": {
+      "PipelineBackfillTimeSeries": {
         "additionalProperties": false,
         "description": "",
         "properties": {
+          "end": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "window_seconds": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "window_seconds"
+        ],
+        "type": "object"
+      },
+      "PipelineBackfillWindow": {
+        "additionalProperties": false,
+        "description": "",
+        "maxProperties": 2,
+        "minProperties": 1,
+        "not": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "required": [
+                    "lower_bound"
+                  ]
+                },
+                {
+                  "required": [
+                    "upper_bound"
+                  ]
+                }
+              ]
+            },
+            {
+              "required": [
+                "time_series",
+                "after_run_slug"
+              ]
+            }
+          ]
+        },
+        "properties": {
+          "after_run_slug": {
+            "description": "",
+            "type": "string"
+          },
           "lower_bound": {
             "additionalProperties": true,
             "type": "object",
-            "x-go-type": "json.RawMessage"
+            "x-go-type": "json.RawMessage",
+            "x-go-type-skip-optional-pointer": true
+          },
+          "time_series": {
+            "$ref": "#/components/schemas/PipelineBackfillTimeSeries"
           },
           "upper_bound": {
             "additionalProperties": true,
             "type": "object",
-            "x-go-type": "json.RawMessage"
+            "x-go-type": "json.RawMessage",
+            "x-go-type-skip-optional-pointer": true
           }
         },
-        "required": [
-          "lower_bound",
-          "upper_bound"
-        ],
         "type": "object"
       },
       "PipelineComparisonFinding": {

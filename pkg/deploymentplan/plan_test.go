@@ -104,3 +104,21 @@ func TestAttemptDispatchCannotSubstituteTargets(t *testing.T) {
 	_, err = DispatchConfig(ctx, "other", "physical")
 	require.ErrorIs(t, err, ErrInvalid)
 }
+
+func TestSourcePinAppliesOnlyToSelectedStep(t *testing.T) {
+	t.Parallel()
+	ctx := WithSourcePin(t.Context(), "read", "")
+	sink := WithStep(ctx, "write")
+	require.NoError(t, PinSource(sink, "destination", "config", "other"))
+	require.Empty(t, SourcePin(ctx))
+	source := WithStep(ctx, "read")
+	require.NoError(t, PinSource(source, "stripe", "test", "revision"))
+	pin := SourcePin(ctx)
+	require.NotEmpty(t, pin)
+	require.NoError(t, PinSource(sink, "destination", "other", "changed"))
+	require.NoError(t, PinSource(source, "stripe", "test", "revision"))
+	require.ErrorIs(t, PinSource(source, "stripe", "live", "revision"), ErrInvalid)
+	require.ErrorIs(t, PinSource(source, "other", "test", "revision"), ErrInvalid)
+	require.ErrorIs(t, PinSource(source, "stripe", "test", "changed"), ErrInvalid)
+	require.Equal(t, pin, SourcePin(ctx))
+}

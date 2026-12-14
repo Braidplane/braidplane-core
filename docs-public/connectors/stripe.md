@@ -135,6 +135,47 @@ braidplane pipeline run list sync-invoices --mode backfill \
   --backfill-series-slug invoices-january
 ```
 
+### Resume an invoice backfill across windows
+
+Use a series when one run would exceed `max_pages`. Choose a window small
+enough for the busiest part of the range. Core saves the range and window
+size with the run. You start each window when you're ready.
+
+For example, split January into seven-day windows. The last window covers
+January 29 through January 31. Use UTC timestamps with whole seconds and
+choose a size that gives 2 to 10,000 windows. The pipeline must have one
+incremental source. Omit runtime input and use a run slug of at most 88 characters.
+
+```bash
+braidplane pipeline run start sync-invoices --run-slug january-weeks \
+  --backfill-json '{"source_windows":{"read-invoices":{"time_series":{
+    "start":"2026-01-01T00:00:00Z",
+    "end":"2026-02-01T00:00:00Z",
+    "window_seconds":604800
+  }}}}'
+braidplane pipeline run watch january-weeks
+```
+
+After the first run succeeds, pass its slug to start the next window.
+If you recovered a failed write, use the successful recovery's slug instead.
+
+```bash
+braidplane pipeline run start sync-invoices \
+  --backfill-json '{"source_windows":{"read-invoices":{"after_run_slug":"january-weeks"}}}'
+braidplane pipeline run watch january-weeks-part-2
+braidplane pipeline run list sync-invoices --mode backfill \
+  --backfill-series-slug january-weeks
+```
+
+Repeat with the latest successful run until the series ends. If you lose
+the response, check the list before retrying. Repeating the same request
+returns a conflict if Core already queued that window.
+
+Keep the deployment, source and credential revision unchanged. If any of
+them changes or a read fails before Core saves the rows, check the account
+and destination. Start a new series at the first unfinished window, or use
+a single bounded run if only one window remains.
+
 A cursor continues an older page. Re-read the relevant pages to reconcile
 later status changes. Automatic checkpoints and invoice change tracking remain
 unavailable.
