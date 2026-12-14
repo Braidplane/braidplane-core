@@ -1,10 +1,12 @@
 """Hermetic coverage for the demo's run evidence and ownership checks."""
 
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 from scripts.installation import demo, demo_pipeline, demo_report
 
@@ -166,11 +168,36 @@ class SettlementDemoTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(demo, "STATE", Path(tmp)):
             (demo.STATE / "bootstrapped").touch()
             runtime = Mock()
-            runtime.compose.side_effect = ["database\nworker", "t"]
+            runtime.compose.return_value = "database\nworker"
+            runtime.operator_exists.return_value = True
             with self.assertRaisesRegex(ValueError, "still be active"):
                 demo.Demo.clean(runtime)
-            self.assertEqual([call.args[0] for call in runtime.compose.call_args_list], ["ps", "exec"])
+            self.assertEqual([call.args[0] for call in runtime.compose.call_args_list], ["ps"])
             self.assertTrue((demo.STATE / "bootstrapped").exists())
+
+    def test_runtime_requires_local_port_isolation(self):
+        with (
+            patch.object(demo, "check_runtime", return_value={"engine": "27.5.1"}),
+            self.assertRaisesRegex(ValueError, "Engine 28"),
+        ):
+            demo.check_demo_runtime({})
+
+    def test_non_json_error_retains_status(self):
+        core = demo_pipeline.Core.__new__(demo_pipeline.Core)
+        core.base, core.headers, core.http = "https://127.0.0.1/api", {}, Mock()
+        core.http.open.side_effect = HTTPError(core.base, 502, "Gateway", {}, io.BytesIO(b"unavailable"))
+        with self.assertRaisesRegex(ValueError, "GET /users/profile returned 502"):
+            core.call("/users/profile")
+
+    def test_interrupted_file_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(demo, "STATE", Path(tmp) / ".settlement-demo"):
+            demo.STATE.mkdir()
+            receipt = demo.STATE.with_suffix(".removed")
+            receipt.write_text(json.dumps(demo.directory_identity()))
+            (demo.STATE / "runtime.env").touch()
+            demo.operate("cleanup")
+            self.assertFalse(demo.STATE.exists())
+            self.assertFalse(receipt.exists())
 
     def test_unrelated_installation_is_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:

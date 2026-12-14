@@ -45,7 +45,7 @@ From a writable, verified copy of this extracted bundle, run
 python3 -m scripts.installation.demo
 ```
 
-Use Python 3.11+, OpenSSL 3, a local Linux Docker daemon on the matching
+Use Python 3.11+, OpenSSL 3, a local Linux [Docker Engine 28 or newer](https://docs.docker.com/engine/network/port-publishing/) on the matching
 architecture and Compose with readiness waits. Allow two free loopback ports.
 Docker downloads missing backend, migrator, PostgreSQL and edge images on first use.
 Once these digests are cached, the demo works offline. No external Git account,

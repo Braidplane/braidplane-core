@@ -36,7 +36,7 @@ class Core:
         self.call("/sessions", {"email": "owner@demo.test", "password": demo.info["owner"]})
         self.call("/users/profile")
 
-    def call(self, path, body=None, method=None, optional_session=False, optional=False):
+    def call(self, path, body=None, method=None, optional_session=False):
         data = None if body is None else json.dumps(body).encode()
         req = request.Request(self.base + path, data, self.headers, method=method)
         try:
@@ -49,12 +49,17 @@ class Core:
         except error.HTTPError as exc:
             if optional_session and exc.code == 401:
                 return None
-            if optional and exc.code == 404:
-                return None
-            reason = json.loads(exc.read() or b"{}").get("error", {})
-            raise ValueError(
-                f"{req.get_method()} {path} returned {exc.code}: {reason.get('message')} {reason.get('detailed_error', '')}"
-            ) from exc
+            message = f"{req.get_method()} {path} returned {exc.code}"
+            if exc.code == 404 and path.startswith(ENV + "/runs/"):
+                raise ValueError(f"{message}. Previous submission unconfirmed. Retry later or clean up.") from exc
+            try:
+                payload = json.loads(exc.read())
+            except ValueError:
+                payload = None
+            reason = payload.get("error") if isinstance(payload, dict) else None
+            if isinstance(reason, dict):
+                message += f": {reason.get('message', '')} {reason.get('detailed_error', '')}"
+            raise ValueError(message.strip()) from exc
 
     def setup(self, demo):
         for path, name in ((ORG, "Demo"), (PROJECT, "Review")):
@@ -205,8 +210,8 @@ def execute(demo, reset):
     if previous:
         if not re.fullmatch("review-[0-9a-f]{20}", previous):
             raise ValueError("unrecognized previous run")
-        old = core.call(ENV + "/runs/" + previous, optional=True)
-        if old is not None and old["metadata"]["status"] not in ("failed", "canceled", "succeeded"):
+        old = core.call(ENV + "/runs/" + previous)
+        if old["metadata"]["status"] not in ("failed", "canceled", "succeeded"):
             raise ValueError(f"run {previous} is still active, retry later")
     core.setup(demo)
     version = core.deploy(demo)

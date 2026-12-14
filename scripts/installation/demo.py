@@ -92,8 +92,15 @@ def daemon_id():
     ).strip()
 
 
+def check_demo_runtime(manifest, environment=None):
+    runtime = check_runtime(manifest, environment)
+    major = runtime["engine"].split(".", 1)[0]
+    if not major.isdigit() or int(major) < 28:
+        raise ValueError("Settlement Review requires Docker Engine 28 or newer for loopback port isolation")
+
+
 def initialize():
-    check_runtime(read_manifest(ROOT / "release.json"))
+    check_demo_runtime(read_manifest(ROOT / "release.json"))
     with tempfile.TemporaryDirectory(dir=ROOT, prefix=".settlement-init-") as temp:
         path = Path(temp)
         certificates(path)
@@ -247,20 +254,22 @@ class Demo:
     def start(self):
         if self.manifest != read_manifest(ROOT / "release.json"):
             raise ValueError("demo belongs to a different release, use cleanup first")
-        check_runtime(self.manifest, self.env)
+        check_demo_runtime(self.manifest, self.env)
         check_tls(STATE, HOST)
         self.compose("config", "--quiet")
-        active = set(self.compose("ps", "--status", "running", "--services").splitlines())
-        if not {"database", "repository", "api", "worker", "executor", "edge"} <= active:
+        status = self.compose("ps", "--status", "running", "--format", "{{.Service}}:{{.Health}}")
+        health = dict(line.split(":", 1) for line in status.splitlines())
+        if not {"repository", "edge"} <= health.keys() or any(
+            health.get(service) != "healthy" for service in ("database", "api", "worker", "executor")
+        ):
             self.compose("up", "-d", "--wait", "--wait-timeout", "180", "--pull", "missing")
         if not (STATE / "bootstrapped").exists():
-            # A stopped client may have missed the bootstrap response.
-            if (STATE / "bootstrap-started").exists():
+            # The previous bootstrap may have committed before the launcher exited.
+            if self.operator_exists("SELECT 1 FROM users WHERE slug = 'owner'"):
                 from .demo_pipeline import Core
 
                 Core(self)
             else:
-                (STATE / "bootstrap-started").touch()
                 self.compose(
                     "run",
                     "--rm",
@@ -280,28 +289,34 @@ class Demo:
             self.sql((ASSETS / "seed.sql").read_text())
             (STATE / "bootstrapped").touch()
 
+    def operator_exists(self, query):
+        result = self.compose(
+            "exec",
+            "-T",
+            "database",
+            "psql",
+            "-XAtq",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-U",
+            "braidplane_operator",
+            "-d",
+            "braidplane",
+            data=f"SELECT EXISTS ({query});",
+        )
+        if result not in ("t", "f"):
+            raise ValueError("Cannot confirm demo database state")
+        return result == "t"
+
     def clean(self):
         # A submitted job can outlive the launcher lock. Inspect only this
         # project's disposable database, even if the API certificate expired.
         if (STATE / "bootstrapped").exists():
             active = self.compose("ps", "--status", "running", "--services").splitlines()
-            if "database" in active:
-                busy = self.compose(
-                    "exec",
-                    "-T",
-                    "database",
-                    "psql",
-                    "-XAtq",
-                    "-v",
-                    "ON_ERROR_STOP=1",
-                    "-U",
-                    "braidplane_operator",
-                    "-d",
-                    "braidplane",
-                    data="SELECT EXISTS (SELECT 1 FROM pipeline_runs WHERE status IN ('queued', 'running'));",
-                )
-                if busy != "f":
-                    raise ValueError("Demo work may still be active. Wait for completion before cleanup.")
+            if "database" in active and self.operator_exists(
+                "SELECT 1 FROM pipeline_runs WHERE status IN ('queued', 'running')"
+            ):
+                raise ValueError("Demo work may still be active. Wait for completion before cleanup.")
         self.compose("down", "--volumes", "--timeout", "45")
         for resource in ("container", "network", "volume"):
             if subprocess.check_output(
@@ -316,10 +331,39 @@ class Demo:
                 env=self.env,
             ).strip():
                 raise ValueError(f"demo {resource} still present, retry cleanup")
+        # Keep the deletion receipt outside the tree until the last file is gone.
+        pending = STATE / "removed.json"
+        pending.write_text(json.dumps(directory_identity()))
+        receipt = STATE.with_suffix(".removed")
+        pending.rename(receipt)
+        finish_cleanup(receipt)
+
+
+def directory_identity():
+    info = STATE.lstat()
+    return [str(STATE), info.st_dev, info.st_ino]
+
+
+def finish_cleanup(receipt):
+    if STATE.is_symlink() or receipt.is_symlink():
+        raise ValueError("unexpected link in cleanup state")
+    identity = json.loads(receipt.read_text())
+    if not isinstance(identity, list) or len(identity) != 3 or identity[0] != str(STATE):
+        raise ValueError("unrecognized demo cleanup receipt")
+    if STATE.exists():
+        if identity != directory_identity():
+            raise ValueError("cleanup receipt belongs to a different directory")
         shutil.rmtree(STATE)
+    receipt.unlink()
 
 
 def operate(action):
+    receipt = STATE.with_suffix(".removed")
+    if receipt.exists() or receipt.is_symlink():
+        if action != "cleanup":
+            raise ValueError("Interrupted teardown. Run cleanup before starting again.")
+        finish_cleanup(receipt)
+        return
     if not STATE.exists() and not STATE.is_symlink():
         if action == "cleanup":
             return
