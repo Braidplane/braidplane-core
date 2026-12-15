@@ -22,7 +22,7 @@ Inspect the installed CLI build with `braidplane data-source capabilities`.
 | [MongoDB](mongodb.md) | Document queries and writes | — | — |
 | [HTTP](http.md) | Explicit API requests and response payloads | File responses and retained request bodies | — |
 | [Stripe](stripe.md) | Revenue reads for customer and payment reconciliation | — | — |
-| [HubSpot](hubspot.md) | CRM search/list and unique-key upserts. Beta company links, archives and archive reads | — | — |
+| [HubSpot](hubspot.md) | CRM search/list and unique-key upserts. Beta company changes, links, archives and archive reads | — | — |
 | [FTP](ftp.md) | Explicit FTPS file reads and writes | `format: file` read/write | — |
 | [Git](git.md) | Manually authenticated repository files | `format: file` read/write; Linux workers | — |
 | [GitHub](github.md) | Repository files through a GitHub App installation | `format: file` read/write; Linux workers | — |

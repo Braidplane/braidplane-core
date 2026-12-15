@@ -190,7 +190,7 @@ func hubSpotDirectOperationIsReadOnly(statementJSON json.RawMessage) bool {
 
 	operation, _ := statementStringField(fields, "operation")
 	switch strings.ToLower(strings.TrimSpace(operation)) {
-	case "", "list", "search", "list_archived":
+	case "", "list", "search", "list_archived", "company_changes":
 		return true
 	default:
 		return false

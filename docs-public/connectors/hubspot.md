@@ -87,6 +87,35 @@ metadata. It does not create a contact.
 }
 ```
 
+## Read company changes
+
+Use this Beta inline query to copy active companies modified during a specific
+period. It needs `crm.objects.companies.read`. The example includes changes at
+midnight on May 1 UTC and excludes changes at midnight on May 2.
+
+```yaml
+operation_type: hubspot
+operation_inline:
+  type: hubspot
+  object_type: companies
+  operation: company_changes
+  modified_from: "2026-05-01T00:00:00Z"
+  modified_before: "2026-05-02T00:00:00Z"
+  properties: [name, domain]
+  limit: 100
+```
+
+Use RFC 3339 timestamps with at most millisecond precision. Each row includes
+`hs_object_id` and `hs_lastmodifieddate`. Use the ID as your destination key.
+The query reads every page in ID order. `limit` sets the page size (1–200).
+If the search exceeds 100 pages, 10,000 companies or a run limit, narrow the
+window. A failed page or inconsistent result count fails the whole read.
+
+HubSpot can index changes late. Overlap adjacent windows and upsert by ID to
+catch late arrivals within the overlap. Search shows the latest indexed state
+of each active company. It can miss intermediate changes and records that
+leave the window during a read. Check archives separately.
+
 ## List archived companies
 
 Use `list_archived` to check which companies HubSpot currently reports as

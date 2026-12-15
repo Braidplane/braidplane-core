@@ -466,6 +466,9 @@ func TestDirectOperationIsReadOnly(t *testing.T) {
 			want:      true,
 		},
 		{
+			name: "HubSpotCompanyChanges", dsType: model.DataSourceTypeHubSpot, statement: json.RawMessage(`{"type":"hubspot","object_type":"companies","operation":"company_changes"}`), want: true,
+		},
+		{
 			name: "HubSpotCompanyArchiveRead", dsType: model.DataSourceTypeHubSpot, statement: json.RawMessage(`{"type":"hubspot","object_type":"companies","operation":"list_archived"}`), want: true,
 		},
 		{

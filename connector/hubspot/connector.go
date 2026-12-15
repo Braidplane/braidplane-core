@@ -244,6 +244,9 @@ func (c *Connector) Execute(
 		return c.executeCompanyAction(ctx, start, queryData, statement.Rows, statement.Operation, normalizedParams, execLimits.ReadOnly, maxResponseBytes), nil
 	}
 	objectType := strings.TrimSpace(statement.ObjectType)
+	if normalizeOperation(statement) == CompanyChanges && objectType != "companies" {
+		return hubSpotFailureResult(start, objectType, CompanyChanges, nil, xerror.InvalidInput(xerror.Query).Detail("company_changes requires companies")), nil
+	}
 	if normalizeOperation(statement) == operationArchived && (objectType != "companies" || statement.Query != nil || len(statement.FilterGroups) > 0 || len(statement.Sorts) > 0 || len(statement.Rows) > 0 || len(statement.PropertyMapping) > 0 || statement.IDProperty != "") {
 		return hubSpotFailureResult(start, objectType, operationArchived, nil, xerror.InvalidInput(xerror.Query).Detail("list_archived requires companies and accepts only properties, after and limit")), nil
 	}
@@ -263,7 +266,7 @@ func (c *Connector) Execute(
 			objectType,
 			"",
 			nil,
-			xerror.InvalidInput(xerror.Query).Detail("hubspot operation must be list, list_archived, search, or upsert"),
+			xerror.InvalidInput(xerror.Query).Detail("hubspot operation must be list, list_archived, company_changes, search, or upsert"),
 		), nil
 	}
 	if operation == OperationUpsert {
@@ -306,6 +309,11 @@ func (c *Connector) Execute(
 
 	var page *hubspotclient.Page
 	switch operation {
+	case CompanyChanges:
+		if !slices.Contains(properties, hubspotclient.CompanyModifiedField) {
+			properties = append(properties, hubspotclient.CompanyModifiedField)
+		}
+		page, err = c.companyChanges(ctx, queryData, properties, execLimits)
 	case operationList, operationArchived:
 		page, err = c.executeList(
 			ctx,
@@ -967,6 +975,8 @@ func normalizeOperation(statement statement) string {
 	}
 
 	switch strings.ToLower(strings.TrimSpace(statement.Operation)) {
+	case CompanyChanges:
+		return CompanyChanges
 	case operationArchived:
 		return operationArchived
 	case operationList:
