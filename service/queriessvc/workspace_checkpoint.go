@@ -1,0 +1,49 @@
+package queriessvc
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/Braidplane/braidplane-core/connector/googleworkspace"
+	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+)
+
+func bindVersionCursor(ctx context.Context, cp *pipelinerun.IncrementalCheckpointInput, statement json.RawMessage) (context.Context, error) {
+	if cp == nil || cp.Lookup.OperationType != pipelinespec.OperationTypeGoogleWorkspace {
+		return s3Inventory(ctx, cp, statement)
+	}
+	s, err := workspace.DecodeStatement(statement)
+	if err != nil || !s.SupportsFileVersion() || cp.Lookup.OperationRef != "" || cp.Lookup.CheckpointKind != "cursor" || cp.Lookup.IncrementalCursor != "file_version" || cp.CurrentCheckpoint != nil && len(cp.LowerBound) == 0 || len(cp.UpperBound) > 0 && cp.Window == nil {
+		return nil, xerror.SourceQueryInvalid().WithPublicDetail("Use file_version with an inline Workspace row read.")
+	}
+	cursor := ""
+	if len(cp.LowerBound) > 0 {
+		cursor = workspaceCursor(cp.LowerBound)
+		if cursor == "" {
+			return nil, xerror.SourceQueryInvalid().WithPublicDetail("The saved Workspace file version is invalid.")
+		}
+	}
+	return googleworkspace.WithFileVersion(ctx, cursor), nil
+}
+
+func workspaceCursor(raw json.RawMessage) string {
+	var fields map[string]string
+	if json.Unmarshal(raw, &fields) != nil || len(fields) != 1 {
+		return ""
+	}
+	return fields["cursor"]
+}
+
+func observeWorkspaceVersion(output *result.ExecutionResult, cp *pipelinerun.IncrementalCheckpointInput) (json.RawMessage, error) {
+	if output.SourceCursor == "" || output.VendorType() != pipelinespec.OperationTypeGoogleWorkspace || cp.Lookup.CheckpointKind != "cursor" || cp.Lookup.IncrementalCursor != "file_version" {
+		return nil, ErrInvalidInput.Detail("Expected a complete Workspace row read")
+	}
+	if len(cp.UpperBound) > 0 && workspaceCursor(cp.UpperBound) != output.SourceCursor {
+		return nil, xerror.SourceQueryInvalid().WithPublicDetail("The selected file changed since this window was recorded. Start a new run from the last committed checkpoint.")
+	}
+	return marshalIncrementalBound(map[string]any{"cursor": output.SourceCursor})
+}

@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/connector/s3"
 	connectortypes "github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
+	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
@@ -265,6 +267,7 @@ func (b *Broker) ExecuteConnector(
 		}
 	}
 	request.S3VersionCheckpoint = s3.VersionCheckpoint(ctx)
+	request.WorkspaceVersion = googleworkspace.FileVersion(ctx)
 	if err := b.checkConnectorExecution(request); err != nil {
 		return nil, executiondelivery.MarkNotExecuted(err)
 	}
@@ -373,10 +376,11 @@ type connectorExecutionRequestEnvelope struct {
 // JSON shape intentionally excludes them from durable query and run records and
 // from API responses.
 type executionResultRuntimePayload struct {
-	S3VersionCursor string                 `json:"s3_version_cursor,omitempty"`
-	HTTPRawBody     []byte                 `json:"http_raw_body,omitempty"`
-	FileContent     []byte                 `json:"file_content,omitempty"`
-	FileReference   *filepayload.Reference `json:"file_reference,omitempty"`
+	WorkspaceVersion string                 `json:"workspace_version,omitempty"`
+	S3VersionCursor  string                 `json:"s3_version_cursor,omitempty"`
+	HTTPRawBody      []byte                 `json:"http_raw_body,omitempty"`
+	FileContent      []byte                 `json:"file_content,omitempty"`
+	FileReference    *filepayload.Reference `json:"file_reference,omitempty"`
 }
 
 func marshalRequestPlaintext(kind string, payload any) ([]byte, error) {
@@ -580,7 +584,7 @@ func (response *encryptedResponse) captureResultRuntimePayload() error {
 		)
 	}
 
-	runtimePayload := &executionResultRuntimePayload{}
+	runtimePayload := &executionResultRuntimePayload{WorkspaceVersion: response.Result.SourceCursor}
 	if sqlResult, ok := response.Result.SQL(); ok && sqlResult != nil {
 		runtimePayload.FileReference = filepayload.CloneReference(sqlResult.Reference)
 	}
@@ -593,7 +597,7 @@ func (response *encryptedResponse) captureResultRuntimePayload() error {
 		runtimePayload.FileContent = fileResult.Content
 		runtimePayload.FileReference = filepayload.CloneReference(fileResult.Reference)
 	}
-	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.S3VersionCursor == "" {
+	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.S3VersionCursor == "" && runtimePayload.WorkspaceVersion == "" {
 		return nil
 	}
 	if err := validateResultRuntimePayloadSize(
@@ -606,10 +610,11 @@ func (response *encryptedResponse) captureResultRuntimePayload() error {
 		return err
 	}
 	response.ResultRuntime = &executionResultRuntimePayload{
-		S3VersionCursor: runtimePayload.S3VersionCursor,
-		HTTPRawBody:     append([]byte(nil), runtimePayload.HTTPRawBody...),
-		FileContent:     append([]byte(nil), runtimePayload.FileContent...),
-		FileReference:   filepayload.CloneReference(runtimePayload.FileReference),
+		WorkspaceVersion: runtimePayload.WorkspaceVersion,
+		S3VersionCursor:  runtimePayload.S3VersionCursor,
+		HTTPRawBody:      append([]byte(nil), runtimePayload.HTTPRawBody...),
+		FileContent:      append([]byte(nil), runtimePayload.FileContent...),
+		FileReference:    filepayload.CloneReference(runtimePayload.FileReference),
 	}
 	return nil
 }
@@ -627,6 +632,9 @@ func validateResultRuntimePayloadSize(
 	}
 	if payload.FileReference != nil && (len(payload.HTTPRawBody) != 0 || len(payload.FileContent) != 0) {
 		return filestream.ErrUnavailable
+	}
+	if payload.WorkspaceVersion != "" && (len(payload.WorkspaceVersion) > 84 || int64(len(payload.WorkspaceVersion)) > maxBytes || payload.S3VersionCursor != "" || payload.FileReference != nil || len(payload.FileContent) > 0 || len(payload.HTTPRawBody) > 0) {
+		return xerror.ExecutionResponseSizeExceeded()
 	}
 	if payload.S3VersionCursor != "" && (len(payload.S3VersionCursor) > 16384 || int64(len(payload.S3VersionCursor)) > maxBytes || payload.FileReference != nil || len(payload.FileContent) > 0 || len(payload.HTTPRawBody) > 0) {
 		return xerror.ExecutionResponseSizeExceeded()
@@ -652,10 +660,16 @@ func (response *encryptedResponse) restoreResultRuntimePayload() error {
 	}
 
 	runtimePayload := response.ResultRuntime
-	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.S3VersionCursor == "" {
+	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.S3VersionCursor == "" && runtimePayload.WorkspaceVersion == "" {
 		return xerror.Unexpected().Detail("execution runtime payload has no bytes to restore")
 	}
 
+	if runtimePayload.WorkspaceVersion != "" {
+		if response.Result.VendorType() != "google_workspace" || (response.Result.Type() != result.ExecutionResultTypeWorkspaceFile && response.Result.Type() != result.ExecutionResultTypeObjectRows) {
+			return xerror.Unexpected().Detail("Workspace version does not match the execution result")
+		}
+		response.Result.SourceCursor = runtimePayload.WorkspaceVersion
+	}
 	if runtimePayload.S3VersionCursor != "" {
 		file, ok := response.Result.S3()
 		if !ok || file == nil || file.Operation != s3.VersionChanges {
@@ -2380,7 +2394,7 @@ func (b *Broker) executeConnector(
 	requestID, claimToken uuid.UUID,
 	payload queriessvc.ConnectorExecutionRequest,
 ) (*result.ExecutionResult, error) {
-	ctx, bindErr := bindS3Checkpoint(ctx, payload)
+	ctx, bindErr := bindSourceCheckpoint(ctx, payload)
 	if bindErr != nil {
 		return nil, bindErr
 	}
@@ -2633,4 +2647,16 @@ func bindS3Checkpoint(ctx context.Context, payload queriessvc.ConnectorExecution
 		return nil, xerror.SourceQueryInvalid().Detail("S3 checkpoint requires a standard version_changes source")
 	}
 	return s3.WithVersionCheckpoint(ctx, json.RawMessage(*lower)), nil
+}
+
+func bindSourceCheckpoint(ctx context.Context, payload queriessvc.ConnectorExecutionRequest) (context.Context, error) {
+	lower := payload.WorkspaceVersion
+	if lower == nil {
+		return bindS3Checkpoint(ctx, payload)
+	}
+	s, err := workspace.DecodeStatement(payload.StatementJSON)
+	if err != nil || !s.SupportsFileVersion() || payload.S3VersionCheckpoint != nil || payload.DataSourceType != model.DataSourceTypeGoogleWorkspace || payload.SinkExecution || payload.DelegatedQuery != nil || len(*lower) > 84 {
+		return nil, xerror.SourceQueryInvalid().Detail("A file version requires a selected Workspace row source")
+	}
+	return googleworkspace.WithFileVersion(ctx, *lower), nil
 }

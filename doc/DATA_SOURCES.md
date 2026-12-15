@@ -253,7 +253,7 @@ that differs from the supported connector set.
 | Pipeline source | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | Pipeline sink | yes | yes | yes | yes | yes | yes (`idempotent_with_key`) | yes | yes | yes | yes | no |
 | Pagination | no | no | yes | no | [GET cursor, page number or next link](data-sources/HTTP.md#next-link-pagination), [POST search cursor](data-sources/HTTP.md#cursor-pagination) | yes | no | no | schema and version inventory | Drive discovery only | starting_after |
-| Incremental source checkpoints | watermark | watermark | watermark | watermark | timestamp watermark, cursor | cursor | no | no | versions cursor | no | no |
+| Incremental source checkpoints | watermark | watermark | watermark | watermark | timestamp watermark, cursor | cursor | no | no | versions cursor | file_version cursor | no |
 
 Incremental source checkpoint support is static connector capability metadata
 used by pipeline spec validation. Validation does not call live connectors.

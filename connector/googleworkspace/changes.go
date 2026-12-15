@@ -24,6 +24,15 @@ func WithFileVersion(ctx context.Context, cursor string) context.Context {
 	return context.WithValue(ctx, versionKey{}, cursor)
 }
 
+// FileVersion returns the selected file checkpoint for the encrypted worker request.
+func FileVersion(ctx context.Context) *string {
+	cursor, ok := ctx.Value(versionKey{}).(string)
+	if !ok {
+		return nil
+	}
+	return &cursor
+}
+
 func readScope(s workspace.Statement) (string, error) {
 	raw, err := json.Marshal(s)
 	if err != nil {
@@ -35,7 +44,7 @@ func readScope(s workspace.Statement) (string, error) {
 
 func (c *Connector) changedRows(ctx context.Context, s workspace.Statement, params map[string]types.TypedParam, limits types.ExecutionLimits, cursor string, start time.Time) (*result.ExecutionResult, error) {
 	fail := func(err error) (*result.ExecutionResult, error) { return executionError(s, start, err), nil }
-	if sinkbinding.IsSinkExecution(ctx) || s.Operation != "read" || s.Resource == "file" && s.Format == "file" {
+	if sinkbinding.IsSinkExecution(ctx) || !s.SupportsFileVersion() {
 		return fail(xerror.SourceQueryInvalid().Detail("Choose a selected Workspace row read"))
 	}
 	scope, err := readScope(s)
@@ -43,7 +52,7 @@ func (c *Connector) changedRows(ctx context.Context, s workspace.Statement, para
 		return fail(err)
 	}
 	previous := int64(0)
-	invalid := xerror.SourceQueryInvalid().WithPublicDetail("The file checkpoint does not match the selected read. Start with a new checkpoint namespace.")
+	invalid := xerror.SourceQueryInvalid().WithPublicDetail("The file checkpoint does not match the selected read. Use a new source step slug to read the selection in full.")
 	if cursor != "" {
 		key, text, found := strings.Cut(cursor, ":")
 		previous, err = strconv.ParseInt(text, 10, 64)
