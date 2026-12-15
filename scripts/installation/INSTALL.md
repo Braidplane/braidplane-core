@@ -37,6 +37,89 @@ The archive contains tools, configuration assets and immutable image references.
 Customer credentials, keys, certificates and database contents are excluded.
 No private checkout, Task, Go, npm or personal secret store is needed.
 
+## Try Settlement Review locally
+
+Settlement Review compares three sample transactions with a ledger. You can try it
+without an existing installation, an external Git account, customer credentials
+or an SMTP service.
+
+You'll need Python 3.11+, OpenSSL 3 and a local Linux Docker daemon that
+matches the bundle's architecture. Use [Docker Engine 28 or newer](https://docs.docker.com/engine/network/port-publishing/)
+and a version of Compose that supports readiness waits. Docker needs two free
+loopback ports.
+
+Open the directory where you extracted the verified bundle. Make sure you can
+write to it, then run
+
+```sh
+python3 -m scripts.installation.demo
+```
+
+On the first run, Docker downloads any missing backend, migrator, PostgreSQL
+and edge images. Once Docker has all four images, you can run the demo offline.
+
+The command prints the run ID. When both reports are ready, it prints the URL
+and opens the page in your browser. To skip the browser, run
+`python3 -m scripts.installation.demo --headless`. Open the URL on the Docker
+host. Keep the ports on loopback. Anyone on that machine can read the sample results.
+
+### What to look for
+
+The sample batch totals €106.50 net after €3.50 in fees. Two transactions need review.
+
+| Transaction | Settlement | Ledger | Difference |
+| --- | ---: | ---: | ---: |
+| Matching capture | €100 | €100 | €0 |
+| Refund | −€15 | −€20 | +€5 |
+| Unmatched capture | €25 | No entry | Unknown |
+
+The €5 difference comes from the refund. The €25 capture has no ledger
+entry, so the demo leaves its difference unknown.
+
+The demo uses a private Git service for the pipeline. It adapts the
+[Settlement Review recipe](https://github.com/Braidplane/examples/tree/main/recipes/settlement-review)
+by storing the CSV rows from S3 in a local PostgreSQL table. A saved query
+joins those rows to a second table containing the ledger.
+
+Core writes the comparisons and batch totals separately. Before showing any
+amounts, the demo checks both reports against the completed run and source rows.
+Choose **View run** to see Core's recorded response or **View lineage** to
+follow the comparison step to both writes.
+
+### Repeat, recover or remove the demo
+
+Run the same command again to compare the current inputs. To restore the
+original sample data and run the pipeline again, use
+
+```sh
+python3 -m scripts.installation.demo reset
+```
+
+If setup stops, check that Docker can start containers, download the images
+and bind two ports. Retry from the same directory with the same Docker context.
+
+- If a run is still active, wait for it to finish.
+- If the launcher saved a run ID but stopped before submitting it, retrying
+  uses the same ID and pipeline version.
+- If either write fails, the page clears the previous amounts. Retry after
+  fixing the cause. The new run replaces both reports.
+
+If login, owner setup or certificate checks keep failing, remove the demo
+and start again. Demo certificates last 29 days.
+
+```sh
+python3 -m scripts.installation.demo cleanup
+```
+
+Cleanup stops the demo services and removes their networks, database volume,
+keys, session and run history. Docker keeps the images. If cleanup stops
+halfway through, run it again.
+
+Keep `.settlement-demo/inventory.json` private. Cleanup uses it to identify
+the demo project and Docker daemon. Leave the directory in place and keep
+your own files and customer installations outside it. If the inventory check
+fails, restore the original directory location and Docker context.
+
 ## Prepare a new installation
 
 Provide a customer DNS hostname, a host IPv4 bind address, SMTP endpoint and

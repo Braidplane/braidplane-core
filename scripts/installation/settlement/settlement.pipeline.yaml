@@ -1,0 +1,44 @@
+metadata:
+  slug: settlement
+  name: Settlement Review
+steps:
+  - kind: query
+    slug: compare-lines
+    query:
+      data_source_ref: settlement
+      operation_type: sql
+      operation_ref: compare-lines
+      output_contract:
+        representation: rows
+        fields:
+          - {name: evaluation_id, type: string, required: true}
+          - {name: batch_id, type: string, required: true}
+          - {name: line_id, type: string, required: true}
+          - {name: provider_event_id, type: string, required: true}
+          - {name: event_type, type: string, required: true}
+          - {name: order_id, type: string, required: true}
+          - {name: currency, type: string, required: true}
+          - {name: reported_gross, type: integer, required: true}
+          - {name: reported_fee, type: integer, required: true}
+          - {name: reported_net, type: integer, required: true}
+          - {name: ledger_order_id, type: string, required: true, nullable: true}
+          - {name: ledger_gross, type: integer, required: true, nullable: true}
+          - {name: difference, type: integer, required: true, nullable: true}
+          - {name: unmatched, type: integer, required: true}
+          - {name: run_id, type: string, required: true}
+  - kind: sink
+    slug: write-comparisons
+    sink:
+      input: compare-lines
+      data_source_ref: settlement
+      operation_type: sql
+      operation_ref: write-comparisons
+      idempotency_class: deduplicated_by_ledger
+  - kind: sink
+    slug: write-totals
+    sink:
+      input: compare-lines
+      data_source_ref: settlement
+      operation_type: sql
+      operation_ref: write-totals
+      idempotency_class: deduplicated_by_ledger

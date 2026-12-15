@@ -1,4 +1,5 @@
 """Opt-in database grant checks in an owned, network-isolated disposable container."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -18,7 +19,7 @@ class InstallationDatabaseTest(unittest.TestCase):
     def psql(self, sql, check=True):
         return self.docker("exec", "-i", self.container, "psql", "-U", "postgres", "-d", "braidplane", "-v", "ON_ERROR_STOP=1", "-At", sql=sql, check=check)
 
-    def test_executor_capabilities_and_denied_authority(self):
+    def setUp(self):
         self.container = "bp1322-grants-" + uuid.uuid4().hex[:12]
         self.docker("run", "--detach", "--name", self.container, "--network", "none",
                     "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_DB=braidplane", POSTGRES)
@@ -29,6 +30,53 @@ class InstallationDatabaseTest(unittest.TestCase):
             time.sleep(0.5)
         else:
             self.fail("disposable PostgreSQL did not become ready")
+
+    def test_settlement_seed(self):
+        fixture = ROOT / "scripts/installation/settlement"
+        seed = (fixture / "seed.sql").read_text()
+        expected = json.loads((fixture / "expected.json").read_text())
+        self.assertIn("expected the settlement demo database", self.psql(seed, check=False).stderr)
+        self.psql("CREATE ROLE settlement LOGIN; CREATE DATABASE settlement OWNER settlement;")
+
+        def query(sql):
+            return self.docker("exec", "-i", self.container, "psql", "-XqAt", "-U", "settlement",
+                               "-d", "settlement", "-v", "ON_ERROR_STOP=1", sql=sql).stdout.strip()
+
+        for attempt in range(2):
+            with self.subTest(attempt=attempt):
+                query(seed)
+                counts = query("""
+                    SELECT (SELECT count(*) FROM settlement_demo_lines),
+                           (SELECT count(*) FROM settlement_demo_ledger),
+                           (SELECT count(*) FROM demo_run),
+                           (SELECT count(*) FROM settlement_comparisons),
+                           (SELECT count(*) FROM settlement_totals);
+                """)
+                self.assertEqual(counts, "3|2|0|0|0")
+                # Exercise the report columns independently of the pipeline.
+                actual = query("""
+                    INSERT INTO demo_run VALUES ('fixture-check', repeat('a', 64));
+                    INSERT INTO settlement_comparisons
+                    SELECT s.*, l.order_id, l.ledger_gross, s.reported_gross - l.ledger_gross,
+                           (l.provider_event_id IS NULL)::int, run_id
+                    FROM settlement_demo_lines s
+                    LEFT JOIN settlement_demo_ledger l USING (provider_event_id, event_type, currency)
+                    CROSS JOIN demo_run;
+                    INSERT INTO settlement_totals
+                    SELECT evaluation_id, batch_id, currency, count(*), count(ledger_gross),
+                           sum(unmatched), sum(reported_gross), sum(reported_fee), sum(reported_net),
+                           sum(ledger_gross), sum(difference), run_id
+                    FROM settlement_comparisons GROUP BY evaluation_id, batch_id, currency, run_id;
+                    SELECT json_build_object(
+                        'comparisons', (SELECT json_agg(to_jsonb(c) - 'run_id' ORDER BY line_id)
+                                        FROM settlement_comparisons c WHERE run_id = 'fixture-check'),
+                        'totals', (SELECT json_agg(to_jsonb(t) - 'run_id' ORDER BY batch_id, currency)
+                                   FROM settlement_totals t WHERE run_id = 'fixture-check'));
+                """)
+                self.assertEqual(json.loads(actual), expected)
+                query("DELETE FROM settlement_demo_ledger; UPDATE settlement_demo_lines SET reported_net = 0;")
+
+    def test_executor_capabilities_and_denied_authority(self):
         self.psql("CREATE ROLE braidplane_migrator; CREATE ROLE braidplane_runtime; CREATE ROLE braidplane_executor; CREATE ROLE fixture_inherited;")
         # The fixture grants the migration owner its real database/schema authority.
         self.psql("ALTER DATABASE braidplane OWNER TO braidplane_migrator; ALTER SCHEMA public OWNER TO braidplane_migrator;")
