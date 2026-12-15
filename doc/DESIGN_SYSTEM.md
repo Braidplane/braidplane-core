@@ -115,10 +115,13 @@ appropriate for substantial redesigns or when requested, not every small edit.
 
 ## Embed a settlement review
 
-Load [settlement-review.css](../frontend/assets/css/settlement-review.css) and import
-[settlement-review.js](../frontend/assets/js/settlement-review.js) from a browser module.
-Give the component a container under your page heading. This synthetic example
-renders a refund with a difference of €5.00. It runs without a demo server or API.
+This example shows a −€15 refund against a −€20 ledger entry. The component
+displays the €5.00 difference without calling an API or starting the demo.
+
+Add a container with the ID `settlements` below the page heading.
+Load [settlement-review.css](../frontend/assets/css/settlement-review.css),
+then import [settlement-review.js](../frontend/assets/js/settlement-review.js)
+in a browser module.
 
 ```js
 import { renderSettlementReview } from "/assets/js/settlement-review.js";
@@ -137,12 +140,15 @@ renderSettlementReview(root, {
 });
 ```
 
-The caller fetches both reports and verifies they belong to the same completed run.
-Pass only same-origin links the viewer may follow. Omit either link when unavailable.
-Use one ISO currency per batch and signed safe integers in minor units for every
-amount. Set `expected` to `null` for a missing ledger entry. A zero means the ledger
-records zero. The component subtracts the ledger amount from gross for each match.
+Use one ISO currency code per batch. Pass amounts as signed safe integers
+in minor units. For euros, −1500 means −€15. The component subtracts the
+ledger amount from the gross amount. Use `null` for `expected` when the ledger
+has no entry. Zero means the ledger recorded a zero amount.
 
-Render `{ state: "loading" }` before fetching a new run to clear previous amounts.
-Use `partial` for incomplete reports, `error` for failed runs and `unavailable` when
-you cannot verify the evidence. Check the run before retrying.
+When you switch runs, render `{ state: "loading" }` to clear the old amounts.
+Fetch both reports and check that they belong to the same completed run
+before showing the results. Only include same-origin links the viewer has
+permission to open. You can omit either link.
+
+Use `partial` if a report is incomplete, `error` if the run failed, and
+`unavailable` if you can't verify the results. Check the run before retrying.

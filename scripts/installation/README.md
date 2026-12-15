@@ -209,46 +209,50 @@ policies restart exited processes; unhealthy status alone does not restart them.
 
 ## Settlement fixture
 
-The local demo adapts the public [Settlement Review recipe](https://github.com/Braidplane/examples/tree/main/recipes/settlement-review).
-It stores the three S3 CSV lines in PostgreSQL as `settlement_demo_lines`.
-The two ledger entries and both reports share the same disposable `settlement`
-database, separate from the application database. Amounts use signed integer
-cents. The €15 refund differs from the €20 ledger refund by +€5.
-The separate €25 capture has no ledger entry, so its ledger fields and
-difference stay null.
-
-[seed.sql](settlement/seed.sql) clears the demo run ID and both reports
-before restoring the inputs. Run it only in the demo database with no active run.
-The database test below seeds twice, changes the inputs between attempts
-and checks a separate SQL calculation against the recipe's
-[expected results](settlement/expected.json). Only an actual pipeline run
-can supply observed results and its run ID.
-
-Both sinks use Core’s durable effect ledger. For a replay of the same run,
-Core skips a confirmed write and blocks retries when delivery is uncertain.
-The SQL inserts alone cannot deduplicate a replay. Each new demo run instead
-clears both reporting tables and sets a fresh run ID in one transaction
-after the previous run finishes. The source rows stay in place until reset.
-
 ### Run from a checkout
 
-Extract one verified Core installer archive under `.worktree/settlement/`.
-Keep the archive’s top-level `braidplane-*` directory. From the checkout root, run
+Check the [prerequisites](INSTALL.md#try-settlement-review-locally), then
+extract one verified Core installer archive under `.worktree/settlement/`.
+Keep the top-level `braidplane-*` directory. From the checkout root, run
 
 ```sh
 python3 -m scripts.installation.demo
 ```
 
-The command runs the installed copy, including its packaged pipeline and UI.
-Use `--headless` to print the URL without opening a browser. The same command
-accepts `reset` and `cleanup`. If you keep several bundles, run it from the
-directory containing the intended `release.json`. See the
-[installation guide](INSTALL.md#try-settlement-review-locally) for prerequisites.
+This runs the pipeline and UI from the extracted bundle. If you have several
+bundles, change to the directory containing the `release.json` you want and
+run the command there.
+
+Use `--headless` to print the URL without opening a browser. Use `reset` to
+restore the sample inputs and run again, or `cleanup` to remove the demo.
+
+### How the demo handles the data
+
+The public [Settlement Review recipe](https://github.com/Braidplane/examples/tree/main/recipes/settlement-review)
+reads a CSV from S3. The demo puts the same three rows in `settlement_demo_lines`
+in PostgreSQL. The disposable `settlement` database also holds the two ledger
+entries and both reports. Core keeps its application data in a separate database.
+
+Amounts are signed integer cents. The −€15 refund differs from the ledger's
+−€20 by +€5. The €25 capture has no match, so its ledger fields and difference
+stay null.
+
+A new run keeps the source rows. Once the previous run finishes, the launcher
+clears both reports and records the new run ID in one transaction. If Core
+replays the same run, it checks its durable effect ledger. It skips confirmed
+writes and blocks retries when it can't confirm delivery.
+The SQL inserts alone can't prevent duplicate writes.
+
+[seed.sql](settlement/seed.sql) clears the run ID and both reports before
+restoring the inputs. Run it only in the demo database while no run is active.
+The database test seeds twice, changes the inputs between attempts and checks
+an independent SQL calculation against the recipe's [expected results](settlement/expected.json).
+The installer leaves that file out. The page uses the reports from the actual run.
 
 ### Check an installed demo
 
 From the repository root, install the pinned frontend dependencies and Chromium.
-Pass the path to a verified, native installation archive.
+Replace the archive path with a verified installer for your Docker host's architecture.
 
 ```sh
 task frontend-install
@@ -256,41 +260,48 @@ bash scripts/node-toolchain.sh npm --prefix frontend exec -- playwright install 
 bash scripts/node-toolchain.sh node scripts/settlement-smoke.mjs /path/to/installation.tar.gz 10
 ```
 
-The smoke test extracts a clean copy. It compares Chromium's displayed values
-and both destination tables with the recipe, follows the run and lineage links,
-changes the refund and forces the totals write to fail. It checks that the page
-clears the previous amounts, resets the data, cleans up twice and starts again.
-The final argument selects the number of warm runs. The timer stops when
-Chromium can read the unmatched capture. The assertions then check that run.
+The smoke test extracts a clean copy. It checks the amounts in Chromium and
+both destination tables against the recipe, then follows the run and lineage
+links. The last argument sets the number of warm runs. Timing stops when
+Chromium can read the unmatched capture, before the test checks the results.
+
+To test recovery, the script changes the refund and forces the totals write
+to fail. It checks that the page clears the old amounts, resets the data,
+runs cleanup twice and starts the demo again.
 
 ### Local timing sample, 14 December 2026
 
-This development bundle used Core `8907283b` with the #747 installer changes,
-version `v0.0.0-demo`, Linux arm64. Its archive SHA-256 was
-`e4f486a333b6f326aee37e3049151e7b6f5a451512c8a1dd27cb51a1ece2b6ce`.
-The host was an Apple M3 Pro with 36 GiB RAM. OrbStack exposed 12 CPUs
-and 23.5 GiB to Docker Engine 29.8.2 with Compose 5.5.0. Chromium was
-already open. Times include navigation to the printed URL.
+On an Apple M3 Pro with 36 GiB of RAM, the p95 time across ten warm runs
+was 2.56 seconds, below the 30-second target. Chromium was already open.
+Timing included navigation to the printed URL.
 
 | Scope | Samples | p50 | p95 | Unexpected failures |
 | --- | ---: | ---: | ---: | ---: |
 | Fresh project with local downloads | 1 | 21.85 s | 21.85 s | 0 |
 | Warm command to visible result | 10 | 2.25 s | 2.56 s | 0 |
 
-For the first row, downloading the installer and a 379,389,647-byte gzip
-archive of the four runtime images over loopback and loading them with
-`docker load` took 2.92 s. Extraction through the first visible result took
-18.93 s. The daemon already had matching layers. This gives a local setup
-time only. A public registry download with an empty Docker cache remains
-unmeasured. One fresh sample cannot establish typical setup time.
+The fresh setup took 21.85 seconds. Downloading the installer and a
+379,389,647-byte gzip archive of all four runtime images over loopback,
+then loading them with `docker load`, took 2.92 seconds. Extracting the
+installer and running the demo took another 18.93 seconds.
 
-Warm runs kept the stack running. The nearest-rank p95 met the 30-second
-target on this machine. The ten elapsed times in seconds were 2.562, 2.292,
-2.325, 2.251, 2.353, 2.248, 2.189, 2.208, 2.164 and 2.172. Earlier builds
-hit HTTP 429 on repeated logins and Git reconciliations. The demo now reuses
-its local session and applies the Git version when creating the binding.
-Skipping that initial apply failed with HTTP 403. The smoke test injects a
-separate write failure outside the timing sample to check recovery.
+Docker already had matching image layers. We measured fresh setup only once.
+We haven't measured how long a public registry download takes with an empty
+Docker cache.
+
+For warm runs, the services stayed up between commands. The ten times in
+seconds were 2.562, 2.292, 2.325, 2.251, 2.353, 2.248, 2.189, 2.208, 2.164
+and 2.172. We used the nearest-rank method for percentiles.
+
+Earlier builds hit HTTP 429 when they logged in and reconciled Git on every
+run. Skipping the first Git apply caused HTTP 403. The launcher now reuses
+its session and applies the Git version when it creates the binding.
+The smoke test forces a write failure separately, outside the timed runs.
+
+The Linux arm64 development bundle `v0.0.0-demo` used Core `8907283b` with
+the #747 installer changes. OrbStack gave Docker Engine 29.8.2 access to
+12 CPUs and 23.5 GiB of RAM. The test used Compose 5.5.0. The archive's
+SHA-256 was `e4f486a333b6f326aee37e3049151e7b6f5a451512c8a1dd27cb51a1ece2b6ce`.
 
 ## Validation
 
