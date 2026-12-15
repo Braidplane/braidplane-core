@@ -230,6 +230,8 @@ type GitLabConfig struct {
 // GoogleWorkspaceConfig contains deployment-owned Workspace OAuth and Picker settings.
 // OAuth settings are independent of BigQuery because callbacks and consent scopes differ.
 type GoogleWorkspaceConfig struct {
+	NoticeURL         string `toml:"notice_url" env:"GOOGLE_WORKSPACE_NOTICE_URL" flag:"google-workspace-notice-url" desc:"HTTPS privacy and erasure help for Workspace connections"`
+	NoticeVersion     string `toml:"notice_version" env:"GOOGLE_WORKSPACE_NOTICE_VERSION" flag:"google-workspace-notice-version" desc:"Published version of the Workspace notice"`
 	OAuthClientID     string `toml:"oauth_client_id" env:"GOOGLE_WORKSPACE_OAUTH_CLIENT_ID" flag:"google-workspace-oauth-client-id" desc:"Deployment-owned Google OAuth client ID for Workspace"`
 	OAuthClientSecret string `toml:"oauth_client_secret" env:"GOOGLE_WORKSPACE_OAUTH_CLIENT_SECRET" flag:"google-workspace-oauth-client-secret" desc:"Deployment-owned Google OAuth client secret for Workspace"`
 	OAuthRedirectURI  string `toml:"oauth_redirect_uri" env:"GOOGLE_WORKSPACE_OAUTH_REDIRECT_URI" flag:"google-workspace-oauth-redirect-uri" desc:"Google OAuth callback URI for Workspace"`
@@ -854,6 +856,12 @@ func validateHubSpotOAuth(hubSpot HubSpotConfig, profile string) error {
 }
 
 func validateGoogleWorkspaceOAuth(workspace *GoogleWorkspaceConfig, profile string) error {
+	if workspace.NoticeURL != "" || workspace.NoticeVersion != "" {
+		u, err := url.Parse(workspace.NoticeURL)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.TrimSpace(workspace.NoticeVersion) == "" || len(workspace.NoticeVersion) > 80 {
+			return xerror.Unexpected().Detail("Workspace requires an HTTPS notice URL and notice version together")
+		}
+	}
 	workspace.PickerAPIKey = strings.TrimSpace(workspace.PickerAPIKey)
 	workspace.ProjectNumber = strings.TrimSpace(workspace.ProjectNumber)
 	if err := validateGoogleConnectorOAuth("google_workspace", workspace.OAuthClientID, workspace.OAuthClientSecret, workspace.OAuthRedirectURI, profile); err != nil {

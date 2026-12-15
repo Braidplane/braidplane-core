@@ -62,6 +62,7 @@ func supportsQueuedBigQuery(config, statement []byte, sink bool) bool {
 func (request ConnectorExecutionRequest) ValidQueuedBigQuery() bool {
 	return request.QueuedSource != nil && request.DelegatedQuery == nil && request.ResourceScope == nil &&
 		request.HTTPRecordUpdate == nil && !request.ReconcileOnly && request.QueuedSource.GitHub == nil && request.QueuedSource.GitLab == nil &&
+		(!request.SinkExecution || !request.Limits.ReadOnly) &&
 		bigqueryclient.ValidDelegatedReadConfig(request.ConfigJSON) && supportsQueuedBigQuery(request.ConfigJSON, request.StatementJSON, request.SinkExecution)
 }
 
@@ -77,7 +78,7 @@ func (request *ConnectorExecutionRequest) BindDelegatedBigQuery(ctx context.Cont
 		if !request.ValidQueuedBigQuery() {
 			return ctx, authorization.ErrQueuedAuthorityLost
 		}
-		if err := bigqueryclient.ValidateDelegatedReadCredential(request.CredentialsJSON, request.QueuedSource.BigQueryAccountID != ""); err != nil {
+		if err := bigqueryclient.ValidateDelegatedCredential(request.CredentialsJSON, request.QueuedSource.BigQueryAccountID != "", request.Limits.ReadOnly); err != nil {
 			return ctx, err
 		}
 		if request.SinkExecution {
@@ -90,7 +91,7 @@ func (request *ConnectorExecutionRequest) BindDelegatedBigQuery(ctx context.Cont
 		!bigquery.SupportsDelegatedSavedRead(request.ConfigJSON, request.StatementJSON) {
 		return ctx, authorization.ErrQueuedAuthorityLost
 	}
-	if err := bigqueryclient.ValidateDelegatedReadCredential(request.CredentialsJSON, request.DelegatedQuery.BigQueryAccountID != ""); err != nil {
+	if err := bigqueryclient.ValidateDelegatedCredential(request.CredentialsJSON, request.DelegatedQuery.BigQueryAccountID != "", true); err != nil {
 		return ctx, err
 	}
 	return bigquery.WithDelegatedSavedRead(ctx), nil
@@ -144,7 +145,7 @@ func hasDelegatedQueryCredential(ds *datasourcessvc.DataSource) bool {
 		return datasourcessvc.SupportsDelegatedWorkspaceProvider(ds.Config, credential)
 	}
 	if ds.Type == model.DataSourceTypeBigQuery {
-		return datasourcessvc.SupportsDelegatedBigQueryProvider(ds.Config, credential)
+		return datasourcessvc.SupportsDelegatedBigQueryProvider(ds.Config, credential, ds.ReadOnly)
 	}
 	if credential.Kind == credentialssvc.CredentialKindStaticSecret {
 		switch ds.Type {

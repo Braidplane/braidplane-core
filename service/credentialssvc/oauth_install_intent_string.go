@@ -8,11 +8,11 @@ import (
 	"strings"
 )
 
-const _OAuthInstallIntentName = "create_grantrotate_grant"
+const _OAuthInstallIntentName = "create_grantrotate_grantenable_bigquery_writes"
 
-var _OAuthInstallIntentIndex = [...]uint8{0, 12, 24}
+var _OAuthInstallIntentIndex = [...]uint8{0, 12, 24, 46}
 
-const _OAuthInstallIntentLowerName = "create_grantrotate_grant"
+const _OAuthInstallIntentLowerName = "create_grantrotate_grantenable_bigquery_writes"
 
 func (i OAuthInstallIntent) String() string {
 	if i < 0 || i >= OAuthInstallIntent(len(_OAuthInstallIntentIndex)-1) {
@@ -27,20 +27,24 @@ func _OAuthInstallIntentNoOp() {
 	var x [1]struct{}
 	_ = x[OAuthInstallIntentCreate-(0)]
 	_ = x[OAuthInstallIntentRotate-(1)]
+	_ = x[OAuthInstallIntentEnableBigQueryWrites-(2)]
 }
 
-var _OAuthInstallIntentValues = []OAuthInstallIntent{OAuthInstallIntentCreate, OAuthInstallIntentRotate}
+var _OAuthInstallIntentValues = []OAuthInstallIntent{OAuthInstallIntentCreate, OAuthInstallIntentRotate, OAuthInstallIntentEnableBigQueryWrites}
 
 var _OAuthInstallIntentNameToValueMap = map[string]OAuthInstallIntent{
 	_OAuthInstallIntentName[0:12]:       OAuthInstallIntentCreate,
 	_OAuthInstallIntentLowerName[0:12]:  OAuthInstallIntentCreate,
 	_OAuthInstallIntentName[12:24]:      OAuthInstallIntentRotate,
 	_OAuthInstallIntentLowerName[12:24]: OAuthInstallIntentRotate,
+	_OAuthInstallIntentName[24:46]:      OAuthInstallIntentEnableBigQueryWrites,
+	_OAuthInstallIntentLowerName[24:46]: OAuthInstallIntentEnableBigQueryWrites,
 }
 
 var _OAuthInstallIntentNames = []string{
 	_OAuthInstallIntentName[0:12],
 	_OAuthInstallIntentName[12:24],
+	_OAuthInstallIntentName[24:46],
 }
 
 // OAuthInstallIntentString retrieves an enum value from the enum constants string name.

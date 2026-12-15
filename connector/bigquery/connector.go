@@ -182,6 +182,7 @@ func (c *Connector) executeQuery(
 	}
 
 	request := QueryRequest{
+		ReadOnly:           limits.ReadOnly,
 		ProjectID:          c.config.ProjectID,
 		Location:           c.config.Location,
 		SQL:                boundSQL,
@@ -267,6 +268,9 @@ func (c *Connector) executeInsertRows(
 	params map[string]any,
 	limits types.ExecutionLimits,
 ) *result.ExecutionResult {
+	if limits.ReadOnly {
+		return bigQueryFailureResult(start, xerror.Forbidden(xerror.DataSource).WithPublicDetail("BigQuery appends require a write-enabled connection."))
+	}
 	datasetID := insertDataset(c.config, stmt)
 	if datasetID == "" {
 		return bigQueryFailureResult(

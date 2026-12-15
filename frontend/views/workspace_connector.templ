@@ -4,9 +4,13 @@ import api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
 
 templ WorkspaceDataDisclosure(privacyURL string) {
 	<div class="space-y-2 text-sm text-base-content/80" data-workspace-data-disclosure>
-		<p>Google access covers files you explicitly share with Braidplane and files Braidplane creates. Select files or folders with Google, then choose targets and spreadsheet ranges for queries and scheduled pipelines. Google grants read and write permission on those files; Braidplane blocks writes by default unless you enable them.</p>
-		<p>Braidplane stores an encrypted Google authorization grant so scheduled workflows can run while access remains valid. Results may be retained in workflow history, viewed by authorized workspace members and sent to destinations you configure. Revoking Google access does not erase retained history or delivered copies.</p>
-		if privacyURL != "" {
+		<p>Google access covers files you explicitly share with Braidplane and files Braidplane creates. Google authorizes the whole file, including every worksheet. Other connections using this Google account and app may have access to the same files.</p>
+		<p>Google allows reading, changing and deleting these files. Braidplane offers no delete operation and blocks writes in read-only mode.</p>
+		<p>Braidplane verifies your Google account and email and encrypts the saved grant so scheduled workflows can run while you’re signed out. Authorized members can view saved results. Revoking Google access does not erase retained history or delivered copies at destinations you choose.</p>
+		@googleGrantLifetime()
+		if googlePrivacyURL(ctx) != "" {
+			@googlePrivacyLink()
+		} else if privacyURL != "" {
 			<p>Before connecting, review <a class="link link-primary" href={ templ.URL(privacyURL) } target="_blank" rel="noopener noreferrer">Workspace data use and retention</a>, including restrictions on transfers and human access.</p>
 		} else {
 			<p>Contact your instance administrator for Workspace data use and retention details.</p>
@@ -30,6 +34,10 @@ templ WorkspaceOperationFields(form QueryEditorFormData, org string, source stri
 	<div class="grid min-w-0 gap-3 md:grid-cols-2" data-workspace-operation data-org={ org } data-source={ source }>
 		<label class="form-control"><span class="label-text text-xs">Resource</span><select name="workspace_resource" class="select select-bordered select-sm"><option value="spreadsheet" selected?={ form.WorkspaceResource == "spreadsheet" }>Spreadsheet</option><option value="file" selected?={ form.WorkspaceResource == "file" }>Drive file</option><option value="document" selected?={ form.WorkspaceResource == "document" }>Google Doc</option><option value="presentation" selected?={ form.WorkspaceResource == "presentation" }>Google Slides</option></select></label>
 		<label class="form-control"><span class="label-text text-xs">Operation</span><select name="workspace_operation" class="select select-bordered select-sm"><option value="read" selected?={ form.WorkspaceOperation == "read" }>Read</option><option value="list" selected?={ form.WorkspaceOperation == "list" }>List files</option><option value="create" selected?={ form.WorkspaceOperation == "create" }>Create</option><option value="update" selected?={ form.WorkspaceOperation == "update" }>Update</option><option value="export" selected?={ form.WorkspaceOperation == "export" }>Export PDF</option></select></label>
+		<p class="text-sm text-base-content/80 md:col-span-2">
+			Use the connected Google account. Select each existing file individually. Choosing a folder does not share its existing files.
+			@googlePrivacyLink()
+		</p>
 		<div class="md:col-span-2 flex flex-wrap gap-2"><button class="btn btn-primary btn-sm" type="button" data-workspace-pick disabled>Select files with Google</button><button class="btn btn-outline btn-sm" type="button" data-workspace-discover>Browse authorized files</button><button class="btn btn-outline btn-sm hidden" type="button" data-workspace-next>Next page</button></div>
 		<select class="select select-bordered select-sm min-w-0 w-full hidden md:col-span-2" aria-label="Authorized Workspace files" data-workspace-files></select>
 		<p class="text-sm md:col-span-2" role="status" data-workspace-feedback></p>

@@ -119,6 +119,146 @@ func TestWorkspaceDisclosurePrecedesConsent(t *testing.T) {
 	}
 }
 
+func TestCombinedGooglePrivacyNoticeBeforeWorkspaceAccess(t *testing.T) {
+	t.Parallel()
+	const notice = "https://docs.example.test/legal/google/"
+	const workspaceOnly = "https://docs.example.test/legal/workspace-only/"
+	ctx := WithGooglePrivacyURL(t.Context(), notice)
+	var create, reconnect, picker bytes.Buffer
+	require.NoError(t, DataSourceCreateForm("acme", "dev", DataSourceCreateFormData{
+		Type: "google_workspace", WorkspacePrivacyURL: workspaceOnly,
+	}).Render(ctx, &create))
+	require.NoError(t, WorkspaceSelection("acme", &api.DataSource{Slug: "sheet"}, workspaceOnly).Render(ctx, &reconnect))
+	require.NoError(t, WorkspaceOperationFields(QueryEditorFormData{}, "acme", "sheet").Render(ctx, &picker))
+	for _, tc := range []struct{ html, action, disclosure string }{
+		{create.String(), ">Connect Google</button>", "whole file"},
+		{reconnect.String(), ">Connect / reconnect Google</button>", "no delete operation"},
+		{picker.String(), ">Select files with Google</button>", "each existing file individually"},
+	} {
+		before, _, found := strings.Cut(tc.html, tc.action)
+		require.True(t, found)
+		require.Contains(t, before, `href="`+notice+`"`)
+		require.Contains(t, before, tc.disclosure)
+		require.NotContains(t, tc.html, workspaceOnly)
+	}
+}
+
+func TestBigQueryDisclosurePrecedesConsent(t *testing.T) {
+	t.Parallel()
+
+	const guide = "https://docs.example.test/help/connectors/bigquery/"
+	const notice = "https://docs.example.test/legal/google/"
+	ctx := WithGooglePrivacyURL(t.Context(), notice)
+	check := func(t *testing.T, markup, action string) {
+		t.Helper()
+		before, _, found := strings.Cut(markup, ">"+action+"</button>")
+		require.True(t, found, "missing %s action", action)
+		_, disclosure, found := strings.Cut(before, "data-bigquery-data-disclosure")
+		require.True(t, found)
+		require.Contains(t, disclosure, `href="`+notice+`"`)
+		require.Contains(t, disclosure, "seven days after consent")
+		require.Contains(t, disclosure, `href="`+guide+`#google-access-and-scheduled-runs"`)
+		require.Contains(t, before, "Read-only sources request read access")
+		require.Contains(t, before, "Write-enabled destinations request full BigQuery access")
+		require.Contains(t, before, "Queries can incur charges")
+		require.Contains(t, before, "encrypted grant for scheduled runs")
+		require.Contains(t, before, "run history")
+	}
+	for _, readOnly := range []bool{true, false} {
+		var create bytes.Buffer
+		require.NoError(t, DataSourceCreateForm("acme", "dev", DataSourceCreateFormData{
+			Type: "bigquery", BigQueryReadOnly: readOnly, BigQueryGuideURL: guide,
+		}).Render(ctx, &create))
+		check(t, create.String(), "Connect with Google")
+	}
+
+	for _, test := range []struct {
+		name        string
+		source      api.DataSourceType
+		credential  api.CredentialMetadata
+		permission  string
+		action      string
+		wantWarning bool
+	}{
+		{"reconnect", api.DataSourceTypeBigquery, api.CredentialMetadata{Kind: api.Oauth2Grant, Status: api.CredentialStatusActive}, "datasources:update", "Reconnect Google", false},
+		{"retry", api.DataSourceTypeBigquery, api.CredentialMetadata{Kind: api.Oauth2Grant, Status: api.CredentialStatusPending}, "datasources:create", "Retry Google connection", false},
+		{"switch", api.DataSourceTypeBigquery, api.CredentialMetadata{Kind: api.StaticSecret, Status: api.CredentialStatusActive}, "datasources:update", "Switch to OAuth", true},
+		{"no update", api.DataSourceTypeBigquery, api.CredentialMetadata{Kind: api.StaticSecret, Status: api.CredentialStatusActive}, "datasources:create", "", false},
+		{"other provider", api.DataSourceTypeHubspot, api.CredentialMetadata{Kind: api.Oauth2Grant, Status: api.CredentialStatusActive}, "datasources:update", "", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := api.DataSource{
+				Name: "Reports", Slug: "reports", Type: test.source, Credential: &test.credential,
+				IsActive: test.credential.Status == api.CredentialStatusActive,
+			}
+			var settings bytes.Buffer
+			require.NoError(t, DataSourceDetailPanelContent("acme", "dev", &source,
+				DefaultDataSourceSchemaPanelData(), nil, DataSourceUpdateFormData{BigQueryGuideURL: guide},
+				NewOrganizationPermissions(test.permission), DataSourceOperationsPanelData{},
+			).Render(WithEntityPageURL(WithGooglePrivacyURL(t.Context(), notice), "/?section=settings"), &settings))
+			markup := settings.String()
+			if test.action == "" {
+				require.NotContains(t, markup, notice)
+				require.NotContains(t, markup, "data-bigquery-data-disclosure")
+				require.NotContains(t, markup, guide)
+			} else {
+				check(t, markup, test.action)
+			}
+			require.Equal(t, test.wantWarning, strings.Contains(markup, "replaces the service account"))
+		})
+	}
+}
+
+func TestBigQueryPrivacyLinkDoesNotDependOnTechnicalGuide(t *testing.T) {
+	t.Parallel()
+	const notice = "https://docs.example.test/legal/google/"
+	var combined, standalone bytes.Buffer
+	require.NoError(t, bigQueryDataDisclosure("").Render(WithGooglePrivacyURL(t.Context(), notice), &combined))
+	require.Contains(t, combined.String(), `href="`+notice+`"`)
+	require.NotContains(t, combined.String(), "#google-access-and-scheduled-runs")
+	require.NoError(t, bigQueryDataDisclosure("").Render(t.Context(), &standalone))
+	require.NotContains(t, standalone.String(), "<a ")
+	require.Contains(t, standalone.String(), "Queries can incur charges")
+}
+
+func TestBigQuerySettingsExplainExistingFullGrantOnlyOnReadOnlySource(t *testing.T) {
+	const full = "https://www.googleapis.com/auth/bigquery"
+	for _, tc := range []struct {
+		readOnly bool
+		scope    string
+		warn     bool
+	}{{true, full, true}, {true, full + ".readonly", false}, {false, full, false}} {
+		source := api.DataSource{
+			Slug: "orders", Name: "Orders", Type: api.DataSourceTypeBigquery, IsActive: true, ReadOnly: tc.readOnly,
+			Credential: &api.CredentialMetadata{
+				Kind: api.Oauth2Grant, Status: api.CredentialStatusActive,
+				Oauth: &api.CredentialOAuthMetadata{Provider: "bigquery", Scopes: []string{"openid", "email", tc.scope}},
+			},
+		}
+		var settings bytes.Buffer
+		require.NoError(t, DataSourceDetailPanelContent("acme", "dev", &source, DefaultDataSourceSchemaPanelData(), nil, DataSourceUpdateFormData{},
+			NewOrganizationPermissions("datasources:update"), DataSourceOperationsPanelData{}).Render(WithEntityPageURL(t.Context(), "/?section=settings"), &settings))
+		before, _, found := strings.Cut(settings.String(), ">Reconnect Google</button>")
+		require.True(t, found)
+		require.Equal(t, tc.warn, strings.Contains(before, "existing Google grant still has full BigQuery access"))
+		require.NotContains(t, settings.String(), "Review write access", "review also requires read permission")
+		settings.Reset()
+		require.NoError(t, DataSourceDetailPanelContent("acme", "dev", &source, DefaultDataSourceSchemaPanelData(), nil, DataSourceUpdateFormData{},
+			NewOrganizationPermissions("datasources:read", "datasources:update"), DataSourceOperationsPanelData{}).Render(WithEntityPageURL(t.Context(), "/?section=settings"), &settings))
+		require.Equal(t, tc.readOnly, strings.Contains(settings.String(), ">Review write access</a>"))
+		require.Equal(t, tc.readOnly, strings.Contains(settings.String(), `href="/orgs/acme/data-sources/orders/restore-write-mode/review?intent=enable_bigquery_writes"`))
+		require.NotContains(t, settings.String(), `name="intent" value="enable_bigquery_writes"`, "the reconnect form cannot request writes")
+	}
+}
+
+func TestBigQueryDisclosureWithoutDocumentationSite(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	require.NoError(t, bigQueryDataDisclosure("").Render(t.Context(), &out))
+	require.Contains(t, out.String(), "Google IAM permissions")
+	require.NotContains(t, out.String(), "href=")
+}
+
 func TestDataSourcesPageContentRendersManagedGitHubRepositoryPicker(t *testing.T) {
 	t.Parallel()
 

@@ -5367,14 +5367,17 @@ func (e ProofVerdict) Valid() bool {
 
 // Defines values for ProviderInstallIntent.
 const (
-	CreateGrant ProviderInstallIntent = "create_grant"
-	RotateGrant ProviderInstallIntent = "rotate_grant"
+	CreateGrant          ProviderInstallIntent = "create_grant"
+	EnableBigqueryWrites ProviderInstallIntent = "enable_bigquery_writes"
+	RotateGrant          ProviderInstallIntent = "rotate_grant"
 )
 
 // Valid indicates whether the value is a known member of the ProviderInstallIntent enum.
 func (e ProviderInstallIntent) Valid() bool {
 	switch e {
 	case CreateGrant:
+		return true
+	case EnableBigqueryWrites:
 		return true
 	case RotateGrant:
 		return true
@@ -13759,10 +13762,11 @@ type SnowflakeWorkloadIdentityCredentialsAuthType string
 
 // StartProviderConnectorInstallRequest defines model for StartProviderConnectorInstallRequest.
 type StartProviderConnectorInstallRequest struct {
-	AccessMode     *GoogleWorkspaceAccessMode `json:"access_mode,omitempty"`
-	DataSourceSlug Slug                       `json:"data_source_slug"`
-	Intent         ProviderInstallIntent      `json:"intent"`
-	MoreTime       *bool                      `json:"more_time,omitempty"`
+	AccessMode            *GoogleWorkspaceAccessMode `json:"access_mode,omitempty"`
+	DataSourceSlug        Slug                       `json:"data_source_slug"`
+	Intent                ProviderInstallIntent      `json:"intent"`
+	MoreTime              *bool                      `json:"more_time,omitempty"`
+	WriteModeReviewDigest *string                    `json:"write_mode_review_digest,omitempty"`
 }
 
 // StartProviderDataSourceInstallRequest defines model for StartProviderDataSourceInstallRequest.
@@ -54297,6 +54301,8 @@ type StartProviderConnectorInstallResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
@@ -54317,6 +54323,11 @@ func (r StartProviderConnectorInstallResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r StartProviderConnectorInstallResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r StartProviderConnectorInstallResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -67580,6 +67591,13 @@ func ParseStartProviderConnectorInstallResponse(rsp *http.Response) (*StartProvi
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 

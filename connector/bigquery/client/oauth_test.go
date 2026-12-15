@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
@@ -20,18 +21,28 @@ type metadataTransport func(*http.Request) (*http.Response, error)
 
 func (f metadataTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestDelegatedReadCredentialMatchesAdmittedAuthentication(t *testing.T) {
-	access := []byte(`{"access_token":"fixture"}`)
+func fixtureOAuthCredential(token, scope string) Credentials {
+	return Credentials{AccessToken: token, GrantedScopes: []string{"openid", "email", scope}}
+}
+
+func TestDelegatedCredentialMatchesAdmittedAuthenticationAndMode(t *testing.T) {
+	access := []byte(`{"access_token":"fixture","granted_scopes":["openid","email","https://www.googleapis.com/auth/bigquery.readonly"]}`)
+	full := []byte(`{"access_token":"fixture","granted_scopes":["openid","email","https://www.googleapis.com/auth/bigquery"]}`)
 	serviceAccount := []byte(`{"service_account_json":"{\"client_email\":\"fixture@example.test\",\"private_key\":\"fixture\"}"}`)
-	require.NoError(t, ValidateDelegatedReadCredential(access, true))
-	require.NoError(t, ValidateDelegatedReadCredential(serviceAccount, false))
-	require.ErrorIs(t, ValidateDelegatedReadCredential(access, false), xerror.InvalidCredentials())
-	require.ErrorIs(t, ValidateDelegatedReadCredential(serviceAccount, true), xerror.InvalidCredentials())
+	require.NoError(t, ValidateDelegatedCredential(access, true, true))
+	require.ErrorIs(t, ValidateDelegatedCredential(access, true, false), xerror.InvalidCredentials())
+	for _, readOnly := range []bool{true, false} {
+		require.NoError(t, ValidateDelegatedCredential(full, true, readOnly))
+		require.NoError(t, ValidateDelegatedCredential(serviceAccount, false, readOnly))
+		require.ErrorIs(t, ValidateDelegatedCredential(access, false, readOnly), xerror.InvalidCredentials())
+		require.ErrorIs(t, ValidateDelegatedCredential(serviceAccount, true, readOnly), xerror.InvalidCredentials())
+		require.ErrorIs(t, ValidateDelegatedCredential([]byte(`{"access_token":"fixture"}`), true, readOnly), xerror.InvalidCredentials())
+	}
 }
 
 func TestGuardedClientRejectsCustomProviderEndpoints(t *testing.T) {
 	ctx := providercall.WithCheck(t.Context(), func(context.Context) error { return nil })
-	creds := Credentials{AccessToken: "fixture-access"}
+	creds := fixtureOAuthCredential("fixture-access", bq.FullScope)
 	for _, config := range []Config{
 		{BaseURL: "https://elsewhere.example.test"},
 		{TokenURL: "https://elsewhere.example.test/token"},
@@ -98,7 +109,7 @@ func TestOAuthMetadataUsesOnlyExactReadWithResolvedToken(t *testing.T) {
 				body := `{"tableReference":{"projectId":"fixture","datasetId":"crm","tableId":"contacts"},"type":"TABLE","schema":{"fields":[{"name":"id","type":"STRING"}]}}`
 				return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
-			got, err := ReadTableMetadata(transportsecurity.WithPlaintext(t.Context()), transport, Credentials{AccessToken: "fixture-access"}, GetTableRequest{ProjectID: "fixture", DatasetID: "crm", TableID: "contacts"})
+			got, err := ReadTableMetadata(transportsecurity.WithPlaintext(t.Context()), transport, fixtureOAuthCredential("fixture-access", bq.FullScope), GetTableRequest{ProjectID: "fixture", DatasetID: "crm", TableID: "contacts"})
 			if status == http.StatusOK {
 				require.NoError(t, err)
 				require.Equal(t, "contacts", got.TableID)
@@ -119,7 +130,7 @@ func TestOAuthConnectionUsesResolvedToken(t *testing.T) {
 		assert.Equal(t, "Bearer fixture-access", r.Header.Get("Authorization"))
 		_, _ = io.WriteString(w, `{"datasets":[]}`)
 	})
-	c, err := New(transportsecurity.WithPlaintext(t.Context()), Config{BaseURL: server.URL, TokenURL: server.URL + "/token", AllowPrivateHosts: true}, Credentials{AccessToken: "fixture-access"})
+	c, err := New(transportsecurity.WithPlaintext(t.Context()), Config{BaseURL: server.URL, TokenURL: server.URL + "/token", AllowPrivateHosts: true}, fixtureOAuthCredential("fixture-access", bq.FullScope))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 	require.NoError(t, c.TestConnection(transportsecurity.WithPlaintext(t.Context()), TestConnectionRequest{ProjectID: "fixture", DatasetID: "crm"}))
@@ -127,7 +138,7 @@ func TestOAuthConnectionUsesResolvedToken(t *testing.T) {
 
 func TestOAuthRejectsAmbiguousOrEmptyCredentials(t *testing.T) {
 	t.Parallel()
-	for _, creds := range []Credentials{{}, {AccessToken: " "}, {AccessToken: "fixture", ServiceAccountJSON: "{}"}} {
+	for _, creds := range []Credentials{{}, {AccessToken: " "}, {AccessToken: "missing-scopes"}, {AccessToken: "mixed", GrantedScopes: []string{"openid", "email", bq.FullScope, bq.ReadOnlyScope}}, {AccessToken: "fixture", ServiceAccountJSON: "{}"}} {
 		_, err := New(transportsecurity.WithPlaintext(t.Context()), Config{}, creds)
 		require.ErrorIs(t, err, xerror.InvalidCredentials())
 	}
@@ -146,7 +157,7 @@ func TestResolvedTokenRequestsNeverFollowRedirectsOrRetry(t *testing.T) {
 				w.Header().Set("Retry-After", "0")
 				w.WriteHeader(status)
 			})
-			c, err := New(transportsecurity.WithPlaintext(t.Context()), Config{BaseURL: server.URL, TokenURL: server.URL + "/token", AllowPrivateHosts: true}, Credentials{AccessToken: "fixture-access"})
+			c, err := New(transportsecurity.WithPlaintext(t.Context()), Config{BaseURL: server.URL, TokenURL: server.URL + "/token", AllowPrivateHosts: true}, fixtureOAuthCredential("fixture-access", bq.FullScope))
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = c.Close() })
 			require.ErrorIs(t, c.TestConnection(transportsecurity.WithPlaintext(t.Context()), TestConnectionRequest{ProjectID: "fixture"}), xerror.Unavailable(xerror.DataSource))

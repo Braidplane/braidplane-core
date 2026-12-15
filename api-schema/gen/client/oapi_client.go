@@ -5730,14 +5730,17 @@ func (e ProofWorksheetTargetResource) Valid() bool {
 
 // Defines values for ProviderInstallIntent.
 const (
-	CreateGrant ProviderInstallIntent = "create_grant"
-	RotateGrant ProviderInstallIntent = "rotate_grant"
+	CreateGrant          ProviderInstallIntent = "create_grant"
+	EnableBigqueryWrites ProviderInstallIntent = "enable_bigquery_writes"
+	RotateGrant          ProviderInstallIntent = "rotate_grant"
 )
 
 // Valid indicates whether the value is a known member of the ProviderInstallIntent enum.
 func (e ProviderInstallIntent) Valid() bool {
 	switch e {
 	case CreateGrant:
+		return true
+	case EnableBigqueryWrites:
 		return true
 	case RotateGrant:
 		return true
@@ -7657,6 +7660,27 @@ func (e ListDataSourcesParamsDirection) Valid() bool {
 	case ListDataSourcesParamsDirectionNext:
 		return true
 	case ListDataSourcesParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReviewGoogleWorkspaceAccessJSONBodyDecision.
+const (
+	ReviewGoogleWorkspaceAccessJSONBodyDecisionAccept  ReviewGoogleWorkspaceAccessJSONBodyDecision = "accept"
+	ReviewGoogleWorkspaceAccessJSONBodyDecisionDecline ReviewGoogleWorkspaceAccessJSONBodyDecision = "decline"
+	ReviewGoogleWorkspaceAccessJSONBodyDecisionPreview ReviewGoogleWorkspaceAccessJSONBodyDecision = "preview"
+)
+
+// Valid indicates whether the value is a known member of the ReviewGoogleWorkspaceAccessJSONBodyDecision enum.
+func (e ReviewGoogleWorkspaceAccessJSONBodyDecision) Valid() bool {
+	switch e {
+	case ReviewGoogleWorkspaceAccessJSONBodyDecisionAccept:
+		return true
+	case ReviewGoogleWorkspaceAccessJSONBodyDecisionDecline:
+		return true
+	case ReviewGoogleWorkspaceAccessJSONBodyDecisionPreview:
 		return true
 	default:
 		return false
@@ -10405,6 +10429,9 @@ type DataSourceType string
 
 // DataSourceWriteModeReview defines model for DataSourceWriteModeReview.
 type DataSourceWriteModeReview struct {
+	// RequiresGoogleConsent Enabling writes on this BigQuery source requires fresh Google consent in the browser.
+	RequiresGoogleConsent *bool `json:"requires_google_consent,omitempty"`
+
 	// ReviewDigest Identifier of the exact source state shown in the browser.
 	ReviewDigest string `json:"review_digest"`
 
@@ -18766,13 +18793,13 @@ type ProofWorkspaceTarget struct {
 
 // ProviderConnectorInstall Safe provider connector install metadata. The provider authorization URL carries the opaque state value; Braidplane stores only a hash.
 type ProviderConnectorInstall struct {
-	// AuthorizationUrl Provider authorization URL containing an opaque state value
+	// AuthorizationUrl For Workspace, open this single-use review URL privately as the initiating member. Other providers return an authorization URL.
 	AuthorizationUrl string `json:"authorization_url"`
 
 	// ExpiresAt Example: 2025-10-04T12:34:56Z
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Intent Intent carried by a provider connector install
+	// Intent Only enable_bigquery_writes changes BigQuery write access.
 	//
 	// Example: create_grant
 	Intent ProviderInstallIntent `json:"intent"`
@@ -18809,7 +18836,7 @@ type ProviderGitConfig struct {
 	Repository ProviderRepository `json:"repository"`
 }
 
-// ProviderInstallIntent Intent carried by a provider connector install
+// ProviderInstallIntent Only enable_bigquery_writes changes BigQuery write access.
 //
 // Example: create_grant
 type ProviderInstallIntent string
@@ -20095,7 +20122,7 @@ type SnowflakeWorkloadIdentityCredentials struct {
 // SnowflakeWorkloadIdentityCredentialsAuthType Example: workload_identity
 type SnowflakeWorkloadIdentityCredentialsAuthType string
 
-// StartProviderConnectorInstallRequest Starts a provider OAuth2 install for an existing data source grant create or rotation flow. The backend-owned provider adapter selects the requested scopes.
+// StartProviderConnectorInstallRequest Core selects scopes. A BigQuery upgrade keeps the read-only grant until the same Google account consents and the connection passes verification.
 type StartProviderConnectorInstallRequest struct {
 	// AccessMode Explicit Workspace consent mode. Required when reconnecting. Changing it starts fresh consent bound to the source revision; failed consent preserves the current source. Other providers reject this field.
 	AccessMode *GoogleWorkspaceAccessMode `json:"access_mode,omitempty"`
@@ -20105,13 +20132,16 @@ type StartProviderConnectorInstallRequest struct {
 	// Example: acme-corp
 	DataSourceSlug Slug `json:"data_source_slug"`
 
-	// Intent Intent carried by a provider connector install
+	// Intent Only enable_bigquery_writes changes BigQuery write access.
 	//
 	// Example: create_grant
 	Intent ProviderInstallIntent `json:"intent"`
 
 	// MoreTime Allow 100 minutes for the Core callback instead of 10. The provider controls its own authorization deadlines.
 	MoreTime *bool `json:"more_time,omitempty"`
+
+	// WriteModeReviewDigest Current browser review digest. Required only for enable_bigquery_writes.
+	WriteModeReviewDigest *string `json:"write_mode_review_digest,omitempty"`
 }
 
 // StartProviderDataSourceInstallRequest Starts OAuth-first onboarding for a new provider-backed data source.
@@ -20987,6 +21017,18 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
+// WorkspaceAccessReview defines model for WorkspaceAccessReview.
+type WorkspaceAccessReview struct {
+	AuthorizationUrl *string                `json:"authorization_url,omitempty"`
+	NoticeUrl        string                 `json:"notice_url"`
+	NoticeVersion    string                 `json:"notice_version"`
+	Picker           *GoogleWorkspacePicker `json:"picker,omitempty"`
+	Purpose          string                 `json:"purpose"`
+	ReadOnly         bool                   `json:"read_only"`
+	Revision         int64                  `json:"revision"`
+	Scopes           []string               `json:"scopes"`
+}
+
 // WorkspaceFileExecutionResult Result of Workspace file object operation execution
 type WorkspaceFileExecutionResult struct {
 	// DurationMs Execution duration in milliseconds
@@ -21674,6 +21716,15 @@ type ListGoogleWorkspaceFilesParams struct {
 	MimeType  *string `form:"mime_type,omitempty" json:"mime_type,omitempty"`
 	PageToken *string `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
+
+// ReviewGoogleWorkspaceAccessJSONBody defines parameters for ReviewGoogleWorkspaceAccess.
+type ReviewGoogleWorkspaceAccessJSONBody struct {
+	Decision ReviewGoogleWorkspaceAccessJSONBodyDecision `json:"decision"`
+	Ticket   string                                      `json:"ticket"`
+}
+
+// ReviewGoogleWorkspaceAccessJSONBodyDecision defines parameters for ReviewGoogleWorkspaceAccess.
+type ReviewGoogleWorkspaceAccessJSONBodyDecision string
 
 // ConnectDataSourceHTTPOAuthParams defines parameters for ConnectDataSourceHTTPOAuth.
 type ConnectDataSourceHTTPOAuthParams struct {
@@ -22682,6 +22733,9 @@ type UpdateDataSourceCredentialsJSONRequestBody = UpdateDataSourceCredentialsReq
 
 // VerifyGoogleWorkspaceFilesJSONRequestBody defines body for VerifyGoogleWorkspaceFiles for application/json ContentType.
 type VerifyGoogleWorkspaceFilesJSONRequestBody = GoogleWorkspaceVerificationRequest
+
+// ReviewGoogleWorkspaceAccessJSONRequestBody defines body for ReviewGoogleWorkspaceAccess for application/json ContentType.
+type ReviewGoogleWorkspaceAccessJSONRequestBody ReviewGoogleWorkspaceAccessJSONBody
 
 // SetDataSourceProofConfigurationJSONRequestBody defines body for SetDataSourceProofConfiguration for application/json ContentType.
 type SetDataSourceProofConfigurationJSONRequestBody = DataSourceProofSettings
@@ -31900,12 +31954,30 @@ type ClientInterface interface {
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/{file_id} (the `GetGoogleWorkspaceFile` operationId).
 	GetGoogleWorkspaceFile(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, fileId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetGoogleWorkspacePicker Get Google Picker configuration
+	// StartGoogleWorkspacePickerReview Start Google Picker review
 	//
-	// Public browser configuration and connected account hint for an active selected-file source. Requires data-source update permission. No backend credentials are returned.
+	// Requires a session or personal access token with data-source update permission. Open the expiring URL as the same member.
 	//
-	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker (the `GetGoogleWorkspacePicker` operationId).
-	GetGoogleWorkspacePicker(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker (the `StartGoogleWorkspacePickerReview` operationId).
+	StartGoogleWorkspacePickerReview(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReviewGoogleWorkspaceAccessWithBody Review Google Workspace access
+	//
+	// Preview or consume a single-use review in the initiating member’s browser session.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/review (the `ReviewGoogleWorkspaceAccess` operationId).
+	ReviewGoogleWorkspaceAccessWithBody(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReviewGoogleWorkspaceAccess Review Google Workspace access
+	//
+	// Preview or consume a single-use review in the initiating member’s browser session.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/review (the `ReviewGoogleWorkspaceAccess` operationId).
+	ReviewGoogleWorkspaceAccess(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body ReviewGoogleWorkspaceAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetGoogleWorkspaceWorksheets Read target metadata without contents
 	//
@@ -35853,13 +35925,51 @@ func (c *Client) GetGoogleWorkspaceFile(ctx context.Context, slug SlugParam, dsS
 	return c.Client.Do(req)
 }
 
-// GetGoogleWorkspacePicker Get Google Picker configuration
+// StartGoogleWorkspacePickerReview Start Google Picker review
 //
-// Public browser configuration and connected account hint for an active selected-file source. Requires data-source update permission. No backend credentials are returned.
+// Requires a session or personal access token with data-source update permission. Open the expiring URL as the same member.
 //
-// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker (the `GetGoogleWorkspacePicker` operationId).
-func (c *Client) GetGoogleWorkspacePicker(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetGoogleWorkspacePickerRequest(c.Server, slug, dsSlug)
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker (the `StartGoogleWorkspacePickerReview` operationId).
+func (c *Client) StartGoogleWorkspacePickerReview(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartGoogleWorkspacePickerReviewRequest(c.Server, slug, dsSlug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReviewGoogleWorkspaceAccessWithBody Review Google Workspace access
+//
+// Preview or consume a single-use review in the initiating member’s browser session.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/review (the `ReviewGoogleWorkspaceAccess` operationId).
+func (c *Client) ReviewGoogleWorkspaceAccessWithBody(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReviewGoogleWorkspaceAccessRequestWithBody(c.Server, slug, dsSlug, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReviewGoogleWorkspaceAccess Review Google Workspace access
+//
+// Preview or consume a single-use review in the initiating member’s browser session.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/review (the `ReviewGoogleWorkspaceAccess` operationId).
+func (c *Client) ReviewGoogleWorkspaceAccess(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body ReviewGoogleWorkspaceAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReviewGoogleWorkspaceAccessRequest(c.Server, slug, dsSlug, body)
 	if err != nil {
 		return nil, err
 	}
@@ -44880,8 +44990,8 @@ func NewGetGoogleWorkspaceFileRequest(server string, slug SlugParam, dsSlug Data
 	return req, nil
 }
 
-// NewGetGoogleWorkspacePickerRequest constructs an http.Request for the GetGoogleWorkspacePicker method
-func NewGetGoogleWorkspacePickerRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam) (*http.Request, error) {
+// NewStartGoogleWorkspacePickerReviewRequest constructs an http.Request for the StartGoogleWorkspacePickerReview method
+func NewStartGoogleWorkspacePickerReviewRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -44913,10 +45023,64 @@ func NewGetGoogleWorkspacePickerRequest(server string, slug SlugParam, dsSlug Da
 		return nil, err
 	}
 
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewReviewGoogleWorkspaceAccessRequest calls the generic ReviewGoogleWorkspaceAccess builder with application/json body
+func NewReviewGoogleWorkspaceAccessRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam, body ReviewGoogleWorkspaceAccessJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReviewGoogleWorkspaceAccessRequestWithBody(server, slug, dsSlug, "application/json", bodyReader)
+}
+
+// NewReviewGoogleWorkspaceAccessRequestWithBody constructs an http.Request for the ReviewGoogleWorkspaceAccess method, with any body, and a specified content type
+func NewReviewGoogleWorkspaceAccessRequestWithBody(server string, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "ds_slug", dsSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/google-workspace/review", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -58996,14 +59160,32 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/{file_id} (the `GetGoogleWorkspaceFile` operationId).
 	GetGoogleWorkspaceFileWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, fileId string, reqEditors ...RequestEditorFn) (*GetGoogleWorkspaceFileResponse, error)
 
-	// GetGoogleWorkspacePickerWithResponse Get Google Picker configuration
+	// StartGoogleWorkspacePickerReviewWithResponse Start Google Picker review
 	//
-	// Public browser configuration and connected account hint for an active selected-file source. Requires data-source update permission. No backend credentials are returned.
+	// Requires a session or personal access token with data-source update permission. Open the expiring URL as the same member.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker (the `GetGoogleWorkspacePicker` operationId).
-	GetGoogleWorkspacePickerWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*GetGoogleWorkspacePickerResponse, error)
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker (the `StartGoogleWorkspacePickerReview` operationId).
+	StartGoogleWorkspacePickerReviewWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*StartGoogleWorkspacePickerReviewResponse, error)
+
+	// ReviewGoogleWorkspaceAccessWithBodyWithResponse Review Google Workspace access
+	//
+	// Preview or consume a single-use review in the initiating member’s browser session.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/review (the `ReviewGoogleWorkspaceAccess` operationId).
+	ReviewGoogleWorkspaceAccessWithBodyWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReviewGoogleWorkspaceAccessResponse, error)
+
+	// ReviewGoogleWorkspaceAccessWithResponse Review Google Workspace access
+	//
+	// Preview or consume a single-use review in the initiating member’s browser session.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/review (the `ReviewGoogleWorkspaceAccess` operationId).
+	ReviewGoogleWorkspaceAccessWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body ReviewGoogleWorkspaceAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*ReviewGoogleWorkspaceAccessResponse, error)
 
 	// GetGoogleWorkspaceWorksheetsWithResponse Read target metadata without contents
 	//
@@ -65218,11 +65400,11 @@ func (r GetGoogleWorkspaceFileResponse) ContentType() string {
 	return ""
 }
 
-type GetGoogleWorkspacePickerResponse struct {
+type StartGoogleWorkspacePickerReviewResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *GoogleWorkspacePicker
+	JSON200 *ProviderConnectorInstall
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *ErrorResponse
 	// JSON401 the response for an HTTP 401 `application/json` response
@@ -65236,42 +65418,42 @@ type GetGoogleWorkspacePickerResponse struct {
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetGoogleWorkspacePickerResponse) GetJSON200() *GoogleWorkspacePicker {
+func (r StartGoogleWorkspacePickerReviewResponse) GetJSON200() *ProviderConnectorInstall {
 	return r.JSON200
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r GetGoogleWorkspacePickerResponse) GetJSON400() *ErrorResponse {
+func (r StartGoogleWorkspacePickerReviewResponse) GetJSON400() *ErrorResponse {
 	return r.JSON400
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r GetGoogleWorkspacePickerResponse) GetJSON401() *ErrorResponse {
+func (r StartGoogleWorkspacePickerReviewResponse) GetJSON401() *ErrorResponse {
 	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetGoogleWorkspacePickerResponse) GetJSON403() *ErrorResponse {
+func (r StartGoogleWorkspacePickerReviewResponse) GetJSON403() *ErrorResponse {
 	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r GetGoogleWorkspacePickerResponse) GetJSON404() *ErrorResponse {
+func (r StartGoogleWorkspacePickerReviewResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r GetGoogleWorkspacePickerResponse) GetJSON503() *ErrorResponse {
+func (r StartGoogleWorkspacePickerReviewResponse) GetJSON503() *ErrorResponse {
 	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
-func (r GetGoogleWorkspacePickerResponse) GetBody() []byte {
+func (r StartGoogleWorkspacePickerReviewResponse) GetBody() []byte {
 	return r.Body
 }
 
 // Status returns HTTPResponse.Status
-func (r GetGoogleWorkspacePickerResponse) Status() string {
+func (r StartGoogleWorkspacePickerReviewResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -65279,7 +65461,7 @@ func (r GetGoogleWorkspacePickerResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r GetGoogleWorkspacePickerResponse) StatusCode() int {
+func (r StartGoogleWorkspacePickerReviewResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -65287,7 +65469,83 @@ func (r GetGoogleWorkspacePickerResponse) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetGoogleWorkspacePickerResponse) ContentType() string {
+func (r StartGoogleWorkspacePickerReviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReviewGoogleWorkspaceAccessResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkspaceAccessReview
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReviewGoogleWorkspaceAccessResponse) GetJSON200() *WorkspaceAccessReview {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ReviewGoogleWorkspaceAccessResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ReviewGoogleWorkspaceAccessResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ReviewGoogleWorkspaceAccessResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ReviewGoogleWorkspaceAccessResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ReviewGoogleWorkspaceAccessResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ReviewGoogleWorkspaceAccessResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReviewGoogleWorkspaceAccessResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReviewGoogleWorkspaceAccessResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReviewGoogleWorkspaceAccessResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -77181,6 +77439,8 @@ type StartProviderConnectorInstallResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
 }
 
 // GetJSON201 returns the response for an HTTP 201 `application/json` response
@@ -77201,6 +77461,11 @@ func (r StartProviderConnectorInstallResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r StartProviderConnectorInstallResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r StartProviderConnectorInstallResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
@@ -80321,19 +80586,49 @@ func (c *ClientWithResponses) GetGoogleWorkspaceFileWithResponse(ctx context.Con
 	return ParseGetGoogleWorkspaceFileResponse(rsp)
 }
 
-// GetGoogleWorkspacePickerWithResponse Get Google Picker configuration
+// StartGoogleWorkspacePickerReviewWithResponse Start Google Picker review
 //
-// Public browser configuration and connected account hint for an active selected-file source. Requires data-source update permission. No backend credentials are returned.
+// Requires a session or personal access token with data-source update permission. Open the expiring URL as the same member.
 //
 // Returns a wrapper object for the known response body format(s).
 //
-// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker (the `GetGoogleWorkspacePicker` operationId).
-func (c *ClientWithResponses) GetGoogleWorkspacePickerWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*GetGoogleWorkspacePickerResponse, error) {
-	rsp, err := c.GetGoogleWorkspacePicker(ctx, slug, dsSlug, reqEditors...)
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker (the `StartGoogleWorkspacePickerReview` operationId).
+func (c *ClientWithResponses) StartGoogleWorkspacePickerReviewWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*StartGoogleWorkspacePickerReviewResponse, error) {
+	rsp, err := c.StartGoogleWorkspacePickerReview(ctx, slug, dsSlug, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseGetGoogleWorkspacePickerResponse(rsp)
+	return ParseStartGoogleWorkspacePickerReviewResponse(rsp)
+}
+
+// ReviewGoogleWorkspaceAccessWithBodyWithResponse Review Google Workspace access
+//
+// Preview or consume a single-use review in the initiating member’s browser session.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/review (the `ReviewGoogleWorkspaceAccess` operationId).
+func (c *ClientWithResponses) ReviewGoogleWorkspaceAccessWithBodyWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReviewGoogleWorkspaceAccessResponse, error) {
+	rsp, err := c.ReviewGoogleWorkspaceAccessWithBody(ctx, slug, dsSlug, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReviewGoogleWorkspaceAccessResponse(rsp)
+}
+
+// ReviewGoogleWorkspaceAccessWithResponse Review Google Workspace access
+//
+// Preview or consume a single-use review in the initiating member’s browser session.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/review (the `ReviewGoogleWorkspaceAccess` operationId).
+func (c *ClientWithResponses) ReviewGoogleWorkspaceAccessWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, body ReviewGoogleWorkspaceAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*ReviewGoogleWorkspaceAccessResponse, error) {
+	rsp, err := c.ReviewGoogleWorkspaceAccess(ctx, slug, dsSlug, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReviewGoogleWorkspaceAccessResponse(rsp)
 }
 
 // GetGoogleWorkspaceWorksheetsWithResponse Read target metadata without contents
@@ -87346,22 +87641,83 @@ func ParseGetGoogleWorkspaceFileResponse(rsp *http.Response) (*GetGoogleWorkspac
 	return response, nil
 }
 
-// ParseGetGoogleWorkspacePickerResponse parses an HTTP response from a GetGoogleWorkspacePickerWithResponse call
-func ParseGetGoogleWorkspacePickerResponse(rsp *http.Response) (*GetGoogleWorkspacePickerResponse, error) {
+// ParseStartGoogleWorkspacePickerReviewResponse parses an HTTP response from a StartGoogleWorkspacePickerReviewWithResponse call
+func ParseStartGoogleWorkspacePickerReviewResponse(rsp *http.Response) (*StartGoogleWorkspacePickerReviewResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &GetGoogleWorkspacePickerResponse{
+	response := &StartGoogleWorkspacePickerReviewResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest GoogleWorkspacePicker
+		var dest ProviderConnectorInstall
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReviewGoogleWorkspaceAccessResponse parses an HTTP response from a ReviewGoogleWorkspaceAccessWithResponse call
+func ParseReviewGoogleWorkspaceAccessResponse(rsp *http.Response) (*ReviewGoogleWorkspaceAccessResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReviewGoogleWorkspaceAccessResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkspaceAccessReview
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -96837,6 +97193,13 @@ func ParseStartProviderConnectorInstallResponse(rsp *http.Response) (*StartProvi
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 

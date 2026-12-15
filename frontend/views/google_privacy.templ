@@ -1,0 +1,18 @@
+package views
+
+templ googlePrivacyLink() {
+	if privacyURL := googlePrivacyURL(ctx); privacyURL != "" {
+		<a class="link link-primary" href={ templ.URL(privacyURL) } target="_blank" rel="noopener noreferrer">Google data privacy notice</a>
+	}
+}
+
+templ googleSignInDisclosure() {
+	<p class="text-sm text-base-content/80">
+		Braidplane uses your Google ID, verified email and profile to sign you in and set up your account. You decide separately whether to connect Workspace or BigQuery.
+		@googlePrivacyLink()
+	</p>
+}
+
+templ googleGrantLifetime() {
+	<p>If this Google app is in Testing, access expires seven days after consent. Signing in again won’t extend it.</p>
+}

@@ -319,6 +319,25 @@ describe("selected-file authorization", () => {
         expected_revision: 7,
     };
     const scope = "https://www.googleapis.com/auth/drive.file";
+    const reviewPage = {
+        ok: true,
+        text: async () =>
+            '<main><form data-review-form><input name="ticket" value="picker.fixture"><button value="decline">Decline</button><button value="accept">Accept</button></form></main>',
+    };
+    const start = response({
+        authorization_url: "/orgs/acme/data-sources/workspace/google_workspace/review?ticket=picker.fixture",
+    });
+    const review = async (choice = "accept") => {
+        HTMLDialogElement.prototype.showModal = function () {
+            this.open = true;
+        };
+        document.querySelector("[data-workspace-pick]").click();
+        await vi.waitFor(() => expect(document.querySelector("dialog[open]")).toBeTruthy());
+        const dialog = document.querySelector("dialog");
+        if (choice === "close") dialog.dispatchEvent(new Event("close"));
+        else dialog.querySelector(`button[value="${choice}"]`).click();
+        await vi.waitFor(() => expect(document.querySelector("dialog")).toBeNull());
+    };
     const setup = (verifyStatus = 200) => {
         let tokenConfig;
         let pickerCallback;
@@ -367,20 +386,24 @@ describe("selected-file authorization", () => {
         });
         const fetchMock = vi.fn().mockImplementation((url) =>
             Promise.resolve(
-                url.endsWith("/picker")
-                    ? response(settings)
-                    : response(
-                          {
-                              files: [
-                                  {
-                                      file_id: "authorized-file",
-                                      name: "Verified name",
-                                      mime_type: "application/json",
-                                  },
-                              ],
-                          },
-                          verifyStatus,
-                      ),
+                url instanceof URL
+                    ? reviewPage
+                    : url.endsWith("/picker")
+                      ? start
+                      : url.endsWith("/review")
+                        ? response(settings)
+                        : response(
+                              {
+                                  files: [
+                                      {
+                                          file_id: "authorized-file",
+                                          name: "Verified name",
+                                          mime_type: "application/json",
+                                      },
+                                  ],
+                              },
+                              verifyStatus,
+                          ),
             ),
         );
         vi.stubGlobal("fetch", fetchMock);
@@ -399,8 +422,17 @@ describe("selected-file authorization", () => {
             callback: (data) => pickerCallback(data),
         };
     };
+    it.each(["decline", "close"])("does not start Google after %s", async (choice) => {
+        const fixture = setup();
+        expect(fixture.fetchMock).not.toHaveBeenCalled();
+        await review(choice);
+        expect(fixture.tokenConfig()).toBeUndefined();
+        expect(fixture.tokenRequest).not.toHaveBeenCalled();
+        expect(fixture.fetchMock).toHaveBeenCalledTimes(choice === "close" ? 2 : 3);
+    });
     it("authorizes per-file browser access and uses backend-verified metadata", async () => {
         const fixture = setup();
+        await review();
         await vi.waitFor(() => expect(fixture.tokenConfig()).toBeDefined());
         const button = document.querySelector("[data-workspace-pick]");
         button.click();
@@ -421,9 +453,8 @@ describe("selected-file authorization", () => {
         expect(button.disabled).toBe(false);
         expect(document.querySelector('[name="workspace_file_id"]').value).toBe("authorized-file");
         expect(fixture.dispose).toHaveBeenCalledOnce();
-        button.click();
-        expect(fixture.tokenRequest).toHaveBeenLastCalledWith({ prompt: "" });
-        const [url, options] = fixture.fetchMock.mock.calls[1];
+        expect(fixture.tokenRequest).toHaveBeenCalledTimes(1);
+        const [url, options] = fixture.fetchMock.mock.calls[3];
         expect(url).toContain("/files/verify");
         expect(JSON.parse(options.body)).toEqual({ file_ids: ["authorized-file"], expected_revision: 7 });
         expect(options.headers["X-CSRF-Token"]).toBe("csrf-test");
@@ -431,6 +462,7 @@ describe("selected-file authorization", () => {
     });
     it("keeps a typed folder ID while a picker selection is being verified", async () => {
         const fixture = setup();
+        await review();
         await vi.waitFor(() => expect(fixture.tokenConfig()).toBeDefined());
         fixture.tokenConfig().callback({ scope, access_token: "browser-only-token" });
         fixture.fetchMock.mockResolvedValueOnce(
@@ -447,7 +479,12 @@ describe("selected-file authorization", () => {
 
     it("retries library loading for a later panel after a failure", async () => {
         vi.stubGlobal("google", undefined);
-        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(settings)));
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async (url) =>
+                url instanceof URL ? reviewPage : url.endsWith("/picker") ? start : response(settings),
+            ),
+        );
         const append = vi.spyOn(document.head, "append").mockImplementation((element) => element.onerror());
         for (const attempts of [2, 4]) {
             document.body.innerHTML = workspacePanel().replace(
@@ -455,6 +492,7 @@ describe("selected-file authorization", () => {
                 '<button type="button" data-workspace-pick>Select</button><button type="button" data-workspace-discover>',
             );
             window.BraidplaneWorkspace.init(document);
+            await review();
             await vi.waitFor(() =>
                 expect(document.querySelector("[data-workspace-feedback]").textContent).toContain(
                     "File selection unavailable",
@@ -465,6 +503,7 @@ describe("selected-file authorization", () => {
     });
     it("rejects broad browser scopes before opening Picker", async () => {
         const fixture = setup();
+        await review();
         await vi.waitFor(() => expect(fixture.tokenConfig()).toBeDefined());
         fixture
             .tokenConfig()
@@ -474,6 +513,7 @@ describe("selected-file authorization", () => {
     });
     it("keeps the operation unchanged after revision conflict or cancellation", async () => {
         const fixture = setup(409);
+        await review();
         await vi.waitFor(() => expect(fixture.tokenConfig()).toBeDefined());
         fixture.tokenConfig().callback({ scope, access_token: "browser-only-token" });
         await fixture.callback({ action: "picked", docs: [{ id: "stale-file" }] });
@@ -481,13 +521,14 @@ describe("selected-file authorization", () => {
         expect(document.querySelector("[data-workspace-feedback]").textContent).toContain("Source changed");
         fixture.tokenConfig().callback({ scope, access_token: "browser-only-token" });
         await fixture.callback({ action: "cancel" });
-        expect(fixture.fetchMock).toHaveBeenCalledTimes(2);
+        expect(fixture.fetchMock).toHaveBeenCalledTimes(4);
         expect(document.querySelector("[data-workspace-feedback]").textContent).toContain("cancelled");
     });
     it("restores focus after Picker closes and preserves focus already moved elsewhere", async () => {
         const fixture = setup();
         const button = document.querySelector("[data-workspace-pick]");
         const browse = document.querySelector("[data-workspace-discover]");
+        await review();
         await vi.waitFor(() => expect(button.disabled).toBe(false));
         button.focus();
         button.click();
@@ -500,6 +541,7 @@ describe("selected-file authorization", () => {
         await fixture.callback({ action: "cancel" });
         expect(document.activeElement).toBe(button);
 
+        await review();
         button.click();
         browse.focus();
         fixture.tokenConfig().error_callback();

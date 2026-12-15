@@ -5891,20 +5891,74 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
 
   /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker:
-    get:
-      summary: Get Google Picker configuration
-      description: Public browser configuration and connected account hint for an active selected-file source. Requires data-source update permission. No backend credentials are returned.
-      operationId: getGoogleWorkspacePicker
+    post:
+      summary: Start Google Picker review
+      description: Requires a session or personal access token with data-source update permission. Open the expiring URL as the same member.
+      operationId: startGoogleWorkspacePickerReview
       tags: [data-sources]
       parameters:
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/DataSourceSlugParam'
       responses:
         '200':
-          description: Picker configuration
+          description: First-party review
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/GoogleWorkspacePicker'}
+              schema: {$ref: '#/components/schemas/ProviderConnectorInstall'}
+        '400':
+          description: Reconnect with selected-file access
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '404':
+          description: Data source not found
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '503':
+          description: Workspace Picker unavailable
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+
+  /organizations/{slug}/data-sources/{ds_slug}/google-workspace/review:
+    post:
+      summary: Review Google Workspace access
+      description: Preview or consume a single-use review in the initiating member’s browser session.
+      operationId: reviewGoogleWorkspaceAccess
+      tags: [data-sources]
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/DataSourceSlugParam'
+      security:
+        - SessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ticket, decision]
+              properties:
+                ticket: {type: string, minLength: 1, maxLength: 128}
+                decision: {type: string, enum: [preview, accept, decline]}
+      responses:
+        '200':
+          description: First-party review
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkspaceAccessReview'}
         '400':
           description: Reconnect with selected-file access
           content:
@@ -6171,6 +6225,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Organization or data source not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The reviewed source or grant changed
           content:
             application/json:
               schema:
@@ -16559,6 +16619,20 @@ components:
         access_mode:
           $ref: '#/components/schemas/GoogleWorkspaceAccessMode'
 
+    WorkspaceAccessReview:
+      type: object
+      additionalProperties: false
+      required: [notice_version, notice_url, purpose, read_only, revision, scopes]
+      properties:
+        notice_version: {type: string}
+        notice_url: {type: string}
+        purpose: {type: string}
+        read_only: {type: boolean}
+        revision: {type: integer, format: int64}
+        scopes: {type: array, items: {type: string}}
+        authorization_url: {type: string}
+        picker: {$ref: '#/components/schemas/GoogleWorkspacePicker'}
+
     GoogleWorkspacePicker:
       type: object
       additionalProperties: false
@@ -17455,19 +17529,23 @@ components:
 
     ProviderInstallIntent:
       type: string
-      description: Intent carried by a provider connector install
-      enum: [create_grant, rotate_grant]
+      description: Only enable_bigquery_writes changes BigQuery write access.
+      enum: [create_grant, rotate_grant, enable_bigquery_writes]
       example: "create_grant"
 
     StartProviderConnectorInstallRequest:
       type: object
-      description: Starts a provider OAuth2 install for an existing data source grant create or rotation flow. The backend-owned provider adapter selects the requested scopes.
+      description: Core selects scopes. A BigQuery upgrade keeps the read-only grant until the same Google account consents and the connection passes verification.
       additionalProperties: false
       properties:
         data_source_slug:
           $ref: '#/components/schemas/Slug'
         intent:
           $ref: '#/components/schemas/ProviderInstallIntent'
+        write_mode_review_digest:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: Current browser review digest. Required only for enable_bigquery_writes.
         access_mode:
           allOf:
             - $ref: '#/components/schemas/GoogleWorkspaceAccessMode'
@@ -17539,7 +17617,7 @@ components:
         authorization_url:
           type: string
           format: uri
-          description: Provider authorization URL containing an opaque state value
+          description: For Workspace, open this single-use review URL privately as the initiating member. Other providers return an authorization URL.
         expires_at:
           $ref: '#/components/schemas/Timestamp'
         intent:
@@ -18488,6 +18566,9 @@ components:
           type: string
           pattern: '^sha256:[0-9a-f]{64}$'
           description: Identifier of the exact source state shown in the browser.
+        requires_google_consent:
+          type: boolean
+          description: Enabling writes on this BigQuery source requires fresh Google consent in the browser.
 
     DataSourceUpdateReceipt:
       type: object

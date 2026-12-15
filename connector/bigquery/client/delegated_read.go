@@ -2,9 +2,9 @@ package client
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -16,19 +16,13 @@ func ValidDelegatedReadConfig(raw []byte) bool {
 		(config.TokenURL == "" || config.TokenURL == defaultTokenURL)
 }
 
-// ValidDelegatedOAuthScopes checks the scopes needed to read BigQuery and verify the Google subject.
-func ValidDelegatedOAuthScopes(scopes []string) bool {
-	return slices.Contains(scopes, bigQueryScope) && slices.Contains(scopes, "openid") &&
-		(slices.Contains(scopes, "email") || slices.Contains(scopes, "https://www.googleapis.com/auth/userinfo.email"))
-}
-
-// ValidateDelegatedReadCredential requires the admitted credential kind and official token endpoint.
-func ValidateDelegatedReadCredential(raw []byte, oauth bool) error {
+// ValidateDelegatedCredential checks the admitted mode, credential kind and token endpoint.
+func ValidateDelegatedCredential(raw []byte, oauth, readOnly bool) error {
 	var credential Credentials
 	if json.Unmarshal(raw, &credential) != nil {
 		return xerror.InvalidCredentials().Detail("Invalid BigQuery runtime credential")
 	}
-	if oauth != (credential.AccessToken != "") {
+	if oauth != (credential.AccessToken != "") || oauth && !bq.AllowsMode(credential.GrantedScopes, readOnly) {
 		return xerror.InvalidCredentials().Detail("BigQuery credential does not match the admitted authentication method")
 	}
 	account, err := parseCredentials(credential)

@@ -47,11 +47,10 @@ func checkQueuedBigQueryRead(t *testing.T, db *pgxpool.Pool, stack *datasourcee2
 	const metadata = "/bigquery/v2/projects/saved-project/datasets/analytics/tables/orders"
 	const query = "/bigquery/v2/projects/saved-project/queries"
 	const poll = query + "/fixture-job"
-	const abort = "/bigquery/v2/projects/saved-project/jobs/fixture-job/cancel"
 	const job = `"jobReference":{"projectId":"saved-project","jobId":"fixture-job","location":"EU"}`
 	const schema = `"schema":{"fields":[{"name":"id","type":"STRING"}]}`
 	const fileContract = `{"name":"retained-bigquery","representation":"file"}`
-	fixture := newBigQueryProviderFixture(t, db, stack, providers, schemaJobs, name, config)
+	fixture := newBigQueryProviderFixture(t, db, stack, providers, schemaJobs, name, config, true)
 	previous := *queuedExecutor
 	*queuedExecutor = fixture.control
 	t.Cleanup(func() {
@@ -81,8 +80,8 @@ func checkQueuedBigQueryRead(t *testing.T, db *pgxpool.Pool, stack *datasourcee2
 			{"foreign-job", "failed", false, true, false, []string{metadata, query}},
 			{"rows-lost-page", "failed", false, true, false, []string{metadata, query, poll}},
 			{"two-file-pages", "succeeded", true, true, false, []string{metadata, query, query, poll}},
-			{"file-lost-page", "failed", true, true, false, []string{metadata, query, query, poll, abort}},
-			{"file-repeated-page", "failed", true, true, false, []string{metadata, query, query, poll, abort}},
+			{"file-lost-page", "failed", true, true, false, []string{metadata, query, query, poll}},
+			{"file-repeated-page", "failed", true, true, false, []string{metadata, query, query, poll}},
 			{"file-revoked-before-sealing", "canceled", true, true, false, []string{metadata, query, query, poll}},
 		} {
 			mode := "manual"
@@ -116,7 +115,6 @@ func checkQueuedBigQueryRead(t *testing.T, db *pgxpool.Pool, stack *datasourcee2
 				}
 				_, err := db.Exec(ctx, `
 UPDATE data_source_bindings SET data_source_id=(SELECT id FROM data_sources WHERE slug=$3 AND organization_id=10) WHERE data_source_ref_id=$1;
-UPDATE data_sources SET read_only=false WHERE organization_id=10 AND slug=$3;
 UPDATE queries SET data_source_id=(SELECT id FROM data_sources WHERE slug=$3 AND organization_id=10),data=jsonb_set(data,'{statement}',to_jsonb($4::text)) WHERE id=$2;
 UPDATE pipeline_versions SET spec_jsonb=CASE WHEN $6::bool THEN jsonb_set(spec_jsonb,$5::text[],$7::jsonb) ELSE spec_jsonb #- $5::text[] END WHERE id=$2;
 UPDATE pipeline_specs SET spec_jsonb=(SELECT spec_jsonb FROM pipeline_versions WHERE id=$2) WHERE id=$1 AND id=$2;`,
@@ -213,6 +211,9 @@ UPDATE pipeline_specs SET spec_jsonb=(SELECT spec_jsonb FROM pipeline_versions W
 							return
 						}
 						assert.False(t, submitted.DryRun)
+						if tc.file {
+							assert.Positive(t, submitted.JobTimeoutMs)
+						}
 						switch {
 						case tc.name == "foreign-job":
 							_, _ = fmt.Fprint(w, `{"jobComplete":false,"jobReference":{"projectId":"another-project","jobId":"other-job","location":"EU"}}`)
@@ -244,10 +245,6 @@ UPDATE pipeline_specs SET spec_jsonb=(SELECT spec_jsonb FROM pipeline_versions W
 							}
 							_, _ = fmt.Fprintf(w, `{"jobComplete":true,`+job+`,`+schema+`,"totalRows":"%d","rows":[{"f":[{"v":"second"}]}]}`, total)
 						}
-					case abort:
-						assert.Equal(t, http.MethodPost, r.Method)
-						assert.Equal(t, "EU", r.URL.Query().Get("location"))
-						_, _ = fmt.Fprint(w, `{}`)
 					default:
 						t.Errorf("unexpected BigQuery path %s", r.URL.Path)
 						http.NotFound(w, r)

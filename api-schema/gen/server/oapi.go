@@ -5729,14 +5729,17 @@ func (e ProofWorksheetTargetResource) Valid() bool {
 
 // Defines values for ProviderInstallIntent.
 const (
-	CreateGrant ProviderInstallIntent = "create_grant"
-	RotateGrant ProviderInstallIntent = "rotate_grant"
+	CreateGrant          ProviderInstallIntent = "create_grant"
+	EnableBigqueryWrites ProviderInstallIntent = "enable_bigquery_writes"
+	RotateGrant          ProviderInstallIntent = "rotate_grant"
 )
 
 // Valid indicates whether the value is a known member of the ProviderInstallIntent enum.
 func (e ProviderInstallIntent) Valid() bool {
 	switch e {
 	case CreateGrant:
+		return true
+	case EnableBigqueryWrites:
 		return true
 	case RotateGrant:
 		return true
@@ -7656,6 +7659,27 @@ func (e ListDataSourcesParamsDirection) Valid() bool {
 	case ListDataSourcesParamsDirectionNext:
 		return true
 	case ListDataSourcesParamsDirectionPrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReviewGoogleWorkspaceAccessJSONBodyDecision.
+const (
+	ReviewGoogleWorkspaceAccessJSONBodyDecisionAccept  ReviewGoogleWorkspaceAccessJSONBodyDecision = "accept"
+	ReviewGoogleWorkspaceAccessJSONBodyDecisionDecline ReviewGoogleWorkspaceAccessJSONBodyDecision = "decline"
+	ReviewGoogleWorkspaceAccessJSONBodyDecisionPreview ReviewGoogleWorkspaceAccessJSONBodyDecision = "preview"
+)
+
+// Valid indicates whether the value is a known member of the ReviewGoogleWorkspaceAccessJSONBodyDecision enum.
+func (e ReviewGoogleWorkspaceAccessJSONBodyDecision) Valid() bool {
+	switch e {
+	case ReviewGoogleWorkspaceAccessJSONBodyDecisionAccept:
+		return true
+	case ReviewGoogleWorkspaceAccessJSONBodyDecisionDecline:
+		return true
+	case ReviewGoogleWorkspaceAccessJSONBodyDecisionPreview:
 		return true
 	default:
 		return false
@@ -10404,6 +10428,9 @@ type DataSourceType string
 
 // DataSourceWriteModeReview defines model for DataSourceWriteModeReview.
 type DataSourceWriteModeReview struct {
+	// RequiresGoogleConsent Enabling writes on this BigQuery source requires fresh Google consent in the browser.
+	RequiresGoogleConsent *bool `json:"requires_google_consent,omitempty"`
+
 	// ReviewDigest Identifier of the exact source state shown in the browser.
 	ReviewDigest string `json:"review_digest"`
 
@@ -18765,13 +18792,13 @@ type ProofWorkspaceTarget struct {
 
 // ProviderConnectorInstall Safe provider connector install metadata. The provider authorization URL carries the opaque state value; Braidplane stores only a hash.
 type ProviderConnectorInstall struct {
-	// AuthorizationUrl Provider authorization URL containing an opaque state value
+	// AuthorizationUrl For Workspace, open this single-use review URL privately as the initiating member. Other providers return an authorization URL.
 	AuthorizationUrl string `json:"authorization_url"`
 
 	// ExpiresAt Example: 2025-10-04T12:34:56Z
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Intent Intent carried by a provider connector install
+	// Intent Only enable_bigquery_writes changes BigQuery write access.
 	//
 	// Example: create_grant
 	Intent ProviderInstallIntent `json:"intent"`
@@ -18808,7 +18835,7 @@ type ProviderGitConfig struct {
 	Repository ProviderRepository `json:"repository"`
 }
 
-// ProviderInstallIntent Intent carried by a provider connector install
+// ProviderInstallIntent Only enable_bigquery_writes changes BigQuery write access.
 //
 // Example: create_grant
 type ProviderInstallIntent string
@@ -20094,7 +20121,7 @@ type SnowflakeWorkloadIdentityCredentials struct {
 // SnowflakeWorkloadIdentityCredentialsAuthType Example: workload_identity
 type SnowflakeWorkloadIdentityCredentialsAuthType string
 
-// StartProviderConnectorInstallRequest Starts a provider OAuth2 install for an existing data source grant create or rotation flow. The backend-owned provider adapter selects the requested scopes.
+// StartProviderConnectorInstallRequest Core selects scopes. A BigQuery upgrade keeps the read-only grant until the same Google account consents and the connection passes verification.
 type StartProviderConnectorInstallRequest struct {
 	// AccessMode Explicit Workspace consent mode. Required when reconnecting. Changing it starts fresh consent bound to the source revision; failed consent preserves the current source. Other providers reject this field.
 	AccessMode *GoogleWorkspaceAccessMode `json:"access_mode,omitempty"`
@@ -20104,13 +20131,16 @@ type StartProviderConnectorInstallRequest struct {
 	// Example: acme-corp
 	DataSourceSlug Slug `json:"data_source_slug"`
 
-	// Intent Intent carried by a provider connector install
+	// Intent Only enable_bigquery_writes changes BigQuery write access.
 	//
 	// Example: create_grant
 	Intent ProviderInstallIntent `json:"intent"`
 
 	// MoreTime Allow 100 minutes for the Core callback instead of 10. The provider controls its own authorization deadlines.
 	MoreTime *bool `json:"more_time,omitempty"`
+
+	// WriteModeReviewDigest Current browser review digest. Required only for enable_bigquery_writes.
+	WriteModeReviewDigest *string `json:"write_mode_review_digest,omitempty"`
 }
 
 // StartProviderDataSourceInstallRequest Starts OAuth-first onboarding for a new provider-backed data source.
@@ -20986,6 +21016,18 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
+// WorkspaceAccessReview defines model for WorkspaceAccessReview.
+type WorkspaceAccessReview struct {
+	AuthorizationUrl *string                `json:"authorization_url,omitempty"`
+	NoticeUrl        string                 `json:"notice_url"`
+	NoticeVersion    string                 `json:"notice_version"`
+	Picker           *GoogleWorkspacePicker `json:"picker,omitempty"`
+	Purpose          string                 `json:"purpose"`
+	ReadOnly         bool                   `json:"read_only"`
+	Revision         int64                  `json:"revision"`
+	Scopes           []string               `json:"scopes"`
+}
+
 // WorkspaceFileExecutionResult Result of Workspace file object operation execution
 type WorkspaceFileExecutionResult struct {
 	// DurationMs Execution duration in milliseconds
@@ -21673,6 +21715,15 @@ type ListGoogleWorkspaceFilesParams struct {
 	MimeType  *string `form:"mime_type,omitempty" json:"mime_type,omitempty"`
 	PageToken *string `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
+
+// ReviewGoogleWorkspaceAccessJSONBody defines parameters for ReviewGoogleWorkspaceAccess.
+type ReviewGoogleWorkspaceAccessJSONBody struct {
+	Decision ReviewGoogleWorkspaceAccessJSONBodyDecision `json:"decision"`
+	Ticket   string                                      `json:"ticket"`
+}
+
+// ReviewGoogleWorkspaceAccessJSONBodyDecision defines parameters for ReviewGoogleWorkspaceAccess.
+type ReviewGoogleWorkspaceAccessJSONBodyDecision string
 
 // ConnectDataSourceHTTPOAuthParams defines parameters for ConnectDataSourceHTTPOAuth.
 type ConnectDataSourceHTTPOAuthParams struct {
@@ -22681,6 +22732,9 @@ type UpdateDataSourceCredentialsJSONRequestBody = UpdateDataSourceCredentialsReq
 
 // VerifyGoogleWorkspaceFilesJSONRequestBody defines body for VerifyGoogleWorkspaceFiles for application/json ContentType.
 type VerifyGoogleWorkspaceFilesJSONRequestBody = GoogleWorkspaceVerificationRequest
+
+// ReviewGoogleWorkspaceAccessJSONRequestBody defines body for ReviewGoogleWorkspaceAccess for application/json ContentType.
+type ReviewGoogleWorkspaceAccessJSONRequestBody ReviewGoogleWorkspaceAccessJSONBody
 
 // SetDataSourceProofConfigurationJSONRequestBody defines body for SetDataSourceProofConfiguration for application/json ContentType.
 type SetDataSourceProofConfigurationJSONRequestBody = DataSourceProofSettings
@@ -31299,9 +31353,12 @@ type ServerInterface interface {
 	// GetGoogleWorkspaceFile Read target metadata without contents
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/{file_id})
 	GetGoogleWorkspaceFile(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam, fileId string) error
-	// GetGoogleWorkspacePicker Get Google Picker configuration
-	// (GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker)
-	GetGoogleWorkspacePicker(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	// StartGoogleWorkspacePickerReview Start Google Picker review
+	// (POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker)
+	StartGoogleWorkspacePickerReview(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
+	// ReviewGoogleWorkspaceAccess Review Google Workspace access
+	// (POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/review)
+	ReviewGoogleWorkspaceAccess(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error
 	// GetGoogleWorkspaceWorksheets Read target metadata without contents
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/spreadsheets/{file_id}/worksheets)
 	GetGoogleWorkspaceWorksheets(c fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam, fileId string) error
@@ -34682,8 +34739,8 @@ func (siw *ServerInterfaceWrapper) GetGoogleWorkspaceFile(c fiber.Ctx) error {
 	return handler(c)
 }
 
-// GetGoogleWorkspacePicker operation middleware
-func (siw *ServerInterfaceWrapper) GetGoogleWorkspacePicker(c fiber.Ctx) error {
+// StartGoogleWorkspacePickerReview operation middleware
+func (siw *ServerInterfaceWrapper) StartGoogleWorkspacePickerReview(c fiber.Ctx) error {
 
 	var err error
 	_ = err
@@ -34705,7 +34762,44 @@ func (siw *ServerInterfaceWrapper) GetGoogleWorkspacePicker(c fiber.Ctx) error {
 	}
 
 	handler := func(c fiber.Ctx) error {
-		return siw.Handler.GetGoogleWorkspacePicker(c, slug, dsSlug)
+		return siw.Handler.StartGoogleWorkspacePickerReview(c, slug, dsSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// ReviewGoogleWorkspaceAccess operation middleware
+func (siw *ServerInterfaceWrapper) ReviewGoogleWorkspaceAccess(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "ds_slug" -------------
+	var dsSlug DataSourceSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "ds_slug", c.Params("ds_slug"), &dsSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter ds_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ReviewGoogleWorkspaceAccess(c, slug, dsSlug)
 	}
 
 	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
@@ -45235,7 +45329,9 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/google-workspace/files/:file_id", wrapper.GetGoogleWorkspaceFile)
 
-	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/google-workspace/picker", wrapper.GetGoogleWorkspacePicker)
+	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/google-workspace/picker", wrapper.StartGoogleWorkspacePickerReview)
+
+	router.Post(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/google-workspace/review", wrapper.ReviewGoogleWorkspaceAccess)
 
 	router.Get(options.BaseURL+"/organizations/:slug/data-sources/:ds_slug/google-workspace/spreadsheets/:file_id/worksheets", wrapper.GetGoogleWorkspaceWorksheets)
 
@@ -48374,63 +48470,127 @@ func (response GetGoogleWorkspaceFile503JSONResponse) VisitGetGoogleWorkspaceFil
 	return ctx.JSON(&response)
 }
 
-type GetGoogleWorkspacePickerRequestObject struct {
+type StartGoogleWorkspacePickerReviewRequestObject struct {
 	Slug   SlugParam           `json:"slug"`
 	DsSlug DataSourceSlugParam `json:"ds_slug"`
 }
 
-type GetGoogleWorkspacePickerResponseObject interface {
-	VisitGetGoogleWorkspacePickerResponse(ctx fiber.Ctx) error
+type StartGoogleWorkspacePickerReviewResponseObject interface {
+	VisitStartGoogleWorkspacePickerReviewResponse(ctx fiber.Ctx) error
 }
 
-type GetGoogleWorkspacePicker200JSONResponse GoogleWorkspacePicker
+type StartGoogleWorkspacePickerReview200JSONResponse ProviderConnectorInstall
 
-func (response GetGoogleWorkspacePicker200JSONResponse) VisitGetGoogleWorkspacePickerResponse(ctx fiber.Ctx) error {
+func (response StartGoogleWorkspacePickerReview200JSONResponse) VisitStartGoogleWorkspacePickerReviewResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(200)
 
 	return ctx.JSON(&response)
 }
 
-type GetGoogleWorkspacePicker400JSONResponse ErrorResponse
+type StartGoogleWorkspacePickerReview400JSONResponse ErrorResponse
 
-func (response GetGoogleWorkspacePicker400JSONResponse) VisitGetGoogleWorkspacePickerResponse(ctx fiber.Ctx) error {
+func (response StartGoogleWorkspacePickerReview400JSONResponse) VisitStartGoogleWorkspacePickerReviewResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(400)
 
 	return ctx.JSON(&response)
 }
 
-type GetGoogleWorkspacePicker401JSONResponse ErrorResponse
+type StartGoogleWorkspacePickerReview401JSONResponse ErrorResponse
 
-func (response GetGoogleWorkspacePicker401JSONResponse) VisitGetGoogleWorkspacePickerResponse(ctx fiber.Ctx) error {
+func (response StartGoogleWorkspacePickerReview401JSONResponse) VisitStartGoogleWorkspacePickerReviewResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(401)
 
 	return ctx.JSON(&response)
 }
 
-type GetGoogleWorkspacePicker403JSONResponse ErrorResponse
+type StartGoogleWorkspacePickerReview403JSONResponse ErrorResponse
 
-func (response GetGoogleWorkspacePicker403JSONResponse) VisitGetGoogleWorkspacePickerResponse(ctx fiber.Ctx) error {
+func (response StartGoogleWorkspacePickerReview403JSONResponse) VisitStartGoogleWorkspacePickerReviewResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(403)
 
 	return ctx.JSON(&response)
 }
 
-type GetGoogleWorkspacePicker404JSONResponse ErrorResponse
+type StartGoogleWorkspacePickerReview404JSONResponse ErrorResponse
 
-func (response GetGoogleWorkspacePicker404JSONResponse) VisitGetGoogleWorkspacePickerResponse(ctx fiber.Ctx) error {
+func (response StartGoogleWorkspacePickerReview404JSONResponse) VisitStartGoogleWorkspacePickerReviewResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(404)
 
 	return ctx.JSON(&response)
 }
 
-type GetGoogleWorkspacePicker503JSONResponse ErrorResponse
+type StartGoogleWorkspacePickerReview503JSONResponse ErrorResponse
 
-func (response GetGoogleWorkspacePicker503JSONResponse) VisitGetGoogleWorkspacePickerResponse(ctx fiber.Ctx) error {
+func (response StartGoogleWorkspacePickerReview503JSONResponse) VisitStartGoogleWorkspacePickerReviewResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(503)
+
+	return ctx.JSON(&response)
+}
+
+type ReviewGoogleWorkspaceAccessRequestObject struct {
+	Slug   SlugParam           `json:"slug"`
+	DsSlug DataSourceSlugParam `json:"ds_slug"`
+	Body   *ReviewGoogleWorkspaceAccessJSONRequestBody
+}
+
+type ReviewGoogleWorkspaceAccessResponseObject interface {
+	VisitReviewGoogleWorkspaceAccessResponse(ctx fiber.Ctx) error
+}
+
+type ReviewGoogleWorkspaceAccess200JSONResponse WorkspaceAccessReview
+
+func (response ReviewGoogleWorkspaceAccess200JSONResponse) VisitReviewGoogleWorkspaceAccessResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ReviewGoogleWorkspaceAccess400JSONResponse ErrorResponse
+
+func (response ReviewGoogleWorkspaceAccess400JSONResponse) VisitReviewGoogleWorkspaceAccessResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(400)
+
+	return ctx.JSON(&response)
+}
+
+type ReviewGoogleWorkspaceAccess401JSONResponse ErrorResponse
+
+func (response ReviewGoogleWorkspaceAccess401JSONResponse) VisitReviewGoogleWorkspaceAccessResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(401)
+
+	return ctx.JSON(&response)
+}
+
+type ReviewGoogleWorkspaceAccess403JSONResponse ErrorResponse
+
+func (response ReviewGoogleWorkspaceAccess403JSONResponse) VisitReviewGoogleWorkspaceAccessResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(403)
+
+	return ctx.JSON(&response)
+}
+
+type ReviewGoogleWorkspaceAccess404JSONResponse ErrorResponse
+
+func (response ReviewGoogleWorkspaceAccess404JSONResponse) VisitReviewGoogleWorkspaceAccessResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(404)
+
+	return ctx.JSON(&response)
+}
+
+type ReviewGoogleWorkspaceAccess503JSONResponse ErrorResponse
+
+func (response ReviewGoogleWorkspaceAccess503JSONResponse) VisitReviewGoogleWorkspaceAccessResponse(ctx fiber.Ctx) error {
 	ctx.Response().Header.Set("Content-Type", "application/json")
 	ctx.Status(503)
 
@@ -58102,6 +58262,15 @@ func (response StartProviderConnectorInstall404JSONResponse) VisitStartProviderC
 	return ctx.JSON(&response)
 }
 
+type StartProviderConnectorInstall409JSONResponse ErrorResponse
+
+func (response StartProviderConnectorInstall409JSONResponse) VisitStartProviderConnectorInstallResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(409)
+
+	return ctx.JSON(&response)
+}
+
 type GetQueryExecutionSummaryRequestObject struct {
 	Slug SlugParam `json:"slug"`
 }
@@ -59583,9 +59752,12 @@ type StrictServerInterface interface {
 	// GetGoogleWorkspaceFile Read target metadata without contents
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/files/{file_id})
 	GetGoogleWorkspaceFile(ctx context.Context, request GetGoogleWorkspaceFileRequestObject) (GetGoogleWorkspaceFileResponseObject, error)
-	// GetGoogleWorkspacePicker Get Google Picker configuration
-	// (GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker)
-	GetGoogleWorkspacePicker(ctx context.Context, request GetGoogleWorkspacePickerRequestObject) (GetGoogleWorkspacePickerResponseObject, error)
+	// StartGoogleWorkspacePickerReview Start Google Picker review
+	// (POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker)
+	StartGoogleWorkspacePickerReview(ctx context.Context, request StartGoogleWorkspacePickerReviewRequestObject) (StartGoogleWorkspacePickerReviewResponseObject, error)
+	// ReviewGoogleWorkspaceAccess Review Google Workspace access
+	// (POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/review)
+	ReviewGoogleWorkspaceAccess(ctx context.Context, request ReviewGoogleWorkspaceAccessRequestObject) (ReviewGoogleWorkspaceAccessResponseObject, error)
 	// GetGoogleWorkspaceWorksheets Read target metadata without contents
 	// (GET /organizations/{slug}/data-sources/{ds_slug}/google-workspace/spreadsheets/{file_id}/worksheets)
 	GetGoogleWorkspaceWorksheets(ctx context.Context, request GetGoogleWorkspaceWorksheetsRequestObject) (GetGoogleWorkspaceWorksheetsResponseObject, error)
@@ -62388,26 +62560,68 @@ func (sh *strictHandler) GetGoogleWorkspaceFile(ctx fiber.Ctx, slug SlugParam, d
 	return nil
 }
 
-// GetGoogleWorkspacePicker operation middleware
-func (sh *strictHandler) GetGoogleWorkspacePicker(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
-	var request GetGoogleWorkspacePickerRequestObject
+// StartGoogleWorkspacePickerReview operation middleware
+func (sh *strictHandler) StartGoogleWorkspacePickerReview(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
+	var request StartGoogleWorkspacePickerReviewRequestObject
 
 	request.Slug = slug
 	request.DsSlug = dsSlug
 
 	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
-		return sh.ssi.GetGoogleWorkspacePicker(ctx.Context(), request.(GetGoogleWorkspacePickerRequestObject))
+		return sh.ssi.StartGoogleWorkspacePickerReview(ctx.Context(), request.(StartGoogleWorkspacePickerReviewRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetGoogleWorkspacePicker")
+		handler = middleware(handler, "StartGoogleWorkspacePickerReview")
 	}
 
 	response, err := handler(ctx, request)
 
 	if err != nil {
 		return err
-	} else if validResponse, ok := response.(GetGoogleWorkspacePickerResponseObject); ok {
-		if err := validResponse.VisitGetGoogleWorkspacePickerResponse(ctx); err != nil {
+	} else if validResponse, ok := response.(StartGoogleWorkspacePickerReviewResponseObject); ok {
+		if err := validResponse.VisitStartGoogleWorkspacePickerReviewResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ReviewGoogleWorkspaceAccess operation middleware
+func (sh *strictHandler) ReviewGoogleWorkspaceAccess(ctx fiber.Ctx, slug SlugParam, dsSlug DataSourceSlugParam) error {
+	var request ReviewGoogleWorkspaceAccessRequestObject
+
+	request.Slug = slug
+	request.DsSlug = dsSlug
+
+	var body ReviewGoogleWorkspaceAccessJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.ReviewGoogleWorkspaceAccess(ctx.Context(), request.(ReviewGoogleWorkspaceAccessRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReviewGoogleWorkspaceAccess")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ReviewGoogleWorkspaceAccessResponseObject); ok {
+		if err := validResponse.VisitReviewGoogleWorkspaceAccessResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

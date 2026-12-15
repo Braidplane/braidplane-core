@@ -19,6 +19,7 @@ import (
 )
 
 type credentialAuditEvent struct {
+	review      map[string]any
 	owner       CredentialOwner
 	action      model.EventAction
 	version     string
@@ -43,6 +44,9 @@ func (e credentialAuditEvent) EventRecord() (eventrecorder.Record, error) {
 		return eventrecorder.Record{}, ErrInvalidInput
 	}
 	metadata := map[string]any{"owner_kind": e.owner.Kind.String(), "version": e.version, "outcome": e.outcome}
+	if e.review != nil {
+		metadata["workspace_review"] = e.review
+	}
 	var eventSlug slug.Slug
 	if e.operationID != "" {
 		metadata["operation"] = e.operation
@@ -76,7 +80,7 @@ func (s *service) recordCredentialLifecycle(ctx context.Context, owner Credentia
 
 func (s *service) recordOAuthLifecycle(ctx context.Context, install CredentialInstall, actor model.EventActor, metadata CredentialMetadata, outcome string) error {
 	action := model.EventActionCreate
-	if install.Intent == OAuthInstallIntentRotate {
+	if install.Intent == OAuthInstallIntentRotate || install.Intent == OAuthInstallIntentEnableBigQueryWrites {
 		action = model.EventActionRotate
 	}
 	return s.recordCredentialLifecycle(ctx, install.Owner, actor, action, metadata, outcome)

@@ -501,6 +501,11 @@ Strings default empty.
 | `oauth_redirect_uri` | Callback; nonlocal HTTPS. |
 | `picker_api_key` | Public key restricted to Picker/Drive APIs and HTTP referrers. |
 | `project_number` | Numeric client/Picker project number. |
+| `notice_url`, `notice_version` | Set both to show your HTTPS privacy notice and its version before Workspace authorization. Leave both empty for the built-in review and administrator help. |
+
+Update the version when the notice changes. Changing either setting invalidates
+open Workspace reviews. Include retention periods and erasure instructions
+in your notice.
 
 OAuth needs Picker and GIS origins, separate from login/BigQuery.
 Remove retired `google_workspace.enabled`, `GOOGLE_WORKSPACE_ENABLED` and

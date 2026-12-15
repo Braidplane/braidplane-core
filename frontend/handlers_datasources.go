@@ -283,6 +283,9 @@ func (r *Router) dataSourceCreateFormForList(c fiber.Ctx, orgSlug string, permis
 
 // validatedDataSourceOAuthFeedback accepts success only when persisted OAuth metadata proves activation.
 func validatedDataSourceOAuthFeedback(outcome string, dataSource *api.DataSource) views.DataSourcePageFeedback {
+	if status, upgrade := strings.CutPrefix(outcome, "bigquery_writes_"); upgrade {
+		return views.BigQueryWriteFeedback(status, dataSource)
+	}
 	if dataSource != nil && dataSource.Type == api.DataSourceTypeHttp {
 		if !views.UsesHTTPOAuth(*dataSource) {
 			return views.DataSourcePageFeedback{}
@@ -3785,10 +3788,9 @@ func (r *Router) renderDataSourcesPageWithError(
 	if isHTMXRequest(c) && status >= http.StatusBadRequest {
 		status = http.StatusOK
 	}
-	r.applyPrivateHostPolicyToCreateForm(&formData)
+	r.applyDataSourceCreatePolicy(&formData)
 	r.loadConnectorChoices(c, orgSlug.String(), &formData)
 	r.loadManagedGitRepositories(c, orgSlug.String(), &formData)
-	formData.WorkspacePrivacyURL = r.workspacePrivacyURL
 	c.Status(status)
 
 	params := &api.ListDataSourcesParams{}
@@ -4102,8 +4104,7 @@ func extractConnectionInfo(ds *api.DataSource) *views.ConnectionInfo {
 // defaultDataSourceCreateFormData returns create-form defaults with deployment policy flags applied.
 func (r *Router) defaultDataSourceCreateFormData() views.DataSourceCreateFormData {
 	formData := views.DefaultDataSourceCreateFormData()
-	formData.WorkspacePrivacyURL = r.workspacePrivacyURL
-	r.applyPrivateHostPolicyToCreateForm(&formData)
+	r.applyDataSourceCreatePolicy(&formData)
 	return formData
 }
 
@@ -4136,8 +4137,7 @@ func (r *Router) loadManagedGitRepositories(c fiber.Ctx, orgSlug string, formDat
 // dataSourceCreateFormDataFromRequest keeps submitted form values that are allowed by deployment policy.
 func (r *Router) dataSourceCreateFormDataFromRequest(c fiber.Ctx) views.DataSourceCreateFormData {
 	formData := dataSourceCreateFormDataFromRequest(c)
-	formData.WorkspacePrivacyURL = r.workspacePrivacyURL
-	r.applyPrivateHostPolicyToCreateForm(&formData)
+	r.applyDataSourceCreatePolicy(&formData)
 	return formData
 }
 
@@ -4145,16 +4145,18 @@ func (r *Router) dataSourceCreateFormDataFromRequest(c fiber.Ctx) views.DataSour
 func (r *Router) dataSourceUpdateFormDataFromDataSource(ds *api.DataSource) views.DataSourceUpdateFormData {
 	formData := dataSourceUpdateFormDataFromDataSource(ds)
 	formData.WorkspacePrivacyURL = r.workspacePrivacyURL
+	formData.BigQueryGuideURL = views.DocumentationPageURL(r.documentationURL, "connectors/bigquery/")
 	r.applyPrivateHostPolicyToUpdateForm(&formData)
 	return formData
 }
 
-// applyPrivateHostPolicyToCreateForm mutates create form state so disabled
-// deployments neither render nor resubmit customer private-host values.
-func (r *Router) applyPrivateHostPolicyToCreateForm(formData *views.DataSourceCreateFormData) {
+// Reapply instance-owned links and host restrictions on each form render.
+func (r *Router) applyDataSourceCreatePolicy(formData *views.DataSourceCreateFormData) {
 	if formData == nil {
 		return
 	}
+	formData.WorkspacePrivacyURL = r.workspacePrivacyURL
+	formData.BigQueryGuideURL = views.DocumentationPageURL(r.documentationURL, "connectors/bigquery/")
 	formData.AllowPrivateDataSourceHosts = r.allowPrivateDataSourceHosts
 	if !r.allowPrivateDataSourceHosts {
 		formData.S3AllowPrivateHosts = false

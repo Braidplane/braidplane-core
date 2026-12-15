@@ -87,6 +87,7 @@ type CredentialGrant struct {
 
 // OAuthGrantIntentState contains the locked credential state needed to validate a callback intent.
 type OAuthGrantIntentState struct {
+	ReadOnly       bool
 	SourceType     string
 	SourceMode     string
 	SourceRevision int64

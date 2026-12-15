@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/mongo"
 	snowflake "github.com/Braidplane/braidplane-core/connector/sql/snowflake/client"
 	"github.com/Braidplane/braidplane-core/connector/stripe"
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -27,7 +28,7 @@ import (
 )
 
 // SupportsDelegatedBigQueryProvider checks the saved project and current credential metadata.
-func SupportsDelegatedBigQueryProvider(config []byte, credential *credentialssvc.CredentialMetadata) bool {
+func SupportsDelegatedBigQueryProvider(config []byte, credential *credentialssvc.CredentialMetadata, readOnly bool) bool {
 	if credential == nil || credential.Status != credentialssvc.CredentialStatusActive || !bigquery.ValidDelegatedReadConfig(config) {
 		return false
 	}
@@ -35,7 +36,7 @@ func SupportsDelegatedBigQueryProvider(config []byte, credential *credentialssvc
 		return true
 	}
 	return credential.Kind == credentialssvc.CredentialKindOAuth2Grant && credential.OAuth.Provider == model.DataSourceTypeBigQuery.String() &&
-		strings.TrimSpace(credential.OAuth.Account.ID) != "" && !credential.OAuth.AccessTokenExpiresAt.IsZero() && bigquery.ValidDelegatedOAuthScopes(credential.OAuth.Scopes)
+		strings.TrimSpace(credential.OAuth.Account.ID) != "" && !credential.OAuth.AccessTokenExpiresAt.IsZero() && bq.AllowsMode(credential.OAuth.Scopes, readOnly)
 }
 
 func schemaProviderVersion(ds *repods.DataSource) string {
@@ -89,7 +90,7 @@ func schemaProviderVersion(ds *repods.DataSource) string {
 	}
 	if ds.Type == model.DataSourceTypeBigQuery {
 		credential, err := toCredentialMetadataFromRepo(ds.Credential)
-		if err != nil || !ds.IsActive || !SupportsDelegatedBigQueryProvider(ds.Config, credential) {
+		if err != nil || !ds.IsActive || !SupportsDelegatedBigQueryProvider(ds.Config, credential, ds.ReadOnly) {
 			return ""
 		}
 	}

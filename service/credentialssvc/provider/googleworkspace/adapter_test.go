@@ -40,8 +40,10 @@ func TestConsentModes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(strings.Fields(u.Query().Get("scope")), tt.want) || u.Query().Get("prompt") != "consent" || u.Query().Has("include_granted_scopes") {
-				t.Fatalf("consent query = %v", u.Query())
+			q := u.Query()
+			if !slices.Equal(strings.Fields(q.Get("scope")), tt.want) || q.Get("access_type") != "offline" ||
+				q.Get("prompt") != "consent" || q.Has("include_granted_scopes") {
+				t.Fatalf("consent query = %v", q)
 			}
 		})
 	}

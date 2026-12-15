@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -24,7 +25,7 @@ func ReadTableMetadata(ctx context.Context, transport *http.Client, creds Creden
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{baseURL: defaultBaseURL, tokenURL: defaultTokenURL, scope: "https://www.googleapis.com/auth/bigquery.readonly", serviceAccount: account, accessTokenOnly: creds.AccessToken, client: transport}
+	c := &Client{baseURL: defaultBaseURL, tokenURL: defaultTokenURL, scope: bq.ReadOnlyScope, serviceAccount: account, accessTokenOnly: creds.AccessToken, client: transport}
 	if err := c.initSDK(ctx); err != nil {
 		return nil, err
 	}

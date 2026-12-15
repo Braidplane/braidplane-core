@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -303,7 +304,7 @@ func TestQueryKeepsSchemaUpdatesWithinSharedBudget(t *testing.T) {
 
 func newBudgetTestClient(t *testing.T, baseURL string) *Client {
 	t.Helper()
-	client, err := New(transportsecurity.WithPlaintext(t.Context()), Config{BaseURL: baseURL, AllowPrivateHosts: true}, Credentials{AccessToken: "synthetic-query-budget-token"})
+	client, err := New(transportsecurity.WithPlaintext(t.Context()), Config{BaseURL: baseURL, AllowPrivateHosts: true}, fixtureOAuthCredential("synthetic-query-budget-token", bq.FullScope))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	return client

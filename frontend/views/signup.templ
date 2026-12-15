@@ -41,6 +41,7 @@ templ SignupPageContent(fullName string, email string, pageError string, pageErr
 						@AccountFields(ctx)
 						<button class="btn btn-primary h-auto min-h-10 w-full py-3" type="submit">Create account with Google</button>
 					} else {
+						@googleSignInDisclosure()
 						@AccountFields(ctx)
 						<button class="btn btn-outline w-full" type="submit">Continue with Google</button>
 						<p class="text-sm text-base-content/70">Core allows 10 minutes for Google sign-in by default.</p>

@@ -19,6 +19,7 @@ import (
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/internal/schemacache"
 )
 
 type WorkspacePickerSettings struct {
@@ -147,7 +148,7 @@ func (s *service) finalizeWorkspaceConsent(ctx context.Context, install credenti
 		if err != nil {
 			return err
 		}
-		if _, err := s.schemaRepo.ResetImportByDataSourceSlug(ctx, tx, install.Owner.OrgSlug, ds.Slug); err != nil {
+		if err := schemacache.Invalidate(ctx, tx, s.schemaRepo, install.Owner.OrgSlug, ds.Slug); err != nil {
 			return err
 		}
 		{

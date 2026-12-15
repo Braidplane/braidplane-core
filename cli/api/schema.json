@@ -18130,7 +18130,8 @@
         "description": "",
         "enum": [
           "create_grant",
-          "rotate_grant"
+          "rotate_grant",
+          "enable_bigquery_writes"
         ],
         "type": "string"
       },
@@ -20037,6 +20038,11 @@
           "more_time": {
             "description": "",
             "type": "boolean"
+          },
+          "write_mode_review_digest": {
+            "description": "",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
           }
         },
         "required": [
@@ -34786,6 +34792,16 @@
             "description": ""
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {

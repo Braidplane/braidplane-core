@@ -16,8 +16,9 @@ type Config struct {
 
 // Credentials holds a service-account key or an access token resolved by credentialssvc.
 type Credentials struct {
-	ServiceAccountJSON string `json:"service_account_json,omitempty" validate:"required_without=AccessToken,excluded_with=AccessToken"`
-	AccessToken        string `json:"access_token,omitempty" validate:"required_without=ServiceAccountJSON,excluded_with=ServiceAccountJSON"`
+	GrantedScopes      []string `json:"granted_scopes,omitempty" validate:"excluded_with=ServiceAccountJSON"`
+	ServiceAccountJSON string   `json:"service_account_json,omitempty" validate:"required_without=AccessToken,excluded_with=AccessToken"`
+	AccessToken        string   `json:"access_token,omitempty" validate:"required_without=ServiceAccountJSON,excluded_with=ServiceAccountJSON"`
 }
 
 // TestConnectionRequest identifies the BigQuery project checked by connection tests.
@@ -103,6 +104,7 @@ type QueryParameter struct {
 
 // QueryRequest describes a BigQuery jobs.query request after Braidplane binding.
 type QueryRequest struct {
+	ReadOnly           bool // A read-only execution cannot request job cancellation.
 	ProjectID          string
 	Location           string
 	SQL                string

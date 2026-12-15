@@ -158,8 +158,22 @@ templ DataSourceDetailPanelContent(orgSlug string, activeEnvironmentSlug string,
 							} else if dataSource.Type != api.DataSourceTypeGoogleWorkspace && CanStartDataSourceProviderOAuth(*dataSource, permissions) {
 								<form class="space-y-2" method="post" action={ templ.URL(entitySectionHref(ctx, DataSourceExistingProviderOAuthHref(orgSlug, activeEnvironmentSlug, string(dataSource.Slug), string(dataSource.Type)), section)) } hx-post={ entitySectionHref(ctx, DataSourceExistingProviderOAuthHref(orgSlug, activeEnvironmentSlug, string(dataSource.Slug), string(dataSource.Type)), section) } hx-swap="none">
 									<input type="hidden" name="environment_slug" value={ activeEnvironmentSlug }/>
+									if dataSource.Type == api.DataSourceTypeBigquery {
+										@bigQueryDataDisclosure(updateFormData.BigQueryGuideURL)
+										if dataSource.ReadOnly && bigQueryHasFullGrant(*dataSource) {
+											<p class="text-sm font-semibold">Braidplane blocks writes on this source. Its existing Google grant still has full BigQuery access. Reconnect Google to request read-only access.</p>
+										}
+										if dataSource.Credential != nil && dataSource.Credential.Kind == api.StaticSecret {
+											<p class="text-sm font-semibold">Switching replaces the service account. Pipelines using this connection will run with your Google account’s permissions.</p>
+										}
+									}
 									@OAuthCallbackTimeOption(entityPageURL(ctx).Query().Get("more_time") == "true")
-									<button class="btn btn-primary btn-sm" type="submit">{ DataSourceProviderOAuthActionLabel(*dataSource) }</button>
+									<div class="flex flex-wrap items-center gap-2">
+										<button class="btn btn-primary btn-sm" type="submit">{ DataSourceProviderOAuthActionLabel(*dataSource) }</button>
+										if canReviewBigQueryWrites(*dataSource, permissions) {
+											<a class="btn btn-outline btn-sm" href={ templ.URL(BigQueryWriteReviewHref(orgSlug, string(dataSource.Slug))) }>Review write access</a>
+										}
+									</div>
 								</form>
 							}
 							if permissions.Can("datasources", "update") && !updateFormData.ProviderSelectionPending && DataSourceConnectorAvailable(*dataSource) {

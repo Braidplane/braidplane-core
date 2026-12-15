@@ -4,10 +4,31 @@ import (
 	"crypto/sha256"
 	"fmt"
 
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 )
+
+// CanRequestBigQueryWrites identifies a connection eligible for fresh consent.
+func (ds *DataSource) CanRequestBigQueryWrites() bool {
+	c := ds.Credential
+	return ds.Type == model.DataSourceTypeBigQuery && ds.ReadOnly && ds.IsActive &&
+		c != nil && c.Kind == credentialssvc.CredentialKindOAuth2Grant && c.Status == credentialssvc.CredentialStatusActive &&
+		c.OAuth.Provider == ds.Type.String() && c.OAuth.Account.ID != "" && bq.AllowsMode(c.OAuth.Scopes, true)
+}
+
+// CheckWriteGrant also blocks direct promotion of a legacy full grant. Only
+// a verified write-consent callback may remove the local read-only restriction.
+func (ds *DataSource) CheckWriteGrant() error {
+	if ds.Type == model.DataSourceTypeBigQuery && ds.Credential != nil && ds.Credential.Kind == credentialssvc.CredentialKindOAuth2Grant &&
+		(ds.ReadOnly || ds.Credential.OAuth.Provider != ds.Type.String() || !bq.AllowsMode(ds.Credential.OAuth.Scopes, false)) {
+		return ErrDataSourceReadOnly.WithPublicDetail("To enable writes, open the BigQuery connection settings and review write access with Google.")
+	}
+	return nil
+}
 
 // WriteModeReviewDigest identifies the shown source and its current revision.
 func (ds *DataSource) WriteModeReviewDigest(org slug.Slug) string {
@@ -34,5 +55,5 @@ func checkWriteModeReview(org slug.Slug, stored *repods.DataSource, digest strin
 	if !known || descriptor.ForcedReadOnly || !descriptor.SupportsPipelineSink {
 		return ErrInvalidInput.WithPublicDetail("The saved connector is read-only.")
 	}
-	return nil
+	return ds.CheckWriteGrant()
 }

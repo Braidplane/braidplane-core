@@ -1045,6 +1045,9 @@ func TestWorkspaceOAuthValidation(t *testing.T) {
 		errorText string
 	}{
 		{name: "unconfigured default"},
+		{name: "versioned notice", value: GoogleWorkspaceConfig{NoticeURL: "https://privacy.test/workspace", NoticeVersion: "v2"}},
+		{name: "missing notice version", value: GoogleWorkspaceConfig{NoticeURL: "https://privacy.test/workspace"}, errorText: "notice version"},
+		{name: "invalid notice URL", value: GoogleWorkspaceConfig{NoticeURL: "http://privacy.test/workspace", NoticeVersion: "v2"}, errorText: "HTTPS notice URL"},
 		{name: "Picker key needs project", value: GoogleWorkspaceConfig{PickerAPIKey: "restricted-browser-key"}, errorText: "configured together"},
 		{name: "project needs Picker key", value: GoogleWorkspaceConfig{ProjectNumber: "123"}, errorText: "configured together"},
 		{name: "configured OAuth rejects whitespace Picker", value: GoogleWorkspaceConfig{OAuthClientID: "id", OAuthClientSecret: "secret", OAuthRedirectURI: "http://localhost/provider-connectors/google_workspace/callback", PickerAPIKey: "  "}, profile: config.DeploymentProfileLocal, errorText: "requires a restricted Picker"},

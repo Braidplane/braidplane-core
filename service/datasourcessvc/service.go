@@ -38,6 +38,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/githubappsvc"
+	"github.com/Braidplane/braidplane-core/service/internal/schemacache"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
 )
@@ -1333,6 +1334,15 @@ func (s *service) Update(
 	if review != nil {
 		defer clear(credentialsJSON)
 	}
+	if params.ReadOnlySet && !params.ReadOnly && snapshot.Type == model.DataSourceTypeBigQuery {
+		source, err := toDataSourceFromRepo(snapshot)
+		if err != nil {
+			return nil, err
+		}
+		if err := source.CheckWriteGrant(); err != nil {
+			return nil, err
+		}
+	}
 	repoParamsInput := *params
 
 	if _, managed := managedProviderGitConfig(snapshot); managed && len(params.ConfigJSON) > 0 {
@@ -1462,11 +1472,8 @@ func (s *service) Update(
 		if changed, err := httpOpenAPIImportConfigChanged(current, repoDS); err != nil {
 			return err
 		} else if changed {
-			if err := s.schemaRepo.DeleteByDataSourceSlug(ctx, tx, orgSlug, dsSlug); err != nil {
-				return xerror.Wrapf("delete stale HTTP OpenAPI schema metadata: %w", err)
-			}
-			if _, err := s.schemaRepo.ResetImportByDataSourceSlug(ctx, tx, orgSlug, dsSlug); err != nil {
-				return xerror.Wrapf("reset stale HTTP OpenAPI schema import state: %w", err)
+			if err := schemacache.Invalidate(ctx, tx, s.schemaRepo, orgSlug, dsSlug); err != nil {
+				return xerror.Wrapf("invalidate stale HTTP OpenAPI schema: %w", err)
 			}
 		}
 
@@ -1820,10 +1827,17 @@ func (s *service) CompleteProviderOAuthCallback(
 	if params.Provider == "google_workspace" {
 		params.ValidateWorkspace = s.validateWorkspaceConsent
 		params.FinalizeWorkspace = s.finalizeWorkspaceConsent
+	} else if params.Provider == model.DataSourceTypeBigQuery.String() {
+		params.ValidateBigQueryWrites = s.validateBigQueryWrites
+		params.FinalizeBigQueryWrites = s.finalizeBigQueryWrites
 	}
 	completed, err := s.credentials.CompleteOAuthCallback(postgres.WithoutTransaction(ctx), params)
 	if err != nil {
 		return credentialssvc.CompleteOAuthCallbackResult{}, err
+	}
+	if completed.Intent == credentialssvc.OAuthInstallIntentEnableBigQueryWrites {
+		// The candidate was tested before rotation. Its test and audit are already committed.
+		return completed, nil
 	}
 	ctx, cancel := context.WithTimeout(
 		postgres.WithoutTransaction(context.WithoutCancel(ctx)),
@@ -1998,6 +2012,11 @@ func (s *service) Delete(
 		if err != nil {
 			return xerror.Wrapf("find data source for delete in repo: %w", err)
 		}
+		if repoDS.Type == model.DataSourceTypeGoogleWorkspace {
+			if err := schemacache.Invalidate(ctx, tx, s.schemaRepo, orgSlug, dsSlug); err != nil {
+				return err
+			}
+		}
 		if err := s.repo.Delete(ctx, tx, orgSlug, dsSlug); err != nil {
 			return err
 		}
@@ -2032,6 +2051,12 @@ func (s *service) Restore(
 		repoDS, err := s.repo.FindBySlug(ctx, tx, orgSlug, dsSlug)
 		if err != nil {
 			return xerror.Wrapf("find restored data source in repo: %w", err)
+		}
+		// A source deleted before inventory invalidation may still have the previous account's files.
+		if repoDS.Type == model.DataSourceTypeGoogleWorkspace {
+			if err := schemacache.Invalidate(ctx, tx, s.schemaRepo, orgSlug, dsSlug); err != nil {
+				return err
+			}
 		}
 		return s.recordDataSourceEvent(
 			ctx,
@@ -2567,17 +2592,8 @@ func (s *service) ExecuteQueuedSchemaImport(
 	var hasPrevious bool
 	jobID := authorization.QueuedJobID(ctx)
 	err := s.runAuthorizedSchemaImport(ctx, args, func(ctx context.Context) error {
-		if args.Delegated {
-			err := s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
-				_, err := s.schemaRepo.FindCurrentImportAttemptByDataSourceSlug(ctx, db, args.OrganizationSlug, args.DataSourceSlug, args.AttemptID)
-				return err
-			})
-			if err != nil {
-				return err
-			}
-		}
 		var err error
-		ds, previous, hasPrevious, err = s.loadSchemaImportInputs(ctx, args.OrganizationSlug, args.DataSourceSlug)
+		ds, previous, hasPrevious, err = s.loadSchemaImportInputs(ctx, args)
 		if err != nil {
 			return err
 		}
@@ -2652,8 +2668,9 @@ func (s *service) recordSchemaAuthorityLoss(ctx context.Context, args jobs.DataS
 // loadSchemaImportInputs reads the data source and prior cached schema snapshot needed for one queued import.
 func (s *service) loadSchemaImportInputs(
 	ctx context.Context,
-	orgSlug, dsSlug slug.Slug,
+	args jobs.DataSourceSchemaImportArgs,
 ) (*repods.DataSource, SchemaResult, bool, error) {
+	orgSlug, dsSlug := args.OrganizationSlug, args.DataSourceSlug
 	var ds *repods.DataSource
 	var previous SchemaResult
 	var hasPrevious bool
@@ -2663,6 +2680,12 @@ func (s *service) loadSchemaImportInputs(
 		ds, err = s.repo.FindBySlug(ctx, db, orgSlug, dsSlug)
 		if err != nil {
 			return xerror.Wrapf("find data source in repo: %w", err)
+		}
+		// A queued Workspace import must not run with a replacement account after reconnect.
+		if args.Delegated || ds.Type == model.DataSourceTypeGoogleWorkspace {
+			if _, err := s.schemaRepo.FindCurrentImportAttemptByDataSourceSlug(ctx, db, orgSlug, dsSlug, args.AttemptID); err != nil {
+				return err
+			}
 		}
 		previous, hasPrevious, err = s.previousCachedSchema(ctx, db, orgSlug, dsSlug)
 		return err
@@ -3201,7 +3224,15 @@ func (s *service) resolveRuntimeConnectorPayload(
 	}
 
 	check, guarded := ctx.Value(gitExecutionCredentialKey{}).(gitExecutionCredentialCheck)
-	credentialsJSON, credentialReference, err := s.resolveVersionedCredentialPayload(postgres.WithoutTransaction(ctx), orgSlug, ds, check.version)
+	version := check.version
+	if ds.Type == model.DataSourceTypeGoogleWorkspace {
+		// Consent can replace the grant between checking the import and resolving its credentials.
+		version = schemaProviderVersion(ds)
+		if version == "" {
+			return nil, nil, "", nil, credentialssvc.ErrRuntimeCredentialChanged
+		}
+	}
+	credentialsJSON, credentialReference, err := s.resolveVersionedCredentialPayload(postgres.WithoutTransaction(ctx), orgSlug, ds, version)
 	if err != nil {
 		return nil, nil, "", nil, xerror.Wrapf("resolve credentials: %w", err)
 	}
@@ -3557,7 +3588,7 @@ func ExecuteSchemaIntrospection(
 		if !bigquery.ValidDelegatedReadConfig(request.ConfigJSON) {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
-		if err := bigquery.ValidateDelegatedReadCredential(request.CredentialsJSON, request.BigQueryOAuth); err != nil {
+		if err := bigquery.ValidateDelegatedCredential(request.CredentialsJSON, request.BigQueryOAuth, true); err != nil {
 			return nil, err
 		}
 	}

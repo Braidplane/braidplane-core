@@ -424,6 +424,28 @@ func TestManagedGitLabFormUsesStableProjectIdentity(t *testing.T) {
 	})
 }
 
+func TestBigQueryGuideUsesInstanceDocumentation(t *testing.T) {
+	t.Parallel()
+	router := &Router{}
+	router.SetDocumentationURL("https://docs.example.test/help/")
+	const want = "https://docs.example.test/help/connectors/bigquery/"
+	require.Equal(t, want, router.defaultDataSourceCreateFormData().BigQueryGuideURL)
+	require.Equal(t, want, router.dataSourceUpdateFormDataFromDataSource(&api.DataSource{Type: api.DataSourceTypeBigquery}).BigQueryGuideURL)
+
+	app := fiber.New()
+	app.Post("/form", func(c fiber.Ctx) error {
+		return c.SendString(router.dataSourceCreateFormDataFromRequest(c).BigQueryGuideURL)
+	})
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/form", strings.NewReader("type=bigquery&bigquery_guide_url=https://other.example.test/"))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response, err := app.Test(request)
+	require.NoError(t, err)
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	require.Equal(t, want, string(body))
+}
+
 func TestBigQueryDataSourceForms(t *testing.T) {
 	t.Parallel()
 	form := bigQueryDataSourceFormValues()
@@ -5535,8 +5557,8 @@ func TestRouter_HandleStartBigQueryDataSourceOAuthSubmit_RedirectsToProvider(t *
 			}
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{
-				"data_source":{"slug":"bigquery-crm","name":"BigQuery CRM","type":"bigquery","config":{"timeout_seconds":15},"is_active":false,"read_only":true,"last_tested_at":null,"test_error":null,"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-03-01T00:00:00Z"},
-				"install":{"authorization_url":"` + authorizationURL + `","expires_at":"2026-03-01T00:10:00Z","intent":"create_grant","provider":"bigquery","requested_scopes":["crm.objects.contacts.read"],"slug":"bigquery-install"}
+				"data_source":{"slug":"bigquery-crm","name":"BigQuery CRM","type":"bigquery","config":{"timeout_seconds":15},"is_active":false,"read_only":false,"last_tested_at":null,"test_error":null,"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-03-01T00:00:00Z"},
+				"install":{"authorization_url":"` + authorizationURL + `","expires_at":"2026-03-01T00:10:00Z","intent":"create_grant","provider":"bigquery","requested_scopes":["openid","email","https://www.googleapis.com/auth/bigquery"],"slug":"bigquery-install"}
 			}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/organizations/acme-hq/data-sources":
 			_, _ = w.Write([]byte(`{"data_sources":[],"has_more":false}`))

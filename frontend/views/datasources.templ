@@ -428,7 +428,6 @@ return ""
 						<option value="write" selected?={ !formData.BigQueryReadOnly }>Write-enabled destination</option>
 					</select>
 				</label>
-				<p class="text-xs text-base-content/70 md:col-span-2 xl:col-span-3" data-ds-fields="bigquery">Choose the project and dataset below. Google IAM permissions for the account you connect determine access. Read-only mode blocks writes in Braidplane; it does not change Google IAM.</p>
 				<label class="form-control w-full" data-ds-fields="bigquery">
 					<div class="label py-1">
 						<span class="label-text text-xs">BigQuery project ID</span>
@@ -714,18 +713,33 @@ return ""
 			<span class="text-xs text-base-content/70">You will continue in HubSpot to approve access.</span>
 		</div>
 		<div
-			class={ "mt-4 flex flex-col gap-2 sm:flex-row sm:items-center" + func() string {
-			if formData.Type != "bigquery" { return " hidden" }
-                return ""
-            }() }
+			class={ "mt-4 space-y-3", templ.KV("hidden", formData.Type != "bigquery") }
 			data-ds-fields="bigquery"
 			data-provider="bigquery"
 		>
-			@OAuthCallbackTimeOption(formData.MoreTime)
-			<button class="btn btn-primary btn-sm w-full sm:w-auto" type="submit" formnovalidate formaction={ templ.URL(DataSourceBigQueryOAuthHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceBigQueryOAuthHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Connect with Google</button>
-			<span class="text-xs text-base-content/70">Review access in Google. No client secret or JSON key is needed.</span>
+			@bigQueryDataDisclosure(formData.BigQueryGuideURL)
+			<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+				@OAuthCallbackTimeOption(formData.MoreTime)
+				<button class="btn btn-primary btn-sm w-full sm:w-auto" type="submit" formnovalidate formaction={ templ.URL(DataSourceBigQueryOAuthHref(orgSlug, activeEnvironmentSlug)) } hx-post={ DataSourceBigQueryOAuthHref(orgSlug, activeEnvironmentSlug) } hx-target="#create-data-source" hx-select="#create-data-source" hx-swap="outerHTML">Connect with Google</button>
+			</div>
 		</div>
 	</fieldset>
+}
+
+templ bigQueryDataDisclosure(guideURL string) {
+	<div class="space-y-2 text-sm text-base-content/80" data-bigquery-data-disclosure>
+		<p>Read-only sources request read access to inspect schemas, run queries and retrieve results. Write-enabled destinations request full BigQuery access to change data and append rows within your Google IAM permissions. Queries can incur charges even if an export fails.</p>
+		<p>Braidplane verifies your Google account and email and stores an encrypted grant for scheduled runs while you’re signed out. Revoking access won’t erase results in run history or copies sent to destinations you choose.</p>
+		@googleGrantLifetime()
+		if googlePrivacyURL(ctx) != "" || guideURL != "" {
+			<div class="flex flex-wrap gap-x-4 gap-y-1">
+				@googlePrivacyLink()
+				if guideURL != "" {
+					<a class="link link-primary" href={ templ.URL(guideURL + "#google-access-and-scheduled-runs") } target="_blank" rel="noopener noreferrer">BigQuery access and scheduled runs</a>
+				}
+			</div>
+		}
+	</div>
 }
 
 templ DataSourceSetupPage(shellData AuthenticatedShellData, orgSlug string, formData DataSourceCreateFormData) {

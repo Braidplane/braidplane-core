@@ -2,7 +2,20 @@ package views
 
 import "context"
 
-type googleSignInKey struct{}
+type (
+	googleSignInKey  struct{}
+	googlePrivacyKey struct{}
+)
+
+// WithGooglePrivacyURL makes a distribution's combined Google notice available before consent.
+func WithGooglePrivacyURL(ctx context.Context, url string) context.Context {
+	return context.WithValue(ctx, googlePrivacyKey{}, url)
+}
+
+func googlePrivacyURL(ctx context.Context) string {
+	url, _ := ctx.Value(googlePrivacyKey{}).(string)
+	return url
+}
 
 func WithGoogleSignIn(ctx context.Context, enabled bool) context.Context {
 	return context.WithValue(ctx, googleSignInKey{}, enabled)

@@ -635,7 +635,7 @@
           "session",
           "workspace"
         ],
-        "conditions": "local: confirm the reviewed write mode"
+        "conditions": "local: confirm the reviewed write mode or request Google consent"
       }
     },
     {
@@ -3090,30 +3090,6 @@
           "datasources:read=datasources"
         ],
         "conditions": "Exact saved Workspace source and provider grant"
-      }
-    },
-    {
-      "id": "getGoogleWorkspacePicker",
-      "status": "workflow_stage",
-      "workflow": "Provider authorization",
-      "effects": "read",
-      "sensitiveChannel": "OAuth issuer or first-party browser",
-      "acceptance": "Verify browser or provider callback binding and token disclosure boundaries",
-      "policy": {
-        "method": "GET",
-        "path": "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker",
-        "scope": "tenant",
-        "principals": [
-          "session",
-          "PAT",
-          "API key"
-        ],
-        "permissions": [
-          "datasources:update"
-        ],
-        "selectors": [
-          "datasources:update=datasources"
-        ]
       }
     },
     {
@@ -6772,6 +6748,31 @@
       }
     },
     {
+      "id": "reviewGoogleWorkspaceAccess",
+      "status": "workflow_stage",
+      "workflow": "Provider authorization",
+      "effects": "product state change",
+      "sensitiveChannel": "OAuth issuer or first-party browser",
+      "acceptance": "Verify browser or provider callback binding and token disclosure boundaries",
+      "policy": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/review",
+        "scope": "tenant",
+        "principals": [
+          "session"
+        ],
+        "permissions": [
+          "datasources:create",
+          "datasources:update"
+        ],
+        "selectors": [
+          "datasources:create=datasources",
+          "datasources:update=datasources"
+        ],
+        "conditions": "Bound Workspace install intent"
+      }
+    },
+    {
       "id": "revokeDataSourceProviderGrant",
       "status": "workflow_stage",
       "workflow": "Provider grant revocation",
@@ -7114,6 +7115,29 @@
           "environments:update=project_environments"
         ],
         "conditions": "Audit user-controlled observation bounds in the selected environment"
+      }
+    },
+    {
+      "id": "startGoogleWorkspacePickerReview",
+      "status": "workflow_stage",
+      "workflow": "Provider authorization",
+      "effects": "product state change",
+      "sensitiveChannel": "OAuth issuer or first-party browser",
+      "acceptance": "Verify browser or provider callback binding and token disclosure boundaries",
+      "policy": {
+        "method": "POST",
+        "path": "/organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "PAT"
+        ],
+        "permissions": [
+          "datasources:update"
+        ],
+        "selectors": [
+          "datasources:update=datasources"
+        ]
       }
     },
     {
@@ -62363,6 +62387,10 @@
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
           "properties": {
+            "requires_google_consent": {
+              "description": "Enabling writes on this BigQuery source requires fresh Google consent in the browser.",
+              "type": "boolean"
+            },
             "review_digest": {
               "description": "Identifier of the exact source state shown in the browser.",
               "pattern": "^sha256:[0-9a-f]{64}$",

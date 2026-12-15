@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,6 +51,7 @@ type DataSourceCreateFormData struct {
 	HTTPAuth                    HTTPAuthFormData
 	WorkspacePrivacyURL         string
 	WorkspaceReadOnly           bool
+	BigQueryGuideURL            string
 	BigQueryReadOnly            bool
 	MoreTime                    bool
 	Name                        string
@@ -268,6 +270,47 @@ func DataSourceProviderOAuthIntent(dataSource api.DataSource) api.ProviderInstal
 		return api.CreateGrant
 	}
 	return api.RotateGrant
+}
+
+func BigQueryWriteReviewHref(org, source string) string {
+	return DataSourceDetailHref(org, "", source) + "/restore-write-mode/review?intent=" + string(api.EnableBigqueryWrites)
+}
+
+func hasBigQueryOAuthGrant(ds api.DataSource) bool {
+	c := ds.Credential
+	return ds.Type == api.DataSourceTypeBigquery && c != nil && c.Kind == api.Oauth2Grant && c.Status == api.CredentialStatusActive &&
+		c.Oauth != nil && c.Oauth.Provider == "bigquery"
+}
+
+func canReviewBigQueryWrites(ds api.DataSource, permissions OrganizationPermissions) bool {
+	return hasBigQueryOAuthGrant(ds) && ds.IsActive && ds.ReadOnly && DataSourceConnectorAvailable(ds) &&
+		permissions.Can("datasources", "read") && permissions.Can("datasources", "update")
+}
+
+func bigQueryHasFullGrant(ds api.DataSource) bool {
+	return hasBigQueryOAuthGrant(ds) && slices.Contains(ds.Credential.Oauth.Scopes, "https://www.googleapis.com/auth/bigquery")
+}
+
+// BigQueryWriteFeedback only reports outcomes consistent with the saved connection.
+func BigQueryWriteFeedback(status string, dataSource *api.DataSource) DataSourcePageFeedback {
+	if dataSource == nil || !dataSource.IsActive || !hasBigQueryOAuthGrant(*dataSource) {
+		return DataSourcePageFeedback{}
+	}
+	if status == "success" && !dataSource.ReadOnly && bigQueryHasFullGrant(*dataSource) {
+		return DataSourcePageFeedback{Message: "Write access enabled for this BigQuery connection.", Kind: "success"}
+	}
+	if dataSource.ReadOnly {
+		switch status {
+		case "denied":
+			return DataSourcePageFeedback{Message: "Google consent was canceled. This BigQuery connection is still read-only.", Kind: "warning"}
+		case "expired":
+			return DataSourcePageFeedback{Message: "Google consent expired. This connection is still read-only. Review write access again in Settings.", Kind: "warning"}
+		case "error":
+			return DataSourcePageFeedback{Message: "Write access could not be verified. This connection is still read-only. Retry in Settings with the same Google account.", Kind: "error"}
+		}
+	}
+
+	return DataSourcePageFeedback{}
 }
 
 // CanStartDataSourceProviderOAuth applies create permission only to trusted pending grants and update otherwise.
@@ -907,6 +950,7 @@ type DataSourceUpdateFormData struct {
 	RegisteredSecrets           *[]api.ConnectorField
 	SSLMode                     string
 	WorkspacePrivacyURL         string
+	BigQueryGuideURL            string
 	Name                        string
 	Type                        string
 	ManagedProvider             bool

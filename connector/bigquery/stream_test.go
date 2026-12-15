@@ -18,6 +18,7 @@ func TestFileQueryPreservesTypesAcrossPagesAndDiscardsFailures(t *testing.T) {
 			store := filestreamfixture.New()
 			ctx := filestream.WithStore(t.Context(), store)
 			provider := &stubProvider{queryPagesFunc: func(_ context.Context, request QueryRequest, consume func(*QueryResult) error) error {
+				require.True(t, request.ReadOnly)
 				require.Equal(t, 2, request.MaxResultRows)
 				require.Equal(t, "SELECT @id", request.SQL)
 				for range 2 {
@@ -31,7 +32,7 @@ func TestFileQueryPreservesTypesAcrossPagesAndDiscardsFailures(t *testing.T) {
 				return nil
 			}}
 			conn := newWithClient(Config{ProjectID: "fixture"}, provider)
-			got, err := conn.Execute(ctx, json.RawMessage(`{"type":"bigquery","sql":"SELECT {{id}}","format":"file"}`), map[string]types.TypedParam{"id": {Value: "value", DataType: "text"}}, types.ExecutionLimits{StreamMaxRows: 2, MaxResponseBytes: 4096, MaxFileBytes: 8192})
+			got, err := conn.Execute(ctx, json.RawMessage(`{"type":"bigquery","sql":"SELECT {{id}}","format":"file"}`), map[string]types.TypedParam{"id": {Value: "value", DataType: "text"}}, types.ExecutionLimits{ReadOnly: true, StreamMaxRows: 2, MaxResponseBytes: 4096, MaxFileBytes: 8192})
 			require.NoError(t, err)
 			if fail {
 				require.ErrorIs(t, got.Error(), io.ErrUnexpectedEOF)

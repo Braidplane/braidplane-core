@@ -44,6 +44,13 @@ const providerCredentialPayload = `{
 	}
 }`
 
+func TestBigQueryWriteConsentRequiresBrowser(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	err := runWithRuntime([]string{"braidplane", "data-source", "provider", "install", "bigquery", "warehouse", "--intent", "enable_bigquery_writes"}, &stdout, &stderr, cliRuntime{configPath: filepath.Join(t.TempDir(), "braidplane.toml")})
+	require.ErrorContains(t, err, "browser")
+	require.Empty(t, stdout.String())
+}
+
 func TestDataSourceProviderCommandsUseTypedRoutesBodiesAndBearerAuth(t *testing.T) {
 	t.Parallel()
 
@@ -275,26 +282,31 @@ func TestGitLabOnboardingRequiresOrganizationConnection(t *testing.T) {
 
 func TestWorkspaceOnboardingAndRotationCarryConsentMode(t *testing.T) {
 	var body string
+	const review = `{"provider":"google_workspace","authorization_url":"https://app.test/orgs/acme/data-sources/sheet/google_workspace/review?ticket=fixture"}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasSuffix(r.URL.Path, "/data-source-installs") {
 			raw, _ := io.ReadAll(r.Body)
 			body = string(raw)
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"data_source":{},"install":`+providerInstallPayload+`}`)
+			_, _ = io.WriteString(w, `{"data_source":{},"install":`+review+`}`)
 			return
 		}
 		assert.Empty(t, r.URL.Query().Get("access_mode"))
 		w.WriteHeader(http.StatusCreated)
-		_, _ = io.WriteString(w, providerRotateInstallPayload)
+		_, _ = io.WriteString(w, review)
 	}))
 	defer server.Close()
 	for _, args := range [][]string{
 		{"data-source", "provider", "onboard", "google_workspace", "--name", "Sheet", "--read-only=false"},
+		{"data-source", "provider", "install", "google_workspace", "sheet"},
 		{"data-source", "provider", "grant", "rotate", "sheet"},
 	} {
-		_, _, err := runCLIForDataSourceTest(t, server.URL, append([]string{"braidplane"}, args...))
+		stdout, stderr, err := runCLIForDataSourceTest(t, server.URL, append([]string{"braidplane"}, args...))
 		require.NoError(t, err)
+		require.Contains(t, stdout, "/review?ticket=fixture")
+		require.Contains(t, stderr, "Accept or decline")
+		require.NotContains(t, stderr, "ticket=")
 	}
 	require.JSONEq(t, `{"name":"Sheet","type":"google_workspace","config":{"access_mode":"selected_files"},"read_only":false}`, body)
 }

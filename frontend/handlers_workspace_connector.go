@@ -81,7 +81,7 @@ func (r *Router) handleWorkspacePicker(c fiber.Ctx) error {
 	if err != nil {
 		return c.SendStatus(http.StatusBadRequest)
 	}
-	response, err := r.apiClient.GetGoogleWorkspacePickerWithResponse(c.Context(), org.String(), source.String(), frontendRequestEditor(c.Context(), c.Get(fiber.HeaderCookie)))
+	response, err := r.apiClient.StartGoogleWorkspacePickerReviewWithResponse(c.Context(), org.String(), source.String(), frontendRequestEditor(c.Context(), c.Get(fiber.HeaderCookie)))
 	if err != nil {
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"message": "Google Picker unavailable"})
 	}

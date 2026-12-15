@@ -215,7 +215,7 @@ func TestOIDCFlow(t *testing.T) {
 	svc, err := oidc.New(provider.URL, "login-client", "login-secret", "https://default.test/callback")
 	require.NoError(t, err)
 
-	t.Run("authorization preserves scopes and per-request redirect", func(t *testing.T) {
+	t.Run("sign-in requests identity without offline access and preserves the redirect", func(t *testing.T) {
 		for _, redirect := range []string{"https://app.test/callback", "https://other.test/callback"} {
 			rawURL, err := svc.GetAuthURL(t.Context(), "browser-state", redirect)
 			require.NoError(t, err)
@@ -227,7 +227,7 @@ func TestOIDCFlow(t *testing.T) {
 			assert.Equal(t, "browser-state", authURL.Query().Get("state"))
 			assert.Equal(t, "openid profile email", authURL.Query().Get("scope"))
 			assert.Equal(t, "code", authURL.Query().Get("response_type"))
-			assert.Equal(t, "offline", authURL.Query().Get("access_type"))
+			assert.False(t, authURL.Query().Has("access_type"))
 		}
 	})
 

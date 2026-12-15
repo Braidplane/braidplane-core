@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/proofevidence"
@@ -107,10 +108,16 @@ func TestOAuthRefreshInvalidatesAdmittedProofCredential(t *testing.T) {
 			ctx := t.Context()
 			pool := e2edb.OpenPostgresPool(t, "OAuth refresh Proof invalidation")
 			now := time.Now().UTC()
+			scopes := []string{"metadata.read"}
+			var account credentialssvc.ProviderAccount
+			if providerName == "bigquery" {
+				scopes = []string{"openid", "email", bq.ReadOnlyScope}
+				account.ID = "proof-fixture"
+			}
 			provider := &fakeProviderAdapter{
 				authURL:  "https://provider.example/oauth",
-				exchange: credentialssvc.OAuthTokenSet{AccessToken: "initial-access", RefreshToken: "fixture-refresh", ExpiresAt: now.Add(time.Hour), Scopes: []string{"metadata.read"}},
-				refresh:  credentialssvc.OAuthTokenSet{AccessToken: "refreshed-access", ExpiresAt: now.Add(2 * time.Hour), Scopes: []string{"metadata.read"}},
+				exchange: credentialssvc.OAuthTokenSet{AccessToken: "initial-access", RefreshToken: "fixture-refresh", ExpiresAt: now.Add(time.Hour), Scopes: scopes, Account: account},
+				refresh:  credentialssvc.OAuthTokenSet{AccessToken: "refreshed-access", ExpiresAt: now.Add(2 * time.Hour), Scopes: scopes, Account: account},
 			}
 			if providerName == "bigquery" {
 				provider.exchange.Account.ID = "subject"
@@ -127,7 +134,7 @@ WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1) AND slug=$2`,
 			require.NoError(t, err)
 			owner := credentialOwner(org, ds)
 			actor := datasourcee2e.SeedConsentMember(t, pool, org)
-			install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Actor: actor, Owner: owner, Provider: providerName, RequestedScopes: []string{"metadata.read"}, Intent: credentialssvc.OAuthInstallIntentRotate})
+			install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Actor: actor, Owner: owner, Provider: providerName, RequestedScopes: scopes, Intent: credentialssvc.OAuthInstallIntentRotate})
 			require.NoError(t, err)
 			completed, err := svc.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Actor: actor, Provider: providerName, State: install.State, Code: "fixture-code"})
 			require.NoError(t, err)

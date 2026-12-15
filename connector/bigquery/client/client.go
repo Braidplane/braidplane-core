@@ -15,6 +15,7 @@ import (
 	"golang.org/x/oauth2/jwt"
 	"google.golang.org/api/bigquery/v2"
 
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
@@ -30,7 +31,6 @@ const (
 	defaultTokenURL         = "https://oauth2.googleapis.com/token"
 	defaultTimeout          = 5 * time.Second
 	defaultMaxResponseBytes = googleclient.DefaultMaxResponseBytes
-	bigQueryScope           = "https://www.googleapis.com/auth/bigquery"
 	userAgent               = "braidplane-bigquery/2026-06"
 )
 
@@ -53,6 +53,14 @@ func New(ctx context.Context, config Config, creds Credentials) (*Client, error)
 	account, err := parseCredentials(creds)
 	if err != nil {
 		return nil, err
+	}
+
+	scope := bq.FullScope
+	if creds.AccessToken != "" {
+		scope = bq.GrantScope(creds.GrantedScopes)
+		if scope == "" {
+			return nil, xerror.InvalidCredentials().WithPublicDetail("Reconnect BigQuery to confirm Google access.")
+		}
 	}
 
 	baseURL := strings.TrimSpace(config.BaseURL)
@@ -106,6 +114,7 @@ func New(ctx context.Context, config Config, creds Credentials) (*Client, error)
 	c := &Client{
 		baseURL:         strings.TrimRight(baseURL, "/"),
 		tokenURL:        tokenURL,
+		scope:           scope,
 		serviceAccount:  account,
 		accessTokenOnly: creds.AccessToken,
 		client: googleclient.NewHTTPClient(timeout, providercall.HTTPTransport{
@@ -424,6 +433,9 @@ func matchingJobLocation(expected, actual string) bool {
 
 // InsertRows appends rows with one insertAll attempt.
 func (c *Client) InsertRows(ctx context.Context, req InsertRowsRequest) (*InsertRowsResult, error) {
+	if c.scope != bq.FullScope {
+		return nil, xerror.Forbidden(xerror.DataSource).WithPublicDetail("BigQuery appends require a write-enabled connection.")
+	}
 	var attempt *insertAttempt
 	guarded := providercall.HasCheck(ctx)
 	if sinkbinding.IsSinkExecution(ctx) {
@@ -476,14 +488,10 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 }
 
 func (c *Client) exchangeToken(ctx context.Context) (string, time.Time, error) {
-	scope := c.scope
-	if scope == "" {
-		scope = bigQueryScope
-	}
 	policy := &tokenTransport{ctx: ctx, client: c.client}
 	tokenClient := *c.client
 	tokenClient.Transport = policy
-	config := jwt.Config{Email: c.serviceAccount.ClientEmail, PrivateKey: []byte(c.serviceAccount.PrivateKey), Scopes: []string{scope}, TokenURL: c.tokenURL}
+	config := jwt.Config{Email: c.serviceAccount.ClientEmail, PrivateKey: []byte(c.serviceAccount.PrivateKey), Scopes: []string{c.scope}, TokenURL: c.tokenURL}
 	token, err := config.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, &tokenClient)).Token()
 	if err != nil {
 		if policy.err != nil {

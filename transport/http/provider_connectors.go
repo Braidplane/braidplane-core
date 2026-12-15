@@ -126,6 +126,20 @@ func (s *server) StartProviderConnectorInstall(
 	}
 
 	intent := oauthInstallIntentForDataSource(dataSource)
+	if requestedIntent == credentialssvc.OAuthInstallIntentEnableBigQueryWrites {
+		if s.authenticatedSource(c) != authorization.SourceSession {
+			return apierror.Forbidden("data source", "confirm BigQuery write access outside a browser session")
+		}
+		if provider != model.DataSourceTypeBigQuery.String() || req.AccessMode != nil || ptr.Value(req.WriteModeReviewDigest) == "" {
+			return apierror.ValidationFailed("Enabling writes requires a BigQuery write-mode review")
+		}
+		if !dataSource.CanRequestBigQueryWrites() || *req.WriteModeReviewDigest != dataSource.WriteModeReviewDigest(orgSlug) {
+			return mapServiceError(datasourcessvc.ErrConnectionTestConflict.WithPublicDetail("The saved source changed. Review write access again."))
+		}
+		intent = requestedIntent
+	} else if req.WriteModeReviewDigest != nil {
+		return apierror.ValidationFailed("A write-mode review is only valid when enabling BigQuery writes")
+	}
 	if err := s.canTarget(c, orgSlug, oauthInstallAction(provider, intent), model.ResourceDataSources, target); err != nil {
 		return err
 	}
@@ -155,18 +169,16 @@ func (s *server) StartProviderConnectorInstall(
 		}
 		accessMode = workspace.SelectedFiles
 	}
-	install, err := s.credentialsService.StartOAuthInstall(
-		c.Context(),
-		credentialssvc.StartOAuthInstallParams{
-			Owner:              owner,
-			Provider:           provider,
-			IncludeWriteScopes: !dataSource.ReadOnly,
-			AccessMode:         accessMode,
-			MoreTime:           ptr.Value(req.MoreTime),
-			Intent:             intent,
-			Actor:              s.eventActor(c),
-		},
-	)
+	params := credentialssvc.StartOAuthInstallParams{
+		Owner: owner, Provider: provider, IncludeWriteScopes: !dataSource.ReadOnly,
+		AccessMode: accessMode, MoreTime: ptr.Value(req.MoreTime), Intent: intent, Actor: s.eventActor(c),
+	}
+	if intent == credentialssvc.OAuthInstallIntentEnableBigQueryWrites {
+		params.IncludeWriteScopes = true
+		params.ExpectedCredentialSlug = dataSource.Credential.Slug
+		params.ExpectedSourceRevision = &dataSource.ConnectionRevision
+	}
+	install, err := s.credentialsService.StartOAuthInstall(c.Context(), params)
 	if err != nil {
 		return mapServiceError(err)
 	}
@@ -214,49 +226,56 @@ func (s *server) HandleProviderConnectorCallback(
 		return authErr
 	}
 	actor := model.UserEventActor(userSlug)
-	if !install.AllowsCallbackActor(actor) {
+	upgrading := install.Intent == credentialssvc.OAuthInstallIntentEnableBigQueryWrites
+	if !install.AllowsCallbackActor(actor) || (upgrading && s.authenticatedSource(c) != authorization.SourceSession) {
 		return s.redirectProviderOAuthFailure(c, "")
+	}
+	redirect := func(status string) error {
+		if upgrading {
+			status = "bigquery_writes_" + status
+		}
+		return s.redirectProviderOAuthResult(c, install.Owner, status)
 	}
 	if err != nil {
 		status := "error"
 		if xerror.Is(err, credentialssvc.ErrOAuthStateExpired) {
 			status = "expired"
 		}
-		return s.redirectProviderOAuthResult(c, install.Owner, status)
+		return redirect(status)
 	}
 	if params.Error != nil {
 		if _, err := s.credentialsService.ConsumeOAuthInstall(
 			c.Context(),
 			credentialssvc.ConsumeOAuthInstallParams{Provider: provider, State: *params.State, Actor: actor},
 		); err != nil {
-			return s.redirectProviderOAuthResult(c, install.Owner, "error")
+			return redirect("error")
 		}
-		return s.redirectProviderOAuthResult(c, install.Owner, "denied")
+		return redirect("denied")
 	}
 	if params.Code == nil {
 		if _, err := s.credentialsService.ConsumeOAuthInstall(
 			c.Context(),
 			credentialssvc.ConsumeOAuthInstallParams{Provider: provider, State: *params.State, Actor: actor},
 		); err != nil {
-			return s.redirectProviderOAuthResult(c, install.Owner, "error")
+			return redirect("error")
 		}
-		return s.redirectProviderOAuthResult(c, install.Owner, "error")
+		return redirect("error")
 	}
 	if s.connectorRegistry != nil && install.Owner.Kind == credentialssvc.CredentialOwnerKindDataSource {
 		source, err := s.datasourcesService.FindBySlug(c.Context(), install.Owner.OrgSlug, install.Owner.DataSourceSlug)
 		if err != nil {
-			return s.redirectProviderOAuthResult(c, install.Owner, "error")
+			return redirect("error")
 		}
 		method := connector.StoredMethod(source.Type, provider)
 		if source.Type == model.DataSourceTypeHTTP {
 			method = connector.MethodOAuth
 		}
 		if s.connectorRegistry.Require(source.Type, method) != nil {
-			return s.redirectProviderOAuthResult(c, install.Owner, "error")
+			return redirect("error")
 		}
 	}
 	if err := chargeAuthorizedOrganizationAbuseControl(c, install.Owner.OrgSlug.String(), "credential.mutation", true); err != nil {
-		return s.redirectProviderOAuthResult(c, install.Owner, "error")
+		return redirect("error")
 	}
 	complete := s.datasourcesService.CompleteProviderOAuthCallback
 	if install.Owner.Kind == credentialssvc.CredentialOwnerKindOrganizationGitLab || install.Owner.Kind == credentialssvc.CredentialOwnerKindNotificationConnection {
@@ -277,13 +296,13 @@ func (s *server) HandleProviderConnectorCallback(
 		},
 	)
 	if err != nil {
-		return s.redirectProviderOAuthResult(c, install.Owner, "error")
+		return redirect("error")
 	}
 	status := "success"
 	if provider == "gitlab" && result.Owner.Kind != credentialssvc.CredentialOwnerKindOrganizationGitLab && result.Intent == credentialssvc.OAuthInstallIntentCreate {
 		status = "select_repository"
 	}
-	return s.redirectProviderOAuthResult(c, result.Owner, status)
+	return redirect(status)
 }
 
 func (s *server) handleRepositoryGitLabCallback(c fiber.Ctx, provider api.ProviderKey, params api.HandleProviderConnectorCallbackParams, install credentialssvc.CredentialInstall, installErr error) error {
@@ -692,7 +711,7 @@ func oauthMetadataToHTTP(metadata credentialssvc.CredentialOAuthMetadata) *api.C
 
 // oauthInstallAction maps immutable install intent to the permission needed to finish that lifecycle operation.
 func oauthInstallAction(provider string, intent credentialssvc.OAuthInstallIntent) model.Action {
-	if provider == "http" || intent == credentialssvc.OAuthInstallIntentRotate {
+	if provider == "http" || intent == credentialssvc.OAuthInstallIntentRotate || intent == credentialssvc.OAuthInstallIntentEnableBigQueryWrites {
 		return model.Update
 	}
 	return model.Create
@@ -791,22 +810,6 @@ func (s *server) listGoogleWorkspaceFiles(ctx context.Context, org, source slug.
 		return api.GoogleWorkspaceFileDiscovery{}, err
 	}
 	return workspaceDiscoveryToHTTP(page), nil
-}
-
-func (s *server) GetGoogleWorkspacePicker(c fiber.Ctx, slugParam api.SlugParam, sourceParam api.DataSourceSlugParam) error {
-	org, source, err := credentialOwnerSlugs(slugParam, sourceParam)
-	if err != nil {
-		return err
-	}
-	if err := s.canOrg(c, org, model.Update, model.ResourceDataSources); err != nil {
-		return err
-	}
-	picker, err := s.datasourcesService.GetGoogleWorkspacePicker(c.Context(), org, source)
-	if err != nil {
-		return mapServiceError(err)
-	}
-	c.Set("Cache-Control", "no-store")
-	return c.JSON(api.GoogleWorkspacePicker{ClientId: picker.ClientID, DeveloperKey: picker.DeveloperKey, AppId: picker.AppID, AccountEmail: picker.AccountEmail, ExpectedRevision: picker.ExpectedRevision})
 }
 
 func (s *server) VerifyGoogleWorkspaceFiles(c fiber.Ctx, slugParam api.SlugParam, sourceParam api.DataSourceSlugParam) error {

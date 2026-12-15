@@ -1455,7 +1455,7 @@ func (s *service) executePrepared(
 				return nil, authorization.ErrQueuedAuthorityLost
 			}
 		}
-		if ds.Type == model.DataSourceTypeBigQuery && (!datasourcessvc.SupportsDelegatedBigQueryProvider(ds.Config, ds.Credential) ||
+		if ds.Type == model.DataSourceTypeBigQuery && (!datasourcessvc.SupportsDelegatedBigQueryProvider(ds.Config, ds.Credential, ds.ReadOnly) ||
 			!supportsQueuedBigQuery(ds.Config, prepared.statementJSON, sinkbinding.IsSinkExecution(ctx))) {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}

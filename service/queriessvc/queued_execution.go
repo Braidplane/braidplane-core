@@ -77,7 +77,7 @@ func (s *service) resolveQueuedExecutionPayload(ctx context.Context, org, source
 			}
 			if isGitLab && !datasourcessvc.SupportsManagedGitLabFileRead(current.Config, current.Credential) ||
 				isWorkspace && !datasourcessvc.SupportsDelegatedWorkspaceProvider(current.Config, current.Credential) ||
-				isBigQuery && !datasourcessvc.SupportsDelegatedBigQueryProvider(current.Config, current.Credential) ||
+				isBigQuery && !datasourcessvc.SupportsDelegatedBigQueryProvider(current.Config, current.Credential, current.ReadOnly) ||
 				requireLiveToken && !current.Credential.OAuth.AccessTokenExpiresAt.After(time.Now()) {
 				return authorization.ErrQueuedAuthorityLost
 			}

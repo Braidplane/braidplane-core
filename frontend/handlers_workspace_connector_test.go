@@ -139,7 +139,7 @@ func TestWorkspaceMetadataProxiesHandleBackendErrors(t *testing.T) {
 	}{
 		{"spreadsheets", "File discovery unavailable", http.MethodGet, func(r *Router) fiber.Handler { return r.handleWorkspaceDiscovery }},
 		{"worksheets", "Worksheet metadata unavailable", http.MethodGet, func(r *Router) fiber.Handler { return r.handleWorkspaceWorksheets }},
-		{"picker", "Google Picker unavailable", http.MethodGet, func(r *Router) fiber.Handler { return r.handleWorkspacePicker }},
+		{"picker", "Google Picker unavailable", http.MethodPost, func(r *Router) fiber.Handler { return r.handleWorkspacePicker }},
 		{"verify", "File verification unavailable", http.MethodPost, func(r *Router) fiber.Handler { return r.handleWorkspaceVerify }},
 	} {
 		for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable, http.StatusOK} {

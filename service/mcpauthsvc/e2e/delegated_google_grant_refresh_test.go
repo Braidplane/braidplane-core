@@ -20,6 +20,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	bigqueryoauth "github.com/Braidplane/braidplane-core/service/credentialssvc/provider/bigquery"
@@ -171,9 +172,12 @@ CROSS JOIN(VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id
 	params := credentialssvc.StartOAuthInstallParams{Actor: model.UserEventActor("member"), Owner: owner, Provider: provider, Intent: credentialssvc.OAuthInstallIntentRotate}
 	if kind == model.DataSourceTypeGoogleWorkspace {
 		params.AccessMode = workspace.SelectedFiles
+	} else {
+		params.IncludeWriteScopes = true
 	}
 	install, err := credentials.StartOAuthInstall(ctx, params)
 	require.NoError(t, err)
+	install = datasourcee2e.AcceptWorkspaceReview(ctx, t, db, credentials, owner, params.Actor, install)
 	consent := func(context.Context, credentialssvc.CredentialInstall, credentialssvc.OAuthTokenSet) error {
 		return nil
 	}
