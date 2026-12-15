@@ -51,10 +51,10 @@ shows €20. The pipeline records the €5 difference in PostgreSQL.
 What if the next refund arrives without a currency? Follow the SQL and the
 YAML contract, then check both report tables before and after the failed run.
 
-[![The currency check fails in compare-lines. A diff shows both PostgreSQL reports are unchanged.](docs-public/getting-started/images/settlement-technical.jpg)](https://docs.braidplane.com/getting-started/settlement-review/)
+https://github.com/user-attachments/assets/126b40e5-b733-4225-b5d2-72c83e745564
 
-[Watch the walkthrough (1:05)](https://docs.braidplane.com/getting-started/settlement-review/) ·
-[Reproduce the run](https://docs.braidplane.com/getting-started/settlement-review/#reproduce-the-run) ·
+[Download the video (MP4, 1:05)](docs-public/getting-started/settlement-review/technical.mp4?raw=true) ·
+[Reproduce the run](docs-public/getting-started/settlement-review/index.md#reproduce-the-run) ·
 [Try the local reconciliation demo](scripts/installation/INSTALL.md#try-settlement-review-locally)
 
 The video follows a three-step pipeline in Core. The screenshots below show
