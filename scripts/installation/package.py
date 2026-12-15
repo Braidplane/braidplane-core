@@ -39,12 +39,12 @@ def package(manifest_path, output, release_metadata=None, *, checkout=ROOT, post
         files.update(release_metadata)
     for name in ("first-result.pipeline.json", "input.json", "expected.json", "write-operation.json"):
         files[f"first-result/{name}"] = (source / "first-result" / name).read_bytes()
-    for name in ("index.html", "page.js", "page.css", "seed.sql", "git.pl", "Caddyfile", "settlement.pipeline.yaml", "compare-lines.sql",
-                 "write-comparisons.sql", "write-totals.sql"):
+    for name in (
+        "index.html", "page.js", "page.css", "settlement-review.js", "settlement-review.css",
+        "seed.sql", "git.pl", "Caddyfile", "settlement.pipeline.yaml", "compare-lines.sql",
+        "write-comparisons.sql", "write-totals.sql",
+    ):
         files[f"scripts/installation/settlement/{name}"] = (source / "settlement" / name).read_bytes()
-    for extension in ("js", "css"):
-        name = f"settlement-review.{extension}"
-        files[f"scripts/installation/settlement/{name}"] = (checkout / "frontend/assets" / extension / name).read_bytes()
     files["SHA256SUMS"] = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in sorted(files.items())).encode()
     output = Path(output)
     # Build beside the destination, then publish without replacing an existing artifact.

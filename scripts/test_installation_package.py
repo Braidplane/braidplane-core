@@ -50,10 +50,6 @@ class InstallationPackageTest(unittest.TestCase):
             shutil.copytree(current / "scripts/installation", candidate / "scripts/installation")
             for name in ("LICENSE", "NOTICE", "scripts/self-hosted-runtime-grants.sql"):
                 shutil.copyfile(current / name, candidate / name)
-            for ext in ("js", "css"):
-                asset = Path(f"frontend/assets/{ext}/settlement-review.{ext}")
-                (candidate / asset).parent.mkdir(parents=True)
-                shutil.copyfile(current / asset, candidate / asset)
             (candidate / "scripts/installation/INSTALL.md").write_bytes(b"Candidate instructions")
             release = candidate / "release.json"
             release.write_text(json.dumps(manifest()))
@@ -91,7 +87,9 @@ class InstallationPackageTest(unittest.TestCase):
             self.assertTrue((bundle / "first-result/write-operation.json").is_file())
             demo = bundle / "scripts/installation/settlement"
             self.assertTrue((demo / "seed.sql").is_file())
-            self.assertTrue((demo / "settlement-review.js").is_file())
+            for asset in ("settlement-review.js", "settlement-review.css"):
+                self.assertTrue((demo / asset).is_file())
+            self.assertFalse((demo / "tests").exists())
             self.assertFalse((demo / "expected.json").exists())
             entries = (bundle / "SHA256SUMS").read_text().splitlines()
             for line in entries:
