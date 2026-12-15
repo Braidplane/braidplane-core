@@ -759,3 +759,15 @@ func TestStreamingBillingFailureHasSafePublicRemediation(t *testing.T) {
 	require.Equal(t, "BigQuery streaming inserts require billing to be enabled for this Google Cloud project.", xerror.PublicDetail(err))
 	require.Empty(t, xerror.PublicDetail(mapProviderError(&http.Response{StatusCode: http.StatusForbidden}, []byte(`{"error":{"message":"private provider detail"}}`))))
 }
+
+func TestQueryPayloadPreservesExplicitNull(t *testing.T) {
+	t.Parallel()
+	payload := buildQueryPayload(QueryRequest{Parameters: []QueryParameter{
+		{Name: "lower", Type: "STRING"}, {Name: "empty", Type: "STRING", Value: ""}, {Name: "literal", Type: "STRING", Value: "<nil>"}, {Name: "number", Type: "INT64", Value: int64(0)}, {Name: "flag", Type: "BOOL", Value: false},
+	}})
+	for i, want := range []string{`{"value":null}`, `{"value":""}`, `{"value":"<nil>"}`, `{"value":"0"}`, `{"value":"false"}`} {
+		encoded, err := json.Marshal(payload.QueryParameters[i].ParameterValue)
+		require.NoError(t, err)
+		require.JSONEq(t, want, string(encoded))
+	}
+}

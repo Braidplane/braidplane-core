@@ -412,3 +412,40 @@ func TestConnectorExecuteInsertRowsRejectsNonRowsInput(t *testing.T) {
 	require.Error(t, execResult.Error())
 	require.ErrorIs(t, execResult.Error(), xerror.InvalidInput(xerror.Query))
 }
+
+func TestFirstWatermarkUsesSQLNull(t *testing.T) {
+	t.Parallel()
+	const lower = "runtime.incremental.lower_bound.value"
+	const upper = "runtime.incremental.upper_bound.value"
+	sql, params, err := bindQueryParameters("SELECT {{"+lower+"}} IS NULL, {{"+upper+"}} IS NULL", map[string]types.TypedParam{lower: {DataType: "text"}, upper: {DataType: "text"}})
+	require.NoError(t, err)
+	require.NotContains(t, sql, "{{")
+	require.Len(t, params, 2)
+	for _, p := range params {
+		require.Equal(t, "STRING", p.Type)
+		require.Nil(t, p.Value)
+	}
+}
+
+func TestBigQueryParameterDistinguishesNullAndLiteral(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		kind, wire string
+		value      any
+	}{
+		{"integer", "INT64", int64(0)}, {"boolean", "BOOL", false}, {"date", "DATE", "2026-01-02"}, {"text", "STRING", "<nil>"}, {"", "STRING", ""}, {"uuid", "STRING", "synthetic"},
+	} {
+		p, err := queryParameterFromTyped("sample", types.TypedParam{DataType: tc.kind})
+		require.NoError(t, err)
+		require.Equal(t, QueryParameter{Name: "sample", Type: tc.wire}, p)
+		p, err = queryParameterFromTyped("sample", types.TypedParam{DataType: tc.kind, Value: tc.value})
+		require.NoError(t, err)
+		require.Equal(t, QueryParameter{Name: "sample", Type: tc.wire, Value: tc.value}, p)
+	}
+	const lower = "runtime.incremental.lower_bound.value"
+	_, params, err := bindQueryParameters("SELECT {{"+lower+"}}", map[string]types.TypedParam{lower: {DataType: "text", Value: json.Number("9007199254740993")}})
+	require.NoError(t, err)
+	require.Equal(t, []QueryParameter{{Name: "runtime_incremental_lower_bound_value", Type: "STRING", Value: "9007199254740993"}}, params)
+	_, _, err = bindQueryParameters("SELECT {{"+lower+"}}", nil)
+	require.Error(t, err)
+}
