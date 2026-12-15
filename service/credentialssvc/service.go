@@ -1228,6 +1228,12 @@ func (s *service) startOAuthInstall(
 	if err := validateOAuthOwner(params.Owner); err != nil {
 		return ProviderConnectorInstall{}, err
 	}
+	// Match departure and deletion lock order before HTTP locks the source.
+	if memberBoundConsent(params.Provider) {
+		if err := s.repo.LockMemberConsentStart(ctx, tx, params.Owner.OrgSlug); err != nil {
+			return ProviderConnectorInstall{}, err
+		}
+	}
 	var provider ProviderAdapter
 	var app *httpOAuthProvider
 	var err error
@@ -1315,11 +1321,6 @@ func (s *service) startOAuthInstall(
 		return ProviderConnectorInstall{}, ErrProviderUnavailable.With(err)
 	}
 
-	if memberBoundConsent(params.Provider) {
-		if err := s.repo.LockMemberConsentStart(ctx, tx, params.Owner.OrgSlug); err != nil {
-			return ProviderConnectorInstall{}, err
-		}
-	}
 	repoStored, err := s.repo.CreateOAuthInstall(ctx, tx, toRepoCredentialInstall(install))
 	if err != nil {
 		return ProviderConnectorInstall{}, xerror.Wrapf("create oauth install: %w", err)

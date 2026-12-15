@@ -69,7 +69,7 @@ func TestHTTPOAuthMachineLifecyclePreservesEncryptedProviderBinding(t *testing.T
 	owner := credentialOwner(org, source)
 	app := credentialssvc.HTTPOAuthApp{Config: httpoauth.Config{Issuer: server.URL, TokenEndpoint: server.URL + "/token", RevocationEndpoint: server.URL + "/revoke", ClientID: "machine-client", GrantType: "client_credentials"}, ClientSecret: "original-client-secret", Destination: "https://api.example/v1", AllowPrivateHosts: true}
 	require.NoError(t, svc.ConfigureHTTPOAuthApp(t.Context(), credentialssvc.ConfigureHTTPOAuthAppParams{Owner: owner, App: app}))
-	_, err = svc.ConnectHTTPOAuthClientCredentials(t.Context(), credentialssvc.ResolveRuntimeCredentialParams{Owner: owner})
+	_, err = svc.ConnectHTTPOAuthClientCredentials(t.Context(), credentialssvc.ResolveRuntimeCredentialParams{Owner: owner, Actor: actor})
 	require.NoError(t, err)
 	removeConsentMember(t, pool, org, actor.UserSlugValue())
 	require.Equal(t, 1, calls)
@@ -285,4 +285,36 @@ func removeConsentMember(t *testing.T, pool *pgxpool.Pool, org, user slug.Slug) 
 	audit := eventtest.NewProducer(eventssvc.New(txm, events.New(), nil))
 	svc := memberssvc.New(txm, members.NewRepository(), nil, organizations.NewRepository(), nil, nil, nil, audit, "", nil)
 	require.NoError(t, svc.RemoveMember(t.Context(), org, user, admin))
+}
+
+func TestHTTPConsentWaitsForOrganizationBeforeLockingSource(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	pool := e2edb.OpenPostgresPool(t, "HTTP consent lock order")
+	org := uniqueCredentialE2ESlug("http-lock")
+	seedCredentialLifecycleDataSource(t, pool, org, "source")
+	actor := datasourcee2e.SeedConsentMember(t, pool, org)
+	starting := datasourcee2e.NewStack(t, openNamedCredentialE2EPool(t, org.String())).Credentials
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer tx.Rollback(context.Background())
+	_, err = tx.Exec(ctx, `SELECT id FROM organizations WHERE slug=$1 FOR UPDATE`, org)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := starting.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: credentialOwner(org, "source"), Actor: actor, Provider: "http", Intent: credentialssvc.OAuthInstallIntentRotate})
+		done <- err
+	}()
+	waitForCredentialSQLLock(t, ctx, pool, org.String(), "LockMemberConsentStart")
+	var sourceID int64
+	err = tx.QueryRow(ctx, `SELECT ds.id FROM data_sources ds
+     JOIN organizations o ON o.id = ds.organization_id
+     JOIN credentials c ON c.id = ds.credential_id
+     WHERE o.slug = $1 FOR UPDATE OF ds, c NOWAIT`, org).Scan(&sourceID)
+	require.NoError(t, err)
+	cancel()
+	require.Error(t, <-done)
 }
