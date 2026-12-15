@@ -1183,3 +1183,23 @@ func TestStripeReconnectSelectsPersistedSourceMode(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 }
+
+func TestGoogleGrantReviewLocalOrigin(t *testing.T) {
+	for _, raw := range []string{"http://localhost:3002", "http://127.0.0.1", "http://[::1]:8080"} {
+		require.True(t, localGrantReviewOrigin(raw))
+	}
+	for _, raw := range []string{"http://localhost.example", "http://localhost:0", "http://localhost:65536", "http://localhost@evil.test", "http://user@localhost", "http://localhost/path", "http://localhost?x", "http://localhost#fragment"} {
+		require.False(t, localGrantReviewOrigin(raw))
+	}
+	s := &server{frontendURL: "http://localhost:3002", credentialsService: &fakeCredentialsService{}, datasourcesService: &fakeDataSourcesService{
+		FindBySlugFn: func(context.Context, slug.Slug, slug.Slug) (*datasourcessvc.DataSource, error) {
+			return &datasourcessvc.DataSource{Credential: &credentialssvc.CredentialMetadata{Kind: credentialssvc.CredentialKindOAuth2Grant, Status: credentialssvc.CredentialStatusActive}}, nil
+		},
+	}}
+	_, _, err := s.providerGrantRevocationReview(t.Context(), "acme", "source", false)
+	require.Error(t, err)
+	review, etag, err := s.providerGrantRevocationReview(t.Context(), "acme", "source", true)
+	require.NoError(t, err)
+	require.NotEmpty(t, etag)
+	require.Equal(t, "http://localhost:3002/orgs/acme/data-sources/source/provider-grant/revoke/review", review.ReviewUrl)
+}

@@ -9969,7 +9969,7 @@ type CreateStripeDataSourceRequestType string
 // Example: oauth2_grant
 type CredentialKind string
 
-// CredentialMetadata Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.
+// CredentialMetadata Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.
 type CredentialMetadata struct {
 	// Kind Credential storage and runtime resolution kind
 	//
@@ -9993,15 +9993,15 @@ type CredentialOAuthMetadata struct {
 	// AccessTokenExpiresAt Access-token expiry. The token value is never returned.
 	AccessTokenExpiresAt *time.Time `json:"access_token_expires_at,omitempty"`
 
-	// Account Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.
+	// Account Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.
 	Account *OAuthProviderAccount `json:"account,omitempty"`
 
-	// FailureCode Safe machine-readable provider grant failure code
+	// FailureCode Safe grant error code
 	//
 	// Example: invalid_grant
 	FailureCode *string `json:"failure_code,omitempty"`
 
-	// FailureMessage Safe operator-facing provider grant failure summary
+	// FailureMessage Safe grant error summary
 	//
 	// Example: Provider grant was revoked
 	FailureMessage *string `json:"failure_message,omitempty"`
@@ -10045,7 +10045,7 @@ type DataSource struct {
 	// CreatedAt Example: 2025-10-04T12:34:56Z
 	CreatedAt Timestamp `json:"created_at"`
 
-	// Credential Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.
+	// Credential Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.
 	Credential *CredentialMetadata `json:"credential,omitempty"`
 
 	// IsActive Whether the data source is active
@@ -13229,19 +13229,19 @@ type NullableSlug = Slug
 // NullableTimestamp Example: 2025-10-04T12:34:56Z
 type NullableTimestamp = Timestamp
 
-// OAuthProviderAccount Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.
+// OAuthProviderAccount Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.
 type OAuthProviderAccount struct {
-	// Email Provider account email when safe to expose
+	// Email Safe account email
 	//
 	// Example: ops@example.com
 	Email *openapi_types.Email `json:"email,omitempty"`
 
-	// Id Provider account identifier when the provider exposes one as safe metadata
+	// Id Safe account ID
 	//
 	// Example: acct-123
 	Id *string `json:"id,omitempty"`
 
-	// Name Provider account display name when safe to expose
+	// Name Safe display name
 	//
 	// Example: Acme CRM
 	Name *string `json:"name,omitempty"`
@@ -18868,7 +18868,7 @@ type ProviderRepositorySelection struct {
 	// CreatedAt Example: 2025-10-04T12:34:56Z
 	CreatedAt Timestamp `json:"created_at"`
 
-	// Credential Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.
+	// Credential Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.
 	Credential *CredentialMetadata `json:"credential,omitempty"`
 
 	// IsActive Whether the data source is active
@@ -31992,7 +31992,7 @@ type ClientInterface interface {
 
 	// RevokeDataSourceProviderGrant Revoke data source provider grant
 	//
-	// Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
+	// Disconnects locally before provider revocation. Check the outcome before reconnecting.
 	//
 	// Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId).
 	RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -36045,7 +36045,7 @@ func (c *Client) PrepareDataSourceProviderGrantRevocation(ctx context.Context, s
 
 // RevokeDataSourceProviderGrant Revoke data source provider grant
 //
-// Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
+// Disconnects locally before provider revocation. Check the outcome before reconnecting.
 //
 // Corresponds with POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId).
 func (c *Client) RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -59100,7 +59100,7 @@ type ClientWithResponsesInterface interface {
 
 	// RevokeDataSourceProviderGrantWithResponse Revoke data source provider grant
 	//
-	// Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
+	// Disconnects locally before provider revocation. Check the outcome before reconnecting.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -80485,7 +80485,7 @@ func (c *ClientWithResponses) PrepareDataSourceProviderGrantRevocationWithRespon
 
 // RevokeDataSourceProviderGrantWithResponse Revoke data source provider grant
 //
-// Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
+// Disconnects locally before provider revocation. Check the outcome before reconnecting.
 //
 // Returns a wrapper object for the known response body format(s).
 //

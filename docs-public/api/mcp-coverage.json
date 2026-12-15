@@ -13155,10 +13155,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -13166,14 +13166,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -13202,7 +13202,7 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
-          "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+          "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
           "properties": {
             "kind": {
               "$ref": "#/$defs/CredentialKind"
@@ -61884,7 +61884,7 @@
                 "failure_code": {
                   "anyOf": [
                     {
-                      "description": "Safe machine-readable provider grant failure code",
+                      "description": "Safe grant error code",
                       "examples": [
                         "invalid_grant"
                       ],
@@ -61898,7 +61898,7 @@
                 "failure_message": {
                   "anyOf": [
                     {
-                      "description": "Safe operator-facing provider grant failure summary",
+                      "description": "Safe grant error summary",
                       "examples": [
                         "Provider grant was revoked"
                       ],
@@ -61975,10 +61975,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -61986,14 +61986,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -62022,7 +62022,7 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
-          "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+          "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
           "properties": {
             "kind": {
               "$ref": "#/$defs/CredentialKind"
@@ -63117,7 +63117,7 @@
             },
             "CredentialMetadata": {
               "additionalProperties": false,
-              "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+              "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
               "properties": {
                 "kind": {
                   "$ref": "#/$defs/CredentialKind"
@@ -63161,7 +63161,7 @@
                 "failure_code": {
                   "anyOf": [
                     {
-                      "description": "Safe machine-readable provider grant failure code",
+                      "description": "Safe grant error code",
                       "examples": [
                         "invalid_grant"
                       ],
@@ -63175,7 +63175,7 @@
                 "failure_message": {
                   "anyOf": [
                     {
-                      "description": "Safe operator-facing provider grant failure summary",
+                      "description": "Safe grant error summary",
                       "examples": [
                         "Provider grant was revoked"
                       ],
@@ -64680,10 +64680,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -64691,14 +64691,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -66868,10 +66868,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -66879,14 +66879,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -66915,7 +66915,7 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
-          "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+          "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
           "properties": {
             "kind": {
               "$ref": "#/$defs/CredentialKind"
@@ -67301,7 +67301,7 @@
             },
             "CredentialMetadata": {
               "additionalProperties": false,
-              "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+              "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
               "properties": {
                 "kind": {
                   "$ref": "#/$defs/CredentialKind"
@@ -67345,7 +67345,7 @@
                 "failure_code": {
                   "anyOf": [
                     {
-                      "description": "Safe machine-readable provider grant failure code",
+                      "description": "Safe grant error code",
                       "examples": [
                         "invalid_grant"
                       ],
@@ -67359,7 +67359,7 @@
                 "failure_message": {
                   "anyOf": [
                     {
-                      "description": "Safe operator-facing provider grant failure summary",
+                      "description": "Safe grant error summary",
                       "examples": [
                         "Provider grant was revoked"
                       ],
@@ -69021,10 +69021,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -69032,14 +69032,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -70286,7 +70286,7 @@
                 "failure_code": {
                   "anyOf": [
                     {
-                      "description": "Safe machine-readable provider grant failure code",
+                      "description": "Safe grant error code",
                       "examples": [
                         "invalid_grant"
                       ],
@@ -70300,7 +70300,7 @@
                 "failure_message": {
                   "anyOf": [
                     {
-                      "description": "Safe operator-facing provider grant failure summary",
+                      "description": "Safe grant error summary",
                       "examples": [
                         "Provider grant was revoked"
                       ],
@@ -70377,10 +70377,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -70388,14 +70388,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -70424,7 +70424,7 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
-          "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+          "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
           "properties": {
             "kind": {
               "$ref": "#/$defs/CredentialKind"
@@ -70731,10 +70731,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -70742,14 +70742,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -70780,7 +70780,7 @@
           "anyOf": [
             {
               "additionalProperties": false,
-              "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+              "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
               "properties": {
                 "kind": {
                   "$ref": "#/$defs/CredentialKind"
@@ -92551,7 +92551,7 @@
             },
             "CredentialMetadata": {
               "additionalProperties": false,
-              "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+              "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
               "properties": {
                 "kind": {
                   "$ref": "#/$defs/CredentialKind"
@@ -92595,7 +92595,7 @@
                 "failure_code": {
                   "anyOf": [
                     {
-                      "description": "Safe machine-readable provider grant failure code",
+                      "description": "Safe grant error code",
                       "examples": [
                         "invalid_grant"
                       ],
@@ -92609,7 +92609,7 @@
                 "failure_message": {
                   "anyOf": [
                     {
-                      "description": "Safe operator-facing provider grant failure summary",
+                      "description": "Safe grant error summary",
                       "examples": [
                         "Provider grant was revoked"
                       ],
@@ -94271,10 +94271,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -94282,14 +94282,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],

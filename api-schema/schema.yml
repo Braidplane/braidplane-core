@@ -6425,7 +6425,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
     post:
       summary: Revoke data source provider grant
-      description: Revokes an OAuth2 grant locally and returns safe credential metadata. When HubSpot revocation cannot be confirmed, local access stays blocked and the response gives instructions for removing access in HubSpot.
+      description: Disconnects locally before provider revocation. Check the outcome before reconnecting.
       tags:
         - data-sources
       operationId: revokeDataSourceProviderGrant
@@ -6464,7 +6464,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '412':
-          description: The reviewed grant changed
+          description: The grant changed or Google review is required
           content:
             application/json:
               schema:
@@ -17371,21 +17371,21 @@ components:
 
     OAuthProviderAccount:
       type: object
-      description: Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.
+      description: Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.
       additionalProperties: false
       properties:
         id:
           type: string
-          description: Provider account identifier when the provider exposes one as safe metadata
+          description: Safe account ID
           example: "acct-123"
         name:
           type: string
-          description: Provider account display name when safe to expose
+          description: Safe display name
           example: "Acme CRM"
         email:
           type: string
           format: email
-          description: Provider account email when safe to expose
+          description: Safe account email
           example: "ops@example.com"
 
     CredentialOAuthMetadata:
@@ -17424,12 +17424,12 @@ components:
         failure_code:
           type: string
           nullable: true
-          description: Safe machine-readable provider grant failure code
+          description: Safe grant error code
           example: "invalid_grant"
         failure_message:
           type: string
           nullable: true
-          description: Safe operator-facing provider grant failure summary
+          description: Safe grant error summary
           example: "Provider grant was revoked"
       required:
         - provider
@@ -17437,7 +17437,7 @@ components:
 
     CredentialMetadata:
       type: object
-      description: Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.
+      description: Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.
       additionalProperties: false
       properties:
         kind:
