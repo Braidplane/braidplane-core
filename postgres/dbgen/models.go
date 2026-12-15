@@ -1757,6 +1757,23 @@ type PipelineWebhookSecretVersion struct {
 	DisabledAt        pgtype.Timestamptz
 }
 
+type PostgresCaptureOwner struct {
+	Generation           pgtype.UUID
+	SystemID             string
+	SlotName             string
+	OrganizationID       int32
+	ProjectID            int64
+	ProjectEnvironmentID pgtype.Int8
+	PipelineSlug         string
+	PipelineVersionID    pgtype.Int8
+	DataSourceID         pgtype.Int8
+	DataSourceRefID      int64
+	BindingID            int64
+	SourceStepSlug       string
+	SourceDigest         []byte
+	ClaimToken           pgtype.UUID
+}
+
 type Project struct {
 	ID                            int
 	OrganizationID                int32

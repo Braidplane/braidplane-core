@@ -17096,3 +17096,66 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_odcs_sourc
 SELECT claimed_project_git_source_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
     sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text, sqlc.arg('pipeline_directory')::text,
     sqlc.arg('project_permission')::text)::jsonb AS facts;
+
+-- name: EnrollPostgresCapture :one
+INSERT INTO postgres_capture_owners (
+    system_id, slot_name, organization_id, project_id, project_environment_id,
+    pipeline_slug, pipeline_version_id, data_source_id, data_source_ref_id, binding_id,
+    source_step_slug, source_digest
+)
+SELECT sqlc.arg('system_id'), sqlc.arg('slot_name'), b.organization_id, b.project_id,
+       b.project_environment_id, p.slug, v.id, b.data_source_id, b.data_source_ref_id, b.id,
+       sqlc.arg('source_step_slug'), sqlc.arg('source_digest')
+FROM data_source_bindings b
+JOIN pipeline_specs p ON p.id = b.pipeline_spec_id AND p.deleted_at IS NULL
+JOIN pipeline_versions v ON v.project_id = b.project_id AND v.pipeline_slug = p.slug
+JOIN data_sources d ON d.id = b.data_source_id
+JOIN project_environments pe ON pe.id = b.project_environment_id
+JOIN environments e ON e.id = pe.environment_id
+WHERE b.organization_id = sqlc.arg('organization_id')
+  AND b.project_environment_id = sqlc.arg('project_environment_id')
+  AND b.data_source_id = sqlc.arg('data_source_id')
+  AND b.data_source_ref_id = sqlc.arg('data_source_ref_id')
+  AND v.id = sqlc.arg('pipeline_version_id')
+  AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+  AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+FOR SHARE OF b, p, v, d, pe, e
+ON CONFLICT (system_id, slot_name) DO NOTHING
+RETURNING generation;
+
+-- name: ClaimPostgresCapture :one
+WITH eligible AS MATERIALIZED (
+    SELECT b.id, p.slug
+    FROM data_source_bindings b
+    JOIN pipeline_specs p ON p.id = b.pipeline_spec_id AND p.deleted_at IS NULL
+    JOIN data_sources d ON d.id = b.data_source_id
+    JOIN project_environments pe ON pe.id = b.project_environment_id
+    JOIN environments e ON e.id = pe.environment_id
+    WHERE b.organization_id = sqlc.arg('organization_id')
+      AND b.project_environment_id = sqlc.arg('project_environment_id')
+      AND b.data_source_id = sqlc.arg('data_source_id')
+      AND b.data_source_ref_id = sqlc.arg('data_source_ref_id')
+      AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+      AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    FOR SHARE OF b, p, d, pe, e
+)
+UPDATE postgres_capture_owners AS o
+SET claim_token = gen_random_uuid()
+FROM eligible
+WHERE o.organization_id = sqlc.arg('organization_id')
+  AND o.project_environment_id = sqlc.arg('project_environment_id')
+  AND o.pipeline_version_id = sqlc.arg('pipeline_version_id')::bigint
+  AND o.data_source_id = sqlc.arg('data_source_id')
+  AND o.data_source_ref_id = sqlc.arg('data_source_ref_id')
+  AND o.source_step_slug = sqlc.arg('source_step_slug')
+  AND o.system_id = sqlc.arg('system_id') AND o.slot_name = sqlc.arg('slot_name')
+  AND o.source_digest = sqlc.arg('source_digest')
+  AND o.generation = sqlc.arg('generation') AND o.claim_token IS NULL
+  AND eligible.id = o.binding_id AND eligible.slug = o.pipeline_slug
+RETURNING o.claim_token;
+
+-- name: ReleasePostgresCapture :execrows
+UPDATE postgres_capture_owners SET claim_token = NULL
+WHERE organization_id = sqlc.arg('organization_id')
+  AND generation = sqlc.arg('generation')
+  AND claim_token = sqlc.arg('claim_token');
