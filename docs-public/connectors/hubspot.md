@@ -199,7 +199,8 @@ properties across two executions. Live HubSpot qualification is pending.
 |---|---|
 | `type` | `hubspot` |
 | `object_type` | `contacts`, `companies`, `deals`, or a discovered custom object ID |
-| `operation` | `list`, `list_archived` (companies only), `search`, or `upsert` |
+| `operation` | `list`, `search`, `upsert`, or the company reads `list_archived` and inline `company_changes` |
+| `modified_from`, `modified_before` | Inclusive start and exclusive end for `company_changes`. |
 | `properties` | Read projection |
 | `query`, `filter_groups`, `sorts` | Search terms, filter groups, and sort expressions |
 | `limit` | Page size, 1–200 |
