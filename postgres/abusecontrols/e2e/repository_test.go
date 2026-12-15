@@ -92,3 +92,32 @@ func TestRepository_LowerWindowRecoversExistingBucket(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, decision.Allowed, "the current shorter window must release an existing bucket")
 }
+
+func TestReleaseOnlyReturnsAnAllowedSlotToItsWindow(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool := e2edb.OpenPostgresPool(t, "shared authentication reservation")
+	budget := httpsecurity.AbuseLimit{
+		Scope: fmt.Sprintf("test.reserve.%d", time.Now().UnixNano()), Key: "client", Limit: 2, Window: time.Minute,
+	}
+	t.Cleanup(func() {
+		_, err := pool.Exec(context.Background(), "DELETE FROM abuse_control_buckets WHERE scope = $1", budget.Scope)
+		require.NoError(t, err)
+	})
+	attempt := func(allowed bool) time.Time {
+		t.Helper()
+		d, err := abusecontrols.New().Attempt(ctx, pool, budget)
+		require.NoError(t, err)
+		require.Equal(t, allowed, d.Allowed)
+		return d.ResetAt
+	}
+	reset := attempt(true)
+	attempt(true)
+	attempt(false)
+	repo := abusecontrols.New()
+	require.NoError(t, repo.Release(ctx, pool, budget, reset.Add(-time.Minute)))
+	attempt(false)
+	require.NoError(t, repo.Release(ctx, pool, budget, reset))
+	attempt(true)
+	attempt(false)
+}

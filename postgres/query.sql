@@ -12130,6 +12130,16 @@ WHERE r.receipt->'operational' IS NULL
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT 1;
 
+-- name: ReleaseAbuseControlAttempt :exec
+-- A denied attempt saturates the counter at limit + 1. Only the first
+-- limit slots are reservations. Never return a slot to a later window.
+UPDATE abuse_control_buckets
+SET attempt_count = LEAST(attempt_count, sqlc.arg('attempt_limit')::bigint) - 1
+WHERE scope = sqlc.arg('scope') AND subject_hash = sqlc.arg('subject_hash')
+    AND attempt_count > 0
+    AND window_started_at + make_interval(secs => sqlc.arg('window_seconds')::double precision)
+        = sqlc.arg('reset_at')::timestamptz;
+
 -- name: AttemptAbuseControl :one
 WITH params AS (
     SELECT

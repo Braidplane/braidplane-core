@@ -95,21 +95,27 @@ func matchesRegisteredRedirect(registered, requested string) bool {
 	if registered == requested {
 		return true
 	}
-	base, ok := loopbackRedirectWithoutPort(registered)
+	base, ok := loopbackRedirectWithoutPort(registered, false)
 	if !ok {
 		return false
 	}
-	actual, ok := loopbackRedirectWithoutPort(requested)
+	actual, ok := loopbackRedirectWithoutPort(requested, true)
 	return ok && actual == base
 }
 
-// Only literal HTTP loopback addresses may vary the port. Preserve every other URI byte.
-func loopbackRedirectWithoutPort(raw string) (string, bool) {
+// Strip only the HTTP loopback port. Preserve every other URI byte.
+func loopbackRedirectWithoutPort(raw string, allowLocalhostPort bool) (string, bool) {
 	u, ok := webURL(raw)
-	if !ok || !strings.HasPrefix(raw, "http://") || !net.ParseIP(u.Hostname()).IsLoopback() {
+	if !ok || !strings.HasPrefix(raw, "http://") {
 		return "", false
 	}
+	// A portless localhost registration lets native clients choose a port.
+	// An explicit localhost port requires an exact match.
 	port := u.Port()
+	localhost := u.Host == "localhost" || (allowLocalhostPort && u.Host == "localhost:"+port)
+	if !localhost && !net.ParseIP(u.Hostname()).IsLoopback() {
+		return "", false
+	}
 	if port == "" {
 		return raw, !strings.HasSuffix(u.Host, ":")
 	}

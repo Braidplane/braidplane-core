@@ -30,6 +30,13 @@ type AbuseLimiter interface {
 	Attempt(context.Context, AbuseLimit) (AbuseDecision, error)
 }
 
+// ReleasableAbuseLimiter counts in-flight authentication attempts and failures.
+// Release must be called once per successful attempt with its original reset time.
+type ReleasableAbuseLimiter interface {
+	AbuseLimiter
+	Release(context.Context, AbuseLimit, time.Time) error
+}
+
 // MemoryAbuseLimiter is a deterministic test/local adapter. Production wiring
 // uses the Postgres implementation so replacing a process cannot reset limits.
 type MemoryAbuseLimiter struct {
@@ -56,10 +63,7 @@ func (l *MemoryAbuseLimiter) Attempt(_ context.Context, budget AbuseLimit) (Abus
 	if window <= 0 {
 		window = time.Minute
 	}
-	key := strings.TrimSpace(budget.Scope) + "|" + strings.TrimSpace(budget.Key)
-	if key == "|" {
-		key = "unknown"
-	}
+	key := abuseKey(budget)
 	now := l.now()
 
 	l.mu.Lock()
@@ -77,4 +81,25 @@ func (l *MemoryAbuseLimiter) Attempt(_ context.Context, budget AbuseLimit) (Abus
 	entry.count++
 	l.entries[key] = entry
 	return AbuseDecision{Allowed: true, ResetAt: entry.resetAt}, nil
+}
+
+func abuseKey(budget AbuseLimit) string {
+	key := strings.TrimSpace(budget.Scope) + "|" + strings.TrimSpace(budget.Key)
+	if key == "|" {
+		return "unknown"
+	}
+	return key
+}
+
+// Release returns one slot only to the window that granted it.
+func (l *MemoryAbuseLimiter) Release(_ context.Context, budget AbuseLimit, resetAt time.Time) error {
+	key := abuseKey(budget)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	entry := l.entries[key]
+	if entry.count > 0 && entry.resetAt.Equal(resetAt) {
+		entry.count--
+		l.entries[key] = entry
+	}
+	return nil
 }

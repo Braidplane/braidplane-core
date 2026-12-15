@@ -106,12 +106,22 @@ func mcpAuthorizedInput(ctx context.Context) (authorization.Input, error) {
 	return input, nil
 }
 
-func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error) {
-	definitions, err := s.coreMCPTools()
+type mcpClientBudget struct {
+	scope      string
+	credential bool
+}
+
+type mcpCatalog struct {
+	server        *mcp.Server
+	clientBudgets map[string]mcpClientBudget
+}
+
+func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcpCatalog, error) {
+	contracts, err := PublicMCPToolContracts()
 	if err != nil {
 		return nil, err
 	}
-	entries, err := compileMCPCatalog(append(definitions, extra...))
+	entries, err := compileMCPCatalog(append(s.bindCoreMCPTools(contracts), extra...))
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +166,20 @@ func (s *server) newMCPCatalog(extra []MCPToolRegistration) (*mcp.Server, error)
 		}
 	})
 	server.AddReceivingMiddleware(mcpDeploymentDiscoveryMiddleware(entries))
-	return server, nil
+	// Use the registered REST route even when a distribution adds another name for an operation.
+	byOperation := make(map[string]mcpClientBudget)
+	for _, tool := range contracts {
+		if scope, credential := backendExpensiveOperation(tool.Contract.Method, tool.Contract.Path); scope != "" {
+			byOperation[tool.Operation] = mcpClientBudget{scope, credential}
+		}
+	}
+	budgets := make(map[string]mcpClientBudget)
+	for _, entry := range entries {
+		if budget, ok := byOperation[entry.PolicyOperation]; ok {
+			budgets[entry.Name] = budget
+		}
+	}
+	return &mcpCatalog{server: server, clientBudgets: budgets}, nil
 }
 
 func mcpRunFailureInstructions(ctx context.Context, entries []mcpCatalogEntry) string {

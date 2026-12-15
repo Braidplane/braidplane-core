@@ -126,3 +126,33 @@ func TestDeploymentRejectsInvalidRegistration(t *testing.T) {
 	_, err = New(testIssuer, testResource, []Client{{ID: "mcp-machine-reserved", Name: "Console", RedirectURIs: []string{testRedirect}}})
 	require.ErrorIs(t, err, ErrInvalidClient)
 }
+
+func TestPortlessLocalhostRedirect(t *testing.T) {
+	const registered = "http://localhost/callback"
+	const chosen = "http://localhost:59465/callback"
+	d, err := New(testIssuer, testResource, []Client{{ID: "native", Name: "Native", RedirectURIs: []string{registered}}})
+	require.NoError(t, err)
+	request := AuthorizationRequest{
+		ClientID: "native", RedirectURI: chosen, Resource: testResource,
+		ResponseType: "code", Challenge: testChallenge, ChallengeMethod: oauthflow.PKCES256,
+	}
+	_, binding, err := d.ValidateAuthorization(t.Context(), request)
+	require.NoError(t, err)
+	require.NoError(t, d.ValidateCodeExchange(binding, request.ClientID, chosen, testResource, testVerifier))
+	other := "http://localhost:59466/callback"
+	require.ErrorIs(t, d.ValidateCodeExchange(binding, request.ClientID, other, testResource, testVerifier), ErrInvalidGrant)
+	require.True(t, matchesRegisteredRedirect(registered, other))
+	require.True(t, matchesRegisteredRedirect(chosen, chosen))
+	require.False(t, matchesRegisteredRedirect(chosen, other))
+	require.False(t, matchesRegisteredRedirect(chosen, registered))
+	require.False(t, matchesRegisteredRedirect("https://localhost/callback", "https://localhost:59465/callback"))
+	require.True(t, matchesRegisteredRedirect(registered+"?x=1", chosen+"?x=1"))
+	for _, invalid := range []string{
+		"http://localhost:/callback", "http://localhost:0/callback", "http://localhost:65536/callback",
+		"http://127.0.0.1:59465/callback", "http://localhost.example.test:59465/callback",
+		"http://localhost.:59465/callback", "http://user@localhost:59465/callback",
+		"http://localhost:59465/other", "http://localhost:59465/%63allback", chosen + "?x=1", chosen + "#fragment",
+	} {
+		require.False(t, matchesRegisteredRedirect(registered, invalid), invalid)
+	}
+}

@@ -207,16 +207,18 @@ func backendAbuseBudgets(c fiber.Ctx, cfg backendSecurityConfig) []httpsecurity.
 	if scope == "" {
 		return nil
 	}
-	clientLimit := max(1, cfg.expensiveClientMax)
-	if credentialOperation {
-		clientLimit = max(1, cfg.credentialMax)
+	return []httpsecurity.AbuseLimit{operationClientBudget(c.IP(), scope, credentialOperation,
+		cfg.expensiveClientMax, cfg.credentialMax, cfg.expensiveWindow)}
+}
+
+func operationClientBudget(ip, scope string, credential bool, expensiveMax, credentialMax int, window time.Duration) httpsecurity.AbuseLimit {
+	limit := expensiveMax
+	if credential {
+		limit = credentialMax
 	}
-	window := max(time.Nanosecond, cfg.expensiveWindow)
-	budgets := []httpsecurity.AbuseLimit{{
-		Scope: scope + ".client",
-		Key:   "ip:" + c.IP(), Limit: clientLimit, Window: window,
-	}}
-	return budgets
+	return httpsecurity.AbuseLimit{
+		Scope: scope + ".client", Key: "ip:" + ip, Limit: max(1, limit), Window: max(time.Nanosecond, window),
+	}
 }
 
 func chargeAuthorizedOrganizationAbuseControl(

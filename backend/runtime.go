@@ -1581,3 +1581,7 @@ func (l *postgresAbuseLimiter) Attempt(
 ) (httpsecurity.AbuseDecision, error) {
 	return l.repository.Attempt(ctx, l.db, budget)
 }
+
+func (l *postgresAbuseLimiter) Release(ctx context.Context, budget httpsecurity.AbuseLimit, resetAt time.Time) error {
+	return l.repository.Release(ctx, l.db, budget, resetAt)
+}
