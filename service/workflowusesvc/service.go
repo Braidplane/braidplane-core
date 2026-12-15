@@ -1,0 +1,180 @@
+package workflowusesvc
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"time"
+
+	"github.com/Braidplane/braidplane-core/pkg/clock"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/organizations"
+	"github.com/Braidplane/braidplane-core/postgres/workflowuse"
+	"github.com/Braidplane/braidplane-core/service/retentionsvc"
+)
+
+// Authority is supplied by the owning authorization boundary. Resolve must
+// reject missing/disconnected sources and return the live definition. For
+// delivery, CheckUse must recheck both dispatcher and recipient permissions,
+// as well as the author's continuing authority, even for queued work.
+type Authority interface {
+	Resolve(context.Context, slug.Slug, slug.Slug) (Scope, error)
+	Authorizer(context.Context, slug.Slug, slug.Slug) (Principal, error)
+	CheckUse(context.Context, Scope, Principal, Grant) error
+}
+
+type Service struct {
+	txm       postgres.TransactionManager
+	clock     clock.Clock
+	authority Authority
+}
+
+func New(txm postgres.TransactionManager, clk clock.Clock, authority Authority) (*Service, error) {
+	if txm == nil || clk == nil || authority == nil {
+		return nil, xerror.Unexpected().Detail("workflow approval dependencies required")
+	}
+	return &Service{txm, clk, authority}, nil
+}
+
+type Review struct {
+	Scope      Scope
+	Authorizer Principal
+	Notice     int
+	Revision   int64
+}
+
+func (s *Service) resolve(ctx context.Context, org, workflow slug.Slug, settings []byte) (Scope, error) {
+	scope, err := s.authority.Resolve(ctx, org, workflow)
+	if err != nil {
+		return Scope{}, err
+	}
+	scope.Retention, err = retentionsvc.PolicyFromSettings(settings)
+	if err != nil {
+		return Scope{}, err
+	}
+	if scope.Organization != org || scope.Workflow != workflow || !scope.valid() {
+		return Scope{}, denied()
+	}
+	return scope, nil
+}
+
+func (s *Service) Review(ctx context.Context, org, workflow slug.Slug) (Review, error) {
+	return postgres.InRead(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (Review, error) {
+		actor, err := s.authority.Authorizer(ctx, org, workflow)
+		if err != nil {
+			return Review{}, err
+		}
+		if !actor.valid() || actor.Kind != "member" {
+			return Review{}, denied()
+		}
+		organization, err := organizations.NewRepository().FindBySlug(ctx, tx, org)
+		if err != nil {
+			return Review{}, err
+		}
+		scope, err := s.resolve(ctx, org, workflow, organization.Settings)
+		if err != nil {
+			return Review{}, err
+		}
+		rev, _, err := workflowuse.Latest(ctx, tx, org, workflow)
+		return Review{scope, actor, NoticeVersion, rev}, err
+	})
+}
+
+// Decide serializes changes with retention updates and rejects stale reviews.
+// Withdrawal needs only the previous decision, even after source removal.
+func (s *Service) Decide(ctx context.Context, review Review, outcome string, expires time.Time) (int64, error) {
+	org, workflow := review.Scope.Organization, review.Scope.Workflow
+	var revision int64
+	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		organization, err := organizations.NewRepository().FindBySlugForUpdate(ctx, tx, org)
+		if err != nil {
+			return err
+		}
+		actor, err := s.authority.Authorizer(ctx, org, workflow)
+		if err != nil {
+			return err
+		}
+		if actor != review.Authorizer || !actor.valid() || actor.Kind != "member" || review.Notice != NoticeVersion {
+			return denied()
+		}
+		rev, raw, err := workflowuse.Latest(ctx, tx, org, workflow)
+		if err != nil {
+			return err
+		}
+		if rev != review.Revision {
+			return denied()
+		}
+		now := s.clock.Now().UTC().Truncate(time.Microsecond)
+		d := Decision{Actor: actor, Outcome: outcome, Notice: NoticeVersion, At: now}
+		switch outcome {
+		case Withdraw:
+			var previous Decision
+			if json.Unmarshal(raw, &previous) != nil || previous.Outcome != Approve || previous.Scope.Organization != org || previous.Scope.Workflow != workflow {
+				return denied()
+			}
+			d.Scope = previous.Scope
+		case Approve, Decline:
+			d.Scope, err = s.resolve(ctx, org, workflow, organization.Settings)
+			if err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(review.Scope, d.Scope) {
+				return denied()
+			}
+			if outcome == Approve {
+				if !expires.After(now) {
+					return denied()
+				}
+				d.Expires = expires.UTC()
+			}
+		default:
+			return denied()
+		}
+		encoded, err := json.Marshal(d)
+		if err != nil {
+			return xerror.Unexpected().With(err)
+		}
+		revision, err = workflowuse.Append(ctx, tx, org, workflow, encoded)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return revision, nil
+}
+
+// Use runs the protected operation only after a fresh check. Pass persisted
+// provenance for reads, replays and queued work, never a request-supplied
+// revision. Keep the callback limited to the actual read or dispatch.
+func (s *Service) Use(ctx context.Context, org, workflow slug.Slug, grant Grant, copy Copy, perform func(context.Context) error) error {
+	if perform == nil || !grant.valid() || copy.Revision <= 0 {
+		return denied()
+	}
+	return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		organization, err := organizations.NewRepository().FindBySlugForUpdate(ctx, tx, org)
+		if err != nil {
+			return err
+		}
+		rev, raw, err := workflowuse.Latest(ctx, tx, org, workflow)
+		if err != nil {
+			return err
+		}
+		var d Decision
+		if rev != copy.Revision || json.Unmarshal(raw, &d) != nil {
+			return denied()
+		}
+		current, err := s.resolve(ctx, org, workflow, organization.Settings)
+		if err != nil {
+			return err
+		}
+		if err = s.authority.CheckUse(ctx, current, d.Actor, grant); err != nil {
+			return err
+		}
+		if !d.permits(s.clock.Now().UTC(), current, grant, copy, rev) {
+			return denied()
+		}
+		return perform(ctx)
+	})
+}

@@ -740,6 +740,26 @@ func (q *Queries) AppendRetainedFileChunk(ctx context.Context, arg AppendRetaine
 	return column_1, err
 }
 
+const appendWorkflowUseDecision = `-- name: AppendWorkflowUseDecision :one
+INSERT INTO workflow_use_decisions (organization_id, workflow_key, decision)
+SELECT o.id, $1, $2
+FROM organizations o WHERE o.slug = $3
+RETURNING revision
+`
+
+type AppendWorkflowUseDecisionParams struct {
+	WorkflowKey string
+	Decision    []byte
+	OrgSlug     slug.Slug
+}
+
+func (q *Queries) AppendWorkflowUseDecision(ctx context.Context, arg AppendWorkflowUseDecisionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, appendWorkflowUseDecision, arg.WorkflowKey, arg.Decision, arg.OrgSlug)
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
+}
+
 const artifactProducerCompletionAuthority = `-- name: ArtifactProducerCompletionAuthority :one
 SELECT COALESCE((
     SELECT jsonb_build_object('authority', authority.facts, 'writer_content', writer->'content', 'reader_content', reader->'content',
@@ -21362,6 +21382,32 @@ func (q *Queries) IsUserSlugReserved(ctx context.Context, userSlug slug.Slug) (b
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const latestWorkflowUseDecision = `-- name: LatestWorkflowUseDecision :one
+SELECT d.revision, d.decision
+FROM workflow_use_decisions d
+JOIN organizations o ON o.id = d.organization_id
+WHERE o.slug = $1 AND d.workflow_key = $2
+ORDER BY d.revision DESC
+LIMIT 1
+`
+
+type LatestWorkflowUseDecisionParams struct {
+	OrgSlug     slug.Slug
+	WorkflowKey string
+}
+
+type LatestWorkflowUseDecisionRow struct {
+	Revision int64
+	Decision []byte
+}
+
+func (q *Queries) LatestWorkflowUseDecision(ctx context.Context, arg LatestWorkflowUseDecisionParams) (LatestWorkflowUseDecisionRow, error) {
+	row := q.db.QueryRow(ctx, latestWorkflowUseDecision, arg.OrgSlug, arg.WorkflowKey)
+	var i LatestWorkflowUseDecisionRow
+	err := row.Scan(&i.Revision, &i.Decision)
+	return i, err
 }
 
 const listAPIKeysByOrganization = `-- name: ListAPIKeysByOrganization :many

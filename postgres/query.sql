@@ -16937,3 +16937,17 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_odcs_sourc
 SELECT claimed_project_git_source_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
     sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text, sqlc.arg('pipeline_directory')::text,
     sqlc.arg('project_permission')::text)::jsonb AS facts;
+
+-- name: AppendWorkflowUseDecision :one
+INSERT INTO workflow_use_decisions (organization_id, workflow_key, decision)
+SELECT o.id, sqlc.arg('workflow_key'), sqlc.arg('decision')
+FROM organizations o WHERE o.slug = sqlc.arg('org_slug')
+RETURNING revision;
+
+-- name: LatestWorkflowUseDecision :one
+SELECT d.revision, d.decision
+FROM workflow_use_decisions d
+JOIN organizations o ON o.id = d.organization_id
+WHERE o.slug = sqlc.arg('org_slug') AND d.workflow_key = sqlc.arg('workflow_key')
+ORDER BY d.revision DESC
+LIMIT 1;

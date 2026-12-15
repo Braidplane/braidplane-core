@@ -2248,3 +2248,10 @@ type UserSession struct {
 	V []byte
 	E int64
 }
+
+type WorkflowUseDecision struct {
+	Revision       int64
+	OrganizationID int32
+	WorkflowKey    string
+	Decision       []byte
+}
