@@ -19,7 +19,6 @@ import (
 type (
 	executionKey struct{}
 	execution    struct {
-		dispatch Dispatch
 		plan     *Plan
 		pin      run.WorkflowUse
 		source   use.Source
@@ -27,38 +26,6 @@ type (
 		replay   bool
 	}
 )
-
-// Dispatch travels inside the encrypted connector request. Workers rebuild
-// the execution context against live authority instead of trusting the sender.
-type Dispatch struct {
-	Target     Target
-	Member     slug.Slug
-	Version    int64
-	Resolution string
-	Pin        run.WorkflowUse
-	Replay     bool
-	Fire       *run.RunSourceScheduleSummary
-}
-
-func Capture(ctx context.Context) *Dispatch {
-	e, ok := ctx.Value(executionKey{}).(*execution)
-	if !ok {
-		return nil
-	}
-	d := e.dispatch
-	return &d
-}
-
-func (d Dispatch) Check(ctx context.Context, txm postgres.TransactionManager, org, source slug.Slug, sink bool, statement []byte) error {
-	if d.Target.Org != org || d.Pin.Revision <= 0 {
-		return forbidden()
-	}
-	bound, _, err := bind(ctx, txm, d.Target, model.UserEventActor(d.Member), d.Version, d.Resolution, &d.Pin, d.Replay, d.Fire)
-	if err != nil {
-		return err
-	}
-	return CheckDispatch(bound, org, source, sink, statement)
-}
 
 func Google(t model.DataSourceType) bool {
 	return t == model.DataSourceTypeBigQuery || t == model.DataSourceTypeGoogleWorkspace
@@ -127,7 +94,7 @@ func bind(ctx context.Context, txm postgres.TransactionManager, t Target, actor 
 	} else if replay {
 		return ctx, nil, forbidden()
 	}
-	e := &execution{dispatch: Dispatch{Target: t, Member: d.Actor.Name, Version: version, Resolution: resolution, Pin: pin, Replay: replay, Fire: fire}, plan: p, pin: pin, source: d.Scope.Sources[0], replay: replay}
+	e := &execution{plan: p, pin: pin, source: d.Scope.Sources[0], replay: replay}
 	for _, g := range d.Scope.Grants {
 		if g.Action == use.Deliver {
 			e.delivery = g

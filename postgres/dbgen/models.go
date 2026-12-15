@@ -2250,6 +2250,14 @@ type UserSession struct {
 	E int64
 }
 
+type WorkflowDispatchCheck struct {
+	RequestID  pgtype.UUID
+	ClaimToken pgtype.UUID
+	Nonce      pgtype.UUID
+	Allowed    pgtype.Bool
+	DecidedAt  pgtype.Timestamptz
+}
+
 type WorkflowUseDecision struct {
 	Revision       int64
 	OrganizationID int32

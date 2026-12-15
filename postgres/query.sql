@@ -16964,3 +16964,19 @@ JOIN organizations o ON o.id = d.organization_id
 WHERE o.slug = sqlc.arg('org_slug') AND d.workflow_key = sqlc.arg('workflow_key')
 ORDER BY d.revision DESC
 LIMIT 1;
+
+-- Executor boundary scoped by an unguessable request ID and live claim token.
+-- name: WorkflowDispatchStatus :one
+SELECT workflow_dispatch_status(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid, sqlc.arg('nonce')::uuid)::integer AS status;
+
+-- name: PendingWorkflowDispatch :one
+SELECT c.nonce FROM workflow_dispatch_checks c
+JOIN execution_requests r ON r.id=c.request_id AND r.claim_token=c.claim_token
+JOIN organizations o ON o.id=r.organization_id
+WHERE o.slug=sqlc.arg('org_slug') AND c.request_id=sqlc.arg('request_id')::uuid AND c.allowed IS NULL;
+
+-- name: AnswerWorkflowDispatch :exec
+UPDATE workflow_dispatch_checks c SET allowed=sqlc.arg('allowed')::boolean, decided_at=clock_timestamp()
+FROM execution_requests r JOIN organizations o ON o.id=r.organization_id
+WHERE o.slug=sqlc.arg('org_slug') AND c.request_id=sqlc.arg('request_id')::uuid
+AND r.id=c.request_id AND r.claim_token=c.claim_token AND c.nonce=sqlc.arg('nonce')::uuid AND c.allowed IS NULL;

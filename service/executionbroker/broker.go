@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -268,7 +269,7 @@ func (b *Broker) ExecuteConnector(
 		return nil, executiondelivery.MarkNotExecuted(err)
 	}
 
-	request.Workflow = wa.Capture(ctx)
+	request.Workflow = wa.Bound(ctx)
 	kind := kindQuery
 	preparationKind := kindPrepareS3Write
 	queuedJob, webhookReplay, standingSchedule := authorization.QueuedConnectorJob(ctx)
@@ -404,7 +405,7 @@ func marshalRequestPlaintext(kind string, payload any) ([]byte, error) {
 	}
 
 	envelope := connectorExecutionRequestEnvelope{ConnectorExecutionRequest: request}
-	if request.Workflow != nil {
+	if request.Workflow {
 		// Preserve the exact approved statement bytes across JSON compaction.
 		// Older workers must not receive an executable unguarded statement.
 		envelope.WorkflowStatement = request.StatementJSON
@@ -445,7 +446,7 @@ func unmarshalConnectorExecutionRequest(
 	if err := jsonvalue.Unmarshal(plaintext, &envelope); err != nil {
 		return queriessvc.ConnectorExecutionRequest{}, err
 	}
-	if envelope.Workflow != nil {
+	if envelope.Workflow {
 		if string(envelope.StatementJSON) != "null" || !json.Valid(envelope.WorkflowStatement) {
 			return queriessvc.ConnectorExecutionRequest{}, authorization.ErrQueuedAuthorityLost
 		}
@@ -1353,6 +1354,12 @@ func (b *Broker) submitAndWait(
 		case <-waitCtx.Done():
 			waitErr = waitCtx.Err()
 		case <-ticker.C:
+			if connectorRequest.Workflow {
+				if err := b.answerWorkflowCheck(waitCtx, id, connectorRequest); err != nil {
+					waitErr = err
+					continue
+				}
+			}
 			response, done, readErr := b.readResponse(waitCtx, id, organizationSlug, requiresSinkAcknowledgement)
 			if readErr != nil {
 				if !done {
@@ -2407,13 +2414,16 @@ func (b *Broker) executeConnector(
 			return nil, err
 		}
 	}
-	if payload.Workflow != nil {
+	if payload.Workflow {
 		parent := ctx
+		var mu sync.Mutex
 		ctx = providercall.WithCheck(ctx, func(call context.Context) error {
+			mu.Lock()
+			defer mu.Unlock()
 			if err := providercall.Check(parent); err != nil {
 				return err
 			}
-			return payload.Workflow.Check(call, b.txm, payload.OrganizationSlug, payload.DataSourceSlug, payload.SinkExecution, payload.StatementJSON)
+			return b.awaitWorkflowDecision(call, requestID, claimToken)
 		})
 		if err := providercall.Check(ctx); err != nil {
 			return nil, err
@@ -2470,7 +2480,7 @@ func (b *Broker) executeConnector(
 		}
 		ctx = filestream.WithStore(ctx, store)
 	}
-	if payload.Workflow != nil {
+	if payload.Workflow {
 		if err := providercall.Check(ctx); err != nil {
 			return nil, err
 		}

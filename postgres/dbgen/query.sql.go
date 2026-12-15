@@ -713,6 +713,30 @@ func (q *Queries) AdvanceProofPublicationCredentialVersion(ctx context.Context, 
 	return result.RowsAffected(), nil
 }
 
+const answerWorkflowDispatch = `-- name: AnswerWorkflowDispatch :exec
+UPDATE workflow_dispatch_checks c SET allowed=$1::boolean, decided_at=clock_timestamp()
+FROM execution_requests r JOIN organizations o ON o.id=r.organization_id
+WHERE o.slug=$2 AND c.request_id=$3::uuid
+AND r.id=c.request_id AND r.claim_token=c.claim_token AND c.nonce=$4::uuid AND c.allowed IS NULL
+`
+
+type AnswerWorkflowDispatchParams struct {
+	Allowed   bool
+	OrgSlug   slug.Slug
+	RequestID pgtype.UUID
+	Nonce     pgtype.UUID
+}
+
+func (q *Queries) AnswerWorkflowDispatch(ctx context.Context, arg AnswerWorkflowDispatchParams) error {
+	_, err := q.db.Exec(ctx, answerWorkflowDispatch,
+		arg.Allowed,
+		arg.OrgSlug,
+		arg.RequestID,
+		arg.Nonce,
+	)
+	return err
+}
+
 const appendRetainedFileChunk = `-- name: AppendRetainedFileChunk :one
 SELECT append_retained_file_chunk($1::uuid, $2::uuid, $3::text, $4::integer, $5::integer, $6::bytea)::boolean
 `
@@ -33949,6 +33973,25 @@ func (q *Queries) OrganizationInvitationRecipientMatches(ctx context.Context, ar
 	return matches, err
 }
 
+const pendingWorkflowDispatch = `-- name: PendingWorkflowDispatch :one
+SELECT c.nonce FROM workflow_dispatch_checks c
+JOIN execution_requests r ON r.id=c.request_id AND r.claim_token=c.claim_token
+JOIN organizations o ON o.id=r.organization_id
+WHERE o.slug=$1 AND c.request_id=$2::uuid AND c.allowed IS NULL
+`
+
+type PendingWorkflowDispatchParams struct {
+	OrgSlug   slug.Slug
+	RequestID pgtype.UUID
+}
+
+func (q *Queries) PendingWorkflowDispatch(ctx context.Context, arg PendingWorkflowDispatchParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, pendingWorkflowDispatch, arg.OrgSlug, arg.RequestID)
+	var nonce pgtype.UUID
+	err := row.Scan(&nonce)
+	return nonce, err
+}
+
 const pinCheckpointFile = `-- name: PinCheckpointFile :execrows
 WITH source_request AS MATERIALIZED (
     SELECT request.id FROM execution_requests request
@@ -41964,4 +42007,22 @@ func (q *Queries) UpsertSnowflakeWIFBinding(ctx context.Context, arg UpsertSnowf
 		arg.DsSlug,
 	)
 	return err
+}
+
+const workflowDispatchStatus = `-- name: WorkflowDispatchStatus :one
+SELECT workflow_dispatch_status($1::uuid, $2::uuid, $3::uuid)::integer AS status
+`
+
+type WorkflowDispatchStatusParams struct {
+	RequestID  pgtype.UUID
+	ClaimToken pgtype.UUID
+	Nonce      pgtype.UUID
+}
+
+// Executor boundary scoped by an unguessable request ID and live claim token.
+func (q *Queries) WorkflowDispatchStatus(ctx context.Context, arg WorkflowDispatchStatusParams) (int32, error) {
+	row := q.db.QueryRow(ctx, workflowDispatchStatus, arg.RequestID, arg.ClaimToken, arg.Nonce)
+	var status int32
+	err := row.Scan(&status)
+	return status, err
 }

@@ -240,10 +240,8 @@ func TestDeploymentDecision(t *testing.T) {
 	require.NoError(t, err)
 	exec(`UPDATE data_sources SET connection_test_revision=connection_test_revision+1,updated_at=now()`)
 	require.NoError(t, workflowapproval.CheckDelivery(claimed, "warehouse", "publish"))
-	dispatch := workflowapproval.Capture(claimed)
-	require.NotNil(t, dispatch)
 	send := func() error {
-		return dispatch.Check(ctx, txm, target.Org, "warehouse", true, []byte(`{"sql":"INSERT INTO totals SELECT 42"}`))
+		return workflowapproval.CheckDispatch(claimed, target.Org, "warehouse", true, []byte(`{"sql":"INSERT INTO totals SELECT 42"}`))
 	}
 	require.NoError(t, send())
 	require.Error(t, workflowapproval.VerifyPin(ctx, queued.WorkflowUse))

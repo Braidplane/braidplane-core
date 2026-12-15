@@ -205,7 +205,7 @@ type service struct {
 // ConnectorExecutionRequest is the complete connector payload executed by a
 // worker. Remote implementations must encrypt it before persistence.
 type ConnectorExecutionRequest struct {
-	Workflow       *wa.Dispatch           `json:"workflow,omitempty"`
+	Workflow       bool                   `json:"workflow,omitempty"`
 	DelegatedQuery *DelegatedSavedQuery   `json:"delegated_query,omitempty"`
 	QueuedSource   *QueuedConnectorSource `json:"queued_source,omitempty"`
 	// ReconcileOnly is an encrypted executor protocol flag, valid only for S3 preparation requests.

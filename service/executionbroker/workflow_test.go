@@ -4,13 +4,12 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/Braidplane/braidplane-core/service/workflowapproval"
 	"github.com/stretchr/testify/require"
 )
 
 func TestWorkflowConnectorEnvelope(t *testing.T) {
 	req := scopeTestRequest()
-	req.Workflow = &workflowapproval.Dispatch{Member: "alice", Version: 4}
+	req.Workflow = true
 	req.StatementJSON = json.RawMessage(`{ "sql": "SELECT 1 < 2" }`)
 	raw, err := marshalRequestPlaintext(kindQuery, req)
 	require.NoError(t, err)
