@@ -112,7 +112,24 @@ func supportsDelegatedSchema(dsType model.DataSourceType) bool {
 	}
 }
 
-func schemaProviderMatches(ds *repods.DataSource, pin *jobs.SchemaImportProvider, version string) bool {
+// Native sources can use a configured endpoint. Keep delegated endpoint
+// restrictions separate from the common credential and revision checks.
+func importProviderVersion(ds *repods.DataSource, delegated bool) string {
+	if delegated || ds.Type != model.DataSourceTypeBigQuery {
+		return schemaProviderVersion(ds)
+	}
+	c := ds.Credential
+	if !ds.IsActive || c == nil || c.Slug == "" || c.Status != "active" || c.RevokedAt != nil {
+		return ""
+	}
+	if c.Kind != credentialssvc.CredentialKindStaticSecret.String() && (c.Kind != credentialssvc.CredentialKindOAuth2Grant.String() ||
+		c.Provider != ds.Type.String() || strings.TrimSpace(c.Account.ID) == "" || c.AccessTokenExpiresAt == nil || !bigquery.ValidDelegatedOAuthScopes(c.Scopes)) {
+		return ""
+	}
+	return credentialssvc.RuntimeCredentialVersion(c.Slug, c.UpdatedAt)
+}
+
+func schemaProviderMatches(ds *repods.DataSource, pin *jobs.SchemaImportProvider, version string, delegated bool) bool {
 	if ds == nil || pin == nil || version == "" || !supportsDelegatedSchema(ds.Type) ||
 		pin.MySQL != (ds.Type == model.DataSourceTypeMySQL) || pin.HubSpot != (ds.Type == model.DataSourceTypeHubSpot) ||
 		pin.Stripe != (ds.Type == model.DataSourceTypeStripe) ||
@@ -124,7 +141,7 @@ func schemaProviderMatches(ds *repods.DataSource, pin *jobs.SchemaImportProvider
 		(pin.WorkspaceAccountID != "") != (ds.Type == model.DataSourceTypeGoogleWorkspace) ||
 		pin.BigQuery != (ds.Type == model.DataSourceTypeBigQuery) || pin.MongoDB != (ds.Type == model.DataSourceTypeMongoDB) ||
 		pin.Snowflake != (ds.Type == model.DataSourceTypeSnowflake) ||
-		schemaProviderVersion(ds) != version || schemaProviderConfig(ds) != pin.ConfigDigest {
+		importProviderVersion(ds, delegated) != version || schemaProviderConfig(ds) != pin.ConfigDigest {
 		return false
 	}
 	if pin.GitLabAccountID != "" && ds.Credential.Account.ID != pin.GitLabAccountID {
@@ -156,7 +173,7 @@ func (s *service) verifySchemaProvider(ctx context.Context, args jobs.DataSource
 		if err != nil {
 			return err
 		}
-		if !schemaProviderMatches(ds, args.Provider, version) {
+		if !schemaProviderMatches(ds, args.Provider, version, args.Delegated) {
 			return authorization.ErrQueuedAuthorityLost
 		}
 		if requireLiveToken && !ds.Credential.AccessTokenExpiresAt.After(time.Now()) {
@@ -204,7 +221,7 @@ func (s *service) runAuthorizedSchemaImport(ctx context.Context, args jobs.DataS
 	})
 }
 
-func (s *service) introspectDelegatedSchema(
+func (s *service) introspectPinnedSchema(
 	ctx context.Context,
 	jobID int64,
 	args jobs.DataSourceSchemaImportArgs,
@@ -223,7 +240,9 @@ func (s *service) introspectDelegatedSchema(
 			return s.verifySchemaProvider(ctx, args, version, requireLiveToken)
 		})
 	}
-	ctx = providercall.WithCheck(ctx, check)
+	if args.Delegated {
+		ctx = providercall.WithCheck(ctx, check)
+	}
 	if args.IsDelegatedStripe() {
 		if err := check(ctx); err != nil {
 			return nil, version, err
@@ -253,7 +272,7 @@ func (s *service) introspectDelegatedSchema(
 		if err == nil {
 			// A refresh initiated by these credentials can advance their revision.
 			version = runtime.Version
-			requireLiveToken = args.IsDelegatedWorkspace() || args.IsDelegatedBigQuery() && args.Provider.BigQueryAccountID != ""
+			requireLiveToken = args.IsDelegatedWorkspace() || args.Provider.BigQueryAccountID != ""
 		}
 	}
 	defer clear(payload)
@@ -269,7 +288,7 @@ func (s *service) introspectDelegatedSchema(
 	schema, err := s.readIsolatedSchema(ctx, SchemaIntrospectionRequest{
 		OrganizationSlug: args.OrganizationSlug, DataSourceSlug: args.DataSourceSlug, DataSourceType: ds.Type,
 		StandingPreflight: args.StandingPreflight, DelegatedJobID: jobID, ConfigJSON: ds.Config, CredentialsJSON: payload, CredentialReference: version, GitHubToken: githubToken, GitLabRead: gitlabRead,
-		BigQueryOAuth:  args.IsDelegatedBigQuery() && args.Provider.BigQueryAccountID != "",
+		BigQueryOAuth:  args.Provider.BigQueryAccountID != "",
 		MaxResultBytes: s.schemaMaxBytes, MaxResultItems: s.schemaMaxItems,
 	})
 	return schema, version, err

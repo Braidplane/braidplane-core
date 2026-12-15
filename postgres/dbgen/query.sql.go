@@ -11365,6 +11365,32 @@ func (q *Queries) DeleteExpiredProofReceipts(ctx context.Context, orgSlug slug.S
 	return items, nil
 }
 
+const deleteExpiredSchemaMetadata = `-- name: DeleteExpiredSchemaMetadata :exec
+WITH policy(source_type, max_age) AS (
+    VALUES ('bigquery'::text, interval '24 hours')
+)
+DELETE FROM schema_metadata sm
+USING data_sources ds
+JOIN organizations o ON o.id = ds.organization_id
+JOIN policy p ON p.source_type = ds.type
+WHERE sm.data_source_id = ds.id AND o.slug = $1
+    AND (sm.updated_at IS NULL OR sm.updated_at <= $2::timestamptz - p.max_age
+        OR (ds.type = 'bigquery' AND NOT EXISTS (
+            SELECT 1 FROM bigquery_schema_authority a
+            WHERE a.source_id = ds.id AND a.binding = sm.bigquery_authority)))
+`
+
+type DeleteExpiredSchemaMetadataParams struct {
+	OrgSlug slug.Slug
+	AsOf    pgtype.Timestamptz
+}
+
+// One sweep per organization. Sources without an expiry policy keep their snapshots.
+func (q *Queries) DeleteExpiredSchemaMetadata(ctx context.Context, arg DeleteExpiredSchemaMetadataParams) error {
+	_, err := q.db.Exec(ctx, deleteExpiredSchemaMetadata, arg.OrgSlug, arg.AsOf)
+	return err
+}
+
 const deleteInactiveMCPOAuthGrants = `-- name: DeleteInactiveMCPOAuthGrants :execrows
 DELETE FROM mcp_oauth_grants WHERE expires_at <= statement_timestamp() OR revoked_at IS NOT NULL
 `
@@ -18650,7 +18676,7 @@ func (q *Queries) FindSavedOperationSnapshot(ctx context.Context, arg FindSavedO
 
 const findSchemaMetadataByDataSourceSlug = `-- name: FindSchemaMetadataByDataSourceSlug :one
 
-SELECT sm.id, sm.slug, sm.data_source_id, sm.schema_data, sm.created_at, sm.updated_at
+SELECT sm.id, sm.slug, sm.data_source_id, sm.schema_data, sm.created_at, sm.updated_at, sm.bigquery_authority
 FROM
     schema_metadata sm
     JOIN data_sources ds ON sm.data_source_id = ds.id
@@ -18659,6 +18685,11 @@ WHERE
     o.slug = $1
     AND ds.slug = $2
     AND ds.deleted_at IS NULL
+    AND (ds.type <> 'bigquery' OR (
+        sm.updated_at > statement_timestamp() - interval '24 hours'
+        AND EXISTS (SELECT 1 FROM bigquery_schema_authority a
+            WHERE a.source_id = ds.id AND a.binding = sm.bigquery_authority)
+    ))
 `
 
 type FindSchemaMetadataByDataSourceSlugParams struct {
@@ -18679,6 +18710,7 @@ func (q *Queries) FindSchemaMetadataByDataSourceSlug(ctx context.Context, arg Fi
 		&i.SchemaData,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.BigqueryAuthority,
 	)
 	return i, err
 }
@@ -41973,49 +42005,29 @@ func (q *Queries) UpsertRuntimeVariableDefinition(ctx context.Context, arg Upser
 
 const upsertSchemaMetadataByDataSourceSlug = `-- name: UpsertSchemaMetadataByDataSourceSlug :one
 INSERT INTO
-    schema_metadata (
-        slug,
-        data_source_id,
-        schema_data
-    )
-VALUES (
-        (
-            $1 || '-' || substring(md5(random()::text), 1, 6)
-        ),
-        (
-            SELECT ds.id
-            FROM
-                data_sources ds
-                JOIN organizations o ON ds.organization_id = o.id
-            WHERE
-                o.slug = $2
-                AND ds.slug = $1
-                AND ds.deleted_at IS NULL
-        ),
-        $3::jsonb
-    )
-ON CONFLICT (data_source_id) DO
-UPDATE
-SET
+    schema_metadata (slug, data_source_id, schema_data, bigquery_authority)
+SELECT $1 || '-' || substring(md5(random()::text), 1, 6),
+    ds.id, $2::jsonb, a.binding
+FROM data_sources ds
+JOIN organizations o ON ds.organization_id = o.id
+LEFT JOIN bigquery_schema_authority a ON a.source_id = ds.id
+WHERE o.slug = $3 AND ds.slug = $1
+    AND ds.deleted_at IS NULL AND (ds.type <> 'bigquery' OR a.binding IS NOT NULL)
+ON CONFLICT (data_source_id) DO UPDATE SET
     schema_data = EXCLUDED.schema_data,
+    bigquery_authority = EXCLUDED.bigquery_authority,
     updated_at = NOW()
-RETURNING
-    id,
-    slug,
-    data_source_id,
-    schema_data,
-    created_at,
-    updated_at
+RETURNING id, slug, data_source_id, schema_data, created_at, updated_at, bigquery_authority
 `
 
 type UpsertSchemaMetadataByDataSourceSlugParams struct {
 	DsSlug     pgtype.Text
-	OrgSlug    slug.Slug
 	SchemaData []byte
+	OrgSlug    slug.Slug
 }
 
 func (q *Queries) UpsertSchemaMetadataByDataSourceSlug(ctx context.Context, arg UpsertSchemaMetadataByDataSourceSlugParams) (SchemaMetadatum, error) {
-	row := q.db.QueryRow(ctx, upsertSchemaMetadataByDataSourceSlug, arg.DsSlug, arg.OrgSlug, arg.SchemaData)
+	row := q.db.QueryRow(ctx, upsertSchemaMetadataByDataSourceSlug, arg.DsSlug, arg.SchemaData, arg.OrgSlug)
 	var i SchemaMetadatum
 	err := row.Scan(
 		&i.ID,
@@ -42024,6 +42036,7 @@ func (q *Queries) UpsertSchemaMetadataByDataSourceSlug(ctx context.Context, arg 
 		&i.SchemaData,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.BigqueryAuthority,
 	)
 	return i, err
 }
