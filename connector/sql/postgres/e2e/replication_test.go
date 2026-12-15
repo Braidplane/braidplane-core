@@ -3,7 +3,6 @@ package postgres_test
 import (
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"fmt"
 	"testing"
 	"time"
@@ -45,7 +44,7 @@ func TestPGOutputHandoff(t *testing.T) {
  CREATE PUBLICATION handoff_feed FOR TABLE handoff.items`)
 
 	slot := fmt.Sprintf("handoff_%d", writer.PgConn().PID())
-	var relation []byte
+	var relation pgoutput.Relation
 	var point string
 	const inactive = "SELECT NOT active FROM pg_replication_slots WHERE slot_name=$1"
 	var created bool
@@ -83,16 +82,11 @@ func TestPGOutputHandoff(t *testing.T) {
 		require.NoError(t, err)
 		_, err = tx.Exec(ctx, "SET TRANSACTION SNAPSHOT '"+quoted+"'")
 		require.NoError(t, err)
-		_, err = tx.Exec(ctx, "LOCK TABLE ONLY handoff.items IN ACCESS SHARE MODE")
-		require.NoError(t, err)
-		pub, err := pgoutput.InspectPublication(ctx, tx, "handoff_feed", "handoff", "items")
-		require.NoError(t, err)
-		// pgoutput v1 Relation for the exact two int4 columns above.
-		relation, err = hex.DecodeString(fmt.Sprintf("52%08x68616e646f6666006974656d73006600020169640000000017ffffffff0170726963650000000017ffffffff", pub.TableOID))
+		relation, err = pgoutput.InspectRelation(ctx, tx, "handoff_feed", "handoff", "items")
 		require.NoError(t, err)
 		exec("BEGIN; INSERT INTO handoff.items VALUES (1101,1); UPDATE handoff.items SET price=2 WHERE id=1101; DELETE FROM handoff.items WHERE id=1; COMMIT")
 		exec("INSERT INTO handoff.items VALUES (1102,3)")
-		rows, err := (pgoutput.SnapshotTable{Schema: "handoff", Table: "items", Key: []string{"id"}}).Copy(ctx, tx)
+		rows, err := relation.Snapshot.Copy(ctx, tx)
 		require.NoError(t, err)
 		require.Len(t, rows, 1100)
 		require.Equal(t, "1", string(rows[0][0]))
@@ -109,10 +103,18 @@ func TestPGOutputHandoff(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, start, baseline.Confirmed)
 
-	read := func(saved uint64, count int, feedback bool) pgoutput.Transaction {
+	read := func(saved uint64, count int, feedback bool) pgoutput.Commit {
 		c := connect(ctx, true)
 		defer func() { require.NoError(t, c.Close(ctx)) }()
 		waitForSlot(t, ctx, writer, inactive, slot)
+		guard := connect(ctx, false)
+		defer func() { require.NoError(t, guard.Close(ctx)) }()
+		tx, err := guard.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+		require.NoError(t, err)
+		defer func() { require.NoError(t, tx.Rollback(ctx)) }()
+		current, err := pgoutput.InspectRelation(ctx, tx, "handoff_feed", "handoff", "items")
+		require.NoError(t, err)
+		require.NoError(t, current.Check(relation))
 		state, err := pgoutput.InspectSlot(ctx, c, slot)
 		require.NoError(t, err)
 		require.NoError(t, state.Resume(baseline.Primary, saved))
@@ -121,8 +123,14 @@ func TestPGOutputHandoff(t *testing.T) {
 		f := pc.Frontend()
 		f.SendQuery(&pgproto3.Query{String: fmt.Sprintf("START_REPLICATION SLOT %s LOGICAL %X/%X (proto_version '1', publication_names 'handoff_feed')", slot, saved>>32, saved&0xffffffff)})
 		require.NoError(t, f.Flush())
-		window := pgoutput.Window{After: saved, Through: state.Flushed, Rows: count, Bytes: 8 << 20, Relation: relation}
-		batch, err := window.Read(ctx, func(ctx context.Context) ([]byte, error) {
+		// The two commits fit in 260 wire bytes. Their five decoded row
+		// images need 262 bytes. Read ahead and reconnect at the first end.
+		window := pgoutput.Window{After: saved, Through: state.Flushed, Rows: 4, Bytes: 260, Relation: relation.Message}
+		if feedback {
+			window.Rows = 1
+		}
+		commitsRead := 0
+		batch, err := window.ReadChanges(ctx, current, func(ctx context.Context) ([]byte, error) {
 			for {
 				m, err := pc.ReceiveMessage(ctx)
 				if err != nil {
@@ -147,6 +155,9 @@ func TestPGOutputHandoff(t *testing.T) {
 					require.NotEmpty(t, msg.Data)
 					if msg.Data[0] == 'w' {
 						require.Greater(t, len(msg.Data), 25)
+						if msg.Data[25] == 'C' {
+							commitsRead++
+						}
 						return msg.Data[25:], nil
 					}
 					require.Equal(t, byte('k'), msg.Data[0])
@@ -154,6 +165,9 @@ func TestPGOutputHandoff(t *testing.T) {
 			}
 		})
 		require.NoError(t, err)
+		if !feedback {
+			require.Equal(t, 2, commitsRead)
+		}
 		require.Len(t, batch, 1)
 		require.Len(t, batch[0].Changes, count)
 		if feedback {
@@ -163,23 +177,17 @@ func TestPGOutputHandoff(t *testing.T) {
 	}
 	original := read(start, 3, false)
 	require.Equal(t, original, read(start, 3, false))
-	layout := pgoutput.Layout{TableOID: binary.BigEndian.Uint32(relation[1:]), Columns: 2, Key: []int{0}}
-	for i, op := range []byte("IUD") {
-		msg := original.Changes[i]
-		require.Equal(t, op, msg[0])
-		change, err := layout.Decode(msg)
-		require.NoError(t, err)
-		if op == 'D' {
-			require.Equal(t, "1", *change.Before[0])
-		} else {
-			require.Equal(t, "1101", *change.After[0])
-			require.Equal(t, fmt.Sprint(i+1), *change.After[1])
-		}
-	}
+	insert, update, deleted := original.Changes[0], original.Changes[1], original.Changes[2]
+	require.Nil(t, insert.Before)
+	require.Equal(t, "1101", *insert.After[0])
+	require.Equal(t, "1", *insert.After[1])
+	require.Equal(t, insert.After, update.Before)
+	require.Equal(t, "1101", *update.After[0])
+	require.Equal(t, "2", *update.After[1])
+	require.Equal(t, "1", *deleted.Before[0])
+	require.Nil(t, deleted.After)
 	later := read(original.End, 1, true)
-	change, err := layout.Decode(later.Changes[0])
-	require.NoError(t, err)
-	require.Equal(t, "1102", *change.After[0])
+	require.Equal(t, "1102", *later.Changes[0].After[0])
 	require.Greater(t, later.End, original.End)
 }
 
