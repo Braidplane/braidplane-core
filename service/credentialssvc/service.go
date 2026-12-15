@@ -455,6 +455,17 @@ func (s *service) StartOAuthInstall(
 	return install, nil
 }
 
+// A separate statement after the organization lock sees any departure that
+// committed while the callback was waiting. Never hold the lock over provider I/O.
+func (s *service) findInstall(ctx context.Context, tx postgres.DBTX, provider, stateHash string) (repocredentials.CredentialInstall, error) {
+	if personalGoogleGrant(provider) {
+		if err := s.repo.LockGoogleInstallOrganization(ctx, tx, provider, stateHash); err != nil {
+			return repocredentials.CredentialInstall{}, err
+		}
+	}
+	return s.repo.FindOAuthInstallByState(ctx, tx, provider, stateHash, s.now())
+}
+
 // FindOAuthInstall resolves install metadata for callback authorization without consuming state.
 func (s *service) FindOAuthInstall(
 	ctx context.Context,
@@ -464,16 +475,9 @@ func (s *service) FindOAuthInstall(
 		return CredentialInstall{}, ErrInvalidInput.With(err)
 	}
 
-	now := s.now()
 	var install CredentialInstall
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		repoInstall, err := s.repo.FindOAuthInstallByState(
-			ctx,
-			tx,
-			params.Provider,
-			oauthflow.HashState(params.State),
-			now,
-		)
+		repoInstall, err := s.findInstall(ctx, tx, params.Provider, oauthflow.HashState(params.State))
 		install = fromRepoCredentialInstall(repoInstall)
 		if err != nil {
 			return err
@@ -495,11 +499,10 @@ func (s *service) ConsumeOAuthInstall(
 		return CredentialInstall{}, ErrInvalidInput.With(err)
 	}
 
-	now := s.now()
 	stateHash := oauthflow.HashState(params.State)
 	var install CredentialInstall
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		pending, err := s.repo.FindOAuthInstallByState(ctx, tx, params.Provider, stateHash, now)
+		pending, err := s.findInstall(ctx, tx, params.Provider, stateHash)
 		if err != nil {
 			return err
 		}
@@ -511,7 +514,7 @@ func (s *service) ConsumeOAuthInstall(
 			tx,
 			params.Provider,
 			stateHash,
-			now,
+			s.now(),
 		)
 		install = fromRepoCredentialInstall(repoInstall)
 		return err
@@ -537,13 +540,7 @@ func (s *service) CompleteOAuthCallback(
 	now := s.now()
 	var prepared CredentialInstall
 	err = s.txm.RunInTx(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-		repoInstall, err := s.repo.FindOAuthInstallByState(
-			ctx,
-			tx,
-			params.Provider,
-			oauthflow.HashState(params.State),
-			now,
-		)
+		repoInstall, err := s.findInstall(ctx, tx, params.Provider, oauthflow.HashState(params.State))
 		if err != nil {
 			return err
 		}
@@ -1076,13 +1073,14 @@ func (s *service) finalizeOAuthCallback(
 	tokenSet OAuthTokenSet,
 	now time.Time,
 ) (CompleteOAuthCallbackResult, error) {
-	repoInstall, err := s.repo.ConsumeOAuthInstall(
-		ctx,
-		tx,
-		params.Provider,
-		oauthflow.HashState(params.State),
-		now,
-	)
+	stateHash := oauthflow.HashState(params.State)
+	if personalGoogleGrant(params.Provider) {
+		if err := s.repo.LockGoogleInstallOrganization(ctx, tx, params.Provider, stateHash); err != nil {
+			return CompleteOAuthCallbackResult{}, err
+		}
+		now = s.now()
+	}
+	repoInstall, err := s.repo.ConsumeOAuthInstall(ctx, tx, params.Provider, stateHash, now)
 	if err != nil {
 		return CompleteOAuthCallbackResult{}, err
 	}
@@ -1116,7 +1114,7 @@ func (s *service) finalizeOAuthCallback(
 		}
 	}
 	record := toRepoCredentialGrant(grant)
-	record.InstallStateHash = oauthflow.HashState(params.State)
+	record.InstallStateHash = stateHash
 	repoStored, err := s.repo.CreateOAuthGrant(ctx, tx, record, install.Intent.String())
 	if err != nil {
 		return CompleteOAuthCallbackResult{}, xerror.Wrapf("create oauth grant: %w", err)

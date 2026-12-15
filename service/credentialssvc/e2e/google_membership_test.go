@@ -224,3 +224,44 @@ func TestConcurrentGoogleSourceDeletesWaitForRefreshAndDisconnectLastAttachment(
 	require.Equal(t, "revoked", status)
 	require.Zero(t, storedOAuthGrantTokenPayloadLenByCredentialSlug(t, pool, org, grant))
 }
+
+func TestGoogleCallbackWaitingForDepartureCannotExchange(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	pool := e2edb.OpenPostgresPool(t, "Google callback during removal")
+	org := uniqueCredentialE2ESlug("pending-google")
+	seedCredentialLifecycleDataSource(t, pool, org, "source")
+	_, err := pool.Exec(ctx, `UPDATE data_sources SET type='bigquery' WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1)`, org)
+	require.NoError(t, err)
+	alice := datasourcee2e.SeedConsentMember(t, pool, org)
+	bob := datasourcee2e.SeedConsentMember(t, pool, org)
+	stub := &fakeProviderAdapter{authURL: "https://fixture.test"}
+	svc := datasourcee2e.NewStack(t, openNamedCredentialE2EPool(t, org.String()), credentialssvc.ProviderRegistry{"bigquery": stub}).Credentials
+	install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
+		Owner: credentialOwner(org, "source"), Actor: alice, Provider: "bigquery", Intent: credentialssvc.OAuthInstallIntentRotate,
+	})
+	require.NoError(t, err)
+	txm := postgres.NewTransactionManager(pool)
+	audit := eventtest.NewProducer(eventssvc.New(txm, events.New(), nil))
+	memberService := memberssvc.New(txm, members.NewRepository(), nil, organizations.NewRepository(), nil, nil, nil, audit, "", nil)
+	done := make(chan error, 1)
+	err = txm.RunInTx(ctx, func(removing context.Context, _ postgres.DBTX) error {
+		if err := memberService.RemoveMember(removing, org, alice.UserSlugValue(), bob); err != nil {
+			return err
+		}
+		go func() {
+			_, err := svc.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{
+				Actor: alice, State: install.State, Provider: "bigquery", Code: "code",
+			})
+			done <- err
+		}()
+		waitForCredentialSQLLock(t, ctx, pool, org.String(), "LockGoogleInstallOrganization")
+		return nil
+	})
+	require.NoError(t, err)
+	require.ErrorIs(t, <-done, credentialssvc.ErrOAuthStateInvalid)
+	require.Zero(t, stub.exchangeCalls)
+}

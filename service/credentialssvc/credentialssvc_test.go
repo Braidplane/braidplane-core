@@ -1783,3 +1783,7 @@ func TestGoogleRefreshRejectsTokenExpiredBeforeResponse(t *testing.T) {
 		})
 	}
 }
+
+func (*credentialRepo) LockGoogleInstallOrganization(context.Context, postgres.DBTX, string, string) error {
+	return nil
+}

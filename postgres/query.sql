@@ -4537,7 +4537,7 @@ SELECT EXISTS (
 -- Serialize sibling deletions before the separate DeleteDataSource statement
 -- takes its snapshot. Match the credential-before-source order of refresh.
 WITH locked_org AS MATERIALIZED (
-    SELECT o.id FROM organizations o WHERE o.slug = sqlc.arg('org_slug') FOR UPDATE
+    SELECT o.id FROM organizations o WHERE o.slug = sqlc.arg('org_slug') FOR NO KEY UPDATE
 ), target AS MATERIALIZED (
     SELECT ds.id, ds.organization_id, ds.credential_id
     FROM locked_org o JOIN data_sources ds ON ds.organization_id = o.id
@@ -4952,6 +4952,13 @@ JOIN credentials expected_credential
 WHERE inserted.provider NOT IN ('google_workspace', 'bigquery')
     OR EXISTS (SELECT 1 FROM bound WHERE install_id = inserted.id);
 
+-- name: LockGoogleInstallOrganization :exec
+-- After waiting for departure or deletion, read the binding in a fresh statement.
+SELECT o.id FROM organizations o
+JOIN credential_oauth_installs i ON i.organization_id = o.id
+WHERE i.provider = sqlc.arg('provider') AND i.state_hash = sqlc.arg('state_hash')
+FOR SHARE OF o;
+
 -- name: FindOAuthInstallByState :one
 SELECT
     i.id,
@@ -5033,10 +5040,7 @@ JOIN credentials expected_credential
         AND i.provider = sqlc.arg('provider')
         AND i.state_hash = sqlc.arg('state_hash')
         AND (i.provider NOT IN ('google_workspace', 'bigquery') OR EXISTS (
-            SELECT 1 FROM google_grant_memberships b
-            JOIN organizations locked_org ON locked_org.id = i.organization_id
-            WHERE b.install_id = i.id
-            FOR KEY SHARE OF locked_org
+            SELECT 1 FROM google_grant_memberships b WHERE b.install_id = i.id
         ))
     LIMIT 1
 ),

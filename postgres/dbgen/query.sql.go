@@ -4745,10 +4745,7 @@ JOIN credentials expected_credential
         AND i.provider = $2
         AND i.state_hash = $3
         AND (i.provider NOT IN ('google_workspace', 'bigquery') OR EXISTS (
-            SELECT 1 FROM google_grant_memberships b
-            JOIN organizations locked_org ON locked_org.id = i.organization_id
-            WHERE b.install_id = i.id
-            FOR KEY SHARE OF locked_org
+            SELECT 1 FROM google_grant_memberships b WHERE b.install_id = i.id
         ))
     LIMIT 1
 ),
@@ -31050,7 +31047,7 @@ func (q *Queries) LockCheckpointBootstrapDeployment(ctx context.Context, arg Loc
 
 const lockDataSourceForUpdate = `-- name: LockDataSourceForUpdate :one
 WITH locked_org AS MATERIALIZED (
-    SELECT o.id FROM organizations o WHERE o.slug = $1 FOR UPDATE
+    SELECT o.id FROM organizations o WHERE o.slug = $1 FOR NO KEY UPDATE
 ), target AS MATERIALIZED (
     SELECT ds.id, ds.organization_id, ds.credential_id
     FROM locked_org o JOIN data_sources ds ON ds.organization_id = o.id
@@ -31406,6 +31403,24 @@ func (q *Queries) LockGitHubAppRepositoryBinding(ctx context.Context, arg LockGi
 	var id int
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockGoogleInstallOrganization = `-- name: LockGoogleInstallOrganization :exec
+SELECT o.id FROM organizations o
+JOIN credential_oauth_installs i ON i.organization_id = o.id
+WHERE i.provider = $1 AND i.state_hash = $2
+FOR SHARE OF o
+`
+
+type LockGoogleInstallOrganizationParams struct {
+	Provider  string
+	StateHash string
+}
+
+// After waiting for departure or deletion, read the binding in a fresh statement.
+func (q *Queries) LockGoogleInstallOrganization(ctx context.Context, arg LockGoogleInstallOrganizationParams) error {
+	_, err := q.db.Exec(ctx, lockGoogleInstallOrganization, arg.Provider, arg.StateHash)
+	return err
 }
 
 const lockIncrementalCheckpointCommit = `-- name: LockIncrementalCheckpointCommit :one

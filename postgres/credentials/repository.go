@@ -544,3 +544,9 @@ func (repository) ClaimHTTPOAuthRefresh(ctx context.Context, db postgres.DBTX, g
 func (repository) ReleaseHTTPOAuthRefresh(ctx context.Context, db postgres.DBTX, owner ResolveRuntimeCredentialParams, claimID string) error {
 	return mapRepositoryError(dbint.New(db).ReleaseHTTPOAuthRefresh(ctx, dbint.ReleaseHTTPOAuthRefreshParams{OrgSlug: owner.OrgSlug, DataSourceSlug: owner.DataSourceSlug, ClaimID: claimID}))
 }
+
+func (repository) LockGoogleInstallOrganization(ctx context.Context, tx postgres.DBTX, provider, stateHash string) error {
+	return mapRepositoryError(dbint.New(tx).LockGoogleInstallOrganization(ctx, dbint.LockGoogleInstallOrganizationParams{
+		Provider: provider, StateHash: stateHash,
+	}))
+}
