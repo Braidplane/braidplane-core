@@ -95,6 +95,7 @@ func cloneMongoDBResult(input *MongoDBResult) *MongoDBResult {
 	}
 
 	return &MongoDBResult{
+		ChangeCursor:  input.ChangeCursor,
 		OperationType: input.OperationType,
 		Documents:     documents,
 		DocumentCount: copyInt(input.DocumentCount),

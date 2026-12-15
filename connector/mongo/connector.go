@@ -248,6 +248,11 @@ func (c *Connector) Execute(
 	execLimits := types.ResolveExecutionLimits(limits...)
 	start := time.Now()
 
+	if window := CaptureWindowFromContext(ctx); window != nil {
+		data, err := c.executeCapture(ctx, queryData, *window, execLimits)
+		return result.NewMongoDBResult(data, time.Since(start).Milliseconds(), err), nil
+	}
+
 	// Normalize typed parameters for MongoDB BSON encoding (e.g., int64 for filter matching)
 	normalized, err := normalizeParams(params)
 	if err != nil {
