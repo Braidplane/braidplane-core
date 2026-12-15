@@ -314,6 +314,25 @@ Define exactly one operation target:
 
 Connector guides define the accepted statement fields.
 
+For example, to [read a GitLab project report](../connectors/gitlab.md#read-project-reports),
+use an inline `git` query. Bind `selected-project` to a read-only GitLab OAuth
+source without a base path. Run it under a standing grant or through a
+delegated pipeline request. Both time bounds are inclusive.
+
+```yaml
+- kind: query
+  slug: updated-merge-requests
+  query:
+    data_source_ref: selected-project
+    operation_type: git
+    operation_inline:
+      type: git
+      operation: project_report
+      object_type: merge_requests
+      updated_from: "2026-01-01T00:00:00Z"
+      updated_before: "2026-01-01T23:59:59Z"
+```
+
 A MongoDB sink accepts a saved or inline write operation. An inline statement
 uses the same saved connection and `input` binding as a saved operation. Use
 an explicit filter for updates and deletes.

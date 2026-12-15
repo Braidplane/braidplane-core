@@ -5,8 +5,8 @@
 **Preview.** [Support levels and provider evidence](support-levels.md#evidence-record)
 
 - **Available.** Read repository files and commit file writes through an organization OAuth connection to a verified project.
-- **Limits.** File reads are full reads. Repair an expired or revoked grant before retrying the operation. [#106](https://github.com/Braidplane/braidplane-core/issues/106) tracks improvements to credential recovery.
-- **Not integrated.** Native issue and merge-request extraction as pipeline data.
+- **Limits.** Repair an expired or revoked grant before retrying the operation. [#106](https://github.com/Braidplane/braidplane-core/issues/106) tracks improvements to credential recovery.
+- **Beta.** [Read issue or merge request states](#read-project-reports) for the selected project.
 
 For pipeline changes in a managed GitLab repository, optional
 [Proof assessments](../getting-started/proof.md) publish informational MR notes
@@ -62,6 +62,48 @@ metadata and warnings for unreadable or unsupported samples; a listing quota
 failure leaves the previous cache unchanged. An explicit file operation can
 still be valid when discovery reports a warning.
 
+## Read project reports
+
+Use the Beta `project_report` operation to list non-confidential issues or
+merge requests updated during a fixed period. Use a read-only GitLab OAuth
+source with `read_api` and no base path. A path can limit file access, but
+issues and merge requests belong to the whole project.
+
+Run the pipeline under a standing grant, for example on a schedule, or
+through a delegated pipeline request. A direct query or an ordinary
+manual run cannot read a report.
+
+On a source build with this operation, add an inline query like this one.
+Bind `selected-project` to your read-only GitLab source in each environment.
+The connection supplies the project ID. To report on merge requests, set
+`object_type` to `merge_requests`.
+
+```yaml
+- kind: query
+  slug: issues
+  query:
+    data_source_ref: selected-project
+    operation_type: git
+    operation_inline:
+      type: git
+      operation: project_report
+      object_type: issues
+      updated_from: "2026-01-01T00:00:00Z"
+      updated_before: "2026-01-02T00:00:00Z"
+```
+
+Both timestamps are inclusive. Use UTC whole seconds ending in `Z`. A record updated at
+midnight can appear in two adjacent reports. The result contains
+`project_id` and `iid` as text, the current `state` and `updated_at` in UTC.
+Keep issue and merge request reports separate because they can share a
+number. A merge request from a fork belongs to its target project.
+
+Core reads up to ten pages and 1,000 rows. A failed page discards the
+whole report. Narrow the period if you hit a limit. After a rate limit,
+wait before rerunning the report. Edits can move records between pages
+and cause omissions. Use this for reporting only. It has no checkpoint
+and cannot reconstruct every state change.
+
 ## Read example
 
 Place a synthetic `customers.csv` file in the configured base path or prefix:
@@ -114,7 +156,9 @@ content being written when the pipeline supplies rows.
 | Field | Meaning |
 |---|---|
 | `type` | Connector operation discriminator shown in the examples |
-| `operation` | `read` or `write` |
+| `operation` | `read`, `write` or the pipeline-only `project_report` |
+| `object_type` | For reports, `issues` or `merge_requests` |
+| `updated_from`, `updated_before` | Inclusive report bounds in UTC whole seconds ending in `Z` |
 | `path` | Relative file path or object key |
 | `format` | `auto`, `csv`, `json`, `spreadsheet`, or `file` |
 | `delimiter`, `has_header` | CSV parsing controls |
@@ -137,7 +181,7 @@ structured input, so CSV-to-JSON or CSV-to-spreadsheet needs an explicit transfo
 
 Use the Beta [branch tip cursor](git.md#skip-a-read-when-the-branch-is-unchanged)
 to skip unchanged branches for a fixed CSV or JSON path. Other structured
-reads load the full file. `format: file` uses retained streaming. Results expose row counts and fields for structured reads, write
+file reads load the full file. `format: file` uses retained streaming. Results expose row counts and fields for structured reads, write
 counts where available, and safe file metadata. Raw bytes are not retained in
 historical run diagnostics for later download.
 
@@ -179,8 +223,8 @@ project import flow does not create a new repository.
 
 ## Limits and troubleshooting
 
-- No result pagination or watermark filtering.
-- Repository operations use shallow clones, which adds overhead to frequent reads.
+- File reads have no result pagination. Project reports handle pages internally.
+- File operations use shallow clones, which add overhead to frequent reads.
 - Paths must be repository-relative; absolute paths and traversal are rejected.
 - Missing repository/branch: check the selected identity, provider access, and
   branch discovery. Empty schema: inspect the base path and supported file types.

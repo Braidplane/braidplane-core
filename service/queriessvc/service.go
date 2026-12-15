@@ -457,7 +457,7 @@ func (e localConnectorExecutor) ExecuteConnector(
 		if !authorization.HasQueuedPublication(ctx) {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
-		request.ConfigJSON, err = request.QueuedManagedGitConfig()
+		ctx, request.ConfigJSON, err = request.BindQueuedManagedGit(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -1390,6 +1390,13 @@ func (s *service) executePrepared(
 		typedParams = nil
 	} else if err := enforceReadOnlyDirectExecution(ds, dsSlug, prepared.statementJSON); err != nil {
 		return nil, err
+	}
+	if ds.Type == model.DataSourceTypeGitlab && git.IsGitLabReport(prepared.statementJSON) {
+		if !prepared.inline || !authorization.HasQueuedPublication(ctx) || !ds.ReadOnly || sinkbinding.IsSinkExecution(ctx) || len(paramValues) > 0 || pipelineruntime.IsIncrementalExecution(ctx) {
+			return nil, xerror.SourceQueryInvalid().WithPublicDetail("Use project_report in an inline query on a read-only GitLab project. Run it under a standing grant or a delegated pipeline request.")
+		}
+		// The fixed report accepts no substitutions, including reserved run parameters.
+		typedParams = nil
 	}
 	if ds.Type == model.DataSourceTypeStripe && pipelineruntime.IsIncrementalExecution(ctx) {
 		lower, _ := typedParams[runtimeIncrementalLowerBoundParamName+".value"].Value.(string)

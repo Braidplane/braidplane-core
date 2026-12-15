@@ -2445,7 +2445,7 @@ func (b *Broker) executeConnector(
 	}
 	if payload.QueuedSource != nil && (payload.QueuedSource.GitHub != nil || payload.QueuedSource.GitLab != nil) {
 		var err error
-		payload.ConfigJSON, err = payload.QueuedManagedGitConfig()
+		ctx, payload.ConfigJSON, err = payload.BindQueuedManagedGit(ctx)
 		if err != nil {
 			return nil, err
 		}

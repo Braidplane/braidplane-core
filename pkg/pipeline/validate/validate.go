@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
+	"github.com/Braidplane/braidplane-core/pkg/connector/gitlabreport"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/model"
 	pipelinegraph "github.com/Braidplane/braidplane-core/pkg/pipeline/graph"
@@ -359,6 +360,12 @@ func validateQueryOperationContract(query *pipelinespec.QueryRef) error {
 		)
 	}
 
+	if op, _ := query.OperationInline["operation"].(string); query.OperationType == pipelinespec.OperationTypeGit && strings.EqualFold(strings.TrimSpace(op), "project_report") {
+		raw, err := json.Marshal(query.OperationInline)
+		if _, ok := gitlabreport.Parse(raw); err != nil || !ok || query.Incremental != nil || len(query.Parameters) > 0 || query.OutputContract != nil && query.OutputContract.Representation != model.ContractRepresentationRows {
+			return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Use project_report on a read-only GitLab project with fixed whole-second update bounds, row output and no checkpoint or parameters.")
+		}
+	}
 	if query.IncludeCSVRecordOrdinal {
 		switch query.OperationType {
 		case pipelinespec.OperationTypeFTP, pipelinespec.OperationTypeGit, pipelinespec.OperationTypeS3:

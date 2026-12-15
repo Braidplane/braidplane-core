@@ -3,9 +3,11 @@ package queriessvc
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -161,6 +163,11 @@ func (request ConnectorExecutionRequest) ValidQueuedManagedGitRead() bool {
 		request.ResourceScope != nil || request.HTTPRecordUpdate != nil || !DirectOperationIsReadOnly(request.DataSourceType, request.StatementJSON) {
 		return false
 	}
+	if request.DataSourceType == model.DataSourceTypeGitlab && git.IsGitLabReport(request.StatementJSON) {
+		if !request.Limits.ReadOnly || len(request.Parameters) != 0 || request.GitBranchCursor != nil || request.QueuedSource.GitLab == nil || request.QueuedSource.GitLab.AccountID == "" || request.QueuedSource.JobID <= 0 {
+			return false
+		}
+	}
 	return (request.DataSourceType == model.DataSourceTypeGithub && request.QueuedSource.GitHub != nil && request.QueuedSource.GitLab == nil) ||
 		(request.DataSourceType == model.DataSourceTypeGitlab && request.QueuedSource.GitHub == nil && request.QueuedSource.GitLab != nil)
 }
@@ -173,4 +180,21 @@ func (request ConnectorExecutionRequest) QueuedManagedGitConfig() ([]byte, error
 		return datasourcessvc.GitHubFileReadConfig(request.ConfigJSON, &request.QueuedSource.GitHub.Token)
 	}
 	return datasourcessvc.GitLabFileReadConfig(request.ConfigJSON, request.QueuedSource.GitLab)
+}
+
+// BindQueuedManagedGit derives the remote and project from the same authorized
+// saved selection. Only a full-project OAuth source can read project reports.
+func (request ConnectorExecutionRequest) BindQueuedManagedGit(ctx context.Context) (context.Context, []byte, error) {
+	config, err := request.QueuedManagedGitConfig()
+	if err != nil {
+		return nil, nil, err
+	}
+	if request.DataSourceType == model.DataSourceTypeGitlab && git.IsGitLabReport(request.StatementJSON) {
+		var saved git.ProviderConfig
+		if !providercall.HasCheck(ctx) || json.Unmarshal(request.ConfigJSON, &saved) != nil || saved.BasePath != "" || request.QueuedSource.SavedConfigDigest != jsonPayloadVersion(request.ConfigJSON) {
+			return nil, nil, authorization.ErrQueuedAuthorityLost
+		}
+		ctx = git.WithGitLabReport(ctx, saved.Repository)
+	}
+	return ctx, config, nil
 }

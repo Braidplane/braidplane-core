@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/connector/s3"
 	"github.com/Braidplane/braidplane-core/connector/stripe"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
@@ -96,7 +97,7 @@ func directOperationReadOnlyRejection(
 		return "HubSpot operation is not a supported read operation"
 	case model.DataSourceTypeFTP, model.DataSourceTypeGit, model.DataSourceTypeGithub,
 		model.DataSourceTypeGitlab, model.DataSourceTypeS3:
-		if fileDirectOperationIsReadOnly(statementJSON) || dsType == model.DataSourceTypeS3 && s3.IsVersionChanges(statementJSON) {
+		if dsType == model.DataSourceTypeGitlab && git.IsGitLabReport(statementJSON) || fileDirectOperationIsReadOnly(statementJSON) || dsType == model.DataSourceTypeS3 && s3.IsVersionChanges(statementJSON) {
 			return ""
 		}
 		return "file operation is not a supported read operation"
