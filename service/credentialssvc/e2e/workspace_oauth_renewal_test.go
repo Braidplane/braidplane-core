@@ -107,14 +107,16 @@ WHERE organization_id = (SELECT id FROM organizations WHERE slug = $1) AND slug 
 
 			owner := credentialOwner(org, source)
 			actor := datasourcee2e.SeedConsentMember(t, pool, org)
-			install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Actor: actor,
+			install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
+				Actor: actor,
 				Owner: owner, Provider: provider, Intent: credentialssvc.OAuthInstallIntentRotate, AccessMode: workspace.SelectedFiles,
 			})
 			require.NoError(t, err)
 			consent := func(context.Context, credentialssvc.CredentialInstall, credentialssvc.OAuthTokenSet) error {
 				return nil
 			}
-			completed, err := svc.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Actor: actor,
+			completed, err := svc.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{
+				Actor:    actor,
 				Provider: provider, State: install.State, Code: "fixture-code", ValidateWorkspace: consent, FinalizeWorkspace: consent,
 			})
 			require.NoError(t, err)

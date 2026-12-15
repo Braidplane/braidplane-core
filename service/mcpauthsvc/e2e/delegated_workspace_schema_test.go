@@ -122,7 +122,8 @@ func newWorkspaceProviderFixture(t *testing.T, db *pgxpool.Pool, stack *datasour
 		Name: "Workspace Provider", Slug: source, Type: model.DataSourceTypeGoogleWorkspace, ConfigJSON: []byte(`{"access_mode":"selected_files"}`),
 	})
 	require.NoError(t, err)
-	_, err = service.CompleteProviderOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Actor: model.UserEventActor("member"),
+	_, err = service.CompleteProviderOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{
+		Actor:    model.UserEventActor("member"),
 		Provider: "google_workspace", State: install.Install.State, Code: "fixture-code",
 	})
 	require.NoError(t, err)
