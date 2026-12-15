@@ -35068,6 +35068,48 @@ func (q *Queries) ReadPipelineReconciliationReportChunk(ctx context.Context, arg
 	return i, err
 }
 
+const readPostgresCaptureCheckpoint = `-- name: ReadPostgresCaptureCheckpoint :one
+WITH eligible AS MATERIALIZED (
+    SELECT o.generation
+    FROM postgres_capture_owners o
+    JOIN data_source_bindings b ON b.id = o.binding_id
+        AND b.organization_id = o.organization_id AND b.project_environment_id = o.project_environment_id
+        AND b.data_source_id = o.data_source_id AND b.data_source_ref_id = o.data_source_ref_id
+    JOIN pipeline_specs p ON p.id = b.pipeline_spec_id AND p.slug = o.pipeline_slug
+    JOIN data_sources d ON d.id = b.data_source_id
+    JOIN project_environments pe ON pe.id = b.project_environment_id
+    JOIN environments e ON e.id = pe.environment_id
+    WHERE o.organization_id = $1
+      AND o.generation = $2
+      AND o.claim_token = $3
+      AND o.pipeline_version_id IS NOT NULL AND p.deleted_at IS NULL
+      AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+      AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    FOR SHARE OF o, b, p, d, pe, e
+)
+SELECT c.end_lsn, c.ciphertext
+FROM eligible
+LEFT JOIN postgres_capture_checkpoints c ON c.generation = eligible.generation
+`
+
+type ReadPostgresCaptureCheckpointParams struct {
+	OrganizationID int32
+	Generation     pgtype.UUID
+	ClaimToken     pgtype.UUID
+}
+
+type ReadPostgresCaptureCheckpointRow struct {
+	EndLsn     []byte
+	Ciphertext []byte
+}
+
+func (q *Queries) ReadPostgresCaptureCheckpoint(ctx context.Context, arg ReadPostgresCaptureCheckpointParams) (ReadPostgresCaptureCheckpointRow, error) {
+	row := q.db.QueryRow(ctx, readPostgresCaptureCheckpoint, arg.OrganizationID, arg.Generation, arg.ClaimToken)
+	var i ReadPostgresCaptureCheckpointRow
+	err := row.Scan(&i.EndLsn, &i.Ciphertext)
+	return i, err
+}
+
 const readRetainedFile = `-- name: ReadRetainedFile :one
 SELECT size_bytes::bigint, chunk_count::integer, sha256::text, expires_at::timestamptz
 FROM read_retained_file($1::uuid, $2::uuid, $3::text, $4::uuid)
@@ -38438,6 +38480,67 @@ func (q *Queries) SaveHTTPOAuthApp(ctx context.Context, arg SaveHTTPOAuthAppPara
 	var encrypted_config []byte
 	err := row.Scan(&encrypted_config)
 	return encrypted_config, err
+}
+
+const savePostgresCaptureCheckpoint = `-- name: SavePostgresCaptureCheckpoint :execrows
+WITH eligible AS MATERIALIZED (
+    SELECT o.generation, o.organization_id, o.binding_id
+    FROM postgres_capture_owners o
+    JOIN data_source_bindings b ON b.id = o.binding_id
+        AND b.organization_id = o.organization_id AND b.project_environment_id = o.project_environment_id
+        AND b.data_source_id = o.data_source_id AND b.data_source_ref_id = o.data_source_ref_id
+    JOIN pipeline_specs p ON p.id = b.pipeline_spec_id AND p.slug = o.pipeline_slug
+    JOIN data_sources d ON d.id = b.data_source_id
+    JOIN project_environments pe ON pe.id = b.project_environment_id
+    JOIN environments e ON e.id = pe.environment_id
+    WHERE o.organization_id = $4
+      AND o.generation = $5
+      AND o.claim_token = $6
+      AND o.pipeline_version_id IS NOT NULL AND p.deleted_at IS NULL
+      AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+      AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    FOR SHARE OF o, b, p, d, pe, e
+)
+INSERT INTO postgres_capture_checkpoints AS checkpoint (
+    generation, organization_id, binding_id, end_lsn, ciphertext
+)
+SELECT eligible.generation, eligible.organization_id, eligible.binding_id,
+       $1::bytea, $2::bytea
+FROM eligible
+WHERE $3::bytea < $1::bytea
+  AND ($3::bytea = decode('0000000000000000', 'hex')
+       OR EXISTS (
+           SELECT 1 FROM postgres_capture_checkpoints prior
+           WHERE prior.generation = eligible.generation AND prior.end_lsn = $3
+       ))
+ON CONFLICT (generation) DO UPDATE
+SET end_lsn = EXCLUDED.end_lsn, ciphertext = EXCLUDED.ciphertext
+WHERE checkpoint.end_lsn = $3
+  AND checkpoint.end_lsn < EXCLUDED.end_lsn
+`
+
+type SavePostgresCaptureCheckpointParams struct {
+	EndLsn         []byte
+	Ciphertext     []byte
+	ExpectedLsn    []byte
+	OrganizationID int32
+	Generation     pgtype.UUID
+	ClaimToken     pgtype.UUID
+}
+
+func (q *Queries) SavePostgresCaptureCheckpoint(ctx context.Context, arg SavePostgresCaptureCheckpointParams) (int64, error) {
+	result, err := q.db.Exec(ctx, savePostgresCaptureCheckpoint,
+		arg.EndLsn,
+		arg.Ciphertext,
+		arg.ExpectedLsn,
+		arg.OrganizationID,
+		arg.Generation,
+		arg.ClaimToken,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveProofObservationPolicy = `-- name: SaveProofObservationPolicy :one

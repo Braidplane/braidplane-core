@@ -2,11 +2,14 @@ package e2e
 
 import (
 	"context"
+	"crypto/rand"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/tenantfixture"
@@ -14,7 +17,12 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/projects"
 )
 
-func TestPostgresCaptureOwnership(t *testing.T) {
+const bindCaptureSource = `INSERT INTO data_source_bindings
+		(project_environment_id, data_source_ref_id, data_source_id, project_id, organization_id, pipeline_spec_id)
+		VALUES ($1, $2, $3, $4, $5, $6)`
+
+func seedCapture(t *testing.T) (*pgxpool.Pool, tenantfixture.PipelineBoundaryFixture, postgrescapture.Owner, int32) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("requires disposable PostgreSQL")
 	}
@@ -26,10 +34,7 @@ func TestPostgresCaptureOwnership(t *testing.T) {
 	f := tenantfixture.SeedPipelineBoundary(t, tx, true)
 	_, err = tx.Exec(ctx, "UPDATE data_sources SET is_active=true WHERE id IN ($1, $2)", f.Source[0], f.Source[1])
 	require.NoError(t, err)
-	const bind = `INSERT INTO data_source_bindings
-		(project_environment_id, data_source_ref_id, data_source_id, project_id, organization_id, pipeline_spec_id)
-		VALUES ($1, $2, $3, $4, $5, $6)`
-	_, err = tx.Exec(ctx, bind, f.EnabledScopes[3], f.Refs[3], f.Source[1], f.Projects[3], f.Org[1], f.Specs[3])
+	_, err = tx.Exec(ctx, bindCaptureSource, f.EnabledScopes[3], f.Refs[3], f.Source[1], f.Projects[3], f.Org[1], f.Specs[3])
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit(ctx))
 
@@ -41,9 +46,16 @@ func TestPostgresCaptureOwnership(t *testing.T) {
 		DataSourceID: int64(f.Source[0]), DataSourceRefID: int64(f.Refs[0]), SourceStepSlug: "orders",
 		SystemID: 1<<64 - 1, SlotName: "capture_orders", Digest: [32]byte{1},
 	}
+	return pool, f, owner, other
+}
+
+func TestPostgresCaptureOwnership(t *testing.T) {
+	pool, f, owner, other := seedCapture(t)
+	ctx := t.Context()
+	org := owner.OrganizationID
 	wrong := owner
 	wrong.OrganizationID = other
-	_, err = postgrescapture.Enroll(ctx, pool, wrong)
+	_, err := postgrescapture.Enroll(ctx, pool, wrong)
 	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
 	checkBindingLock := func(t *testing.T) {
 		t.Helper()
@@ -131,7 +143,7 @@ func TestPostgresCaptureOwnership(t *testing.T) {
 	require.NoError(t, postgrescapture.Release(ctx, pool, org, generation, next))
 	_, err = postgrescapture.Claim(ctx, pool, owner, generation)
 	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
-	_, err = pool.Exec(ctx, bind, f.EnabledScopes[0], f.Refs[0], f.Source[0], f.Projects[0], f.Org[0], f.Specs[0])
+	_, err = pool.Exec(ctx, bindCaptureSource, f.EnabledScopes[0], f.Refs[0], f.Source[0], f.Projects[0], f.Org[0], f.Specs[0])
 	require.NoError(t, err)
 	_, err = postgrescapture.Claim(ctx, pool, owner, generation)
 	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
@@ -141,4 +153,67 @@ func TestPostgresCaptureOwnership(t *testing.T) {
 	require.NoError(t, projects.NewRepository().Delete(ctx, pool, orgSlug, "project"))
 	_, err = postgrescapture.Enroll(ctx, pool, competitor)
 	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+}
+
+func TestPostgresCaptureCheckpoint(t *testing.T) {
+	pool, f, owner, other := seedCapture(t)
+	ctx := t.Context()
+	generation, err := postgrescapture.Enroll(ctx, pool, owner)
+	require.NoError(t, err)
+	claim := func() postgrescapture.ClaimKey {
+		token, err := postgrescapture.Claim(ctx, pool, owner, generation)
+		require.NoError(t, err)
+		return postgrescapture.ClaimKey{OrganizationID: owner.OrganizationID, Generation: generation, Token: token}
+	}
+	key := claim()
+	secret := make([]byte, 32)
+	_, err = rand.Read(secret)
+	require.NoError(t, err)
+	cipher, err := crypto.NewAES256(secret)
+	require.NoError(t, err)
+	batch := func(end uint64, body string) postgrescapture.Checkpoint {
+		data, err := cipher.Encrypt([]byte(body))
+		require.NoError(t, err)
+		return postgrescapture.Checkpoint{End: end, Ciphertext: data}
+	}
+	check := func(want postgrescapture.Checkpoint) {
+		got, err := postgrescapture.Read(ctx, pool, key)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+	check(postgrescapture.Checkpoint{})
+	snapshot := batch(1<<63-1, "snapshot")
+	require.ErrorIs(t, postgrescapture.Save(ctx, pool, key, 1, snapshot), postgrescapture.ErrOwnership)
+	require.NoError(t, postgrescapture.Save(ctx, pool, key, 0, snapshot))
+	change := batch(1<<63+1, "insert,update,delete")
+	require.ErrorIs(t, postgrescapture.Save(ctx, pool, key, 0, change), postgrescapture.ErrOwnership)
+	require.ErrorIs(t, postgrescapture.Save(ctx, pool, key, 1, change), postgrescapture.ErrOwnership)
+	require.Error(t, postgrescapture.Save(ctx, pool, key, snapshot.End, snapshot))
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	require.NoError(t, postgrescapture.Save(ctx, tx, key, snapshot.End, change))
+	check(snapshot)
+	require.NoError(t, tx.Rollback(ctx))
+	check(snapshot)
+	require.NoError(t, postgrescapture.Save(ctx, pool, key, snapshot.End, change))
+	require.NoError(t, postgrescapture.Release(ctx, pool, key.OrganizationID, generation, key.Token))
+	stale := key
+	key = claim()
+	check(change)
+	wrong := key
+	wrong.OrganizationID = other
+	for _, denied := range []postgrescapture.ClaimKey{wrong, stale} {
+		_, err := postgrescapture.Read(ctx, pool, denied)
+		require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+		require.ErrorIs(t, postgrescapture.Save(ctx, pool, denied, change.End, batch(change.End+1, "late")), postgrescapture.ErrOwnership)
+	}
+	check(change)
+	_, err = pool.Exec(ctx, "DELETE FROM data_source_bindings WHERE id=$1", f.Binding)
+	require.NoError(t, err)
+	_, err = postgrescapture.Read(ctx, pool, key)
+	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM postgres_capture_checkpoints").Scan(&count))
+	require.Zero(t, count)
 }
