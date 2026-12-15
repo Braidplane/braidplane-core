@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/pipelinetriggers"
 	"github.com/Braidplane/braidplane-core/postgres/queries"
 	"github.com/Braidplane/braidplane-core/service/authorization"
+	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 	"github.com/Braidplane/braidplane-core/service/workflowapproval"
 	use "github.com/Braidplane/braidplane-core/service/workflowusesvc"
 )
@@ -214,13 +216,24 @@ func TestDeploymentDecision(t *testing.T) {
 	require.NoError(t, err)
 	bound, pin, err := workflowapproval.BindRun(ctx, txm, target, actor, 1, "resolution", nil, false)
 	require.NoError(t, err)
+	raw, err := json.Marshal(jobs.PipelineRunExecutionArgs{WorkflowUse: pin, Actor: actor, OrganizationSlug: target.Org, ProjectSlug: target.Project, EnvironmentSlug: target.Environment, PipelineSlug: target.Pipeline, Source: run.RunSourceSummary{Type: model.PipelineRunSourceTypeManual, Entrypoint: model.PipelineRunSourceEntrypointUI}})
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "spreadsheet_id")
+	var queued jobs.PipelineRunExecutionArgs
+	require.NoError(t, json.Unmarshal(raw, &queued))
+	require.Equal(t, pin, queued.WorkflowUse)
+	claimed, _, err := workflowapproval.BindRun(ctx, txm, target, queued.Actor, 1, "resolution", queued.WorkflowUse, false)
+	require.NoError(t, err)
+	require.NoError(t, workflowapproval.CheckDelivery(claimed, "warehouse", "publish"))
+	require.Error(t, workflowapproval.VerifyPin(ctx, queued.WorkflowUse))
+	require.NoError(t, workflowapproval.VerifyPin(claimed, queued.WorkflowUse))
 	require.NoError(t, workflowapproval.CheckDelivery(bound, "warehouse", "publish"))
 	verifyApprovedSnapshot(t, ctx, bound, txm, target, model.DataSourceTypeGoogleWorkspace)
 	require.Error(t, workflowapproval.CheckDelivery(bound, "warehouse", "elsewhere"))
 	_, _, err = workflowapproval.BindRun(ctx, txm, target, actor, 1, "resolution", pin, true)
 	require.NoError(t, err)
 	exec(`UPDATE queries SET data=jsonb_build_object('statement','{"sql":"INSERT INTO changed SELECT 42"}'::text) WHERE slug='publish'`)
-	require.Error(t, workflowapproval.CheckDelivery(bound, "warehouse", "publish"))
+	require.Error(t, workflowapproval.CheckDelivery(claimed, "warehouse", "publish"))
 	_, _, err = workflowapproval.BindRun(ctx, txm, target, actor, 1, "resolution", pin, false)
 	require.Error(t, err)
 	_, err = open().Service.WithdrawApproval(ctx, target.Org, target.Key(), pin.Revision)
@@ -253,6 +266,11 @@ func TestDeploymentDecision(t *testing.T) {
 	_, err = p.Service.WithdrawApproval(ctx, target.Org, target.Key(), r.Revision+1)
 	require.NoError(t, err)
 	require.Error(t, schedule())
+	fresh, err := p.Review(ctx, "report", "daily", "finance", nil)
+	require.NoError(t, err)
+	_, err = p.Service.Decide(ctx, fresh, use.Approve, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	require.Error(t, schedule(), "a later approval cannot authorize an earlier scheduled fire")
 	exec(`UPDATE queries SET data=jsonb_build_object('statement','{"type":"google_workspace","resource":"file","operation":"list","drive_id":"shared"}'::text) WHERE slug='report'`)
 	r, err = open().Review(ctx, "inventory", "", "finance", nil)
 	require.NoError(t, err)
