@@ -42,7 +42,7 @@ func TestDataSourceCapabilitiesWithoutServerOrCredentials(t *testing.T) {
 				require.Contains(t, stdout.String(), "stripe: Beta")
 				require.Contains(t, stdout.String(), "Provider modes: test, live")
 				require.Contains(t, stdout.String(), "Stripe invoice sync to PostgreSQL (Beta)")
-				require.Contains(t, stdout.String(), "No automatic incremental checkpoint")
+				require.Contains(t, stdout.String(), "Use a seeded event_created watermark with whole-second overlap")
 				for _, capability := range spec.AllConnectorCapabilities() {
 					require.Contains(t, stdout.String(), capability.DataSourceType.String()+": "+capability.SupportSummary())
 					for _, detail := range capability.CapabilityDetails() {

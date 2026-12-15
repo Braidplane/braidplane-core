@@ -998,6 +998,9 @@ FTP, Git, and S3 currently perform full reads.
 
 ### Keep an invoice table current
 
+For ongoing changes, use a [seeded event watermark](../connectors/stripe.md#resume-invoice-changes).
+Keep a deletion marker in PostgreSQL so a replay cannot restore an older draft.
+
 A reconciliation table needs new invoices, updates to older invoices and
 confirmed draft deletions. This example reads
 [Stripe invoices](../connectors/stripe.md#read-a-fixed-invoice-window) and writes them to

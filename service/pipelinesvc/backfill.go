@@ -185,3 +185,18 @@ func requestedIncrementalState(options pipelinerun.IncrementalRunOptions) (pipel
 	}
 	return summary, diagnostics
 }
+
+// Bootstrap is one-shot. Check the first effective event window before saving a seed.
+func validateBootstrapSeed(raw json.RawMessage, lookup pipelinerun.IncrementalCheckpointLookup, at time.Time) error {
+	value, err := checkpointBoundValue(raw, lookup.CheckpointKind, lookup.OperationType)
+	if err != nil || lookup.OperationType != pipelinespec.OperationTypeStripe || lookup.IncrementalField != "event_created" {
+		return err
+	}
+	text, _ := value.(string)
+	seed, ok := stripe.InvoiceCreationTime(text)
+	overlap, err := time.ParseDuration(lookup.IncrementalLookback)
+	if !ok || err != nil || overlap <= 0 || overlap%time.Second != 0 || seed.After(at) || !seed.Add(-overlap).After(at.Add(-30*24*time.Hour)) {
+		return xerror.InvalidInput(xerror.PipelineCheckpoint).WithPublicDetail("Choose a Stripe event seed no later than now. The seed minus the lookback must fall within the last 30 days.")
+	}
+	return nil
+}

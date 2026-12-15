@@ -3,6 +3,7 @@ package pipelinesvc
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
@@ -94,4 +95,22 @@ func TestCompanyCheckpointBounds(t *testing.T) {
 	require.NoError(t, err)
 	_, err = checkpointBoundValue(json.RawMessage(`{"cursor":"10"}`), "cursor", "hubspot")
 	require.NoError(t, err)
+}
+
+func TestStripeBootstrapValidatesFirstEventWindow(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	lookup := pipelinerun.IncrementalCheckpointLookup{CheckpointKind: "watermark", OperationType: "stripe", IncrementalField: "event_created", IncrementalLookback: "5m"}
+	seed := func(offset time.Duration) json.RawMessage {
+		return json.RawMessage(`{"value":"` + at.Add(offset).Format(time.RFC3339) + `"}`)
+	}
+	boundary := -30*24*time.Hour + 5*time.Minute
+	require.Error(t, validateBootstrapSeed(seed(boundary-4*time.Minute), lookup, at))
+	require.Error(t, validateBootstrapSeed(seed(boundary), lookup, at))
+	require.NoError(t, validateBootstrapSeed(seed(boundary+time.Second), lookup, at))
+	require.Error(t, validateBootstrapSeed(seed(time.Second), lookup, at))
+	require.NoError(t, validateBootstrapSeed(seed(-time.Hour), lookup, at))
+	lookup.IncrementalField = "created"
+	lookup.IncrementalLookback = ""
+	require.NoError(t, validateBootstrapSeed(seed(-90*24*time.Hour), lookup, at))
 }

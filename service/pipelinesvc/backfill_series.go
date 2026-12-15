@@ -66,7 +66,7 @@ func (s *service) backfillOptions(ctx context.Context, scope ExecutionScope, pip
 func isStripeWatermark(pipeline *pipelinespec.Pipeline, step slug.Slug) bool {
 	for _, source := range pipeline.Steps {
 		if source.Slug == step {
-			return source.Query != nil && source.Query.OperationType == pipelinespec.OperationTypeStripe && source.Query.Incremental != nil
+			return source.Query != nil && source.Query.OperationType == pipelinespec.OperationTypeStripe && source.Query.Incremental != nil && source.Query.Incremental.Field == "created"
 		}
 	}
 	return false

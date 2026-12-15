@@ -88,7 +88,7 @@ func TestStripeMaturityAppearsBeforeAuthentication(t *testing.T) {
 	require.Contains(t, trigger, `aria-label="Maturity details for Stripe" aria-describedby="level-picker-maturity-stripe" popovertarget="picker-maturity-stripe"`)
 	require.Contains(t, popover, `popover="auto"`)
 	require.Contains(t, popover, "Each read returns one page")
-	require.Contains(t, popover, "No automatic incremental checkpoint")
+	require.Contains(t, popover, "Use a seeded event_created watermark with whole-second overlap")
 	require.Contains(t, popover, "Provider modes: test, live")
 
 	_, setup, found := strings.Cut(html, "data-ds-setup-header")
