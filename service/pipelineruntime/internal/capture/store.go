@@ -1,0 +1,89 @@
+// Package capture protects private PostgreSQL batches across reader claims.
+// The runner owns authorization, delivery and the terminal transaction.
+package capture
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"strconv"
+
+	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/postgrescapture"
+)
+
+var errCapture = xerror.New(xerror.KindInternal, "POSTGRES_CAPTURE_BATCH", "could not verify the PostgreSQL capture batch")
+
+// Batch contains a complete encoded snapshot or whole committed transactions.
+type Batch struct {
+	End  uint64
+	Data []byte
+}
+
+type Store struct {
+	txm    postgres.TransactionManager
+	cipher crypto.AES256
+}
+
+func New(txm postgres.TransactionManager, cipher crypto.AES256) (*Store, error) {
+	if txm == nil || cipher == nil {
+		return nil, errCapture
+	}
+	return &Store{txm: txm, cipher: cipher}, nil
+}
+
+// The authenticated prefix binds a batch to its durable owner and position.
+// A new read uses a different claim token for the same generation.
+func prefix(key postgrescapture.ClaimKey, end uint64) []byte {
+	p := strconv.AppendInt([]byte("postgres-capture/v1\x00"), int64(key.OrganizationID), 10)
+	p = append(p, 0)
+	p = append(p, key.Generation[:]...)
+	return binary.BigEndian.AppendUint64(p, end)
+}
+
+// Save joins the transaction that records successful delivery. It cannot
+// create a standalone commit or return a position for feedback.
+func (s *Store) Save(ctx context.Context, key postgrescapture.ClaimKey, expected uint64, batch Batch) error {
+	// The stored limit includes the AES-GCM nonce and authentication tag.
+	const overhead = 12 + 16
+	plain := prefix(key, batch.End)
+	if !postgres.HasTransaction(ctx) || key.OrganizationID <= 0 || batch.End <= expected ||
+		len(batch.Data) == 0 || len(batch.Data) > (16<<20)-overhead-len(plain) {
+		return errCapture
+	}
+	plain = append(plain, batch.Data...)
+	defer clear(plain)
+	encrypted, err := s.cipher.Encrypt(plain)
+	if err != nil {
+		return errCapture.With(err)
+	}
+	return s.txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
+		return postgrescapture.Save(ctx, db, key, expected, postgrescapture.Checkpoint{End: batch.End, Ciphertext: encrypted})
+	})
+}
+
+// Committed reads in a fresh transaction. An empty result means the owner
+// has no saved snapshot and cannot send feedback.
+func (s *Store) Committed(ctx context.Context, key postgrescapture.ClaimKey) (Batch, error) {
+	if postgres.HasTransaction(ctx) || key.OrganizationID <= 0 {
+		return Batch{}, errCapture
+	}
+	saved, err := postgres.InTx(ctx, s.txm, func(ctx context.Context, db postgres.DBTX) (postgrescapture.Checkpoint, error) {
+		return postgrescapture.Read(ctx, db, key)
+	})
+	if err != nil || saved.End == 0 {
+		return Batch{}, err
+	}
+	plain, err := s.cipher.Decrypt(saved.Ciphertext)
+	if err != nil {
+		return Batch{}, errCapture.With(err)
+	}
+	data, ok := bytes.CutPrefix(plain, prefix(key, saved.End))
+	if !ok || len(data) == 0 {
+		clear(plain)
+		return Batch{}, errCapture
+	}
+	return Batch{End: saved.End, Data: data}, nil
+}
