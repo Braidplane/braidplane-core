@@ -390,6 +390,13 @@ func (gitRemoteAdapter) PushRemote(
 				return writegate.ErrAcknowledgementUncertain.With(pushErr).
 					WithPublicDetail("Git could not confirm the push. Check the destination branch and file before retrying.")
 			}
+			// An interrupted reply above takes precedence over any hook status.
+			for _, line := range strings.Split(stderrMsg, "\n") {
+				line = strings.TrimSpace(line)
+				if strings.HasPrefix(line, "! [remote rejected] ") && strings.HasSuffix(line, " (pre-receive hook declined)") {
+					return pushErr.With(xerror.GitPreReceiveRejected()).WithPublicDetail("The repository's pre-receive hook declined the push.")
+				}
+			}
 		}
 		return pushErr
 	}

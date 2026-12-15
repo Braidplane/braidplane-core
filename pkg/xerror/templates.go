@@ -736,6 +736,11 @@ func DataSourceBindingUnavailable() *Error {
 	)
 }
 
+// GitPreReceiveRejected identifies a declined push without asserting rollback.
+func GitPreReceiveRejected() *Error {
+	return newStandalone(KindInvalidInput, "GIT_PRE_RECEIVE_REJECTED", "Git pre-receive hook declined the push")
+}
+
 // HTTPPageIncomplete identifies a search response that did not supply a complete page.
 func HTTPPageIncomplete() *Error {
 	return newStandalone(KindInvalidInput, "HTTP_PAGE_INCOMPLETE", "Incomplete HTTP search page")

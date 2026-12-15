@@ -537,6 +537,16 @@ func TestRunner_RunFailureReasonCodeForSourceQueryError(t *testing.T) {
 	require.Equal(t, "data source unavailable", runResult.Timeline.Failure.Error)
 }
 
+func TestGitHookActionHintRequiresTypedRejection(t *testing.T) {
+	t.Parallel()
+	err := xerror.GitPreReceiveRejected().Detail("private hook output")
+	hint := dataSourceActionHint(err)
+	require.Contains(t, hint, "branch rules")
+	require.Contains(t, hint, "Verify the destination")
+	require.NotContains(t, hint, "private hook output")
+	require.NotContains(t, dataSourceActionHint(xerror.Unavailable(xerror.RepoFile).Detail("pre-receive hook declined")), "branch rules")
+}
+
 func TestSearchPageActionHint(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

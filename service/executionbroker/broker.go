@@ -88,6 +88,7 @@ const (
 	errorCodeQueryInvalid                 = "source_query_invalid"
 	errorCodeSchemaReferenceInvalid       = "source_schema_reference_invalid"
 	errorCodeDestinationConstraint        = "destination_constraint_violation"
+	errorCodeGitPreReceiveRejected        = "git_pre_receive_rejected"
 	errorCodeHTTPPageIncomplete           = "http_page_incomplete"
 	errorCodeHTTPPageUnavailable          = "http_page_unavailable"
 	errorCodeQueryFailed                  = "query_failed"
@@ -1635,6 +1636,8 @@ func responseErrorCause(response encryptedResponse) error {
 		return xerror.SourceSchemaReferenceInvalid()
 	case errorCodeDestinationConstraint:
 		return xerror.DestinationConstraintViolation().WithPublicDetail(response.PublicDetail)
+	case errorCodeGitPreReceiveRejected:
+		return xerror.GitPreReceiveRejected().WithPublicDetail(response.PublicDetail)
 	case errorCodeHTTPPageIncomplete:
 		return xerror.HTTPPageIncomplete().WithPublicDetail(response.PublicDetail)
 	case errorCodeHTTPPageUnavailable:
@@ -2296,6 +2299,8 @@ func safeQueryErrorCode(err error) string {
 		return errorCodeSinkPreparationFailed
 	case xerror.Is(err, xerror.DestinationConstraintViolation()):
 		return errorCodeDestinationConstraint
+	case xerror.Is(err, xerror.GitPreReceiveRejected()):
+		return errorCodeGitPreReceiveRejected
 	case xerror.Is(err, xerror.HTTPPageIncomplete()):
 		return errorCodeHTTPPageIncomplete
 	case xerror.Is(err, xerror.HTTPPageUnavailable()):
