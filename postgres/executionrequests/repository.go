@@ -290,8 +290,10 @@ func (Repository) BindSource(ctx context.Context, db postgres.DBTX, id uuid.UUID
 func (Repository) Find(ctx context.Context, db postgres.DBTX, id uuid.UUID, organizationSlug string) (Request, error) {
 	var request Request
 	err := db.QueryRow(ctx, `
-		SELECT r.id, o.slug, r.kind, r.state, r.request_ciphertext,
-		       r.result_ciphertext, r.deadline_at, r.cancel_requested_at,
+		SELECT r.id, o.slug, r.kind, r.state,
+		       CASE WHEN r.expires_at > clock_timestamp() THEN r.request_ciphertext END,
+		       CASE WHEN r.expires_at > clock_timestamp() THEN r.result_ciphertext END,
+		       r.deadline_at, r.cancel_requested_at,
 		       r.queue_deadline_at
 		FROM execution_requests r
 		JOIN organizations o ON o.id = r.organization_id
@@ -375,7 +377,7 @@ func (Repository) FindForDelivery(
 		-- Force the volatile clock read above the row-locking plan node so a
 		-- waiter cannot report an observation time from before it owned the row.
 		WITH locked AS MATERIALIZED (
-			SELECT r.id, o.slug, r.kind, r.state, r.request_ciphertext,
+			SELECT r.id, o.slug, r.kind, r.state, r.expires_at, r.request_ciphertext,
 			       r.result_ciphertext, r.deadline_at, r.cancel_requested_at,
 			       r.lease_expires_at, r.queue_deadline_at, r.created_at
 			FROM execution_requests r
@@ -383,7 +385,9 @@ func (Repository) FindForDelivery(
 			WHERE r.id = $1
 			FOR UPDATE OF r
 		)
-		SELECT id, slug, kind, state, request_ciphertext, result_ciphertext,
+		SELECT id, slug, kind, state,
+		       CASE WHEN expires_at > clock_timestamp() THEN request_ciphertext END,
+		       CASE WHEN expires_at > clock_timestamp() THEN result_ciphertext END,
 		       deadline_at, cancel_requested_at, lease_expires_at,
 		       queue_deadline_at, created_at, clock_timestamp()
 		FROM locked

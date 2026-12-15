@@ -12245,24 +12245,35 @@ const expireExecutionRequests = `-- name: ExpireExecutionRequests :one
 WITH expired_files AS (
     DELETE FROM retained_file_streams
     WHERE expires_at <= $1::timestamptz
-        AND NOT EXISTS (SELECT 1 FROM pipeline_checkpoint_file_retention pin WHERE pin.request_id=retained_file_streams.request_id AND pin.expires_at > clock_timestamp())
+        AND NOT EXISTS (SELECT 1 FROM pipeline_checkpoint_file_retention pin
+            WHERE pin.request_id=retained_file_streams.request_id AND pin.expires_at > $1::timestamptz)
     RETURNING request_id
+), expired AS MATERIALIZED (
+    -- The snapshot still includes streams deleted above. Only surviving
+    -- streams need their parent identity to prevent cascading file deletion.
+    SELECT r.id,
+        (r.state NOT IN ('pending', 'succeeded', 'failed')
+            AND (r.state <> 'cancelled' OR r.started_at IS NOT NULL)) AS unresolved,
+        (f.request_id IS NOT NULL AND gone.request_id IS NULL) AS keep_file
+    FROM execution_requests r
+    LEFT JOIN retained_file_streams f ON f.request_id=r.id
+    LEFT JOIN expired_files gone ON gone.request_id=r.id
+    WHERE r.expires_at <= $1::timestamptz
 ), scrubbed AS (
-    UPDATE execution_requests
+    UPDATE execution_requests r
     SET request_ciphertext = ''::bytea, result_ciphertext = NULL,
-        cancel_requested_at = COALESCE(cancel_requested_at, clock_timestamp()),
+        cancel_requested_at = CASE WHEN e.unresolved THEN COALESCE(r.cancel_requested_at, clock_timestamp())
+                                   ELSE r.cancel_requested_at END,
         updated_at = clock_timestamp()
-    WHERE expires_at <= $1::timestamptz
-        AND state NOT IN ('pending', 'succeeded', 'failed')
-        AND (state <> 'cancelled' OR started_at IS NOT NULL)
-        AND (octet_length(request_ciphertext) > 0 OR result_ciphertext IS NOT NULL OR cancel_requested_at IS NULL)
-    RETURNING id
+    FROM expired e
+    WHERE r.id=e.id AND (e.unresolved OR e.keep_file)
+        AND (octet_length(r.request_ciphertext) > 0 OR r.result_ciphertext IS NOT NULL
+            OR (e.unresolved AND r.cancel_requested_at IS NULL))
+    RETURNING r.id
 ), deleted AS (
-    DELETE FROM execution_requests
-    WHERE expires_at <= $1::timestamptz
-        AND (state IN ('pending', 'succeeded', 'failed') OR (state = 'cancelled' AND started_at IS NULL))
-        AND NOT EXISTS (SELECT 1 FROM pipeline_checkpoint_file_retention pin WHERE pin.request_id=execution_requests.id AND pin.expires_at > clock_timestamp())
-    RETURNING id
+    DELETE FROM execution_requests r USING expired e
+    WHERE r.id=e.id AND NOT e.unresolved AND NOT e.keep_file
+    RETURNING r.id
 )
 SELECT count(*) FROM deleted
 `
@@ -34091,9 +34102,9 @@ func (q *Queries) PipelineTriggerProjectEnvironmentEnabled(ctx context.Context, 
 
 const pollExecutionResponse = `-- name: PollExecutionResponse :one
 SELECT r.state, r.kind, r.cancel_requested_at, r.queue_deadline_at,
-       (CASE WHEN r.state IN ('succeeded', 'failed') AND r.kind IN ('query', 'delegated_saved_query', 'delegated_pipeline_connector', 'delegated_pipeline_github_read', 'delegated_pipeline_gitlab_read', 'delegated_pipeline_bigquery')
+       (CASE WHEN r.expires_at > clock_timestamp() AND r.state IN ('succeeded', 'failed') AND r.kind IN ('query', 'delegated_saved_query', 'delegated_pipeline_connector', 'delegated_pipeline_github_read', 'delegated_pipeline_gitlab_read', 'delegated_pipeline_bigquery')
              THEN r.request_ciphertext END)::bytea AS request_ciphertext,
-       (CASE WHEN r.state IN ('succeeded', 'failed')
+       (CASE WHEN r.expires_at > clock_timestamp() AND r.state IN ('succeeded', 'failed')
              THEN r.result_ciphertext END)::bytea AS result_ciphertext
 FROM execution_requests r
 JOIN organizations o ON o.id = r.organization_id

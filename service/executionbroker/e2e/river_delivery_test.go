@@ -18,6 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/uuid"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/executionrequests"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	"github.com/Braidplane/braidplane-core/service/executionbroker"
 	"github.com/Braidplane/braidplane-core/service/pipelinegit"
@@ -74,6 +75,53 @@ func TestRiverDeliveryDistinguishesCompletedAndLiveLeaseRequests(t *testing.T) {
 		require.NoError(t, insertErr)
 		return id
 	}
+
+	t.Run("expired pending requests cannot start", func(t *testing.T) {
+		id := insertRequest(t, "pending", nil)
+		_, err := pool.Exec(ctx, `UPDATE execution_requests SET expires_at=clock_timestamp() WHERE id=$1`, id)
+		require.NoError(t, err)
+		request, ok, err := executionrequests.New().Claim(ctx, pool, id)
+		require.NoError(t, err)
+		require.True(t, ok)
+		require.Equal(t, executionrequests.StateCancelled, request.State)
+		require.Empty(t, request.RequestCiphertext)
+	})
+
+	t.Run("maintenance retains uncertain writes and fences late results", func(t *testing.T) {
+		repo := executionrequests.New()
+		id := insertRequest(t, "pending", nil)
+		_, err := pool.Exec(ctx, `UPDATE execution_requests SET kind='query' WHERE id=$1`, id)
+		require.NoError(t, err)
+		request, ok, err := repo.Claim(ctx, pool, id)
+		require.NoError(t, err)
+		require.True(t, ok)
+		require.NotEmpty(t, request.RequestCiphertext)
+		ambiguous := insertRequest(t, "ambiguous", nil)
+		cancelled := insertRequest(t, "cancelled", nil)
+		_, err = pool.Exec(ctx, `UPDATE execution_requests SET started_at=now(), expires_at=clock_timestamp()
+			WHERE id IN ($1,$2,$3)`, id, ambiguous, cancelled)
+		require.NoError(t, err)
+		sweep, stop := context.WithCancel(t.Context())
+		defer stop()
+		broker.StartMaintenance(sweep)
+		require.Eventually(t, func() bool {
+			var count int
+			err := pool.QueryRow(ctx, `SELECT count(*) FROM execution_requests
+				WHERE ((id=$1 AND state='running') OR (id=$2 AND state='ambiguous') OR (id=$3 AND state='cancelled'))
+				AND started_at IS NOT NULL AND cancel_requested_at IS NOT NULL
+				AND octet_length(request_ciphertext)=0 AND result_ciphertext IS NULL`, id, ambiguous, cancelled).Scan(&count)
+			return err == nil && count == 3
+		}, 5*time.Second, 10*time.Millisecond)
+		stop()
+		result, err := broker.Process(ctx, ambiguous)
+		require.NoError(t, err)
+		require.Equal(t, executiondelivery.ProcessDone, result.Disposition)
+		require.NoError(t, repo.Complete(ctx, pool, id, request.ClaimToken, []byte("late"), true))
+		var cleared bool
+		require.NoError(t, pool.QueryRow(ctx, `SELECT state='succeeded' AND result_ciphertext IS NULL
+			AND octet_length(request_ciphertext)=0 FROM execution_requests WHERE id=$1`, id).Scan(&cleared))
+		require.True(t, cleared)
+	})
 
 	t.Run("completed request is already done", func(t *testing.T) { // Shared transaction fixture.
 		id := insertRequest(t, "succeeded", nil)
