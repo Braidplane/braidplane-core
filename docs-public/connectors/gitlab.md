@@ -26,10 +26,11 @@ streaming operations and operator settings.
 
 ## Connect and authenticate
 
-1. Choose GitLab when creating a data source.
-2. Authorize the managed OAuth connection in the intended GitLab account.
-3. Select one project visible through that authorization.
-4. Choose the default branch and optional base path, test, save, and refresh.
+1. Connect GitLab in organization settings and grant access to the project.
+2. Create a GitLab data source and select the repository.
+3. Choose **Read-only source** or **Write-enabled repository**. Set a base
+   path if you only need files in one directory.
+4. Save the source, then refresh its schema to list the files.
 
 Read-only OAuth grants request `read_user`, `read_api`, and `read_repository`.
 Writable grants request `read_user`, `api`, and `write_repository`. Choosing a
@@ -37,21 +38,20 @@ project binds the Braidplane data source, but does not restrict the user-scoped
 OAuth token to that project. Provider access and protected-branch rules still
 apply. Reauthorization may be needed when changing requested access.
 
-For strict project isolation, the advanced project-access-token flow accepts a
-numeric project ID and a token belonging to that project. Braidplane verifies
-the project identity before saving it. Use read or write permissions appropriate
-to the intended operations; token availability depends on the GitLab account.
+If you have a project access token, use [Generic Git](git.md) for
+repository files. Choose HTTPS and enter the repository URL, username
+and token there. The managed GitLab connector accepts the organization's
+OAuth connection only.
 
 | Setting | Meaning |
 |---|---|
-| Authentication | Managed OAuth, or advanced project access token |
+| Authentication | Organization GitLab OAuth connection |
 | Project | One verified stable project ID |
-| `default_branch` | Branch used when an operation omits it |
+| Default branch | Inherited from the selected project |
 | `base_path` | Optional scope for discovery and relative file paths |
 
-Managed GitLab setup does not require a repository URL, generic HTTPS
-credentials, or SSH key. Use [Generic Git](git.md) for manually authenticated
-or self-managed URLs. Credentials remain encrypted and are not returned by the API.
+Use [Generic Git](git.md) for SSH keys and self-managed repository URLs.
+Core encrypts saved credentials and omits them from API responses.
 
 ## Test and discover
 
