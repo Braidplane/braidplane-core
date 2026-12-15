@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
@@ -48,9 +49,9 @@ func TestHTTPAcknowledgementControlsSinkEffectAndCheckpoint(t *testing.T) {
 		{"uncertain", `{}`, jsonAck, 200, xerror.HTTPAcknowledgementUncertain()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			requests := 0
+			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				requests++
+				requests.Add(1)
 				if tc.status == 0 {
 					panic(http.ErrAbortHandler)
 				}
@@ -92,7 +93,7 @@ func TestHTTPAcknowledgementControlsSinkEffectAndCheckpoint(t *testing.T) {
 				require.True(t, timeline.Failure.AutomaticRetryProhibited)
 				require.Contains(t, timeline.Failure.ActionHint, "Verify remote state")
 			}
-			require.Equal(t, 1, requests)
+			require.Equal(t, int32(1), requests.Load())
 		})
 	}
 }
@@ -108,9 +109,9 @@ func TestHTTPNonSuccessStatusProducesSafeRunDiagnostic(t *testing.T) {
 		{599, "599"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
-			requests := 0
+			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				requests++
+				requests.Add(1)
 				w.Header().Set("X-Private-Provider-Detail", "private-provider-header")
 				w.WriteHeader(tc.status)
 				_, _ = fmt.Fprint(w, "private-provider-body")
@@ -142,7 +143,7 @@ func TestHTTPNonSuccessStatusProducesSafeRunDiagnostic(t *testing.T) {
 			require.Equal(t, pipelinerun.SinkEffectStateInProgress, ledger.effect.State)
 			require.Zero(t, ledger.markCalls)
 			require.Equal(t, pipelinerun.IncrementalCheckpointTransitionBlocked, store.persistedRuns[0].IncrementalCheckpointTransitions[0].Status)
-			require.Equal(t, 1, requests)
+			require.Equal(t, int32(1), requests.Load())
 		})
 	}
 }
