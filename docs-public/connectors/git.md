@@ -148,14 +148,27 @@ With `overwrite: false`, Core refuses the write if the path already exists.
 If the branch advances before Core pushes, the push can fail. Check the branch
 and choose a new path if another writer created the file.
 
-If Core reports an uncertain push outcome, compare the destination branch and
-file with the intended change before retrying.
+Structured reads load the whole file within the configured limits.
+`format: file` uses retained streaming. Neither mode supports watermark or
+cursor checkpoints. Run history shows row counts and fields for structured
+reads, write counts where available, and file metadata. You cannot download
+the original bytes from run history.
 
-Structured reads are bounded full-file/full-object operations; `format: file`
-uses retained streaming. There is no watermark or cursor
-checkpoints. Results expose row counts and fields for structured reads, write
-counts where available, and safe file metadata. Raw bytes are not retained in
-historical run diagnostics for later download.
+### Check a failed push
+
+Open the destination branch and check the commit history for the file.
+Use the commit at the time of the run. A later edit can hide a successful
+write.
+
+- **Core lost the reply.** Compare the committed file with the input. If the
+  intended change already landed, avoid pushing it again. If you cannot tell which
+  commit belongs to the run, ask the repository owner before starting a new run.
+- **A pre-receive hook declined the push.** Review the branch rules and hook
+  output with the repository owner. A hook can trigger work outside Git even
+  when the branch stays unchanged. Check those effects before retrying.
+
+In the [SSH recovery tests](support-levels.md#git-push-recovery), Core
+blocked replay in both cases.
 
 ### Spreadsheet example
 
