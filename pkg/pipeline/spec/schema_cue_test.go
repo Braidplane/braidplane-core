@@ -18,7 +18,7 @@ func TestPipelineSpecCUESchemaValidationBoundaries(t *testing.T) {
 	const hubSpotSink = `{
   "metadata":{"slug":"sync-companies","name":"Sync companies"},
   "steps":[
-    {"kind":"query","slug":"fetch","query":{"data_source_ref":"db","operation_type":"sql","operation_ref":"companies"}},
+    {"kind":"query","slug":"fetch","query":{"data_source_ref":"db","operation_type":"sql","operation_ref":"companies","output_contract":{"representation":"rows","fields":[{"name":"id","type":"string"},{"name":"label","type":"string"}]}}},
     {"kind":"sink","slug":"write","sink":{"input":"fetch","data_source_ref":"crm","operation_type":"hubspot","operation_ref":"upsert-companies","idempotency_class":"idempotent_with_key"}}
   ]
 }`
