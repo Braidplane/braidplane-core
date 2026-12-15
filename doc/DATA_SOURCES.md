@@ -15,7 +15,7 @@ and [evidence maintenance](CONNECTOR_SUPPORT_EVIDENCE.md) for contributor guidan
 | [MySQL](data-sources/MYSQL.md) | SQL over TCP | Relational databases, transactional reads and writes |
 | [Google Workspace](data-sources/GOOGLE_WORKSPACE.md) | Native Google Sheets, Drive, Docs and Slides | Selected-file grants, Google Picker, spreadsheet/file operations, bounded authorized-file discovery and metadata-only Proof; Sheets/Drive Alpha acceptance complete; native Docs/Slides hosted acceptance pending |
 | [BigQuery](data-sources/BIGQUERY.md) | BigQuery REST APIs over HTTPS | Analytical warehouse reads, row-normalized query results, and append-style table writes |
-| [Snowflake](data-sources/SNOWFLAKE.md) | Snowflake SQL protocol over HTTPS | Parameterized warehouse reads and explicitly authored append-style SQL writes |
+| [Snowflake](data-sources/SNOWFLAKE.md) | Snowflake SQL protocol over HTTPS | Parameterized warehouse reads, appends and keyed merges of complete text rows |
 | [MongoDB](data-sources/MONGODB.md) | MongoDB wire protocol | Document stores, flexible schemas |
 | [HTTP](data-sources/HTTP.md) | HTTP/HTTPS | REST APIs, webhooks, JSON/CSV endpoints, and opaque file responses |
 | [Stripe](data-sources/STRIPE.md) | Stripe HTTPS API | Join bounded revenue rows to CRM and warehouse data |

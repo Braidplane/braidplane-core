@@ -247,16 +247,16 @@ var descriptors = []Descriptor{
 	{
 		Type: model.DataSourceTypeSnowflake,
 		Capabilities: model.ConnectorCapabilityDetails{
-			ReadOperations: []string{"authored_sql"}, WriteOperations: []string{"INSERT"}, LoadModes: []string{"append"},
+			ReadOperations: []string{"authored_sql"}, WriteOperations: []string{"INSERT", "MERGE"}, LoadModes: []string{"append", "merge"},
 			SourcePayloads: []model.ContractRepresentation{model.ContractRepresentationRows, model.ContractRepresentationFile},
 			SinkPayloads: []model.ConnectorSinkPayloadSupport{
-				{Representation: model.ContractRepresentationRows, Mode: model.ConnectorPayloadModeNative, Limitation: "Authored INSERT SELECT FROM input only."},
+				{Representation: model.ContractRepresentationRows, Mode: model.ConnectorPayloadModeNative, Limitation: "INSERT from input or an ALL BY NAME merge on a unique text key with complete text rows."},
 				{Representation: model.ContractRepresentationJSON, Mode: model.ConnectorPayloadModeRowNormalized, Limitation: "Objects/arrays normalized into the SQL input relation."},
 				{Representation: model.ContractRepresentationCSV, Mode: model.ConnectorPayloadModeRowNormalized, Limitation: "Header-based rows normalized into the SQL input relation."},
 			},
 			Pagination:     model.ConnectorPaginationSupport{Methods: []string{}, Scope: "unsupported", Limitation: "No public pagination or resumable partial results; bounded SQL result only.", Throttling: "Execution deadline/concurrency limits; investigate uncertain writes before replay."},
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"password", "workload_identity"}, Renewal: "Customer WIF tokens renew for each physical session, including sessions opened during long operations; passwords are static.", Recovery: "WIF needs saved-connection binding, operator identity infrastructure and customer-admin grants. Repair/reverify the binding; no password fallback or unsaved-draft WIF test."},
-			Limitations:    []string{"No COPY INTO, staged load, merge/upsert, DDL helper, OAuth or key-pair JWT. Watermarks require authored SQL; no CDC."},
+			Limitations:    []string{"No COPY INTO, staged load, general merge clauses, DDL helper, OAuth or key-pair JWT. Watermarks require authored SQL; no CDC."},
 		},
 		publicMaturity: model.ConnectorMaturity{
 			Level:         model.ConnectorMaturityPreview,

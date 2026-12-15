@@ -4,9 +4,8 @@
 
 Snowflake is a warehouse connector for parameterized SQL reads and explicitly
 authored SQL writes. It uses the official Snowflake Go driver and the shared SQL
-execution envelope. The initial sink path is append-oriented `INSERT`; staged
-loads, `COPY INTO`, table creation, schema evolution, merge/upsert helpers, and
-Snowpipe are not supported.
+execution envelope. Sinks can append rows or merge complete text rows by one key.
+Core does not stage files, create tables, evolve schemas or use Snowpipe.
 
 ## Configuration and credentials
 
@@ -102,8 +101,8 @@ remain deferred.
 Use separate least-privilege Snowflake users and roles for sources and sinks.
 A read-only Braidplane data source should use a Snowflake role that can only use
 the selected warehouse and read the selected database schemas. Sink roles should
-only have the target-table privileges needed by their saved and inline `INSERT`
-operations.
+only have the target-table privileges needed by their statements. Appends need `INSERT`.
+Merges also need `UPDATE`, which WIF onboarding does not grant or verify.
 
 ## Connection testing and schema refresh
 
@@ -123,10 +122,12 @@ Saved and inline operations use `operation_type: snowflake` and a statement:
 
 Placeholder values are bound through `database/sql`; Braidplane never
 interpolates values into SQL text. Identifiers cannot be parameterized.
-Source results use the shared row-normalized SQL payload. Sink statements must
-be deliberately authored `INSERT INTO ... SELECT ... FROM input` operations and
-must follow the shared sink replay policy. Braidplane materializes `input` as a
-Snowflake CTE between the `INSERT` target and its `SELECT` query.
+Source results use the shared row-normalized SQL payload. Append statements use
+`INSERT INTO ... SELECT ... FROM input`. Core supplies `input` as a CTE.
+A [keyed merge](../../docs-public/connectors/snowflake.md#merge-rows-by-a-text-key)
+uses a bound subquery in `USING`. It requires a single writer, distinct text
+keys and complete text rows. Both operations follow the shared sink replay
+policy. The merge receipt must account for every input row.
 
 Source steps support catalog-declared watermark checkpoints. Author the SQL
 predicate with `{{runtime.incremental.lower_bound.value}}` and
@@ -149,7 +150,7 @@ output; the Snowflake driver may allocate its own buffers before that check.
 - OAuth and key-pair JWT are not implemented.
 - No live Snowflake dependency is required by normal local or CI tests.
 - No public provider pagination or resumable partial-result contract.
-- No staged file loads, bulk-copy helpers, merge/upsert helpers, DDL helpers, or
+- No staged file loads, bulk-copy helpers, custom merge clauses, DDL helpers, or
   automatic table/schema management.
 - PrivateLink and custom endpoint routing are not exposed in the first slice.
 

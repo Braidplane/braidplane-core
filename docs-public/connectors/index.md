@@ -18,7 +18,7 @@ Inspect the installed CLI build with `braidplane data-source capabilities`.
 | [MySQL](mysql.md) | SQL reads and database-native writes | — | `format: file` read query export |
 | [Google Workspace](google-workspace.md) | Selected-file Sheets, Drive, Docs and Slides operations | Drive file read/create/update; Docs/Slides PDF export | — |
 | [BigQuery](bigquery.md) | Warehouse query jobs and row appends | — | `format: file` single SELECT job |
-| [Snowflake](snowflake.md) | Parameterized warehouse reads and INSERT sinks | — | `format: file` query export |
+| [Snowflake](snowflake.md) | Parameterized warehouse reads, INSERT and keyed MERGE sinks | — | `format: file` query export |
 | [MongoDB](mongodb.md) | Document queries and writes | — | — |
 | [HTTP](http.md) | Explicit API requests and response payloads | File responses and retained request bodies | — |
 | [Stripe](stripe.md) | Revenue reads for customer and payment reconciliation | — | — |
