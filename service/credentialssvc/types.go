@@ -99,6 +99,7 @@ type OAuthTokenSet struct {
 }
 
 type CredentialOAuthMetadata struct {
+	RevocationOutcome    string
 	Provider             string
 	Scopes               []string
 	Account              ProviderAccount

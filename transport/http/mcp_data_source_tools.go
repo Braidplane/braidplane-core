@@ -49,7 +49,7 @@ func (s *server) prepareMCPDataSourceProviderGrantRevocation(raw json.RawMessage
 		Action: model.Update, Resource: model.ResourceDataSources, Target: target,
 		skipWriteAdmission: true,
 		Execute: func(ctx context.Context, org slug.Slug) (any, error) {
-			review, _, err := s.providerGrantRevocationReview(ctx, org, target.Slug)
+			review, _, err := s.providerGrantRevocationReview(ctx, org, target.Slug, false)
 			return review, err
 		},
 	}, nil

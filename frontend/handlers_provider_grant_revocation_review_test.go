@@ -47,6 +47,11 @@ func TestProviderGrantRevocationReviewBrowser(t *testing.T) {
 		case 3:
 			w.WriteHeader(http.StatusUnprocessableEntity)
 			_, _ = io.WriteString(w, `{"error":{"code":"PROVIDER_REVOKE_UNCONFIRMED","message":"`+diagnostic+`"}}`)
+		case 4:
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, `{"error":{"code":"GOOGLE_REVOKE_UNCONFIRMED","message":"`+diagnostic+`"}}`)
+		case 5:
+			_, _ = io.WriteString(w, `{"status":"revoked","oauth":{"revocation_outcome":"confirmed"}}`)
 		default:
 			_, _ = io.WriteString(w, `{"status":"revoked","oauth":{"failure_message":"`+diagnostic+`"}}`)
 		}
@@ -91,6 +96,7 @@ func TestProviderGrantRevocationReviewBrowser(t *testing.T) {
 	send(http.MethodGet, "", "", "", http.StatusSeeOther)
 	review := send(http.MethodGet, cookie, "", "", http.StatusOK)
 	require.Contains(t, review, "<code>warehouse</code>")
+	require.Contains(t, review, "same Google user and OAuth project")
 	hidden := func(name string) string {
 		t.Helper()
 		values := regexp.MustCompile(`name="` + name + `"\s+value="([^"]+)"`).FindStringSubmatch(review)
@@ -105,6 +111,8 @@ func TestProviderGrantRevocationReviewBrowser(t *testing.T) {
 	send(http.MethodPost, cookie, csrf, revision, http.StatusForbidden)
 	require.Contains(t, send(http.MethodPost, cookie, csrf, revision, http.StatusPreconditionFailed), "The grant changed.")
 	require.Contains(t, send(http.MethodPost, cookie, csrf, revision, http.StatusUnprocessableEntity), "Remove the app in HubSpot")
+	require.Contains(t, send(http.MethodPost, cookie, csrf, revision, http.StatusUnprocessableEntity), "myaccount.google.com/connections")
+	require.Contains(t, send(http.MethodPost, cookie, csrf, revision, http.StatusOK), "Google confirmed")
 	require.Contains(t, send(http.MethodPost, cookie, csrf, revision, http.StatusOK), "Braidplane access through this provider grant was revoked.")
-	require.EqualValues(t, 4, posts.Load())
+	require.EqualValues(t, 6, posts.Load())
 }

@@ -13104,10 +13104,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -13151,10 +13155,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -13162,14 +13166,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -13198,7 +13202,7 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
-          "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+          "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
           "properties": {
             "kind": {
               "$ref": "#/$defs/CredentialKind"
@@ -61695,7 +61699,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke",
-        "description": "Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.",
+        "description": "Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Google revocation may disconnect other connections for the same Google user and OAuth project. Requires update permission on the data source.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -61880,7 +61884,7 @@
                 "failure_code": {
                   "anyOf": [
                     {
-                      "description": "Safe machine-readable provider grant failure code",
+                      "description": "Safe grant error code",
                       "examples": [
                         "invalid_grant"
                       ],
@@ -61894,7 +61898,7 @@
                 "failure_message": {
                   "anyOf": [
                     {
-                      "description": "Safe operator-facing provider grant failure summary",
+                      "description": "Safe grant error summary",
                       "examples": [
                         "Provider grant was revoked"
                       ],
@@ -61920,10 +61924,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -61967,10 +61975,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -61978,14 +61986,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -62014,7 +62022,7 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
-          "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+          "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
           "properties": {
             "kind": {
               "$ref": "#/$defs/CredentialKind"
@@ -63109,7 +63117,7 @@
             },
             "CredentialMetadata": {
               "additionalProperties": false,
-              "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+              "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
               "properties": {
                 "kind": {
                   "$ref": "#/$defs/CredentialKind"
@@ -63153,7 +63161,7 @@
                 "failure_code": {
                   "anyOf": [
                     {
-                      "description": "Safe machine-readable provider grant failure code",
+                      "description": "Safe grant error code",
                       "examples": [
                         "invalid_grant"
                       ],
@@ -63167,7 +63175,7 @@
                 "failure_message": {
                   "anyOf": [
                     {
-                      "description": "Safe operator-facing provider grant failure summary",
+                      "description": "Safe grant error summary",
                       "examples": [
                         "Provider grant was revoked"
                       ],
@@ -63193,10 +63201,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -64668,10 +64680,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -64679,14 +64691,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -66805,10 +66817,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -66852,10 +66868,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -66863,14 +66879,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -66899,7 +66915,7 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
-          "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+          "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
           "properties": {
             "kind": {
               "$ref": "#/$defs/CredentialKind"
@@ -67285,7 +67301,7 @@
             },
             "CredentialMetadata": {
               "additionalProperties": false,
-              "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+              "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
               "properties": {
                 "kind": {
                   "$ref": "#/$defs/CredentialKind"
@@ -67329,7 +67345,7 @@
                 "failure_code": {
                   "anyOf": [
                     {
-                      "description": "Safe machine-readable provider grant failure code",
+                      "description": "Safe grant error code",
                       "examples": [
                         "invalid_grant"
                       ],
@@ -67343,7 +67359,7 @@
                 "failure_message": {
                   "anyOf": [
                     {
-                      "description": "Safe operator-facing provider grant failure summary",
+                      "description": "Safe grant error summary",
                       "examples": [
                         "Provider grant was revoked"
                       ],
@@ -67369,10 +67385,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -69001,10 +69021,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -69012,14 +69032,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -70266,7 +70286,7 @@
                 "failure_code": {
                   "anyOf": [
                     {
-                      "description": "Safe machine-readable provider grant failure code",
+                      "description": "Safe grant error code",
                       "examples": [
                         "invalid_grant"
                       ],
@@ -70280,7 +70300,7 @@
                 "failure_message": {
                   "anyOf": [
                     {
-                      "description": "Safe operator-facing provider grant failure summary",
+                      "description": "Safe grant error summary",
                       "examples": [
                         "Provider grant was revoked"
                       ],
@@ -70306,10 +70326,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -70353,10 +70377,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -70364,14 +70388,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -70400,7 +70424,7 @@
           },
           "$schema": "https://json-schema.org/draft/2020-12/schema",
           "additionalProperties": false,
-          "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+          "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
           "properties": {
             "kind": {
               "$ref": "#/$defs/CredentialKind"
@@ -70656,10 +70680,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -70703,10 +70731,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -70714,14 +70742,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],
@@ -70752,7 +70780,7 @@
           "anyOf": [
             {
               "additionalProperties": false,
-              "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+              "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
               "properties": {
                 "kind": {
                   "$ref": "#/$defs/CredentialKind"
@@ -92523,7 +92551,7 @@
             },
             "CredentialMetadata": {
               "additionalProperties": false,
-              "description": "Safe, non-secret credential metadata only. Plaintext secrets, OAuth codes, state values, token hashes, encrypted blobs, raw provider headers, and raw provider responses are never returned.",
+              "description": "Exclude secrets, OAuth codes, state, token hashes, encrypted data, headers and raw responses.",
               "properties": {
                 "kind": {
                   "$ref": "#/$defs/CredentialKind"
@@ -92567,7 +92595,7 @@
                 "failure_code": {
                   "anyOf": [
                     {
-                      "description": "Safe machine-readable provider grant failure code",
+                      "description": "Safe grant error code",
                       "examples": [
                         "invalid_grant"
                       ],
@@ -92581,7 +92609,7 @@
                 "failure_message": {
                   "anyOf": [
                     {
-                      "description": "Safe operator-facing provider grant failure summary",
+                      "description": "Safe grant error summary",
                       "examples": [
                         "Provider grant was revoked"
                       ],
@@ -92607,10 +92635,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -94239,10 +94271,10 @@
             },
             "OAuthProviderAccount": {
               "additionalProperties": false,
-              "description": "Safe provider account metadata. This object must not contain credential values, OAuth codes, state values, provider headers, or raw provider responses.",
+              "description": "Safe account metadata only. Exclude credentials, OAuth codes, state, headers and raw responses.",
               "properties": {
                 "email": {
-                  "description": "Provider account email when safe to expose",
+                  "description": "Safe account email",
                   "examples": [
                     "ops@example.com"
                   ],
@@ -94250,14 +94282,14 @@
                   "type": "string"
                 },
                 "id": {
-                  "description": "Provider account identifier when the provider exposes one as safe metadata",
+                  "description": "Safe account ID",
                   "examples": [
                     "acct-123"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "Provider account display name when safe to expose",
+                  "description": "Safe display name",
                   "examples": [
                     "Acme CRM"
                   ],

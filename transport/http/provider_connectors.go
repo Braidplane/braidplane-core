@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -446,6 +447,10 @@ func (s *server) RevokeDataSourceProviderGrant(
 			ExpectedETag: params.IfMatch,
 		},
 	)
+	if xerror.Is(err, credentialssvc.ErrGrantReviewRequired) {
+		review := credentialssvc.ErrGrantReviewRequired
+		return apierror.New(fiber.StatusPreconditionFailed, review.Code(), review.Message())
+	}
 	if changed := credentialssvc.ErrOAuthGrantConflict; params.IfMatch != nil && xerror.Is(err, changed) {
 		return apierror.New(fiber.StatusPreconditionFailed, changed.Code(), "The grant changed. Review it again before revoking access.")
 	}
@@ -473,7 +478,7 @@ func (s *server) PrepareDataSourceProviderGrantRevocation(c fiber.Ctx, slugParam
 	if err != nil {
 		return err
 	}
-	review, etag, err := s.providerGrantRevocationReview(c.Context(), org, ds)
+	review, etag, err := s.providerGrantRevocationReview(c.Context(), org, ds, true)
 	if err != nil {
 		return err
 	}
@@ -486,8 +491,30 @@ func (s *server) providerGrantRevocationOrigin() (string, bool) {
 	return authority, trusted && s.credentialsService != nil && s.datasourcesService != nil
 }
 
-func (s *server) providerGrantRevocationReview(ctx context.Context, org, ds slug.Slug) (api.DataSourceProviderGrantRevocationReview, string, error) {
+// Local browser and CLI reviews use the configured frontend, never the request Host.
+func localGrantReviewOrigin(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || raw != "http://"+u.Host {
+		return false
+	}
+	switch u.Hostname() {
+	case "localhost", "127.0.0.1", "::1":
+	default:
+		return false
+	}
+	if u.Port() == "" {
+		return u.Host == "localhost" || u.Host == "127.0.0.1" || u.Host == "[::1]"
+	}
+	port, err := strconv.ParseUint(u.Port(), 10, 16)
+	return err == nil && port != 0 && strconv.FormatUint(port, 10) == u.Port()
+}
+
+func (s *server) providerGrantRevocationReview(ctx context.Context, org, ds slug.Slug, allowLoopback bool) (api.DataSourceProviderGrantRevocationReview, string, error) {
 	authority, available := s.providerGrantRevocationOrigin()
+	origin := "https://" + authority
+	if !available && allowLoopback && s.credentialsService != nil && s.datasourcesService != nil && localGrantReviewOrigin(s.frontendURL) {
+		origin, available = s.frontendURL, true
+	}
 	if !available {
 		return api.DataSourceProviderGrantRevocationReview{}, "", apierror.New(fiber.StatusServiceUnavailable, "PROVIDER_GRANT_REVOCATION_REVIEW_UNAVAILABLE", "The first-party provider grant revocation review is unavailable")
 	}
@@ -501,7 +528,7 @@ func (s *server) providerGrantRevocationReview(ctx context.Context, org, ds slug
 		return api.DataSourceProviderGrantRevocationReview{}, "", apierror.ValidationFailed("The selected source does not own an active provider grant")
 	}
 	return api.DataSourceProviderGrantRevocationReview{
-		ReviewUrl: fmt.Sprintf("https://%s/orgs/%s/data-sources/%s/provider-grant/revoke/review", authority, org, ds),
+		ReviewUrl: fmt.Sprintf("%s/orgs/%s/data-sources/%s/provider-grant/revoke/review", origin, org, ds),
 	}, grant.GrantETag(dataSourceCredentialOwner(org, ds)), nil
 }
 
@@ -651,6 +678,7 @@ func oauthMetadataToHTTP(metadata credentialssvc.CredentialOAuthMetadata) *api.C
 		return nil
 	}
 	return &api.CredentialOAuthMetadata{
+		RevocationOutcome:    optionalMetadataString(metadata.RevocationOutcome),
 		Provider:             metadata.Provider,
 		Scopes:               append([]string{}, metadata.Scopes...),
 		Account:              providerAccountToHTTP(metadata.Account),

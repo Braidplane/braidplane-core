@@ -75,8 +75,12 @@ func (c *cliAPIClient) refreshDataSourceProviderGrant(ctx context.Context, dataS
 	return resp.JSON200, nil
 }
 
-func (c *cliAPIClient) revokeDataSourceProviderGrant(ctx context.Context, dataSource string) (*api.CredentialMetadata, error) {
-	resp, err := c.openapi.RevokeDataSourceProviderGrantWithResponse(ctx, c.organization, dataSource, nil)
+func (c *cliAPIClient) revokeDataSourceProviderGrant(ctx context.Context, dataSource, etag string) (*api.CredentialMetadata, error) {
+	params := &api.RevokeDataSourceProviderGrantParams{}
+	if etag != "" {
+		params.IfMatch = &etag
+	}
+	resp, err := c.openapi.RevokeDataSourceProviderGrantWithResponse(ctx, c.organization, dataSource, params)
 	if err != nil {
 		return nil, xerror.Wrapf("revoke data source provider grant: %w", err)
 	}

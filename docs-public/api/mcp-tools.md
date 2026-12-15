@@ -2193,7 +2193,7 @@ REST responses
 
 ## `prepare_data_source_provider_grant_revocation`
 
-Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.
+Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Google revocation may disconnect other connections for the same Google user and OAuth project. Requires update permission on the data source.
 
 OpenAPI operation `prepareDataSourceProviderGrantRevocation` uses `GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke`.
 

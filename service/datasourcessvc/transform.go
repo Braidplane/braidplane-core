@@ -4,6 +4,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc/provider"
 )
 
 // toDataSourceFromRepo converts a repository DataSource to a service DataSource.
@@ -64,6 +65,9 @@ func toCredentialMetadataFromRepo(metadata *repods.CredentialMetadata) (*credent
 			FailureCode:     metadata.FailureCode,
 			FailureMessage:  metadata.FailureMessage,
 		},
+	}
+	if status == credentialssvc.CredentialStatusRevoked {
+		credential.OAuth.FailureCode, credential.OAuth.RevocationOutcome = provider.Revocation(metadata.Provider).PublicResult(metadata.FailureCode)
 	}
 	if metadata.AccessTokenExpiresAt != nil {
 		credential.OAuth.AccessTokenExpiresAt = *metadata.AccessTokenExpiresAt

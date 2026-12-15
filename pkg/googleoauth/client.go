@@ -122,6 +122,15 @@ func (c *Client) Revoke(ctx context.Context, token string) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if resp.StatusCode == http.StatusBadRequest {
+			var problem struct {
+				Error string `json:"error"`
+			}
+			if json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&problem) == nil && (problem.Error == "invalid_token" || problem.Error == "invalid_grant") {
+				return ErrInvalidGrant
+			}
+			return xerror.InvalidInput(xerror.DataSource).Detail("Google OAuth provider rejected request")
+		}
 		return providerError(resp.StatusCode, resp.Body)
 	}
 	return nil

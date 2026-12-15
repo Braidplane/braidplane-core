@@ -152,6 +152,7 @@ restoreDataSource
 restoreQuery
 restoreRole
 revalidatePipeline
+prepareDataSourceProviderGrantRevocation
 revokeDataSourceProviderGrant
 revokeMemberInvitation
 revokeRoleGrant

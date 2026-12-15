@@ -124,6 +124,18 @@ func TestDataSourceProviderCommandsUseTypedRoutesBodiesAndBearerAuth(t *testing.
 			wantOutput: `"kind": "oauth2_grant"`,
 		},
 		{
+			name:   "review Google revocation",
+			args:   []string{"data-source", "provider", "grant", "revoke", "google", "--review"},
+			method: http.MethodGet, path: "/api/organizations/acme/data-sources/google/provider-grant/revoke",
+			statusCode: http.StatusOK, response: `{"review_url":"https://core.test/review"}`, wantOutput: "same Google user and OAuth project",
+		},
+		{
+			name:   "confirm Google revocation",
+			args:   []string{"data-source", "provider", "grant", "revoke", "google", "--if-match", `"reviewed"`},
+			method: http.MethodPost, path: "/api/organizations/acme/data-sources/google/provider-grant/revoke",
+			statusCode: http.StatusOK, response: `{"status":"revoked","oauth":{"revocation_outcome":"confirmed"}}`, wantOutput: `"revocation_outcome": "confirmed"`,
+		},
+		{
 			name:       "revoke provider grant",
 			args:       []string{"data-source", "provider", "grant", "revoke", "customer-crm"},
 			method:     http.MethodPost,
@@ -152,6 +164,13 @@ func TestDataSourceProviderCommandsUseTypedRoutesBodiesAndBearerAuth(t *testing.
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				gotMethod = r.Method
 				gotPath = r.URL.Path
+				if strings.Contains(gotPath, "/google/provider-grant/revoke") {
+					if r.Method == http.MethodGet {
+						w.Header().Set("ETag", `"reviewed"`)
+					} else if r.Header.Get("If-Match") != `"reviewed"` {
+						t.Error("missing reviewed tag")
+					}
+				}
 				gotAuth = r.Header.Get("Authorization")
 				var err error
 				gotBody, err = io.ReadAll(r.Body)

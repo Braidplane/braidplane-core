@@ -161,12 +161,37 @@ func (c *dataSourceProviderGrantRefreshCommand) Run(output *cliOutput, runtime *
 }
 
 type dataSourceProviderGrantRevokeCommand struct {
+	Review  bool   `name:"review" help:"Show the review URL and ETag without revoking access."`
+	IfMatch string `name:"if-match" help:"Use the quoted ETag from --review. Required for active Google grants. Revocation can disconnect other connections for the same Google user and OAuth project."`
 	apiAuthFlags
 	DataSourceSlug string `arg:"" name:"data-source-slug" required:"" help:"Provider-backed data-source slug."`
 }
 
 func (c *dataSourceProviderGrantRevokeCommand) Run(output *cliOutput, runtime *cliRuntime) error {
-	return runProviderGrantMetadata(output, runtime, c.apiAuthFlags, c.DataSourceSlug, (*cliAPIClient).revokeDataSourceProviderGrant)
+	client, err := newAPIClient(c.apiAuthFlags, runtime)
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	if c.Review {
+		review, err := client.openapi.PrepareDataSourceProviderGrantRevocationWithResponse(ctx, client.organization, c.DataSourceSlug)
+		if err != nil {
+			return xerror.Wrapf("review provider grant: %w", err)
+		}
+		if review.StatusCode() != http.StatusOK {
+			return decodeAPIError(review.StatusCode(), review.Body)
+		}
+		tag := review.HTTPResponse.Header.Get("ETag")
+		if review.JSON200 == nil || tag == "" {
+			return xerror.Unexpected().Detail("Missing grant review or ETag")
+		}
+		return writeCLIJSON(output.stdout, map[string]string{"review_url": review.JSON200.ReviewUrl, "etag": tag, "warning": "Google revocation can disconnect other connections for the same Google user and OAuth project."})
+	}
+	metadata, err := client.revokeDataSourceProviderGrant(ctx, c.DataSourceSlug, c.IfMatch)
+	if err != nil {
+		return err
+	}
+	return writeCLIJSON(output.stdout, metadata)
 }
 
 func runProviderGrantMetadata(output *cliOutput, runtime *cliRuntime, flags apiAuthFlags, dataSource string, call func(*cliAPIClient, context.Context, string) (*api.CredentialMetadata, error)) error {
