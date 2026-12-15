@@ -26,8 +26,8 @@ tables, TRUNCATE, and broad publication discovery outside the first adapter.
 The [MySQL follow-up](#mysql-single-table-handoff) replaces the global read
 lock with a table lock. Instance-wide log access and safe recovery after
 a log reset remain concerns. The [MongoDB follow-up](#mongodb-snapshot-and-restart)
-tested a reader-selected snapshot and a collection replacement. The connector
-still uses ordinary queries.
+tested a reader-selected snapshot and a collection replacement. See the [MongoDB guide](../../docs-public/connectors/mongodb.md) for the
+operations available in a source build.
 
 ## dlt comparison
 
@@ -215,10 +215,76 @@ still needs to bound each read, preserve BSON tokens across worker restarts
 and handle a snapshot that expires mid-scan. The probe doesn't establish
 failover or sharded-cluster behavior.
 
+## PostgreSQL snapshot and feedback
+
+The [handoff test](../../connector/sql/postgres/e2e/replication_test.go) for
+[#270](https://github.com/Braidplane/braidplane-core/issues/270) uses a
+disposable PostgreSQL 18.6 primary. Run it from the repository root with
+Docker available.
+
+```sh
+bash scripts/go-toolchain.sh test -race -count=1 ./connector/sql/postgres/e2e -run '^TestPGOutputHandoff$'
+```
+
+The test imports the snapshot that PostgreSQL exported when it created
+the slot. A writer then inserts a row, updates it and deletes a different
+row in one transaction. A second transaction inserts another row.
+The snapshot still contains the original 1,100 rows.
+
+Disconnect before saving progress and the first transaction arrives again,
+including the deleted key. Reconnect from its end position and only the
+second insert arrives. The test checks that PostgreSQL acknowledges the
+saved position and leaves the second insert unacknowledged. A local
+variable stands in for durable storage. Core has no public PostgreSQL
+change source yet.
+
+### Check the capture setup
+
+Use one approved replication account and a dedicated slot for one reader.
+See [Grants used](#grants-used). A publication cannot isolate tenants.
+Use a database the account is allowed to read. Keep other readers and
+operators from changing the slot or publication while capture is active.
+
+The handoff test needs all columns, a stable primary key and
+`REPLICA IDENTITY FULL`. Publish inserts, updates, deletes and truncates
+for that table alone. The reader needs to see a truncate so it can stop.
+An omitted delete leaves no trace in the stream. Even the commit positions
+can match those of a complete publication.
+
+### Monitor and retire the slot
+
+Choose a finite [WAL retention limit](https://www.postgresql.org/docs/18/runtime-config-replication.html#GUC-MAX-SLOT-WAL-KEEP-SIZE)
+that covers the initial copy and expected outages at peak WAL volume.
+PostgreSQL applies the limit at checkpoints. Monitor free disk space
+separately. A quiet table can still retain WAL from other activity.
+
+Inspect [pg_replication_slots](https://www.postgresql.org/docs/18/view-pg-replication-slots.html)
+on the primary. Replace the sample slot name with the one assigned to the reader.
+
+```sql
+SELECT active, wal_status, invalidation_reason, safe_wal_size,
+       confirmed_flush_lsn,
+       pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn) AS retained_bytes
+FROM pg_replication_slots
+WHERE slot_name = 'capture_slot';
+```
+
+Compare retained bytes with the disk budget. Alert while `safe_wal_size`
+still covers the time needed to respond. A null value can mean unlimited
+retention or a lost slot. Check the slot state before deciding what to do.
+
+Stop if the slot is missing, invalidated, unreserved, lost or ahead of the
+saved transaction end. Check the source identity and publication history.
+If you cannot prove continuity, reconcile the destination and start a fresh
+snapshot. Advancing the slot to free space can skip undelivered changes.
+
+To retire a slot, stop the reader and prevent restarts. Confirm the slot
+is inactive and no recovery depends on it. Have its operator remove it,
+then verify the query returns no rows. Retire the publication and access
+only if no other reader uses them.
+
 ## Remaining checks
 
-These probes cover a reader restart with three one-change commits and a forced
-history-loss case on each engine. Remaining adapter qualification includes
-live PostgreSQL replication feedback, multi-change transactions, interrupted
-or long snapshots, and source restarts. Implementing any connector and defining
-sink delivery guarantees require separate decisions.
+Exercise Core storage failures between capture, checkpoint persistence
+and feedback. Verify tenant isolation and exclusive ownership before
+enabling pipeline reads. Test downstream replay separately.
