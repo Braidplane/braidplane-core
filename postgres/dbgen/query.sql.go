@@ -4718,7 +4718,7 @@ func (q *Queries) ConsumeMCPOAuthPendingConsent(ctx context.Context, arg Consume
 const consumeOAuthInstall = `-- name: ConsumeOAuthInstall :one
 WITH matched AS (
     SELECT
-        i.id, i.organization_id, i.data_source_id, i.slug, i.provider, i.state_hash, i.intent, i.actor_type, i.actor_slug, i.requested_scopes, i.expires_at, i.consumed_at, i.created_at, i.updated_at, i.expected_credential_id, i.expected_credential_status, i.organization_gitlab_connection_id, i.expected_source_revision, i.encrypted_pkce_verifier, i.notification_connection_id, i.repository_setup_slug, i.repository_setup_project_slug,
+        i.id, i.organization_id, i.data_source_id, i.slug, i.provider, i.state_hash, i.intent, i.actor_type, i.actor_slug, i.requested_scopes, i.expires_at, i.consumed_at, i.created_at, i.updated_at, i.expected_credential_id, i.expected_credential_status, i.organization_gitlab_connection_id, i.expected_source_revision, i.encrypted_pkce_verifier, i.notification_connection_id, i.repository_setup_slug, i.repository_setup_project_slug, i.member_id,
         o.slug AS org_slug,
         COALESCE(ds.slug, '')::text AS data_source_slug,
         (i.organization_gitlab_connection_id IS NOT NULL)::boolean AS organization_owned,
@@ -4757,7 +4757,7 @@ updated AS (
         AND matched.state_status = 'valid'
         AND i.consumed_at IS NULL
         AND i.expires_at >= $1
-    RETURNING i.id, i.organization_id, i.data_source_id, i.slug, i.provider, i.state_hash, i.intent, i.actor_type, i.actor_slug, i.requested_scopes, i.expires_at, i.consumed_at, i.created_at, i.updated_at, i.expected_credential_id, i.expected_credential_status, i.organization_gitlab_connection_id, i.expected_source_revision, i.encrypted_pkce_verifier, i.notification_connection_id, i.repository_setup_slug, i.repository_setup_project_slug
+    RETURNING i.id, i.organization_id, i.data_source_id, i.slug, i.provider, i.state_hash, i.intent, i.actor_type, i.actor_slug, i.requested_scopes, i.expires_at, i.consumed_at, i.created_at, i.updated_at, i.expected_credential_id, i.expected_credential_status, i.organization_gitlab_connection_id, i.expected_source_revision, i.encrypted_pkce_verifier, i.notification_connection_id, i.repository_setup_slug, i.repository_setup_project_slug, i.member_id
 )
 SELECT
     matched.id,
@@ -6184,13 +6184,13 @@ WITH credential AS (
     INSERT INTO credentials (organization_id, slug, kind, status)
     SELECT id, $1, 'oauth2_grant', 'pending'
     FROM organizations WHERE slug = $2
-    RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at
+    RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at, member_id
 ), connection AS (
     INSERT INTO notification_connections (organization_id, credential_id, slug, name, provider)
     SELECT organization_id, id, $3, $4, $5 FROM credential
     RETURNING organization_id, credential_id
 )
-SELECT credential.id, credential.organization_id, credential.slug, credential.kind, credential.credential_type, credential.status, credential.encrypted_payload, credential.rotated_at, credential.revoked_at, credential.failure_code, credential.failure_message, credential.created_at, credential.updated_at FROM credential JOIN connection ON connection.credential_id = credential.id
+SELECT credential.id, credential.organization_id, credential.slug, credential.kind, credential.credential_type, credential.status, credential.encrypted_payload, credential.rotated_at, credential.revoked_at, credential.failure_code, credential.failure_message, credential.created_at, credential.updated_at, credential.member_id FROM credential JOIN connection ON connection.credential_id = credential.id
 `
 
 type CreateNotificationConnectionParams struct {
@@ -6215,6 +6215,7 @@ type CreateNotificationConnectionRow struct {
 	FailureMessage   pgtype.Text
 	CreatedAt        pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
+	MemberID         pgtype.Int4
 }
 
 func (q *Queries) CreateNotificationConnection(ctx context.Context, arg CreateNotificationConnectionParams) (CreateNotificationConnectionRow, error) {
@@ -6240,6 +6241,7 @@ func (q *Queries) CreateNotificationConnection(ctx context.Context, arg CreateNo
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 	)
 	return i, err
 }
@@ -6248,14 +6250,14 @@ const createNotificationConnectionOAuthGrant = `-- name: CreateNotificationConne
 WITH target AS (
  SELECT connection.id, connection.organization_id, connection.credential_id AS old_credential_id, c.kind AS old_kind, c.status AS old_status FROM notification_connections connection JOIN organizations o ON o.id=connection.organization_id JOIN credentials c ON c.organization_id=connection.organization_id AND c.id=connection.credential_id WHERE o.slug=$1 AND connection.slug=$2 FOR UPDATE OF connection,c
 ), inserted AS (
- INSERT INTO credentials (organization_id,slug,kind,status) SELECT organization_id,$3,'oauth2_grant',$4 FROM target WHERE $5='rotate_grant' RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at
+ INSERT INTO credentials (organization_id,slug,kind,status) SELECT organization_id,$3,'oauth2_grant',$4 FROM target WHERE $5='rotate_grant' RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at, member_id
 ), selected AS (
  SELECT old_credential_id AS id FROM target WHERE $5='create_grant' AND old_kind='oauth2_grant' AND old_status='pending' UNION ALL SELECT id FROM inserted
 ), attached AS (
  UPDATE notification_connections connection SET credential_id=selected.id,updated_at=NOW() FROM target,selected WHERE connection.id=target.id RETURNING target.old_credential_id,selected.id AS credential_id,connection.organization_id,connection.id AS connection_id
-), activated_pending AS (UPDATE credentials c SET status='active',failure_code=NULL,failure_message=NULL,updated_at=NOW() FROM target WHERE c.id=target.old_credential_id AND $5='create_grant' RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at), active AS (SELECT id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at FROM inserted UNION ALL SELECT id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at FROM activated_pending), retired AS (UPDATE credentials c SET status='rotated',encrypted_payload=NULL,rotated_at=NOW(),updated_at=NOW() FROM attached WHERE c.id=attached.old_credential_id AND c.id<>attached.credential_id RETURNING c.id), tombstone AS (UPDATE credential_oauth_grants g SET encrypted_token_set=decode('', 'hex'),updated_at=NOW() FROM retired WHERE g.credential_id=retired.id), oauth_grant AS (
+), activated_pending AS (UPDATE credentials c SET status='active',failure_code=NULL,failure_message=NULL,updated_at=NOW() FROM target WHERE c.id=target.old_credential_id AND $5='create_grant' RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id), active AS (SELECT id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at, member_id FROM inserted UNION ALL SELECT id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at, member_id FROM activated_pending), retired AS (UPDATE credentials c SET status='rotated',encrypted_payload=NULL,rotated_at=NOW(),updated_at=NOW() FROM attached WHERE c.id=attached.old_credential_id AND c.id<>attached.credential_id RETURNING c.id), tombstone AS (UPDATE credential_oauth_grants g SET encrypted_token_set=decode('', 'hex'),updated_at=NOW() FROM retired WHERE g.credential_id=retired.id), oauth_grant AS (
  INSERT INTO credential_oauth_grants (credential_id,provider,encrypted_token_set,access_token_expires_at,scopes,account,last_refreshed_at) SELECT attached.credential_id,$6,$7,$8,$9::text[],$10::jsonb,$11 FROM attached ON CONFLICT (credential_id) DO UPDATE SET provider=EXCLUDED.provider,encrypted_token_set=EXCLUDED.encrypted_token_set,access_token_expires_at=EXCLUDED.access_token_expires_at,scopes=EXCLUDED.scopes,account=EXCLUDED.account,last_refreshed_at=EXCLUDED.last_refreshed_at,updated_at=NOW() RETURNING id, credential_id, provider, encrypted_token_set, access_token_expires_at, scopes, account, last_refreshed_at, created_at, updated_at, refresh_claim_id, refresh_claim_expires_at
-) SELECT active.id, active.organization_id, active.slug, active.kind, active.credential_type, active.status, active.encrypted_payload, active.rotated_at, active.revoked_at, active.failure_code, active.failure_message, active.created_at, active.updated_at,oauth_grant.id AS grant_id,oauth_grant.provider,oauth_grant.encrypted_token_set,oauth_grant.access_token_expires_at,oauth_grant.scopes,oauth_grant.account,oauth_grant.last_refreshed_at,oauth_grant.created_at AS grant_created_at,oauth_grant.updated_at AS grant_updated_at FROM active JOIN oauth_grant ON oauth_grant.credential_id=active.id
+) SELECT active.id, active.organization_id, active.slug, active.kind, active.credential_type, active.status, active.encrypted_payload, active.rotated_at, active.revoked_at, active.failure_code, active.failure_message, active.created_at, active.updated_at, active.member_id,oauth_grant.id AS grant_id,oauth_grant.provider,oauth_grant.encrypted_token_set,oauth_grant.access_token_expires_at,oauth_grant.scopes,oauth_grant.account,oauth_grant.last_refreshed_at,oauth_grant.created_at AS grant_created_at,oauth_grant.updated_at AS grant_updated_at FROM active JOIN oauth_grant ON oauth_grant.credential_id=active.id
 `
 
 type CreateNotificationConnectionOAuthGrantParams struct {
@@ -6286,6 +6288,7 @@ type CreateNotificationConnectionOAuthGrantRow struct {
 	FailureMessage       pgtype.Text
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+	MemberID             pgtype.Int4
 	GrantID              int
 	Provider             string
 	EncryptedTokenSet    []byte
@@ -6326,6 +6329,7 @@ func (q *Queries) CreateNotificationConnectionOAuthGrant(ctx context.Context, ar
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 		&i.GrantID,
 		&i.Provider,
 		&i.EncryptedTokenSet,
@@ -6344,7 +6348,7 @@ INSERT INTO credential_oauth_installs (organization_id, notification_connection_
 SELECT connection.organization_id, connection.id, $1, $2, $3, $4, c.id, c.status, $5, $6, $7::text[], $8
 FROM notification_connections connection JOIN organizations o ON o.id=connection.organization_id JOIN credentials c ON c.organization_id=connection.organization_id AND c.id=connection.credential_id
 WHERE o.slug=$9 AND connection.slug=$10 AND connection.provider=$2
-RETURNING id, organization_id, data_source_id, slug, provider, state_hash, intent, actor_type, actor_slug, requested_scopes, expires_at, consumed_at, created_at, updated_at, expected_credential_id, expected_credential_status, organization_gitlab_connection_id, expected_source_revision, encrypted_pkce_verifier, notification_connection_id, repository_setup_slug, repository_setup_project_slug
+RETURNING id, organization_id, data_source_id, slug, provider, state_hash, intent, actor_type, actor_slug, requested_scopes, expires_at, consumed_at, created_at, updated_at, expected_credential_id, expected_credential_status, organization_gitlab_connection_id, expected_source_revision, encrypted_pkce_verifier, notification_connection_id, repository_setup_slug, repository_setup_project_slug, member_id
 `
 
 type CreateNotificationConnectionOAuthInstallParams struct {
@@ -6397,6 +6401,7 @@ func (q *Queries) CreateNotificationConnectionOAuthInstall(ctx context.Context, 
 		&i.NotificationConnectionID,
 		&i.RepositorySetupSlug,
 		&i.RepositorySetupProjectSlug,
+		&i.MemberID,
 	)
 	return i, err
 }
@@ -6404,6 +6409,7 @@ func (q *Queries) CreateNotificationConnectionOAuthInstall(ctx context.Context, 
 const createOAuthGrant = `-- name: CreateOAuthGrant :one
 WITH target AS (
     SELECT
+        i.member_id,
         ds.id,
         ds.organization_id,
         ds.credential_id AS old_credential_id,
@@ -6413,18 +6419,23 @@ WITH target AS (
     JOIN organizations o ON o.id = ds.organization_id
     JOIN credentials c ON c.id = ds.credential_id
         AND c.organization_id = ds.organization_id
+    LEFT JOIN credential_oauth_installs i ON i.organization_id = ds.organization_id
+        AND i.data_source_id = ds.id AND i.expected_credential_id = c.id
+        AND i.provider = $1 AND i.state_hash = $2
+        AND i.consumed_at IS NOT NULL
     WHERE
-        o.slug = $1
-        AND ds.slug = $2
+        ($2::text = '' OR i.member_id IS NOT NULL)
+        AND o.slug = $3
+        AND ds.slug = $4
         AND ds.deleted_at IS NULL
     AND ds.organization_gitlab_connection_id IS NULL
     FOR UPDATE OF ds
 ),
 pending AS (
-    SELECT target.old_credential_id AS id
+    SELECT target.old_credential_id AS id, target.member_id
     FROM target
     WHERE
-        $3 = 'create_grant'
+        $5 = 'create_grant'
         AND target.old_credential_kind = 'oauth2_grant'
         AND target.old_credential_status = 'pending'
         AND NOT EXISTS (
@@ -6436,19 +6447,21 @@ pending AS (
 inserted AS (
     INSERT INTO
         credentials (
+            member_id,
             organization_id,
             slug,
             kind,
             status
         )
     SELECT
+        target.member_id,
         target.organization_id,
-        $4,
+        $6,
         'oauth2_grant',
-        $5
+        $7
     FROM target
-    WHERE $3 = 'rotate_grant'
-    RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at
+    WHERE $5 = 'rotate_grant'
+    RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at, member_id
 ),
 selected AS (
     SELECT pending.id
@@ -6460,19 +6473,20 @@ selected AS (
 activated_pending AS (
     UPDATE credentials c
     SET
+        member_id = pending.member_id,
         status = 'active',
         failure_code = NULL,
         failure_message = NULL,
         updated_at = NOW()
     FROM pending
     WHERE c.id = pending.id
-    RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at
+    RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id
 ),
 active_credential AS (
-    SELECT inserted.id, inserted.organization_id, inserted.slug, inserted.kind, inserted.credential_type, inserted.status, inserted.encrypted_payload, inserted.rotated_at, inserted.revoked_at, inserted.failure_code, inserted.failure_message, inserted.created_at, inserted.updated_at
+    SELECT inserted.id, inserted.organization_id, inserted.slug, inserted.kind, inserted.credential_type, inserted.status, inserted.encrypted_payload, inserted.rotated_at, inserted.revoked_at, inserted.failure_code, inserted.failure_message, inserted.created_at, inserted.updated_at, inserted.member_id
     FROM inserted
     UNION ALL
-    SELECT activated_pending.id, activated_pending.organization_id, activated_pending.slug, activated_pending.kind, activated_pending.credential_type, activated_pending.status, activated_pending.encrypted_payload, activated_pending.rotated_at, activated_pending.revoked_at, activated_pending.failure_code, activated_pending.failure_message, activated_pending.created_at, activated_pending.updated_at
+    SELECT activated_pending.id, activated_pending.organization_id, activated_pending.slug, activated_pending.kind, activated_pending.credential_type, activated_pending.status, activated_pending.encrypted_payload, activated_pending.rotated_at, activated_pending.revoked_at, activated_pending.failure_code, activated_pending.failure_message, activated_pending.created_at, activated_pending.updated_at, activated_pending.member_id
     FROM activated_pending
 ),
 attached AS (
@@ -6492,6 +6506,7 @@ attached AS (
 retired AS (
     UPDATE credentials c
     SET
+        member_id = NULL,
         status = 'rotated',
         rotated_at = NOW(),
         encrypted_payload = NULL,
@@ -6506,6 +6521,7 @@ retired AS (
             WHERE
                 ds2.credential_id = attached.old_credential_id
                 AND ds2.id <> attached.id
+                AND (c.member_id IS NULL OR ds2.deleted_at IS NULL)
         )
     RETURNING c.id
 ),
@@ -6531,12 +6547,12 @@ upserted AS (
         )
     SELECT
         selected.id,
-        $6,
-        $7,
+        $1,
         $8,
-        $9::text[],
-        $10::jsonb,
-        $11
+        $9,
+        $10::text[],
+        $11::jsonb,
+        $12
     FROM selected
     JOIN attached ON true
     ON CONFLICT (credential_id)
@@ -6551,7 +6567,7 @@ upserted AS (
     RETURNING id, credential_id, provider, encrypted_token_set, access_token_expires_at, scopes, account, last_refreshed_at, created_at, updated_at, refresh_claim_id, refresh_claim_expires_at
 )
 SELECT
-    active_credential.id, active_credential.organization_id, active_credential.slug, active_credential.kind, active_credential.credential_type, active_credential.status, active_credential.encrypted_payload, active_credential.rotated_at, active_credential.revoked_at, active_credential.failure_code, active_credential.failure_message, active_credential.created_at, active_credential.updated_at,
+    active_credential.id, active_credential.organization_id, active_credential.slug, active_credential.kind, active_credential.credential_type, active_credential.status, active_credential.encrypted_payload, active_credential.rotated_at, active_credential.revoked_at, active_credential.failure_code, active_credential.failure_message, active_credential.created_at, active_credential.updated_at, active_credential.member_id,
     upserted.id AS grant_id,
     upserted.provider,
     upserted.encrypted_token_set,
@@ -6566,12 +6582,13 @@ JOIN upserted ON true
 `
 
 type CreateOAuthGrantParams struct {
+	Provider             string
+	InstallStateHash     string
 	OrgSlug              slug.Slug
 	DataSourceSlug       slug.Slug
 	Intent               pgtype.Text
 	CredentialSlug       slug.Slug
 	Status               string
-	Provider             string
 	EncryptedTokenSet    []byte
 	AccessTokenExpiresAt pgtype.Timestamptz
 	Scopes               []string
@@ -6593,6 +6610,7 @@ type CreateOAuthGrantRow struct {
 	FailureMessage       pgtype.Text
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+	MemberID             pgtype.Int4
 	GrantID              int
 	Provider             string
 	EncryptedTokenSet    []byte
@@ -6606,12 +6624,13 @@ type CreateOAuthGrantRow struct {
 
 func (q *Queries) CreateOAuthGrant(ctx context.Context, arg CreateOAuthGrantParams) (CreateOAuthGrantRow, error) {
 	row := q.db.QueryRow(ctx, createOAuthGrant,
+		arg.Provider,
+		arg.InstallStateHash,
 		arg.OrgSlug,
 		arg.DataSourceSlug,
 		arg.Intent,
 		arg.CredentialSlug,
 		arg.Status,
-		arg.Provider,
 		arg.EncryptedTokenSet,
 		arg.AccessTokenExpiresAt,
 		arg.Scopes,
@@ -6633,6 +6652,7 @@ func (q *Queries) CreateOAuthGrant(ctx context.Context, arg CreateOAuthGrantPara
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 		&i.GrantID,
 		&i.Provider,
 		&i.EncryptedTokenSet,
@@ -6660,6 +6680,7 @@ INSERT INTO
         expected_credential_id,
         expected_credential_status,
         expected_source_revision,
+        member_id,
         actor_type,
         actor_slug,
         requested_scopes,
@@ -6676,6 +6697,7 @@ SELECT
     c.id,
     c.status,
     ds.connection_test_revision,
+    m.id,
     $6,
     $7,
     $8::text[],
@@ -6684,12 +6706,15 @@ FROM organizations o
 JOIN data_sources ds ON ds.organization_id = o.id
 JOIN credentials c ON c.id = ds.credential_id
     AND c.organization_id = ds.organization_id
+LEFT JOIN users u ON $10::boolean AND u.slug = $7 AND u.deleted_at IS NULL
+LEFT JOIN organization_members m ON m.organization_id = o.id AND m.user_id = u.id
 WHERE
-    o.slug = $10
-    AND ds.slug = $11
+    (NOT $10::boolean OR ($6::text = 'user' AND m.id IS NOT NULL))
+    AND o.slug = $11
+    AND ds.slug = $12
     AND ds.deleted_at IS NULL
     AND ds.organization_gitlab_connection_id IS NULL
-RETURNING id, organization_id, data_source_id, slug, provider, state_hash, intent, actor_type, actor_slug, requested_scopes, expires_at, consumed_at, created_at, updated_at, expected_credential_id, expected_credential_status, organization_gitlab_connection_id, expected_source_revision, encrypted_pkce_verifier, notification_connection_id, repository_setup_slug, repository_setup_project_slug
+RETURNING id, organization_id, data_source_id, slug, provider, state_hash, intent, actor_type, actor_slug, requested_scopes, expires_at, consumed_at, created_at, updated_at, expected_credential_id, expected_credential_status, organization_gitlab_connection_id, expected_source_revision, encrypted_pkce_verifier, notification_connection_id, repository_setup_slug, repository_setup_project_slug, member_id
 )
 SELECT
     inserted.id,
@@ -6726,6 +6751,7 @@ type CreateOAuthInstallParams struct {
 	ActorSlug             pgtype.Text
 	RequestedScopes       []string
 	ExpiresAt             pgtype.Timestamptz
+	MemberBound           bool
 	OrgSlug               slug.Slug
 	DataSourceSlug        slug.Slug
 }
@@ -6762,6 +6788,7 @@ func (q *Queries) CreateOAuthInstall(ctx context.Context, arg CreateOAuthInstall
 		arg.ActorSlug,
 		arg.RequestedScopes,
 		arg.ExpiresAt,
+		arg.MemberBound,
 		arg.OrgSlug,
 		arg.DataSourceSlug,
 	)
@@ -7056,13 +7083,13 @@ WITH credential AS (
     INSERT INTO credentials (organization_id, slug, kind, status)
     SELECT id, $1, 'oauth2_grant', 'pending'
     FROM organizations WHERE slug = $2
-    RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at
+    RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at, member_id
 ), connection AS (
     INSERT INTO organization_gitlab_connections (organization_id, credential_id)
     SELECT organization_id, id FROM credential
     RETURNING organization_id, credential_id
 )
-SELECT credential.id, credential.organization_id, credential.slug, credential.kind, credential.credential_type, credential.status, credential.encrypted_payload, credential.rotated_at, credential.revoked_at, credential.failure_code, credential.failure_message, credential.created_at, credential.updated_at FROM credential JOIN connection ON connection.credential_id = credential.id
+SELECT credential.id, credential.organization_id, credential.slug, credential.kind, credential.credential_type, credential.status, credential.encrypted_payload, credential.rotated_at, credential.revoked_at, credential.failure_code, credential.failure_message, credential.created_at, credential.updated_at, credential.member_id FROM credential JOIN connection ON connection.credential_id = credential.id
 `
 
 type CreateOrganizationGitLabConnectionParams struct {
@@ -7084,6 +7111,7 @@ type CreateOrganizationGitLabConnectionRow struct {
 	FailureMessage   pgtype.Text
 	CreatedAt        pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
+	MemberID         pgtype.Int4
 }
 
 func (q *Queries) CreateOrganizationGitLabConnection(ctx context.Context, arg CreateOrganizationGitLabConnectionParams) (CreateOrganizationGitLabConnectionRow, error) {
@@ -7103,6 +7131,7 @@ func (q *Queries) CreateOrganizationGitLabConnection(ctx context.Context, arg Cr
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 	)
 	return i, err
 }
@@ -7111,14 +7140,14 @@ const createOrganizationGitLabOAuthGrant = `-- name: CreateOrganizationGitLabOAu
 WITH target AS (
  SELECT connection.id, connection.organization_id, connection.credential_id AS old_credential_id, c.kind AS old_kind, c.status AS old_status FROM organization_gitlab_connections connection JOIN organizations o ON o.id=connection.organization_id JOIN credentials c ON c.organization_id=connection.organization_id AND c.id=connection.credential_id WHERE o.slug=$1 FOR UPDATE OF connection,c
 ), inserted AS (
- INSERT INTO credentials (organization_id,slug,kind,status) SELECT organization_id,$2,'oauth2_grant',$3 FROM target WHERE $4='rotate_grant' RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at
+ INSERT INTO credentials (organization_id,slug,kind,status) SELECT organization_id,$2,'oauth2_grant',$3 FROM target WHERE $4='rotate_grant' RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at, member_id
 ), selected AS (
  SELECT old_credential_id AS id FROM target WHERE $4='create_grant' AND old_kind='oauth2_grant' AND old_status='pending' UNION ALL SELECT id FROM inserted
 ), attached AS (
  UPDATE organization_gitlab_connections connection SET credential_id=selected.id,updated_at=NOW() FROM target,selected WHERE connection.id=target.id RETURNING target.old_credential_id,selected.id AS credential_id,connection.organization_id,connection.id AS connection_id
-), activated_pending AS (UPDATE credentials c SET status='active',failure_code=NULL,failure_message=NULL,updated_at=NOW() FROM target WHERE c.id=target.old_credential_id AND $4='create_grant' RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at), active AS (SELECT id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at FROM inserted UNION ALL SELECT id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at FROM activated_pending), sources AS (UPDATE data_sources ds SET credential_id=attached.credential_id,is_active=false,test_error='Test the repository connection after reconnecting GitLab',connection_test_revision=ds.connection_test_revision+1,updated_at=NOW() FROM attached WHERE ds.organization_id=attached.organization_id AND ds.organization_gitlab_connection_id=attached.connection_id RETURNING ds.id), retired AS (UPDATE credentials c SET status='rotated',encrypted_payload=NULL,rotated_at=NOW(),updated_at=NOW() FROM attached WHERE c.id=attached.old_credential_id AND c.id<>attached.credential_id RETURNING c.id), tombstone AS (UPDATE credential_oauth_grants g SET encrypted_token_set=decode('', 'hex'),updated_at=NOW() FROM retired WHERE g.credential_id=retired.id), oauth_grant AS (
+), activated_pending AS (UPDATE credentials c SET status='active',failure_code=NULL,failure_message=NULL,updated_at=NOW() FROM target WHERE c.id=target.old_credential_id AND $4='create_grant' RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id), active AS (SELECT id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at, member_id FROM inserted UNION ALL SELECT id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at, member_id FROM activated_pending), sources AS (UPDATE data_sources ds SET credential_id=attached.credential_id,is_active=false,test_error='Test the repository connection after reconnecting GitLab',connection_test_revision=ds.connection_test_revision+1,updated_at=NOW() FROM attached WHERE ds.organization_id=attached.organization_id AND ds.organization_gitlab_connection_id=attached.connection_id RETURNING ds.id), retired AS (UPDATE credentials c SET status='rotated',encrypted_payload=NULL,rotated_at=NOW(),updated_at=NOW() FROM attached WHERE c.id=attached.old_credential_id AND c.id<>attached.credential_id RETURNING c.id), tombstone AS (UPDATE credential_oauth_grants g SET encrypted_token_set=decode('', 'hex'),updated_at=NOW() FROM retired WHERE g.credential_id=retired.id), oauth_grant AS (
  INSERT INTO credential_oauth_grants (credential_id,provider,encrypted_token_set,access_token_expires_at,scopes,account,last_refreshed_at) SELECT attached.credential_id,$5,$6,$7,$8::text[],$9::jsonb,$10 FROM attached ON CONFLICT (credential_id) DO UPDATE SET provider=EXCLUDED.provider,encrypted_token_set=EXCLUDED.encrypted_token_set,access_token_expires_at=EXCLUDED.access_token_expires_at,scopes=EXCLUDED.scopes,account=EXCLUDED.account,last_refreshed_at=EXCLUDED.last_refreshed_at,updated_at=NOW() RETURNING id, credential_id, provider, encrypted_token_set, access_token_expires_at, scopes, account, last_refreshed_at, created_at, updated_at, refresh_claim_id, refresh_claim_expires_at
-) SELECT active.id, active.organization_id, active.slug, active.kind, active.credential_type, active.status, active.encrypted_payload, active.rotated_at, active.revoked_at, active.failure_code, active.failure_message, active.created_at, active.updated_at,oauth_grant.id AS grant_id,oauth_grant.provider,oauth_grant.encrypted_token_set,oauth_grant.access_token_expires_at,oauth_grant.scopes,oauth_grant.account,oauth_grant.last_refreshed_at,oauth_grant.created_at AS grant_created_at,oauth_grant.updated_at AS grant_updated_at FROM active JOIN oauth_grant ON oauth_grant.credential_id=active.id
+) SELECT active.id, active.organization_id, active.slug, active.kind, active.credential_type, active.status, active.encrypted_payload, active.rotated_at, active.revoked_at, active.failure_code, active.failure_message, active.created_at, active.updated_at, active.member_id,oauth_grant.id AS grant_id,oauth_grant.provider,oauth_grant.encrypted_token_set,oauth_grant.access_token_expires_at,oauth_grant.scopes,oauth_grant.account,oauth_grant.last_refreshed_at,oauth_grant.created_at AS grant_created_at,oauth_grant.updated_at AS grant_updated_at FROM active JOIN oauth_grant ON oauth_grant.credential_id=active.id
 `
 
 type CreateOrganizationGitLabOAuthGrantParams struct {
@@ -7148,6 +7177,7 @@ type CreateOrganizationGitLabOAuthGrantRow struct {
 	FailureMessage       pgtype.Text
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+	MemberID             pgtype.Int4
 	GrantID              int
 	Provider             string
 	EncryptedTokenSet    []byte
@@ -7187,6 +7217,7 @@ func (q *Queries) CreateOrganizationGitLabOAuthGrant(ctx context.Context, arg Cr
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 		&i.GrantID,
 		&i.Provider,
 		&i.EncryptedTokenSet,
@@ -7205,7 +7236,7 @@ INSERT INTO credential_oauth_installs (organization_id, organization_gitlab_conn
 SELECT connection.organization_id, connection.id, $1, $2, $3, $4, c.id, c.status, $5, $6, $7::text[], $8, $9, $10
 FROM organization_gitlab_connections connection JOIN organizations o ON o.id=connection.organization_id JOIN credentials c ON c.organization_id=connection.organization_id AND c.id=connection.credential_id
 WHERE o.slug=$11
-RETURNING id, organization_id, data_source_id, slug, provider, state_hash, intent, actor_type, actor_slug, requested_scopes, expires_at, consumed_at, created_at, updated_at, expected_credential_id, expected_credential_status, organization_gitlab_connection_id, expected_source_revision, encrypted_pkce_verifier, notification_connection_id, repository_setup_slug, repository_setup_project_slug
+RETURNING id, organization_id, data_source_id, slug, provider, state_hash, intent, actor_type, actor_slug, requested_scopes, expires_at, consumed_at, created_at, updated_at, expected_credential_id, expected_credential_status, organization_gitlab_connection_id, expected_source_revision, encrypted_pkce_verifier, notification_connection_id, repository_setup_slug, repository_setup_project_slug, member_id
 `
 
 type CreateOrganizationGitLabOAuthInstallParams struct {
@@ -7260,6 +7291,7 @@ func (q *Queries) CreateOrganizationGitLabOAuthInstall(ctx context.Context, arg 
 		&i.NotificationConnectionID,
 		&i.RepositorySetupSlug,
 		&i.RepositorySetupProjectSlug,
+		&i.MemberID,
 	)
 	return i, err
 }
@@ -7587,7 +7619,7 @@ SELECT
     $2
 FROM organizations o
 WHERE o.slug = $3
-RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at
+RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at, member_id
 `
 
 type CreatePendingOAuthCredentialParams struct {
@@ -7616,6 +7648,7 @@ func (q *Queries) CreatePendingOAuthCredential(ctx context.Context, arg CreatePe
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 	)
 	return i, err
 }
@@ -8774,7 +8807,7 @@ WITH target AS (
     INSERT INTO credentials (organization_id, slug, kind, credential_type, status, encrypted_payload)
     SELECT organization_id, $5, 'static_secret', 'pipeline_webhook', 'active', $6
     FROM next_version
-    RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at
+    RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at, member_id
 ), rotated AS (
     UPDATE credentials c
     SET status = 'rotated', encrypted_payload = NULL, rotated_at = $7, updated_at = NOW()
@@ -8800,7 +8833,7 @@ WITH target AS (
     FROM next_version, inserted
     RETURNING key_version
 )
-SELECT inserted.id, inserted.organization_id, inserted.slug, inserted.kind, inserted.credential_type, inserted.status, inserted.encrypted_payload, inserted.rotated_at, inserted.revoked_at, inserted.failure_code, inserted.failure_message, inserted.created_at, inserted.updated_at, linked.key_version
+SELECT inserted.id, inserted.organization_id, inserted.slug, inserted.kind, inserted.credential_type, inserted.status, inserted.encrypted_payload, inserted.rotated_at, inserted.revoked_at, inserted.failure_code, inserted.failure_message, inserted.created_at, inserted.updated_at, inserted.member_id, linked.key_version
 FROM inserted, linked
 `
 
@@ -8828,6 +8861,7 @@ type CreatePipelineWebhookCredentialRow struct {
 	FailureMessage   pgtype.Text
 	CreatedAt        pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
+	MemberID         pgtype.Int4
 	KeyVersion       int32
 }
 
@@ -8856,6 +8890,7 @@ func (q *Queries) CreatePipelineWebhookCredential(ctx context.Context, arg Creat
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 		&i.KeyVersion,
 	)
 	return i, err
@@ -10341,7 +10376,7 @@ SELECT
     $4
 FROM organizations o
 WHERE o.slug = $5
-RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at
+RETURNING id, organization_id, slug, kind, credential_type, status, encrypted_payload, rotated_at, revoked_at, failure_code, failure_message, created_at, updated_at, member_id
 `
 
 type CreateStaticCredentialParams struct {
@@ -10375,6 +10410,7 @@ func (q *Queries) CreateStaticCredential(ctx context.Context, arg CreateStaticCr
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 	)
 	return i, err
 }
@@ -10751,8 +10787,12 @@ func (q *Queries) DeleteAlertPolicy(ctx context.Context, arg DeleteAlertPolicyPa
 }
 
 const deleteDataSource = `-- name: DeleteDataSource :execresult
+WITH deleted AS (
 UPDATE data_sources ds
 SET
+    is_active = CASE WHEN EXISTS (
+        SELECT 1 FROM credentials c WHERE c.id = ds.credential_id AND c.member_id IS NOT NULL
+    ) THEN false ELSE ds.is_active END,
     deleted_at = NOW(),
     delete_reason = $1,
     updated_at = NOW()
@@ -10769,6 +10809,27 @@ WHERE
             p.organization_id = o.id
             AND p.pipeline_backend_data_source_id = ds.id
     )
+RETURNING ds.id, ds.organization_id, ds.credential_id
+), invalidated AS (
+    DELETE FROM credential_oauth_installs i USING deleted d
+    WHERE i.organization_id = d.organization_id AND i.data_source_id = d.id
+        AND i.member_id IS NOT NULL AND i.consumed_at IS NULL
+), revoked AS (
+    UPDATE credentials c SET member_id = NULL, status = 'revoked', revoked_at = NOW(), updated_at = NOW(),
+        failure_code = 'OAUTH_RECONNECT_REQUIRED',
+        failure_message = 'Disconnected locally.'
+    FROM deleted d
+    WHERE c.organization_id = d.organization_id AND c.id = d.credential_id
+        AND c.member_id IS NOT NULL AND c.status = 'active'
+        AND NOT EXISTS (SELECT 1 FROM data_sources sibling
+            WHERE sibling.organization_id = d.organization_id AND sibling.credential_id = d.credential_id
+                AND sibling.id <> d.id AND sibling.deleted_at IS NULL)
+    RETURNING c.id
+), cleared AS (
+    UPDATE credential_oauth_grants g SET encrypted_token_set = ''::bytea, updated_at = NOW()
+    FROM revoked r WHERE g.credential_id = r.id
+)
+SELECT id FROM deleted
 `
 
 type DeleteDataSourceParams struct {
@@ -11927,6 +11988,37 @@ func (q *Queries) DisconnectMCPOAuthUserClient(ctx context.Context, arg Disconne
 		arg.OrganizationSlug,
 		arg.InstanceInventory,
 	)
+	return err
+}
+
+const disconnectMemberGrants = `-- name: DisconnectMemberGrants :exec
+WITH revoked AS (
+    UPDATE credentials c
+    SET member_id = NULL, status = 'revoked', revoked_at = NOW(), updated_at = NOW(),
+        failure_code = 'OAUTH_RECONNECT_REQUIRED',
+        failure_message = 'Disconnected locally. Reconnect with a current member.'
+    FROM organization_members m
+    JOIN users u ON u.id = m.user_id
+    JOIN organizations o ON o.id = m.organization_id
+    WHERE o.slug = $1 AND u.slug = $2
+        AND c.organization_id = o.id AND c.member_id = m.id AND c.status = 'active'
+    RETURNING c.id, c.organization_id, c.failure_message
+), cleared AS (
+    UPDATE credential_oauth_grants g SET encrypted_token_set = ''::bytea, updated_at = NOW()
+    FROM revoked r WHERE g.credential_id = r.id
+)
+UPDATE data_sources ds SET is_active = false, test_error = r.failure_message,
+    connection_test_revision = ds.connection_test_revision + 1, updated_at = NOW()
+FROM revoked r WHERE ds.organization_id = r.organization_id AND ds.credential_id = r.id
+`
+
+type DisconnectMemberGrantsParams struct {
+	OrgSlug  slug.Slug
+	UserSlug slug.Slug
+}
+
+func (q *Queries) DisconnectMemberGrants(ctx context.Context, arg DisconnectMemberGrantsParams) error {
+	_, err := q.db.Exec(ctx, disconnectMemberGrants, arg.OrgSlug, arg.UserSlug)
 	return err
 }
 
@@ -14428,7 +14520,7 @@ func (q *Queries) FindLatestSuccessfulQueryExecutionByOrganization(ctx context.C
 }
 
 const findNotificationConnectionCredential = `-- name: FindNotificationConnectionCredential :one
-SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, connection.provider FROM notification_connections connection JOIN organizations o ON o.id = connection.organization_id JOIN credentials c ON c.organization_id = connection.organization_id AND c.id = connection.credential_id WHERE o.slug = $1 AND connection.slug = $2
+SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id, connection.provider FROM notification_connections connection JOIN organizations o ON o.id = connection.organization_id JOIN credentials c ON c.organization_id = connection.organization_id AND c.id = connection.credential_id WHERE o.slug = $1 AND connection.slug = $2
 `
 
 type FindNotificationConnectionCredentialParams struct {
@@ -14450,6 +14542,7 @@ type FindNotificationConnectionCredentialRow struct {
 	FailureMessage   pgtype.Text
 	CreatedAt        pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
+	MemberID         pgtype.Int4
 	Provider         string
 }
 
@@ -14470,13 +14563,14 @@ func (q *Queries) FindNotificationConnectionCredential(ctx context.Context, arg 
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 		&i.Provider,
 	)
 	return i, err
 }
 
 const findNotificationConnectionOAuthGrant = `-- name: FindNotificationConnectionOAuthGrant :one
-SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, g.id AS grant_id, g.provider, g.encrypted_token_set, g.access_token_expires_at, g.scopes, g.account, g.last_refreshed_at, g.created_at AS grant_created_at, g.updated_at AS grant_updated_at
+SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id, g.id AS grant_id, g.provider, g.encrypted_token_set, g.access_token_expires_at, g.scopes, g.account, g.last_refreshed_at, g.created_at AS grant_created_at, g.updated_at AS grant_updated_at
 FROM notification_connections connection JOIN organizations o ON o.id = connection.organization_id JOIN credentials c ON c.organization_id = connection.organization_id AND c.id = connection.credential_id JOIN credential_oauth_grants g ON g.credential_id = c.id
 WHERE o.slug = $1 AND connection.slug = $2 AND c.kind = 'oauth2_grant'
 `
@@ -14500,6 +14594,7 @@ type FindNotificationConnectionOAuthGrantRow struct {
 	FailureMessage       pgtype.Text
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+	MemberID             pgtype.Int4
 	GrantID              int
 	Provider             string
 	EncryptedTokenSet    []byte
@@ -14528,6 +14623,7 @@ func (q *Queries) FindNotificationConnectionOAuthGrant(ctx context.Context, arg 
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 		&i.GrantID,
 		&i.Provider,
 		&i.EncryptedTokenSet,
@@ -14706,7 +14802,7 @@ func (q *Queries) FindNotificationRecordBySlug(ctx context.Context, arg FindNoti
 
 const findOAuthGrantByDataSource = `-- name: FindOAuthGrantByDataSource :one
 SELECT
-    c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at,
+    c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id,
     (ds.organization_gitlab_connection_id IS NOT NULL)::boolean AS organization_owned,
     g.id AS grant_id,
     g.provider,
@@ -14750,6 +14846,7 @@ type FindOAuthGrantByDataSourceRow struct {
 	FailureMessage       pgtype.Text
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+	MemberID             pgtype.Int4
 	OrganizationOwned    bool
 	GrantID              int
 	Provider             string
@@ -14779,6 +14876,7 @@ func (q *Queries) FindOAuthGrantByDataSource(ctx context.Context, arg FindOAuthG
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 		&i.OrganizationOwned,
 		&i.GrantID,
 		&i.Provider,
@@ -15201,7 +15299,7 @@ func (q *Queries) FindOrganizationBySlugForUpdate(ctx context.Context, argSlug s
 }
 
 const findOrganizationGitLabConnection = `-- name: FindOrganizationGitLabConnection :one
-SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at FROM organization_gitlab_connections connection JOIN organizations o ON o.id = connection.organization_id JOIN credentials c ON c.organization_id = connection.organization_id AND c.id = connection.credential_id WHERE o.slug = $1
+SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id FROM organization_gitlab_connections connection JOIN organizations o ON o.id = connection.organization_id JOIN credentials c ON c.organization_id = connection.organization_id AND c.id = connection.credential_id WHERE o.slug = $1
 `
 
 func (q *Queries) FindOrganizationGitLabConnection(ctx context.Context, orgSlug slug.Slug) (Credential, error) {
@@ -15221,12 +15319,13 @@ func (q *Queries) FindOrganizationGitLabConnection(ctx context.Context, orgSlug 
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 	)
 	return i, err
 }
 
 const findOrganizationGitLabOAuthGrant = `-- name: FindOrganizationGitLabOAuthGrant :one
-SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, g.id AS grant_id, g.provider, g.encrypted_token_set, g.access_token_expires_at, g.scopes, g.account, g.last_refreshed_at, g.created_at AS grant_created_at, g.updated_at AS grant_updated_at
+SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id, g.id AS grant_id, g.provider, g.encrypted_token_set, g.access_token_expires_at, g.scopes, g.account, g.last_refreshed_at, g.created_at AS grant_created_at, g.updated_at AS grant_updated_at
 FROM organization_gitlab_connections connection JOIN organizations o ON o.id = connection.organization_id JOIN credentials c ON c.organization_id = connection.organization_id AND c.id = connection.credential_id JOIN credential_oauth_grants g ON g.credential_id = c.id
 WHERE o.slug = $1 AND c.kind = 'oauth2_grant'
 `
@@ -15245,6 +15344,7 @@ type FindOrganizationGitLabOAuthGrantRow struct {
 	FailureMessage       pgtype.Text
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+	MemberID             pgtype.Int4
 	GrantID              int
 	Provider             string
 	EncryptedTokenSet    []byte
@@ -15273,6 +15373,7 @@ func (q *Queries) FindOrganizationGitLabOAuthGrant(ctx context.Context, orgSlug 
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 		&i.GrantID,
 		&i.Provider,
 		&i.EncryptedTokenSet,
@@ -18786,7 +18887,7 @@ func (q *Queries) FindStandingTriggerDelegation(ctx context.Context, arg FindSta
 }
 
 const findStaticCredentialByDataSource = `-- name: FindStaticCredentialByDataSource :one
-SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at
+SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id
 FROM credentials c
 JOIN organizations o ON o.id = c.organization_id
 JOIN data_sources ds ON ds.credential_id = c.id
@@ -18822,12 +18923,13 @@ func (q *Queries) FindStaticCredentialByDataSource(ctx context.Context, arg Find
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 	)
 	return i, err
 }
 
 const findStaticCredentialByEnvironmentSecret = `-- name: FindStaticCredentialByEnvironmentSecret :one
-SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at
+SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id
 FROM credentials c
 JOIN organizations o ON o.id = c.organization_id
 JOIN environment_secrets es ON es.credential_id = c.id
@@ -18867,6 +18969,7 @@ func (q *Queries) FindStaticCredentialByEnvironmentSecret(ctx context.Context, a
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 	)
 	return i, err
 }
@@ -30961,15 +31064,22 @@ func (q *Queries) LockCheckpointBootstrapDeployment(ctx context.Context, arg Loc
 }
 
 const lockDataSourceForUpdate = `-- name: LockDataSourceForUpdate :one
-SELECT ds.id
-FROM
-    data_sources ds
-    JOIN organizations o ON ds.organization_id = o.id
-WHERE
-    o.slug = $1
-    AND ds.slug = $2
-    AND ds.deleted_at IS NULL
-FOR UPDATE
+WITH locked_org AS MATERIALIZED (
+    SELECT o.id FROM organizations o WHERE o.slug = $1 FOR NO KEY UPDATE
+), target AS MATERIALIZED (
+    SELECT ds.id, ds.organization_id, ds.credential_id
+    FROM locked_org o JOIN data_sources ds ON ds.organization_id = o.id
+    WHERE ds.slug = $2 AND ds.deleted_at IS NULL
+), locked_member_credential AS MATERIALIZED (
+    SELECT c.id FROM target t
+    JOIN credentials c ON (c.organization_id, c.id) = (t.organization_id, t.credential_id)
+    WHERE c.member_id IS NOT NULL
+    FOR UPDATE OF c
+)
+SELECT ds.id FROM target t
+JOIN data_sources ds ON (ds.organization_id, ds.id, ds.credential_id) = (t.organization_id, t.id, t.credential_id)
+WHERE ds.deleted_at IS NULL AND (SELECT count(*) FROM locked_member_credential) >= 0
+FOR UPDATE OF ds
 `
 
 type LockDataSourceForUpdateParams struct {
@@ -30977,6 +31087,8 @@ type LockDataSourceForUpdateParams struct {
 	DsSlug  slug.Slug
 }
 
+// Serialize sibling deletions before the separate DeleteDataSource statement
+// takes its snapshot. Match the credential-before-source order of refresh.
 func (q *Queries) LockDataSourceForUpdate(ctx context.Context, arg LockDataSourceForUpdateParams) (int, error) {
 	row := q.db.QueryRow(ctx, lockDataSourceForUpdate, arg.OrgSlug, arg.DsSlug)
 	var id int
@@ -31475,6 +31587,34 @@ func (q *Queries) LockMCPTenantGrantUse(ctx context.Context, arg LockMCPTenantGr
 	var grant_id int64
 	err := row.Scan(&grant_id)
 	return grant_id, err
+}
+
+const lockMemberConsentStart = `-- name: LockMemberConsentStart :exec
+SELECT o.id FROM organizations o WHERE o.slug = $1 FOR SHARE
+`
+
+// Serialize the install insert with the deletion transaction's source snapshot.
+func (q *Queries) LockMemberConsentStart(ctx context.Context, orgSlug slug.Slug) error {
+	_, err := q.db.Exec(ctx, lockMemberConsentStart, orgSlug)
+	return err
+}
+
+const lockMemberInstallOrganization = `-- name: LockMemberInstallOrganization :exec
+SELECT o.id FROM organizations o
+JOIN credential_oauth_installs i ON i.organization_id = o.id
+WHERE i.provider = $1 AND i.state_hash = $2
+FOR SHARE OF o
+`
+
+type LockMemberInstallOrganizationParams struct {
+	Provider  string
+	StateHash string
+}
+
+// After waiting for departure or deletion, read the binding in a fresh statement.
+func (q *Queries) LockMemberInstallOrganization(ctx context.Context, arg LockMemberInstallOrganizationParams) error {
+	_, err := q.db.Exec(ctx, lockMemberInstallOrganization, arg.Provider, arg.StateHash)
+	return err
 }
 
 const lockNotificationConnectionOAuthGrantIntent = `-- name: LockNotificationConnectionOAuthGrantIntent :one
@@ -32860,6 +33000,7 @@ tombstoned AS (
 revoked AS (
     UPDATE credentials c
     SET
+        member_id = NULL,
         status = 'revoked',
         revoked_at = $7,
         failure_code = $8,
@@ -32869,7 +33010,7 @@ revoked AS (
     WHERE
         c.id = tombstoned.credential_id
         AND c.organization_id = tombstoned.organization_id
-    RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at
+    RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id
 ),
 deactivated AS (
     UPDATE data_sources ds
@@ -32885,7 +33026,7 @@ deactivated AS (
         AND ds.organization_id = revoked.organization_id
     RETURNING ds.credential_id
 )
-SELECT revoked.id, revoked.organization_id, revoked.slug, revoked.kind, revoked.credential_type, revoked.status, revoked.encrypted_payload, revoked.rotated_at, revoked.revoked_at, revoked.failure_code, revoked.failure_message, revoked.created_at, revoked.updated_at, tombstoned.grant_updated_at
+SELECT revoked.id, revoked.organization_id, revoked.slug, revoked.kind, revoked.credential_type, revoked.status, revoked.encrypted_payload, revoked.rotated_at, revoked.revoked_at, revoked.failure_code, revoked.failure_message, revoked.created_at, revoked.updated_at, revoked.member_id, tombstoned.grant_updated_at
 FROM revoked
 JOIN tombstoned ON tombstoned.credential_id = revoked.id
 `
@@ -32916,6 +33057,7 @@ type MarkCredentialRevokedRow struct {
 	FailureMessage   pgtype.Text
 	CreatedAt        pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
+	MemberID         pgtype.Int4
 	GrantUpdatedAt   pgtype.Timestamptz
 }
 
@@ -32946,6 +33088,7 @@ func (q *Queries) MarkCredentialRevoked(ctx context.Context, arg MarkCredentialR
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 		&i.GrantUpdatedAt,
 	)
 	return i, err
@@ -33611,7 +33754,7 @@ WHERE
     AND c.credential_type = 'environment_secret'
     AND c.status IN ('active', 'revoked')
     AND e.deleted_at IS NULL
-RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at
+RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id
 `
 
 type MarkStaticEnvironmentSecretRevokedParams struct {
@@ -33643,6 +33786,7 @@ func (q *Queries) MarkStaticEnvironmentSecretRevoked(ctx context.Context, arg Ma
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 	)
 	return i, err
 }
@@ -33668,7 +33812,7 @@ WHERE
     AND c.credential_type = 'environment_secret'
     AND c.status = 'active'
     AND e.deleted_at IS NULL
-RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at
+RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id
 `
 
 type MarkStaticEnvironmentSecretRotatedParams struct {
@@ -33708,6 +33852,7 @@ func (q *Queries) MarkStaticEnvironmentSecretRotated(ctx context.Context, arg Ma
 			&i.FailureMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.MemberID,
 		); err != nil {
 			return nil, err
 		}
@@ -36672,7 +36817,7 @@ func (q *Queries) ResolveNotificationRecord(ctx context.Context, arg ResolveNoti
 }
 
 const resolvePipelineWebhookCredential = `-- name: ResolvePipelineWebhookCredential :one
-SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at
+SELECT c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id
 FROM credentials c
 JOIN pipeline_webhook_secret_versions pws
     ON pws.credential_id = c.id
@@ -36738,6 +36883,7 @@ func (q *Queries) ResolvePipelineWebhookCredential(ctx context.Context, arg Reso
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 	)
 	return i, err
 }
@@ -37575,7 +37721,7 @@ FROM disabled
 WHERE c.id = disabled.credential_id
     AND c.credential_type = 'pipeline_webhook'
     AND c.status IN ('active', 'rotated', 'revoked')
-RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at
+RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id
 `
 
 type RevokePipelineWebhookCredentialsParams struct {
@@ -37615,6 +37761,7 @@ func (q *Queries) RevokePipelineWebhookCredentials(ctx context.Context, arg Revo
 			&i.FailureMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.MemberID,
 		); err != nil {
 			return nil, err
 		}
@@ -39397,6 +39544,7 @@ attached AS (
 retired AS (
     UPDATE credentials c
     SET
+        member_id = NULL,
         status = 'rotated',
         rotated_at = NOW(),
         encrypted_payload = NULL,
@@ -39411,6 +39559,7 @@ retired AS (
             WHERE
                 ds2.credential_id = attached.old_credential_id
                 AND ds2.id <> attached.id
+                AND (c.member_id IS NULL OR ds2.deleted_at IS NULL)
         )
     RETURNING c.id
 ),
@@ -41033,7 +41182,7 @@ WITH credential AS (
     WHERE
         o.slug = $1
         AND c.slug = $2
-        AND c.kind = 'oauth2_grant'
+        AND c.kind = 'oauth2_grant' AND c.status = 'active'
         AND (
             ($3::text = 'organization_gitlab' AND EXISTS (
                 SELECT 1 FROM organization_gitlab_connections connection
@@ -41088,7 +41237,7 @@ credential_updated AS (
     SET updated_at = NOW()
     FROM upserted
     WHERE c.id = upserted.credential_id
-    RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at
+    RETURNING c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id
 ),
 revision_bumped AS (
     UPDATE data_sources ds
@@ -41100,7 +41249,7 @@ revision_bumped AS (
     RETURNING ds.id
 )
 SELECT
-    c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at,
+    c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at, c.member_id,
     upserted.id AS grant_id,
     upserted.provider,
     upserted.encrypted_token_set,
@@ -41143,6 +41292,7 @@ type UpsertOAuthGrantRow struct {
 	FailureMessage       pgtype.Text
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+	MemberID             pgtype.Int4
 	GrantID              int
 	Provider             string
 	EncryptedTokenSet    []byte
@@ -41184,6 +41334,7 @@ func (q *Queries) UpsertOAuthGrant(ctx context.Context, arg UpsertOAuthGrantPara
 		&i.FailureMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberID,
 		&i.GrantID,
 		&i.Provider,
 		&i.EncryptedTokenSet,

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -55,14 +56,14 @@ func TestHTTPOAuthCallbackPinsAppAndKeepsRuntimeSecretFree(t *testing.T) {
 	owner := testOwner()
 	require.NoError(t, svc.ConfigureHTTPOAuthApp(t.Context(), ConfigureHTTPOAuthAppParams{Owner: owner, App: app}))
 	unavailable := xerror.Unavailable(xerror.DataSource).Detail("HTTP authorization-code fixture disabled")
-	_, err := svc.ConnectHTTPOAuth(t.Context(), StartOAuthInstallParams{Owner: owner, Provider: "http", HTTPAuthorizationCodeError: unavailable})
+	_, err := svc.ConnectHTTPOAuth(t.Context(), StartOAuthInstallParams{Owner: owner, Actor: model.UserEventActor("alice"), Provider: "http", HTTPAuthorizationCodeError: unavailable})
 	require.ErrorIs(t, err, unavailable)
 	require.Empty(t, repo.installs)
-	install, err := svc.ConnectHTTPOAuth(t.Context(), StartOAuthInstallParams{Owner: owner, Provider: "http"})
+	install, err := svc.ConnectHTTPOAuth(t.Context(), StartOAuthInstallParams{Owner: owner, Actor: model.UserEventActor("alice"), Provider: "http"})
 	require.NoError(t, err)
 	require.NotContains(t, install.AuthorizationURL, "app-secret")
 	require.NotContains(t, string(repo.installs[0].EncryptedPKCEVerifier), "app-secret")
-	_, err = svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Provider: "http", State: install.State, Code: "provider-code", Issuer: app.Config.Issuer})
+	_, err = svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Actor: model.UserEventActor("alice"), Provider: "http", State: install.State, Code: "provider-code", Issuer: app.Config.Issuer})
 	require.NoError(t, err)
 	require.Equal(t, 1, calls)
 	runtime, err := svc.ResolveRuntimeCredential(t.Context(), ResolveRuntimeCredentialParams{Owner: owner})
@@ -94,22 +95,22 @@ func TestHTTPOAuthCallbackRejectsIssuerReplayAndChangedApp(t *testing.T) {
 	owner := testOwner()
 	require.NoError(t, svc.ConfigureHTTPOAuthApp(t.Context(), ConfigureHTTPOAuthAppParams{Owner: owner, App: app}))
 	start := func() ProviderConnectorInstall {
-		install, err := svc.StartOAuthInstall(t.Context(), StartOAuthInstallParams{Owner: owner, Provider: "http"})
+		install, err := svc.StartOAuthInstall(t.Context(), StartOAuthInstallParams{Owner: owner, Actor: model.UserEventActor("alice"), Provider: "http"})
 		require.NoError(t, err)
 		return install
 	}
 	install := start()
-	_, err := svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Provider: "http", State: install.State, Code: "code", Issuer: "https://wrong.example"})
+	_, err := svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Actor: model.UserEventActor("alice"), Provider: "http", State: install.State, Code: "code", Issuer: "https://wrong.example"})
 	require.ErrorIs(t, err, ErrProviderInvalidGrant)
 	require.Zero(t, calls)
-	_, err = svc.ConsumeOAuthInstall(t.Context(), ConsumeOAuthInstallParams{Provider: "http", State: install.State})
+	_, err = svc.ConsumeOAuthInstall(t.Context(), ConsumeOAuthInstallParams{Actor: model.UserEventActor("alice"), Provider: "http", State: install.State})
 	require.NoError(t, err)
-	_, err = svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Provider: "http", State: install.State, Code: "code", Issuer: app.Config.Issuer})
+	_, err = svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Actor: model.UserEventActor("alice"), Provider: "http", State: install.State, Code: "code", Issuer: app.Config.Issuer})
 	require.ErrorIs(t, err, ErrOAuthStateConsumed)
 	install = start()
 	app.ClientSecret = "rotated-secret"
 	require.NoError(t, svc.ConfigureHTTPOAuthApp(t.Context(), ConfigureHTTPOAuthAppParams{Owner: owner, App: app}))
-	_, err = svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Provider: "http", State: install.State, Code: "code", Issuer: app.Config.Issuer})
+	_, err = svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Actor: model.UserEventActor("alice"), Provider: "http", State: install.State, Code: "code", Issuer: app.Config.Issuer})
 	require.ErrorIs(t, err, ErrOAuthIntentConflict)
 	require.Zero(t, calls)
 }
@@ -126,13 +127,13 @@ func TestHTTPOAuthMachineGrantRenewalAndPolicy(t *testing.T) {
 	owner := testOwner()
 	require.NoError(t, svc.ConfigureHTTPOAuthApp(t.Context(), ConfigureHTTPOAuthAppParams{Owner: owner, App: app}))
 	install, err := svc.ConnectHTTPOAuth(t.Context(), StartOAuthInstallParams{
-		Owner: owner, Provider: "http", HTTPAuthorizationCodeError: xerror.Unavailable(xerror.DataSource),
+		Owner: owner, Actor: model.UserEventActor("alice"), Provider: "http", HTTPAuthorizationCodeError: xerror.Unavailable(xerror.DataSource),
 	})
 	require.NoError(t, err)
 	require.Nil(t, install)
 	require.NotEmpty(t, repo.grant.EncryptedTokenSet)
 	require.Equal(t, 1, calls)
-	_, err = svc.StartOAuthInstall(t.Context(), StartOAuthInstallParams{Owner: owner, Provider: "http"})
+	_, err = svc.StartOAuthInstall(t.Context(), StartOAuthInstallParams{Owner: owner, Actor: model.UserEventActor("alice"), Provider: "http"})
 	require.True(t, xerror.Is(err, ErrInvalidInput))
 	repo.grant.AccessTokenExpires = time.Now().Add(10 * time.Second)
 	_, err = svc.ResolveRuntimeCredential(t.Context(), ResolveRuntimeCredentialParams{Owner: owner})
@@ -192,7 +193,7 @@ func TestHTTPOAuthAppOwnerAndEncryption(t *testing.T) {
 	require.NotContains(t, string(encrypted), "app-secret")
 	other := owner
 	other.OrgSlug = "other"
-	_, err := svc.StartOAuthInstall(t.Context(), StartOAuthInstallParams{Owner: other, Provider: "http"})
+	_, err := svc.StartOAuthInstall(t.Context(), StartOAuthInstallParams{Owner: other, Actor: model.UserEventActor("alice"), Provider: "http"})
 	require.ErrorIs(t, err, repocredentials.ErrCredentialNotFound)
 	for _, invalid := range []CredentialOwner{{}, testEnvironmentSecretOwner(), {Kind: CredentialOwnerKindOrganizationGitLab, OrgSlug: "acme"}} {
 		require.ErrorIs(t, svc.ConfigureHTTPOAuthApp(t.Context(), ConfigureHTTPOAuthAppParams{Owner: invalid, App: app}), ErrInvalidInput)
@@ -226,7 +227,7 @@ func TestHTTPOAuthInstallRejectsUnavailableSourceSnapshot(t *testing.T) {
 	owner := testOwner()
 	require.NoError(t, svc.ConfigureHTTPOAuthApp(t.Context(), ConfigureHTTPOAuthAppParams{Owner: owner, App: app}))
 	svc.repo = unavailableHTTPSourceRepo{Repository: repo}
-	_, err := svc.StartOAuthInstall(t.Context(), StartOAuthInstallParams{Owner: owner, Provider: "http"})
+	_, err := svc.StartOAuthInstall(t.Context(), StartOAuthInstallParams{Owner: owner, Actor: model.UserEventActor("alice"), Provider: "http"})
 	require.ErrorIs(t, err, repocredentials.ErrCredentialNotFound)
 	require.Empty(t, repo.installs)
 }

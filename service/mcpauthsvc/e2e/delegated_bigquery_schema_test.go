@@ -117,11 +117,11 @@ func newBigQueryProviderFixture(t *testing.T, db *pgxpool.Pool, stack *datasourc
 			ConnectionTestExecutor:      datasourcee2e.ConnectionTestExecutorFunc(func(context.Context, datasourcessvc.ConnectionTestRequest) error { return nil }),
 		})
 	require.NoError(t, err)
-	install, err := service.StartProviderDataSourceInstall(ctx, "first", model.ExternalEventActor(), "bigquery", &datasourcessvc.StartProviderDataSourceInstallParams{
+	install, err := service.StartProviderDataSourceInstall(ctx, "first", model.UserEventActor("member"), "bigquery", &datasourcessvc.StartProviderDataSourceInstallParams{
 		Name: "BigQuery OAuth", Slug: slug.Slug(prefix + "-oauth"), Type: model.DataSourceTypeBigQuery, ConfigJSON: []byte(projectConfig),
 	})
 	require.NoError(t, err)
-	_, err = service.CompleteProviderOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "bigquery", State: install.Install.State, Code: "fixture-code"})
+	_, err = service.CompleteProviderOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Actor: model.UserEventActor("member"), Provider: "bigquery", State: install.Install.State, Code: "fixture-code"})
 	require.NoError(t, err)
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -178,6 +178,7 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		revokeAt                                    int
 		routes                                      []string
 	}{
+		{name: "allowed_machine_oauth", machine: true, ready: true, routes: []string{datasetList, datasetList, tableList, tableMetadata}},
 		{name: "allowed_current_oauth", ready: true, routes: []string{datasetList, datasetList, tableList, tableMetadata}},
 		{name: "allowed_service_account", source: "bigquery-static", ready: true, machine: true, routes: []string{"/token", datasetList, datasetList, tableList, tableMetadata}},
 		{name: "service_account_revoked_after_exchange", source: "bigquery-static", lost: true, revokeAt: 1, routes: []string{"/token"}},
@@ -205,6 +206,11 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		{name: "revoked_during_renewal", lost: true, renew: true, noHandoff: true, revokeAt: 1, routes: []string{"/token"}},
 		{name: "different_renewed_account", renew: true, noHandoff: true, subject: "different-account", routes: []string{"/token", "/v1/userinfo"}},
 		{name: "allowed_after_renewal", renew: true, ready: true, routes: []string{"/token", "/v1/userinfo", datasetList, datasetList, tableList, tableMetadata}},
+		// Keep the machine actor authorized while revoking the member's credential.
+		{
+			name: "consent_membership_lost_before_claim", lost: true, machine: true,
+			beforeClaim: `UPDATE credentials SET member_id=NULL, status='revoked', revoked_at=NOW(), updated_at=NOW() WHERE member_id IS NOT NULL AND id=` + credential,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -322,7 +328,11 @@ WHERE j.kind='data_source_schema_import' AND d.organization_id=10 AND d.slug=$1`
 							return
 						}
 						if tc.beforeClaim != "" {
-							if _, err := db.Exec(ctx, tc.beforeClaim, source); err != nil {
+							tag, err := db.Exec(ctx, tc.beforeClaim, source)
+							if err == nil && tag.RowsAffected() != 1 {
+								err = fmt.Errorf("expected one pre-claim change, got %d", tag.RowsAffected())
+							}
+							if err != nil {
 								processed <- err
 								return
 							}

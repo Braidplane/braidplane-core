@@ -309,6 +309,7 @@ type Credential struct {
 	FailureMessage   pgtype.Text
 	CreatedAt        pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
+	MemberID         pgtype.Int4
 }
 
 type CredentialHttpOauthApp struct {
@@ -358,6 +359,7 @@ type CredentialOauthInstall struct {
 	NotificationConnectionID       pgtype.Int8
 	RepositorySetupSlug            pgtype.Text
 	RepositorySetupProjectSlug     pgtype.Text
+	MemberID                       pgtype.Int4
 }
 
 type DataSource struct {

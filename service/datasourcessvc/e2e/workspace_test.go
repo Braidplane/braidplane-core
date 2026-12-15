@@ -40,6 +40,7 @@ func TestWorkspaceAccountConsentAtomicity(t *testing.T) {
 			org := datasourcee2e.UniqueSlug(t, "workspace-org")
 			source := datasourcee2e.UniqueSlug(t, "workspace-source")
 			datasourcee2e.SeedOrganization(t, pool, org)
+			actor := datasourcee2e.SeedConsentMember(t, pool, org)
 			provider := &workspaceOAuthStub{dataSourceOAuthProviderStub{authorizationURL: "https://google.test/consent", exchange: credentialssvc.OAuthTokenSet{AccessToken: "first", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour), Account: credentialssvc.ProviderAccount{ID: "account-1"}}}}
 			stack := datasourcee2e.NewStack(t, pool, credentialssvc.ProviderRegistry{"google_workspace": provider})
 			fail := false
@@ -52,10 +53,10 @@ func TestWorkspaceAccountConsentAtomicity(t *testing.T) {
 				}
 				return nil
 			})})
-			pending, err := svc.StartProviderDataSourceInstall(t.Context(), org, model.SystemEventActor(), "google_workspace", &datasourcessvc.StartProviderDataSourceInstallParams{Name: "Workspace", Slug: source, Type: model.DataSourceTypeGoogleWorkspace, ConfigJSON: []byte(`{"access_mode":"` + mode + `"}`)})
+			pending, err := svc.StartProviderDataSourceInstall(t.Context(), org, actor, "google_workspace", &datasourcessvc.StartProviderDataSourceInstallParams{Name: "Workspace", Slug: source, Type: model.DataSourceTypeGoogleWorkspace, ConfigJSON: []byte(`{"access_mode":"` + mode + `"}`)})
 			require.NoError(t, err)
 			require.False(t, pending.DataSource.IsActive)
-			_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Provider: "google_workspace", State: pending.Install.State, Code: "first"})
+			_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Actor: actor, Provider: "google_workspace", State: pending.Install.State, Code: "first"})
 			require.NoError(t, err)
 			require.Equal(t, 1, tests)
 			connected, err := svc.FindBySlug(t.Context(), org, source)
@@ -66,13 +67,13 @@ func TestWorkspaceAccountConsentAtomicity(t *testing.T) {
 			require.JSONEq(t, `{"access_mode":"`+mode+`"}`, string(connected.Config))
 			otherMode := "selected_files"
 			owner := credentialssvc.CredentialOwner{OrgSlug: org, DataSourceSlug: source}
-			install, err := stack.Credentials.StartOAuthInstall(t.Context(), credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "google_workspace", Intent: credentialssvc.OAuthInstallIntentRotate, AccessMode: otherMode})
+			install, err := stack.Credentials.StartOAuthInstall(t.Context(), credentialssvc.StartOAuthInstallParams{Actor: actor, Owner: owner, Provider: "google_workspace", Intent: credentialssvc.OAuthInstallIntentRotate, AccessMode: otherMode})
 			require.NoError(t, err)
 			before := stack.FindDataSource(t, org, source)
 			oldCredential := before.Credential.Slug
 			fail = true
 			provider.exchange.Account.ID = "account-2"
-			_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Provider: "google_workspace", State: install.State, Code: "failed"})
+			_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Actor: actor, Provider: "google_workspace", State: install.State, Code: "failed"})
 			require.ErrorIs(t, err, datasourcessvc.ErrConnectionFailed)
 			after := stack.FindDataSource(t, org, source)
 			require.True(t, after.IsActive)
@@ -80,17 +81,17 @@ func TestWorkspaceAccountConsentAtomicity(t *testing.T) {
 			require.Equal(t, before.Config, after.Config)
 			require.Equal(t, before.ConnectionTestRevision, after.ConnectionTestRevision)
 			fail = false
-			_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Provider: "google_workspace", State: install.State, Code: "retry"})
+			_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Actor: actor, Provider: "google_workspace", State: install.State, Code: "retry"})
 			require.NoError(t, err)
 			after = stack.FindDataSource(t, org, source)
 			require.True(t, after.IsActive)
 			require.NotEqual(t, oldCredential, after.Credential.Slug)
 			require.JSONEq(t, `{"access_mode":"`+otherMode+`"}`, string(after.Config))
-			stale, err := stack.Credentials.StartOAuthInstall(t.Context(), credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "google_workspace", Intent: credentialssvc.OAuthInstallIntentRotate, AccessMode: otherMode})
+			stale, err := stack.Credentials.StartOAuthInstall(t.Context(), credentialssvc.StartOAuthInstallParams{Actor: actor, Owner: owner, Provider: "google_workspace", Intent: credentialssvc.OAuthInstallIntentRotate, AccessMode: otherMode})
 			require.NoError(t, err)
 			_, err = svc.Update(t.Context(), org, source, model.SystemEventActor(), &datasourcessvc.UpdateParams{Name: "Renamed"})
 			require.NoError(t, err)
-			_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Provider: "google_workspace", State: stale.State, Code: "stale"})
+			_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Actor: actor, Provider: "google_workspace", State: stale.State, Code: "stale"})
 			require.ErrorIs(t, err, datasourcessvc.ErrConnectionTestConflict)
 		})
 	}

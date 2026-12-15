@@ -251,6 +251,7 @@ func (repository) CreateOAuthInstall(
 		return CredentialInstall{RepositorySetupSlug: slug.Slug(row.RepositorySetupSlug.String), RepositorySetupProjectSlug: slug.Slug(row.RepositorySetupProjectSlug.String), Slug: row.Slug, OrgSlug: install.OrgSlug, OwnerKind: OwnerKindOrganizationGitLab, Provider: row.Provider, StateHash: row.StateHash, Intent: row.Intent, ActorType: row.ActorType, ActorSlug: slugPtr(row.ActorSlug), RequestedScopes: row.RequestedScopes, ExpiresAt: row.ExpiresAt.Time, ConsumedAt: timePtr(row.ConsumedAt), CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time}, nil
 	}
 	row, err := dbint.New(tx).CreateOAuthInstall(ctx, dbint.CreateOAuthInstallParams{
+		MemberBound:           install.MemberBound,
 		OrgSlug:               install.OrgSlug,
 		DataSourceSlug:        install.DataSourceSlug,
 		InstallSlug:           install.Slug,
@@ -390,6 +391,7 @@ func (repository) CreateOAuthGrant(
 		return CredentialGrant{Slug: row.Slug, OrgSlug: grant.OrgSlug, OwnerKind: OwnerKindOrganizationGitLab, Kind: row.Kind, Provider: row.Provider, Status: row.Status, EncryptedTokenSet: row.EncryptedTokenSet, AccessTokenExpires: timestamptzValue(row.AccessTokenExpiresAt), Scopes: row.Scopes, Account: row.Account, LastRefreshedAt: timePtr(row.LastRefreshedAt), RevokedAt: timePtr(row.RevokedAt), RotatedAt: timePtr(row.RotatedAt), FailureCode: textValue(row.FailureCode), FailureMessage: textValue(row.FailureMessage), CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time, GrantUpdatedAt: row.GrantUpdatedAt.Time}, nil
 	}
 	row, err := dbint.New(tx).CreateOAuthGrant(ctx, dbint.CreateOAuthGrantParams{
+		InstallStateHash:     grant.InstallStateHash,
 		CredentialSlug:       grant.Slug,
 		Status:               grant.Status,
 		OrgSlug:              grant.OrgSlug,
@@ -537,4 +539,14 @@ func (repository) ClaimHTTPOAuthRefresh(ctx context.Context, db postgres.DBTX, g
 
 func (repository) ReleaseHTTPOAuthRefresh(ctx context.Context, db postgres.DBTX, owner ResolveRuntimeCredentialParams, claimID string) error {
 	return mapRepositoryError(dbint.New(db).ReleaseHTTPOAuthRefresh(ctx, dbint.ReleaseHTTPOAuthRefreshParams{OrgSlug: owner.OrgSlug, DataSourceSlug: owner.DataSourceSlug, ClaimID: claimID}))
+}
+
+func (repository) LockMemberInstallOrganization(ctx context.Context, tx postgres.DBTX, provider, stateHash string) error {
+	return mapRepositoryError(dbint.New(tx).LockMemberInstallOrganization(ctx, dbint.LockMemberInstallOrganizationParams{
+		Provider: provider, StateHash: stateHash,
+	}))
+}
+
+func (repository) LockMemberConsentStart(ctx context.Context, tx postgres.DBTX, org slug.Slug) error {
+	return mapRepositoryError(dbint.New(tx).LockMemberConsentStart(ctx, org))
 }

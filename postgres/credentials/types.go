@@ -37,6 +37,7 @@ type CredentialRecord struct {
 }
 
 type CredentialInstall struct {
+	MemberBound                bool
 	RepositorySetupSlug        slug.Slug
 	RepositorySetupProjectSlug slug.Slug
 	EncryptedPKCEVerifier      []byte
@@ -61,6 +62,7 @@ type CredentialInstall struct {
 }
 
 type CredentialGrant struct {
+	InstallStateHash           string
 	Slug                       slug.Slug
 	OrgSlug                    slug.Slug
 	OwnerKind                  string
@@ -143,6 +145,8 @@ type Repository interface {
 	RevokePipelineWebhookCredentials(ctx context.Context, tx postgres.DBTX, owner PipelineWebhookOwner, revokedAt time.Time) error
 	ResolvePipelineWebhookCredential(ctx context.Context, tx postgres.DBTX, owner PipelineWebhookOwner, receiverID string, triggerRevision int64, keyVersion int) (CredentialRecord, error)
 	CreateOAuthInstall(ctx context.Context, tx postgres.DBTX, install CredentialInstall) (CredentialInstall, error)
+	LockMemberConsentStart(ctx context.Context, tx postgres.DBTX, org slug.Slug) error
+	LockMemberInstallOrganization(ctx context.Context, tx postgres.DBTX, provider, stateHash string) error
 	FindOAuthInstallByState(ctx context.Context, tx postgres.DBTX, provider, stateHash string, now time.Time) (CredentialInstall, error)
 	ConsumeOAuthInstall(ctx context.Context, tx postgres.DBTX, provider, stateHash string, now time.Time) (CredentialInstall, error)
 	LockOAuthGrantIntent(ctx context.Context, tx postgres.DBTX, owner ResolveRuntimeCredentialParams) (OAuthGrantIntentState, error)

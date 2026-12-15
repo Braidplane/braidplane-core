@@ -891,3 +891,27 @@ func TestRemoveMember(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoveMemberStopsOnDisconnectFailure(t *testing.T) {
+	t.Parallel()
+	failure := xerror.Unexpected().Detail("synthetic disconnect failure")
+	repo := &testutil.FakeMembersRepo{
+		FindFn: func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*members.Member, error) {
+			return stubMember("alice", "alice@example.test", "viewer"), nil
+		},
+		CountByOrganizationFn: func(context.Context, postgres.DBTX, slug.Slug) (int64, error) {
+			return 2, nil
+		},
+		DisconnectMemberGrantsFn: func(_ context.Context, _ postgres.DBTX, org, user slug.Slug) error {
+			require.Equal(t, slug.Slug("team"), org)
+			require.Equal(t, slug.Slug("alice"), user)
+			return failure
+		},
+		RemoveFn: func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) error {
+			t.Fatal("membership removed after failed disconnection")
+			return nil
+		},
+	}
+	err := newTestService(repo).RemoveMember(t.Context(), "team", "alice", model.UserEventActor("bob"))
+	require.ErrorIs(t, err, failure)
+}

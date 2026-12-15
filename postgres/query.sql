@@ -2707,6 +2707,26 @@ WHERE
             slug = sqlc.arg ('user_slug')
     );
 
+-- name: DisconnectMemberGrants :exec
+WITH revoked AS (
+    UPDATE credentials c
+    SET member_id = NULL, status = 'revoked', revoked_at = NOW(), updated_at = NOW(),
+        failure_code = 'OAUTH_RECONNECT_REQUIRED',
+        failure_message = 'Disconnected locally. Reconnect with a current member.'
+    FROM organization_members m
+    JOIN users u ON u.id = m.user_id
+    JOIN organizations o ON o.id = m.organization_id
+    WHERE o.slug = sqlc.arg('org_slug') AND u.slug = sqlc.arg('user_slug')
+        AND c.organization_id = o.id AND c.member_id = m.id AND c.status = 'active'
+    RETURNING c.id, c.organization_id, c.failure_message
+), cleared AS (
+    UPDATE credential_oauth_grants g SET encrypted_token_set = ''::bytea, updated_at = NOW()
+    FROM revoked r WHERE g.credential_id = r.id
+)
+UPDATE data_sources ds SET is_active = false, test_error = r.failure_message,
+    connection_test_revision = ds.connection_test_revision + 1, updated_at = NOW()
+FROM revoked r WHERE ds.organization_id = r.organization_id AND ds.credential_id = r.id;
+
 -- name: RemoveOrganizationMember :exec
 DELETE FROM organization_members
 WHERE
@@ -4288,6 +4308,7 @@ attached AS (
 retired AS (
     UPDATE credentials c
     SET
+        member_id = NULL,
         status = 'rotated',
         rotated_at = NOW(),
         encrypted_payload = NULL,
@@ -4302,6 +4323,7 @@ retired AS (
             WHERE
                 ds2.credential_id = attached.old_credential_id
                 AND ds2.id <> attached.id
+                AND (c.member_id IS NULL OR ds2.deleted_at IS NULL)
         )
     RETURNING c.id
 ),
@@ -4520,15 +4542,24 @@ SELECT EXISTS (
 );
 
 -- name: LockDataSourceForUpdate :one
-SELECT ds.id
-FROM
-    data_sources ds
-    JOIN organizations o ON ds.organization_id = o.id
-WHERE
-    o.slug = sqlc.arg ('org_slug')
-    AND ds.slug = sqlc.arg ('ds_slug')
-    AND ds.deleted_at IS NULL
-FOR UPDATE;
+-- Serialize sibling deletions before the separate DeleteDataSource statement
+-- takes its snapshot. Match the credential-before-source order of refresh.
+WITH locked_org AS MATERIALIZED (
+    SELECT o.id FROM organizations o WHERE o.slug = sqlc.arg('org_slug') FOR NO KEY UPDATE
+), target AS MATERIALIZED (
+    SELECT ds.id, ds.organization_id, ds.credential_id
+    FROM locked_org o JOIN data_sources ds ON ds.organization_id = o.id
+    WHERE ds.slug = sqlc.arg('ds_slug') AND ds.deleted_at IS NULL
+), locked_member_credential AS MATERIALIZED (
+    SELECT c.id FROM target t
+    JOIN credentials c ON (c.organization_id, c.id) = (t.organization_id, t.credential_id)
+    WHERE c.member_id IS NOT NULL
+    FOR UPDATE OF c
+)
+SELECT ds.id FROM target t
+JOIN data_sources ds ON (ds.organization_id, ds.id, ds.credential_id) = (t.organization_id, t.id, t.credential_id)
+WHERE ds.deleted_at IS NULL AND (SELECT count(*) FROM locked_member_credential) >= 0
+FOR UPDATE OF ds;
 
 -- name: LockProjectGitDataSource :one
 -- Credential lifecycle operations lock the credential before updating attached sources.
@@ -4545,8 +4576,12 @@ WHERE ds.slug = sqlc.arg('ds_slug') AND ds.deleted_at IS NULL
 FOR UPDATE OF ds;
 
 -- name: DeleteDataSource :execresult
+WITH deleted AS (
 UPDATE data_sources ds
 SET
+    is_active = CASE WHEN EXISTS (
+        SELECT 1 FROM credentials c WHERE c.id = ds.credential_id AND c.member_id IS NOT NULL
+    ) THEN false ELSE ds.is_active END,
     deleted_at = NOW(),
     delete_reason = sqlc.narg ('delete_reason'),
     updated_at = NOW()
@@ -4562,7 +4597,28 @@ WHERE
         WHERE
             p.organization_id = o.id
             AND p.pipeline_backend_data_source_id = ds.id
-    );
+    )
+RETURNING ds.id, ds.organization_id, ds.credential_id
+), invalidated AS (
+    DELETE FROM credential_oauth_installs i USING deleted d
+    WHERE i.organization_id = d.organization_id AND i.data_source_id = d.id
+        AND i.member_id IS NOT NULL AND i.consumed_at IS NULL
+), revoked AS (
+    UPDATE credentials c SET member_id = NULL, status = 'revoked', revoked_at = NOW(), updated_at = NOW(),
+        failure_code = 'OAUTH_RECONNECT_REQUIRED',
+        failure_message = 'Disconnected locally.'
+    FROM deleted d
+    WHERE c.organization_id = d.organization_id AND c.id = d.credential_id
+        AND c.member_id IS NOT NULL AND c.status = 'active'
+        AND NOT EXISTS (SELECT 1 FROM data_sources sibling
+            WHERE sibling.organization_id = d.organization_id AND sibling.credential_id = d.credential_id
+                AND sibling.id <> d.id AND sibling.deleted_at IS NULL)
+    RETURNING c.id
+), cleared AS (
+    UPDATE credential_oauth_grants g SET encrypted_token_set = ''::bytea, updated_at = NOW()
+    FROM revoked r WHERE g.credential_id = r.id
+)
+SELECT id FROM deleted;
 
 -- name: RestoreDataSource :execresult
 UPDATE data_sources ds
@@ -4837,6 +4893,7 @@ INSERT INTO
         expected_credential_id,
         expected_credential_status,
         expected_source_revision,
+        member_id,
         actor_type,
         actor_slug,
         requested_scopes,
@@ -4853,6 +4910,7 @@ SELECT
     c.id,
     c.status,
     ds.connection_test_revision,
+    m.id,
     sqlc.arg('actor_type'),
     sqlc.narg('actor_slug'),
     sqlc.arg('requested_scopes')::text[],
@@ -4861,8 +4919,11 @@ FROM organizations o
 JOIN data_sources ds ON ds.organization_id = o.id
 JOIN credentials c ON c.id = ds.credential_id
     AND c.organization_id = ds.organization_id
+LEFT JOIN users u ON sqlc.arg('member_bound')::boolean AND u.slug = sqlc.narg('actor_slug') AND u.deleted_at IS NULL
+LEFT JOIN organization_members m ON m.organization_id = o.id AND m.user_id = u.id
 WHERE
-    o.slug = sqlc.arg('org_slug')
+    (NOT sqlc.arg('member_bound')::boolean OR (sqlc.arg('actor_type')::text = 'user' AND m.id IS NOT NULL))
+    AND o.slug = sqlc.arg('org_slug')
     AND ds.slug = sqlc.arg('data_source_slug')
     AND ds.deleted_at IS NULL
     AND ds.organization_gitlab_connection_id IS NULL
@@ -4891,6 +4952,17 @@ FROM inserted
 JOIN credentials expected_credential
     ON expected_credential.organization_id = inserted.organization_id
     AND expected_credential.id = inserted.expected_credential_id;
+
+-- name: LockMemberConsentStart :exec
+-- Serialize the install insert with the deletion transaction's source snapshot.
+SELECT o.id FROM organizations o WHERE o.slug = sqlc.arg('org_slug') FOR SHARE;
+
+-- name: LockMemberInstallOrganization :exec
+-- After waiting for departure or deletion, read the binding in a fresh statement.
+SELECT o.id FROM organizations o
+JOIN credential_oauth_installs i ON i.organization_id = o.id
+WHERE i.provider = sqlc.arg('provider') AND i.state_hash = sqlc.arg('state_hash')
+FOR SHARE OF o;
 
 -- name: FindOAuthInstallByState :one
 SELECT
@@ -5045,6 +5117,7 @@ FOR UPDATE OF ds, c;
 -- name: CreateOAuthGrant :one
 WITH target AS (
     SELECT
+        i.member_id,
         ds.id,
         ds.organization_id,
         ds.credential_id AS old_credential_id,
@@ -5054,15 +5127,20 @@ WITH target AS (
     JOIN organizations o ON o.id = ds.organization_id
     JOIN credentials c ON c.id = ds.credential_id
         AND c.organization_id = ds.organization_id
+    LEFT JOIN credential_oauth_installs i ON i.organization_id = ds.organization_id
+        AND i.data_source_id = ds.id AND i.expected_credential_id = c.id
+        AND i.provider = sqlc.arg('provider') AND i.state_hash = sqlc.arg('install_state_hash')
+        AND i.consumed_at IS NOT NULL
     WHERE
-        o.slug = sqlc.arg('org_slug')
+        (sqlc.arg('install_state_hash')::text = '' OR i.member_id IS NOT NULL)
+        AND o.slug = sqlc.arg('org_slug')
         AND ds.slug = sqlc.arg('data_source_slug')
         AND ds.deleted_at IS NULL
     AND ds.organization_gitlab_connection_id IS NULL
     FOR UPDATE OF ds
 ),
 pending AS (
-    SELECT target.old_credential_id AS id
+    SELECT target.old_credential_id AS id, target.member_id
     FROM target
     WHERE
         sqlc.arg('intent') = 'create_grant'
@@ -5077,12 +5155,14 @@ pending AS (
 inserted AS (
     INSERT INTO
         credentials (
+            member_id,
             organization_id,
             slug,
             kind,
             status
         )
     SELECT
+        target.member_id,
         target.organization_id,
         sqlc.arg('credential_slug'),
         'oauth2_grant',
@@ -5101,6 +5181,7 @@ selected AS (
 activated_pending AS (
     UPDATE credentials c
     SET
+        member_id = pending.member_id,
         status = 'active',
         failure_code = NULL,
         failure_message = NULL,
@@ -5133,6 +5214,7 @@ attached AS (
 retired AS (
     UPDATE credentials c
     SET
+        member_id = NULL,
         status = 'rotated',
         rotated_at = NOW(),
         encrypted_payload = NULL,
@@ -5147,6 +5229,7 @@ retired AS (
             WHERE
                 ds2.credential_id = attached.old_credential_id
                 AND ds2.id <> attached.id
+                AND (c.member_id IS NULL OR ds2.deleted_at IS NULL)
         )
     RETURNING c.id
 ),
@@ -5215,7 +5298,7 @@ WITH credential AS (
     WHERE
         o.slug = sqlc.arg('org_slug')
         AND c.slug = sqlc.arg('expected_credential_slug')
-        AND c.kind = 'oauth2_grant'
+        AND c.kind = 'oauth2_grant' AND c.status = 'active'
         AND (
             (sqlc.arg('owner_kind')::text = 'organization_gitlab' AND EXISTS (
                 SELECT 1 FROM organization_gitlab_connections connection
@@ -5370,6 +5453,7 @@ tombstoned AS (
 revoked AS (
     UPDATE credentials c
     SET
+        member_id = NULL,
         status = 'revoked',
         revoked_at = sqlc.arg('revoked_at'),
         failure_code = sqlc.narg('failure_code'),

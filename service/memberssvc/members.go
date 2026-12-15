@@ -224,6 +224,9 @@ func (s *service) RemoveMember(
 			}
 		}
 
+		if err := s.membersRepo.DisconnectMemberGrants(ctx, tx, orgSlug, userSlug); err != nil {
+			return xerror.Wrapf("disconnect member grants: %w", err)
+		}
 		err = s.membersRepo.Remove(ctx, tx, orgSlug, userSlug)
 		if err != nil {
 			return xerror.Wrapf("remove member: %w", err)
