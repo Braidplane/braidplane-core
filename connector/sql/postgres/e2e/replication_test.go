@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"fmt"
 	"testing"
@@ -22,26 +23,30 @@ func TestPGOutputHandoff(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cfg := getTestConfig()
-	connect := func(ctx context.Context, replication bool) *pgx.Conn {
-		conf, err := pgx.ParseConfig(fmt.Sprintf("host=localhost port=%d dbname=%s user=%s password=%s sslmode=disable connect_timeout=5", cfg.Port, cfg.Database, cfg.User, cfg.Password))
-		require.NoError(t, err)
-		conf.MaxProtocolMessageBodyLen = 8 << 20
-		if replication {
-			conf.RuntimeParams["replication"] = "database"
-			conf.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
-		}
+	adminConfig, err := pgx.ParseConfig(fmt.Sprintf("host=localhost port=%d dbname=%s user=%s password=%s sslmode=disable connect_timeout=5", cfg.Port, cfg.Database, cfg.User, cfg.Password))
+	require.NoError(t, err)
+	adminConfig.MaxProtocolMessageBodyLen = 8 << 20
+	readerConfig := adminConfig.Copy()
+	readerConfig.User, readerConfig.Password = "handoff_reader", rand.Text()
+	streamConfig := readerConfig.Copy()
+	streamConfig.RuntimeParams["replication"] = "database"
+	streamConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	connect := func(ctx context.Context, conf *pgx.ConnConfig) *pgx.Conn {
 		c, err := pgx.ConnectConfig(ctx, conf)
 		require.NoError(t, err)
 		return c
 	}
-	writer := connect(ctx, false)
+	writer := connect(ctx, adminConfig)
 	defer func() { require.NoError(t, writer.Close(ctx)) }()
 	exec := func(sql string) { _, err := writer.Exec(ctx, sql); require.NoError(t, err) }
 	exec(`CREATE SCHEMA handoff;
  CREATE TABLE handoff.items (id integer primary key, price integer);
  ALTER TABLE handoff.items REPLICA IDENTITY FULL;
  INSERT INTO handoff.items SELECT i,i FROM generate_series(1,1100) i;
- CREATE PUBLICATION handoff_feed FOR TABLE handoff.items`)
+ CREATE PUBLICATION handoff_feed FOR TABLE handoff.items;
+ CREATE ROLE handoff_reader LOGIN REPLICATION PASSWORD '` + readerConfig.Password + `';
+ GRANT USAGE ON SCHEMA handoff TO handoff_reader;
+ GRANT SELECT ON handoff.items TO handoff_reader`)
 
 	slot := fmt.Sprintf("handoff_%d", writer.PgConn().PID())
 	var relation pgoutput.Relation
@@ -51,10 +56,10 @@ func TestPGOutputHandoff(t *testing.T) {
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer stop()
-		admin := connect(cleanup, false)
+		admin := connect(cleanup, adminConfig)
 		defer func() { require.NoError(t, admin.Close(cleanup)) }()
 		defer func() {
-			_, err := admin.Exec(cleanup, "DROP PUBLICATION handoff_feed; DROP SCHEMA handoff CASCADE")
+			_, err := admin.Exec(cleanup, "DROP PUBLICATION handoff_feed; DROP SCHEMA handoff CASCADE; DROP ROLE handoff_reader")
 			require.NoError(t, err)
 		}()
 		if created {
@@ -65,15 +70,17 @@ func TestPGOutputHandoff(t *testing.T) {
 	}()
 
 	func() {
-		exporter := connect(ctx, true)
+		exporter := connect(ctx, streamConfig)
 		defer func() { require.NoError(t, exporter.Close(ctx)) }()
+		require.Error(t, pgoutput.CheckCaptureAccess(ctx, writer, "handoff", "items"))
+		require.NoError(t, pgoutput.CheckCaptureAccess(ctx, exporter, "handoff", "items"))
 		var name, snapshot, plugin string
 		err := exporter.QueryRow(ctx, "CREATE_REPLICATION_SLOT "+slot+" LOGICAL pgoutput (SNAPSHOT 'export')").Scan(&name, &point, &snapshot, &plugin)
 		require.NoError(t, err)
 		created = true
 		require.Equal(t, slot, name)
 		require.Equal(t, "pgoutput", plugin)
-		reader := connect(ctx, false)
+		reader := connect(ctx, readerConfig)
 		defer func() { require.NoError(t, reader.Close(ctx)) }()
 		tx, err := reader.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 		require.NoError(t, err)
@@ -93,21 +100,29 @@ func TestPGOutputHandoff(t *testing.T) {
 		require.Equal(t, "1100", string(rows[1099][0]))
 	}()
 	var hi, lo uint32
-	_, err := fmt.Sscanf(point, "%X/%X", &hi, &lo)
+	_, err = fmt.Sscanf(point, "%X/%X", &hi, &lo)
 	require.NoError(t, err)
 	start := uint64(hi)<<32 | uint64(lo)
 	waitForSlot(t, ctx, writer, inactive, slot)
-	first := connect(ctx, true)
+	first := connect(ctx, streamConfig)
+	defer func() { require.NoError(t, first.Close(ctx)) }()
+	exec("REVOKE SELECT ON handoff.items FROM handoff_reader")
+	require.Error(t, pgoutput.CheckCaptureAccess(ctx, first, "handoff", "items"))
+	exec("GRANT SELECT ON handoff.items TO handoff_reader; REVOKE USAGE ON SCHEMA handoff FROM handoff_reader")
+	require.Error(t, pgoutput.CheckCaptureAccess(ctx, first, "handoff", "items"))
+	exec("GRANT USAGE ON SCHEMA handoff TO handoff_reader; ALTER ROLE handoff_reader NOREPLICATION")
+	require.Error(t, pgoutput.CheckCaptureAccess(ctx, first, "handoff", "items"))
+	exec("ALTER ROLE handoff_reader REPLICATION")
+	require.NoError(t, pgoutput.CheckCaptureAccess(ctx, first, "handoff", "items"))
 	baseline, err := pgoutput.InspectSlot(ctx, first, slot)
-	require.NoError(t, first.Close(ctx))
 	require.NoError(t, err)
 	require.Equal(t, start, baseline.Confirmed)
 
 	read := func(saved uint64, count int, feedback bool) pgoutput.Commit {
-		c := connect(ctx, true)
+		c := connect(ctx, streamConfig)
 		defer func() { require.NoError(t, c.Close(ctx)) }()
 		waitForSlot(t, ctx, writer, inactive, slot)
-		guard := connect(ctx, false)
+		guard := connect(ctx, readerConfig)
 		defer func() { require.NoError(t, guard.Close(ctx)) }()
 		tx, err := guard.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 		require.NoError(t, err)
@@ -115,6 +130,7 @@ func TestPGOutputHandoff(t *testing.T) {
 		current, err := pgoutput.InspectRelation(ctx, tx, "handoff_feed", "handoff", "items")
 		require.NoError(t, err)
 		require.NoError(t, current.Check(relation))
+		require.NoError(t, pgoutput.CheckCaptureAccess(ctx, c, "handoff", "items"))
 		state, err := pgoutput.InspectSlot(ctx, c, slot)
 		require.NoError(t, err)
 		require.NoError(t, state.Resume(baseline.Primary, saved))
