@@ -80,7 +80,7 @@ func (s *service) resolveGitHubProposalAuth(ctx context.Context, org slug.Slug, 
 	if current.Authority.Payload() != authority {
 		return nil, ErrGitHubProposalCredentialDenied
 	}
-	runtimeConfig, credentials, err := managedGitHubPayload(config.BasePath, repositoryName, token.Token)
+	runtimeConfig, credentials, err := managedGitHubPayload(config.BasePath, repositoryName, token.Token, "")
 	if err != nil {
 		return nil, err
 	}
@@ -93,9 +93,9 @@ func (s *service) resolveGitHubProposalAuth(ctx context.Context, org slug.Slug, 
 	}, nil
 }
 
-func managedGitHubPayload(basePath, fullName, token string) ([]byte, []byte, error) {
+func managedGitHubPayload(basePath, fullName, token, branch string) ([]byte, []byte, error) {
 	cloneURL := url.URL{Scheme: "https", Host: "github.com", Path: "/" + fullName + ".git"}
-	config, err := json.Marshal(gitconnector.Config{RepoURL: cloneURL.String(), BasePath: basePath})
+	config, err := json.Marshal(gitconnector.Config{RepoURL: cloneURL.String(), BasePath: basePath, DefaultBranch: branch})
 	if err != nil {
 		return nil, nil, xerror.Unexpected().With(err)
 	}

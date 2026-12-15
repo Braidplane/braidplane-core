@@ -5034,7 +5034,7 @@ func TestResolveGitAuthUsesGitLabOAuthAccessToken(t *testing.T) {
 	dsSlug := must.Slug("gitlab-backend")
 	repo := testutil.NewFakeDataSourceRepo()
 	repo.FindBySlugFn = func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*repods.DataSource, error) {
-		return &repods.DataSource{Slug: dsSlug, Type: model.DataSourceTypeGitlab, Config: []byte(`{"repository":{"id":"42","name":"repo","full_name":"acme/repo","web_url":"https://gitlab.com/acme/repo"}}`)}, nil
+		return &repods.DataSource{Slug: dsSlug, Type: model.DataSourceTypeGitlab, Config: []byte(`{"repository":{"id":"42","default_branch":"stable","name":"repo","full_name":"acme/repo","web_url":"https://gitlab.com/acme/repo"}}`)}, nil
 	}
 	credentials := newFakeCredentialService()
 	credentials.resolveRuntimeFn = func(context.Context, credentialssvc.ResolveRuntimeCredentialParams) (credentialssvc.RuntimeCredential, error) {
@@ -5056,6 +5056,9 @@ func TestResolveGitAuthUsesGitLabOAuthAccessToken(t *testing.T) {
 	t.Cleanup(auth.Cleanup)
 	require.Equal(t, "https://gitlab.com/acme/renamed.git", auth.RepoURL)
 	require.Equal(t, "trunk", auth.DefaultBranch)
+	incremental, err := svc.ResolveGitExecutionAuth(gitconnector.WithBranchCursor(t.Context(), ""), orgSlug, dsSlug)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"repo_url":"https://gitlab.com/acme/renamed.git","default_branch":"stable"}`, string(incremental.ConfigJSON))
 	assert.Contains(t, auth.Env, "GITLAB_TOKEN=oauth-access")
 	requireGitCredentialHelper(t, auth.Env)
 	require.Contains(t, auth.Env, "BRAIDPLANE_GIT_USERNAME=oauth2")
@@ -5070,7 +5073,7 @@ func TestResolveGitExecutionAuthUsesGitHubAppToken(t *testing.T) {
 	repo.FindBySlugFn = func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) (*repods.DataSource, error) {
 		return &repods.DataSource{
 			Slug: dsSlug, Type: model.DataSourceTypeGithub,
-			Config:     []byte(`{"repository":{"id":"42","name":"pipelines","full_name":"acme/pipelines","web_url":"https://github.com/acme/pipelines"}}`),
+			Config:     []byte(`{"repository":{"id":"42","default_branch":"stable","name":"pipelines","full_name":"acme/pipelines","web_url":"https://github.com/acme/pipelines"}}`),
 			Credential: &repods.CredentialMetadata{Slug: must.Slug("credential-pipelines"), Kind: credentialssvc.CredentialKindStaticSecret.String(), Status: credentialssvc.CredentialStatusActive.String()},
 		}, nil
 	}
@@ -5095,6 +5098,9 @@ func TestResolveGitExecutionAuthUsesGitHubAppToken(t *testing.T) {
 	require.Equal(t, "secret/2026-10-18T10:00:00Z", auth.CredentialReference)
 	require.NotNil(t, auth.GitHubContentsPermission)
 	require.Equal(t, "write", *auth.GitHubContentsPermission)
+	incremental, err := svc.ResolveGitExecutionAuth(gitconnector.WithBranchCursor(t.Context(), ""), orgSlug, dsSlug)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"repo_url":"https://github.com/acme/pipelines.git","default_branch":"stable"}`, string(incremental.ConfigJSON))
 
 	githubApps.tokenErr = credentialssvc.ErrCredentialAuditUnavailable
 	repo.MarkTestFailureFn = func(context.Context, postgres.DBTX, slug.Slug, slug.Slug, int64, string, json.RawMessage) (*repods.DataSource, error) {

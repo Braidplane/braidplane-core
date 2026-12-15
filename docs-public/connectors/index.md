@@ -58,7 +58,7 @@ Snowflake, and MongoDB use watermarks; HTTP supports timestamp watermarks and
 cursors. HubSpot supports cursors and a [company modification watermark](hubspot.md#resume-after-a-successful-run). The operation
 must apply the corresponding filter or cursor. S3 can [track versions under one prefix](s3.md#read-changes-under-a-versioned-prefix).
 Google Workspace can [skip unchanged files](google-workspace.md#skip-unchanged-files).
-FTP and Git use full reads. Checkpoints are not change-data-capture
+Git, GitHub and GitLab can [skip unchanged branches](git.md#skip-a-read-when-the-branch-is-unchanged). FTP reads the whole file. Checkpoints are not change-data-capture
 or automatic synchronization.
 
 Start with [Connect a system](connect-a-system.md) when you are ready to configure

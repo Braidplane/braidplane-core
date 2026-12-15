@@ -233,6 +233,12 @@ func incrementalObservationFromResult(
 		if err != nil {
 			return nil, err
 		}
+	case checkpoint.Lookup.OperationType == pipelinespec.OperationTypeGit:
+		var err error
+		upperBound, err = observeGitBranch(execResult, checkpoint)
+		if err != nil {
+			return nil, err
+		}
 	case checkpoint.Lookup.OperationType == pipelinespec.OperationTypeS3:
 		var err error
 		upperBound, err = observeS3Inventory(execResult, checkpoint)

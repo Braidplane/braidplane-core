@@ -240,11 +240,9 @@ Execution returns:
 
 **As a source**: the pipeline step uses `operation_type: git` with read operation details in `operation_inline`. CSV, JSON, and spreadsheet file contents are normalized to rows before downstream transform steps see them; `format: file` produces a native file payload for pass-through sinks.
 
-Git source steps do not support incremental checkpoint contracts in the first
-incremental slice. They are full-file reads during pipeline validation and
-runtime execution. Pipeline validation rejects `watermark` and `cursor`
-incremental contracts for `operation_type: git`, including GitHub and GitLab
-data sources that share the Git runtime operation type.
+For Git, GitHub and GitLab, use the Beta [branch tip cursor](../../docs-public/connectors/git.md#skip-a-read-when-the-branch-is-unchanged)
+to skip unchanged branch reads for one fixed CSV or JSON path. A changed
+branch returns the full file. Missing paths fail the read.
 
 **As a sink**: the pipeline step uses `operation_type: git`. Upstream payloads are serialized to CSV, JSON, or spreadsheet format and written to the target repository path, or written byte-for-byte when the sink operation uses `format: file`. CSV payloads stay raw for CSV targets. JSON and spreadsheet targets expect rows or structured JSON payloads; if the upstream payload is CSV, add an explicit transform before the sink.
 

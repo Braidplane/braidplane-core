@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/connector/s3"
 	connectortypes "github.com/Braidplane/braidplane-core/connector/types"
@@ -266,6 +267,7 @@ func (b *Broker) ExecuteConnector(
 			return nil, err
 		}
 	}
+	request.GitBranchCursor = git.BranchCursor(ctx)
 	request.S3VersionCheckpoint = s3.VersionCheckpoint(ctx)
 	request.WorkspaceVersion = googleworkspace.FileVersion(ctx)
 	if err := b.checkConnectorExecution(request); err != nil {
@@ -377,6 +379,7 @@ type connectorExecutionRequestEnvelope struct {
 // from API responses.
 type executionResultRuntimePayload struct {
 	WorkspaceVersion string                 `json:"workspace_version,omitempty"`
+	GitBranchCursor  string                 `json:"git_branch_cursor,omitempty"`
 	S3VersionCursor  string                 `json:"s3_version_cursor,omitempty"`
 	HTTPRawBody      []byte                 `json:"http_raw_body,omitempty"`
 	FileContent      []byte                 `json:"file_content,omitempty"`
@@ -593,11 +596,12 @@ func (response *encryptedResponse) captureResultRuntimePayload() error {
 		runtimePayload.FileReference = filepayload.CloneReference(httpResult.Reference)
 	}
 	if fileResult, ok := response.Result.File(); ok && fileResult != nil {
+		runtimePayload.GitBranchCursor = fileResult.BranchCursor
 		runtimePayload.S3VersionCursor = fileResult.VersionCursor
 		runtimePayload.FileContent = fileResult.Content
 		runtimePayload.FileReference = filepayload.CloneReference(fileResult.Reference)
 	}
-	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.S3VersionCursor == "" && runtimePayload.WorkspaceVersion == "" {
+	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.GitBranchCursor == "" && runtimePayload.S3VersionCursor == "" && runtimePayload.WorkspaceVersion == "" {
 		return nil
 	}
 	if err := validateResultRuntimePayloadSize(
@@ -611,6 +615,7 @@ func (response *encryptedResponse) captureResultRuntimePayload() error {
 	}
 	response.ResultRuntime = &executionResultRuntimePayload{
 		WorkspaceVersion: runtimePayload.WorkspaceVersion,
+		GitBranchCursor:  runtimePayload.GitBranchCursor,
 		S3VersionCursor:  runtimePayload.S3VersionCursor,
 		HTTPRawBody:      append([]byte(nil), runtimePayload.HTTPRawBody...),
 		FileContent:      append([]byte(nil), runtimePayload.FileContent...),
@@ -634,6 +639,9 @@ func validateResultRuntimePayloadSize(
 		return filestream.ErrUnavailable
 	}
 	if payload.WorkspaceVersion != "" && (len(payload.WorkspaceVersion) > 84 || int64(len(payload.WorkspaceVersion)) > maxBytes || payload.S3VersionCursor != "" || payload.FileReference != nil || len(payload.FileContent) > 0 || len(payload.HTTPRawBody) > 0) {
+		return xerror.ExecutionResponseSizeExceeded()
+	}
+	if payload.GitBranchCursor != "" && (len(payload.GitBranchCursor) > 129 || int64(len(payload.GitBranchCursor)) > maxBytes || payload.WorkspaceVersion != "" || payload.S3VersionCursor != "" || payload.FileReference != nil || len(payload.FileContent) > 0 || len(payload.HTTPRawBody) > 0) {
 		return xerror.ExecutionResponseSizeExceeded()
 	}
 	if payload.S3VersionCursor != "" && (len(payload.S3VersionCursor) > 16384 || int64(len(payload.S3VersionCursor)) > maxBytes || payload.FileReference != nil || len(payload.FileContent) > 0 || len(payload.HTTPRawBody) > 0) {
@@ -660,7 +668,7 @@ func (response *encryptedResponse) restoreResultRuntimePayload() error {
 	}
 
 	runtimePayload := response.ResultRuntime
-	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.S3VersionCursor == "" && runtimePayload.WorkspaceVersion == "" {
+	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.GitBranchCursor == "" && runtimePayload.S3VersionCursor == "" && runtimePayload.WorkspaceVersion == "" {
 		return xerror.Unexpected().Detail("execution runtime payload has no bytes to restore")
 	}
 
@@ -669,6 +677,13 @@ func (response *encryptedResponse) restoreResultRuntimePayload() error {
 			return xerror.Unexpected().Detail("Workspace version does not match the execution result")
 		}
 		response.Result.SourceCursor = runtimePayload.WorkspaceVersion
+	}
+	if runtimePayload.GitBranchCursor != "" {
+		file, ok := response.Result.Git()
+		if !ok || file == nil || file.Operation != "read" || file.Format != "csv" && file.Format != "json" {
+			return xerror.Unexpected().Detail("Git checkpoint requires a CSV or JSON read")
+		}
+		file.BranchCursor = runtimePayload.GitBranchCursor
 	}
 	if runtimePayload.S3VersionCursor != "" {
 		file, ok := response.Result.S3()
@@ -2650,6 +2665,13 @@ func bindS3Checkpoint(ctx context.Context, payload queriessvc.ConnectorExecution
 }
 
 func bindSourceCheckpoint(ctx context.Context, payload queriessvc.ConnectorExecutionRequest) (context.Context, error) {
+	if cursor := payload.GitBranchCursor; cursor != nil {
+		supported := payload.DataSourceType == model.DataSourceTypeGit || payload.DataSourceType == model.DataSourceTypeGithub || payload.DataSourceType == model.DataSourceTypeGitlab
+		if !supported || payload.WorkspaceVersion != nil || payload.S3VersionCheckpoint != nil || payload.SinkExecution || payload.DelegatedQuery != nil || len(*cursor) > 129 || !git.SupportsBranchCursor(payload.StatementJSON) {
+			return nil, xerror.SourceQueryInvalid().Detail("A Git branch checkpoint requires a fixed CSV or JSON read")
+		}
+		return git.WithBranchCursor(ctx, *cursor), nil
+	}
 	lower := payload.WorkspaceVersion
 	if lower == nil {
 		return bindS3Checkpoint(ctx, payload)
