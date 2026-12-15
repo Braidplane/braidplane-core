@@ -84,7 +84,8 @@ func TestAuthenticatedShellUsesControlRoomThemeAndCurrentNavState(t *testing.T) 
 	require.NotContains(t, html, `>B</span>`)
 	require.Contains(t, html, `aria-current="page"`)
 	require.NotContains(t, html, `aria-label="Alpha safety notice"`)
-	require.Contains(t, html, `aria-label="Product stage">Alpha</span>`)
+	require.Equal(t, 1, strings.Count(html, `aria-label="Product stage">`))
+	require.Contains(t, html, `aria-label="Product stage">Public Beta</span>`)
 	tokenizer := htmlparser.NewTokenizer(strings.NewReader(html))
 	var headingText strings.Builder
 	inHeading := false
@@ -123,7 +124,7 @@ func TestAuthenticatedShellKeepsBuilderAlignedWithProductPages(t *testing.T) {
 	require.Equal(t, ShellContentClass("/organizations/acme/projects"), ShellContentClass("/builder"))
 }
 
-func TestAuthenticatedShellSkipsDuplicatePreAlphaNoticeOnInvitationPage(t *testing.T) {
+func TestInvitationPageShowsProductStageOnce(t *testing.T) {
 	t.Parallel()
 
 	var out bytes.Buffer
@@ -133,7 +134,7 @@ func TestAuthenticatedShellSkipsDuplicatePreAlphaNoticeOnInvitationPage(t *testi
 	}
 	require.NoError(t, AuthenticatedShell(data, templText("content")).Render(context.Background(), &out))
 
-	require.NotContains(t, out.String(), `aria-label="Alpha safety notice"`)
+	require.Equal(t, 1, strings.Count(out.String(), `aria-label="Product stage">Public Beta</span>`))
 }
 
 func TestAuthenticatedShellRendersTopbarRuntimeAndSidebarUserContext(t *testing.T) {

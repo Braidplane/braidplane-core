@@ -45,7 +45,7 @@ func TestAuthPagesUseSharedControlRoomShell(t *testing.T) {
 			require.Contains(t, html, `h-24 w-24 shrink-0 object-contain`)
 			require.NotContains(t, html, `>B</span>`)
 			require.Contains(t, html, `>Braidplane<`)
-			require.Contains(t, html, `>Alpha<`)
+			require.Contains(t, html, `>Public Beta<`)
 			require.NotContains(t, html, `data-theme="light"`)
 		})
 	}

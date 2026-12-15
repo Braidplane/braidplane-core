@@ -234,7 +234,7 @@ func AuthenticatedShell(data AuthenticatedShellData, content templ.Component) te
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "</h1><span class=\"shrink-0 text-xs font-normal text-base-content/60\" role=\"group\" aria-label=\"Product stage\">Alpha</span></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "</h1><span class=\"shrink-0 text-xs font-normal text-base-content/60\" role=\"group\" aria-label=\"Product stage\">Public Beta</span></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

@@ -19,9 +19,10 @@ discuss it. Existing coverage follows your signed agreement.
 
 ## Maintenance and compatibility
 
-Braidplane is in Alpha. Supported release/platform combinations and backport
+Community Core is in Public Beta. Supported release/platform combinations and backport
 windows have not been declared. Follow [local setup](COMMUNITY_BUILD.md) to run
-from source. Before upgrading, read the [Alpha API policy](docs-public/api/alpha.md)
+from source. Read the [v0.6.0 upgrade guide](docs-public/upgrade-v0.6.md),
+the [Public Beta API policy](docs-public/api/alpha.md)
 and [changelog](CHANGELOG.md), keep application and CLI versions aligned, and back
 up the database with its original encryption keys. Recover database migrations
 with a tested restore and the matching application version.

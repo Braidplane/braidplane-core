@@ -1,20 +1,20 @@
-# Alpha API contract
+# Public Beta API contract
 
-This contract applies to Community Alpha releases while the version is below
+This contract applies to Community Public Beta releases while the version is below
 `1.0.0`. Use the documentation and OpenAPI document from your installed release.
 The schema's current version is `0.0.1`. Use the release notes for application
 and CLI version information. RC prereleases collect changes since the latest
 stable release; stable releases require explicit promotion of a completed RC.
 
-## Alpha changes
+## Public Beta changes
 
 Braidplane aims to follow semantic versioning on a best-effort basis before
 `1.0.0`: patch releases contain compatible bug and performance fixes; new
 features and breaking changes require an explicitly selected minor release.
-Breaking changes are expected during Alpha and are marked explicitly in the
+Breaking changes are expected during Public Beta and are marked explicitly in the
 release notes.
 
-Alpha releases may change APIs, generated clients and CLI behavior without a
+Public Beta releases may change APIs, generated clients and CLI behavior without a
 deprecation period. Third-party clients currently have no compatibility guarantee.
 
 The unversioned `/api` mount does not promise a stable v1 interface. On a

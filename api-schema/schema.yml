@@ -7,7 +7,7 @@ info:
     query execution, and pipeline orchestration endpoints used by the SSR frontend.
     Protected operations accept bearer credentials or browser sessions unless overridden.
     Authentication does not grant resource permissions or bypass principal restrictions.
-    Alpha authentication and retry contract: see docs-public/api/alpha.md in this release.
+    Public Beta authentication and retry contract: see docs-public/api/alpha.md in this release.
   version: 0.0.1
 
 servers:

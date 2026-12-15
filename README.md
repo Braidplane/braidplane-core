@@ -27,16 +27,15 @@ You can [explore the settlement example below](#settlement-example) without an
 account or data source. The screenshots show the pipeline and its completed run
 with sample data.
 
-Community Core is in Alpha. Expect frequent regressions. Production readiness
-varies by feature and release. Until further notice, minor releases under v0 can
-break backward compatibility without a deprecation period. As we learn which
-customers rely on Core, we may plan releases more carefully around their upgrade
-needs.
+**Community Core is in Public Beta.** If you self-host, you manage availability,
+backups and recovery. Minor v0 releases can break compatibility without a
+deprecation period. [Plan the upgrade from v0.5.0 to v0.6.0](docs-public/upgrade-v0.6.md)
+before you migrate.
 
-See the [latest non-prerelease on GitHub](https://github.com/Braidplane/braidplane-core/releases/latest).
-Tags ending in `-rc.N` are release candidates. The
-[Core stability guide](docs-public/core-stability.md) describes what was
-verified for v0.2.0 and what remains for v1.0.
+Check the [latest promoted release](https://github.com/Braidplane/braidplane-core/releases/latest).
+Tags containing `-rc.N` identify candidates. Check [connector maturity and evidence](docs-public/connectors/support-levels.md)
+for your operation and credentials. [MCP client compatibility](docs-public/api/index.md#mcp-client-compatibility)
+is still under review.
 
 [How it works](docs-public/getting-started/overview.md) ·
 [Run locally](#run-locally) ·

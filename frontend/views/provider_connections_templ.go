@@ -158,7 +158,7 @@ func ProviderConnectionsContent(org string, gitlab *api.CredentialMetadata, conf
 			return templ_7745c5c3_Err
 		}
 		if connectionError == "" || permissions.Can("organizations", "read") {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<section class=\"rounded-xl border border-base-300 bg-base-100 p-4 sm:p-5\"><h2 class=\"text-lg font-semibold\">GitHub App</h2><p class=\"mt-1 text-sm text-base-content/70\">Alpha supports one GitHub organization or personal account per Braidplane organization. Multiple data sources can use repositories from that account through the shared App installation.</p><a class=\"btn btn-outline btn-sm mt-4\" href=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<section class=\"rounded-xl border border-base-300 bg-base-100 p-4 sm:p-5\"><h2 class=\"text-lg font-semibold\">GitHub App</h2><p class=\"mt-1 text-sm text-base-content/70\">You can connect one GitHub organization or personal account per Braidplane organization. Multiple data sources can use repositories from that account through the shared App installation.</p><a class=\"btn btn-outline btn-sm mt-4\" href=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

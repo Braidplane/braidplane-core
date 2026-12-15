@@ -31,6 +31,18 @@ func TestGitIntegrationsKeepsGitHubLinkWhenGitLabIsUnavailable(t *testing.T) {
 	require.Contains(t, out.String(), "Proof assessments")
 }
 
+func TestGitHubConnectionPagesExplainSharedInstallationLimit(t *testing.T) {
+	t.Parallel()
+	var connections, github bytes.Buffer
+	require.NoError(t, ProviderConnectionsContent("acme", nil, nil, "", false, "", "", NewOrganizationPermissions("organizations:read")).Render(t.Context(), &connections))
+	require.NoError(t, OrganizationGitHubPageContent(api.Organization{Slug: "acme"}, nil, "", false).Render(t.Context(), &github))
+	for _, page := range []string{connections.String(), github.String()} {
+		require.Contains(t, page, "one GitHub organization or personal account per Braidplane organization")
+		require.Contains(t, page, "Multiple data sources")
+		require.NotContains(t, page, "Alpha supports")
+	}
+}
+
 func TestProjectOperationalHelpers(t *testing.T) {
 	t.Parallel()
 

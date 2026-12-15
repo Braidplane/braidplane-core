@@ -176,7 +176,7 @@ test("saves a materialized pipeline draft and reloads it", async ({ page }, test
         ]) {
             await page.setViewportSize(viewport);
             await expect(page.getByRole("heading", { name: "Data contracts", exact: true })).toBeVisible();
-            await expect(page.getByLabel("Product stage", { exact: true })).toHaveText("Alpha");
+            await expect(page.getByLabel("Product stage", { exact: true })).toHaveText("Public Beta");
             for (const section of ["schema", "details", "document", "coverage", "consumers"]) {
                 await withHTMXSettle(
                     page,

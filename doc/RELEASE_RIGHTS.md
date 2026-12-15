@@ -156,7 +156,7 @@ complete compatibility review, rights clearance or publication permission.
 
 ## Availability
 
-This is Alpha Community source with local build/run instructions in
+This is Community Core Public Beta source with local build/run instructions in
 [COMMUNITY_BUILD.md](../COMMUNITY_BUILD.md). Community use requires no commercial
 license key or vendor activation.
 

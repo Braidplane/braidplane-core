@@ -131,7 +131,7 @@ Otherwise, verify the target server's numeric behavior before starting a run.
 Next, [get your first result with the CLI](first-result-cli.md).
 
 Use the CLI and application from the same release. See the
-[Alpha API contract](../api/alpha.md) before upgrading or
+[Public Beta API contract](../api/alpha.md) before upgrading or
 generating a client for another version.
 
 ## Pause and drain a pipeline
