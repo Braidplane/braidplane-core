@@ -354,6 +354,11 @@ func (c *Connector) Execute(
 	execLimits := types.ResolveExecutionLimits(limits...)
 	start := time.Now()
 
+	cursor := BranchCursor(ctx)
+	if cursor != nil && !SupportsBranchCursor(queryData) {
+		return result.NewGitResult(nil, time.Since(start).Milliseconds(), xerror.SourceQueryInvalid().Detail("Use a fixed CSV or JSON file read with the configured Git branch")), nil
+	}
+
 	normalized, err := types.NormalizeParams(params)
 	if err != nil {
 		return result.NewGitResult(nil, time.Since(start).Milliseconds(),
@@ -437,6 +442,10 @@ func (c *Connector) Execute(
 	if err != nil {
 		return result.NewGitResult(nil, time.Since(start).Milliseconds(),
 			xerror.Wrapf("resolve repository-relative path: %w", err)), nil
+	}
+	if cursor != nil {
+		file, readErr := c.readBranchChange(ctx, repoURL, env, repoPath, qd, *cursor, execLimits)
+		return result.NewGitResult(file, time.Since(start).Milliseconds(), readErr), nil
 	}
 	var store repostore.RepoStore
 	var repoRoot string

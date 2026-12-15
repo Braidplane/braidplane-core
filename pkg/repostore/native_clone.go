@@ -40,14 +40,9 @@ func CloneReadFileRemote(ctx context.Context, repoURL, branch, target string, ma
 }
 
 func cloneRemoteFile(ctx context.Context, repoURL, branch string, env []string, checkout fileCheckout) (RepoStore, string, func(), error) {
-	target, err := normalizeRepoPath(checkout.path)
+	target, err := validatedCheckoutPath(checkout.path)
 	if err != nil {
 		return nil, "", nil, err
-	}
-	for _, component := range strings.Split(target, "/") {
-		if strings.EqualFold(component, ".git") || strings.ContainsRune(component, 0) {
-			return nil, "", nil, ErrInvalidPath
-		}
 	}
 	repoURL, env, cleanup, err := providerPATGitEnv(repoURL, env, DetectProvider(repoURL))
 	if err != nil {
@@ -141,4 +136,17 @@ func prepareFileCheckout(ctx context.Context, directory string, target fileCheck
 		return nil
 	}
 	return runGit(ctx, directory, "--literal-pathspecs", "checkout-index", "--force", "--", target.path)
+}
+
+func validatedCheckoutPath(path string) (string, error) {
+	target, err := normalizeRepoPath(path)
+	if err != nil {
+		return "", err
+	}
+	for _, component := range strings.Split(target, "/") {
+		if strings.EqualFold(component, ".git") || strings.ContainsRune(component, 0) {
+			return "", ErrInvalidPath
+		}
+	}
+	return target, nil
 }
