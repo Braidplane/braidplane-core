@@ -546,3 +546,48 @@ func TestBufferedPipelinePutDoesNotRepeat(t *testing.T) {
 		})
 	}
 }
+
+func TestListObjectsRejectsIncompleteInventory(t *testing.T) {
+	t.Parallel()
+	const item = `<Contents><Key>orders/part.csv</Key></Contents>`
+	const more = `<IsTruncated>true</IsTruncated><NextContinuationToken>next</NextContinuationToken>`
+	const end = `<IsTruncated>false</IsTruncated>`
+	for _, tc := range []struct{ name, second string }{
+		{"missing status", `<Contents><Key>orders/other.csv</Key></Contents>`},
+		{"mismatched count", end + `<KeyCount>2</KeyCount><Contents><Key>orders/other.csv</Key></Contents>`},
+		{"grouped keys", end + `<CommonPrefixes><Prefix>orders/more/</Prefix></CommonPrefixes>`},
+		{"missing token", `<IsTruncated>true</IsTruncated>`},
+		{"repeated token", more},
+		{"unexpected token", end + `<NextContinuationToken>another</NextContinuationToken>`},
+		{"missing key", end + `<Contents><Size>1</Size></Contents>`},
+		{"outside prefix", end + `<Contents><Key>unrelated.csv</Key></Contents>`},
+		{"duplicate key", end + item},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/xml")
+				page := end
+				switch calls.Add(1) {
+				case 1:
+					page = more + item
+				case 2:
+					page = tc.second
+				}
+				_, _ = io.WriteString(w, "<ListBucketResult>"+page+"</ListBucketResult>")
+			}))
+			t.Cleanup(server.Close)
+			ctx := transportsecurity.WithPlaintext(t.Context())
+			client, err := New(ctx, Config{Region: "us-east-1", Endpoint: server.URL, ForcePathStyle: true, AllowPrivateHosts: true}, Credentials{AccessKeyID: "synthetic-access", SecretAccessKey: "synthetic-secret"})
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, client.Close()) })
+			for _, read := range []context.Context{ctx, providercall.WithCheck(ctx, func(context.Context) error { return nil })} {
+				calls.Store(0)
+				got, err := client.ListObjects(read, ListObjectsRequest{Bucket: "owned-fixture", Prefix: "orders/"})
+				require.Error(t, err)
+				assert.Nil(t, got)
+				assert.Equal(t, int32(2), calls.Load())
+			}
+		})
+	}
+}
