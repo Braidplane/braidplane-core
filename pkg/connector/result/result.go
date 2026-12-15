@@ -412,5 +412,6 @@ type FileResult struct {
 	Reference             *filepayload.Reference           `json:"-"`
 	Content               []byte                           `json:"-"`
 	WrittenBytes          *int                             `json:"written_bytes,omitempty"`
+	BranchCursor          string                           `json:"-"` // Pending Git branch checkpoint.
 	WrittenRows           *int                             `json:"written_rows,omitempty"`
 }

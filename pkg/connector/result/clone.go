@@ -191,6 +191,7 @@ func cloneFileResult(input *FileResult) *FileResult {
 		Reference:             filepayload.CloneReference(input.Reference),
 		Content:               append([]byte(nil), input.Content...),
 		WrittenBytes:          cloneIntPointer(input.WrittenBytes),
+		BranchCursor:          input.BranchCursor,
 		WrittenRows:           cloneIntPointer(input.WrittenRows),
 	}
 }
