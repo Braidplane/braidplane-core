@@ -17,7 +17,15 @@ test("GitLab authorization start and declined consent support keyboard retry", a
 
         const sections = page.getByRole("navigation", { name: "Organization detail sections" });
         const links = sections.getByRole("link");
-        await expect(links).toHaveCount(6);
+        await expect(links).toHaveText([
+            "Overview",
+            "Git integrations",
+            "Retention",
+            "Members",
+            "Roles",
+            "Grants",
+            "Security",
+        ]);
         await expect(links.filter({ hasText: "Git integrations" })).toHaveAttribute("aria-current", "page");
         await expect(sections.locator('[aria-current="page"]')).toHaveCount(1);
         await tabTo(page, links.first());

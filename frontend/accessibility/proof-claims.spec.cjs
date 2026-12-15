@@ -59,7 +59,9 @@ test("Proof claims distinguish repeated evidence disclosures and empty records b
         for (const id of ["no-evidence", "superseded"]) {
             await visit(page, `${receipts}/${id}`);
             if (id === "superseded") {
-                await expect(page.getByText("A later immutable receipt supersedes this result.")).toBeVisible();
+                await expect(
+                    page.getByText("This receipt is historical and no longer represents the current assessment."),
+                ).toBeVisible();
             }
             await activate(page.getByRole("link", { name: "Claims and evidence", exact: true }));
             await expect(page).toHaveURL(
