@@ -240,7 +240,9 @@ func (s *service) introspectPinnedSchema(
 			return s.verifySchemaProvider(ctx, args, version, requireLiveToken)
 		})
 	}
-	ctx = providercall.WithCheck(ctx, check)
+	if args.Delegated {
+		ctx = providercall.WithCheck(ctx, check)
+	}
 	if args.IsDelegatedStripe() {
 		if err := check(ctx); err != nil {
 			return nil, version, err

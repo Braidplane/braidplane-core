@@ -9,6 +9,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector"
 	sqlconnector "github.com/Braidplane/braidplane-core/connector/sql"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
@@ -62,7 +63,8 @@ func TestBigQueryDiscovery(t *testing.T) {
 	svc := stack.ServiceWithConfig(t, datasourcee2e.ServiceConfig{
 		SchemaImportProducer: producer,
 		ConnectionTester:     datasourcee2e.ConnectionTestExecutorFunc(func(context.Context, datasourcessvc.ConnectionTestRequest) error { return nil }),
-		ConnectorFactory: func(context.Context, model.DataSourceType, []byte, []byte) (connector.Connector, error) {
+		ConnectorFactory: func(ctx context.Context, _ model.DataSourceType, _, _ []byte) (connector.Connector, error) {
+			require.False(t, providercall.HasCheck(ctx), "native imports allow configured provider endpoints")
 			conn := testutil.NewFakeSQLConnector()
 			conn.IntrospectSchemaFn = func(context.Context) (*sqlconnector.Schema, error) {
 				calls++
