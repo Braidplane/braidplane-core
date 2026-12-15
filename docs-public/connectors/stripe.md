@@ -113,7 +113,9 @@ SET amount_paid = EXCLUDED.amount_paid, deleted = EXCLUDED.deleted
 ```
 
 A missing invoice, a permission error or a failed page stops the entire read.
-Retry the same window after fixing the cause. If the window has expired,
+After a transient failure, retry the same window. If Stripe deleted a draft
+after the cutoff, extend the window to include its deletion event. A missing
+invoice alone cannot confirm deletion. If the window has expired,
 reconcile the destination against Stripe, including draft deletions, before
 starting a new window. An invoice list alone cannot recover lost deletion events.
 
@@ -233,7 +235,8 @@ them changes or a read fails before Core saves the rows, check the account
 and destination. Start a new series at the first unfinished window, or use
 a single bounded run if only one window remains.
 
-A cursor continues an older page. Re-read the relevant pages to reconcile
-later status changes. Automatic checkpoints and invoice change tracking remain
-unavailable.
+A cursor continues an older page. Use a separate [event window](#read-invoice-changes)
+to reconcile later status changes and draft deletions. Supply both bounds on
+each run. Automatic checkpoints are unavailable.
+
 Canceled subscriptions are included. Canceling a run cancels the in-flight request.
