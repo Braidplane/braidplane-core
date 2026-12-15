@@ -175,7 +175,7 @@ func mongoDirectOperationIsReadOnly(statementJSON json.RawMessage) bool {
 	}
 
 	switch strings.ToLower(strings.TrimSpace(operation)) {
-	case "find", "aggregate", "count_documents":
+	case "find", "aggregate", "count_documents", "collection_changes":
 		return true
 	default:
 		return false

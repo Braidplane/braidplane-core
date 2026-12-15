@@ -313,7 +313,7 @@ var descriptors = []Descriptor{
 	{
 		Type: model.DataSourceTypeMongoDB,
 		Capabilities: model.ConnectorCapabilityDetails{
-			ReadOperations: []string{"find", "aggregate", "count_documents"}, WriteOperations: []string{"insert_one", "update_one", "update_many", "delete_one", "delete_many", "upsert_many"}, LoadModes: []string{"insert", "update", "delete", "upsert"},
+			ReadOperations: []string{"find", "aggregate", "count_documents", "collection_changes"}, WriteOperations: []string{"insert_one", "update_one", "update_many", "delete_one", "delete_many", "upsert_many"}, LoadModes: []string{"insert", "update", "delete", "upsert"},
 			SourcePayloads: []model.ContractRepresentation{model.ContractRepresentationJSON},
 			SinkPayloads: []model.ConnectorSinkPayloadSupport{
 				{Representation: model.ContractRepresentationRows, Mode: model.ConnectorPayloadModeBindingFallback, Limitation: "Explicit document/filter/update binding; match the operation's object/array shape."},
@@ -321,9 +321,9 @@ var descriptors = []Descriptor{
 				{Representation: model.ContractRepresentationCSV, Mode: model.ConnectorPayloadModeBindingFallback, Limitation: "Contextual input is a string; no implicit CSV-to-document load."},
 				{Representation: model.ContractRepresentationFile, Mode: model.ConnectorPayloadModeBindingFallback, Limitation: "Contextual input binding only; no native binary/document load."},
 			},
-			Pagination:     model.ConnectorPaginationSupport{Methods: []string{}, Scope: "unsupported", Limitation: "Driver batches are internal; no connector page traversal or change streams.", Throttling: "Execution deadline/row/byte limits; driver batching does not guarantee resumability."},
+			Pagination:     model.ConnectorPaginationSupport{Methods: []string{}, Scope: "unsupported", Limitation: "Driver batches are internal. Use collection_changes for a snapshot and change events from one replica-set collection.", Throttling: "Execution deadline/row/byte limits; driver batching does not guarantee resumability."},
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"password"}, Renewal: "Static encrypted database credentials; no automatic credential renewal.", Recovery: "Customer rotates credentials and repairs database roles; retest access."},
-			Limitations:    []string{"Find/aggregate pipeline output is a JSON document array; count/write results are metadata. Keyed upserts are Beta. Ordinary pipeline sinks can upsert up to 500 flat documents by string _id. No replacement or delegated upsert. Watermark filtering is authored; no CDC."},
+			Limitations:    []string{"Find/aggregate pipeline output is a JSON document array; count/write results are metadata. Keyed upserts are Beta. Ordinary pipeline sinks can upsert up to 500 flat documents by string _id. No replacement or delegated upsert. Watermark filters are authored. Collection changes are Beta. Updates carry a change description and deletes carry the key."},
 		},
 		publicMaturity:         model.ConnectorMaturity{Level: model.ConnectorMaturityPreview, Qualification: "Keyed upserts are Beta. After a partial write or lost reply, pause competing writes while you check each key and until any fresh batch finishes. A fresh batch can overwrite later edits."},
 		ProofMetadata:          ProofMetadataCapability{Operations: []string{"mongodb.collection_metadata"}, SourceClaimSuffix: "/source/selected_resource", SinkClaimSuffix: "/destination/selected_resource"},
@@ -338,7 +338,7 @@ var descriptors = []Descriptor{
 			SinkReplayStrategyUnsafe,
 		},
 		IncrementalSourceCheckpointKinds: []model.IncrementalCheckpointKind{
-			model.IncrementalCheckpointKindWatermark,
+			model.IncrementalCheckpointKindWatermark, model.IncrementalCheckpointKindCursor,
 		},
 	},
 	{

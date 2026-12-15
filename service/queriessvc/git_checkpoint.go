@@ -16,7 +16,7 @@ func bindGitBranch(ctx context.Context, cp *pipelinerun.IncrementalCheckpointInp
 	}
 	cursor := ""
 	if len(cp.LowerBound) > 0 {
-		cursor = workspaceCursor(cp.LowerBound)
+		cursor = stringCursorBound(cp.LowerBound)
 		if cursor == "" {
 			return nil, xerror.SourceQueryInvalid().Detail("Missing Git branch cursor")
 		}
@@ -29,7 +29,7 @@ func observeGitBranch(out *result.ExecutionResult, cp *pipelinerun.IncrementalCh
 	if !ok || file == nil || file.Operation != "read" || file.BranchCursor == "" || file.RowCount != len(file.Rows) || cp.Lookup.IncrementalCursor != "branch_tip" || cp.Lookup.CheckpointKind != "cursor" {
 		return nil, ErrInvalidInput.Detail("Expected a complete Git branch read")
 	}
-	if len(cp.UpperBound) > 0 && workspaceCursor(cp.UpperBound) != file.BranchCursor {
+	if len(cp.UpperBound) > 0 && stringCursorBound(cp.UpperBound) != file.BranchCursor {
 		return nil, xerror.SourceQueryInvalid().WithPublicDetail("The branch changed since this window was recorded. Start a new run from the last committed checkpoint.")
 	}
 	return marshalIncrementalBound(map[string]any{"cursor": file.BranchCursor})

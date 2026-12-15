@@ -659,3 +659,37 @@ steps:
 	q.OperationInline["format"] = "file"
 	require.Error(t, validateQueryOperationContract(q))
 }
+
+func TestMongoChangesContract(t *testing.T) {
+	t.Parallel()
+	pipeline, err := Load("orders.pipeline.yaml", []byte(`metadata:
+  slug: orders
+  name: Order files
+steps:
+  - kind: query
+    slug: changed-orders
+    query:
+      data_source_ref: selected-orders
+      operation_type: mongodb
+      operation_inline:
+        type: mongodb
+        operation: collection_changes
+        collection: orders
+      incremental:
+        checkpoint_kind: cursor
+        cursor: resume_token
+`))
+	require.NoError(t, err)
+	q := pipeline.Steps[0].Query
+	q.Incremental.Cursor = "row"
+	require.Error(t, validateQueryOperationContract(q))
+	q.Incremental.Cursor = "resume_token"
+	q.OperationInline["collection"] = "system.users"
+	require.Error(t, validateQueryOperationContract(q))
+	q.OperationInline["collection"] = "orders"
+	q.OperationInline["filter"] = map[string]any{}
+	require.Error(t, validateQueryOperationContract(q))
+	delete(q.OperationInline, "filter")
+	q.Incremental = nil
+	require.Error(t, validateQueryOperationContract(q))
+}

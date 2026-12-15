@@ -54,7 +54,7 @@ inputs; arbitrary JSON transformations and implicit file conversions are not
 available.
 
 Some sources support **incremental checkpoints**: SQL databases, BigQuery,
-Snowflake, and MongoDB use watermarks; HTTP supports timestamp watermarks and
+Snowflake and MongoDB use watermarks. MongoDB can also [read collection changes](mongodb.md#read-changes-from-one-collection). HTTP supports timestamp watermarks and
 cursors. HubSpot supports cursors and a [company modification watermark](hubspot.md#resume-after-a-successful-run). The operation
 must apply the corresponding filter or cursor. S3 can [track versions under one prefix](s3.md#read-changes-under-a-versioned-prefix).
 Google Workspace can [skip unchanged files](google-workspace.md#skip-unchanged-files).

@@ -130,7 +130,7 @@ func TestDescriptorForDefinesConnectorDomainContract(t *testing.T) {
 				SinkReplayStrategyDeduplicatedByLedger,
 				SinkReplayStrategyUnsafe,
 			},
-			incremental: []model.IncrementalCheckpointKind{model.IncrementalCheckpointKindWatermark},
+			incremental: []model.IncrementalCheckpointKind{model.IncrementalCheckpointKindWatermark, model.IncrementalCheckpointKindCursor},
 		},
 		{
 			name: "stripe", dsType: model.DataSourceTypeStripe, schemaFamily: SchemaFamilyObjectAPI,

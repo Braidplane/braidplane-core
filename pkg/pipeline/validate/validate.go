@@ -410,6 +410,18 @@ func validateQueryOperationContract(query *pipelinespec.QueryRef) error {
 			return xerror.InvalidInput(xerror.Pipeline).Detail("Use branch_tip for one fixed inline Git CSV or JSON read on the saved branch")
 		}
 	}
+	if query.OperationType == pipelinespec.OperationTypeMongoDB {
+		op, _ := query.OperationInline["operation"].(string)
+		cursor := query.Incremental != nil && query.Incremental.CheckpointKind != nil && *query.Incremental.CheckpointKind == model.IncrementalCheckpointKindCursor
+		if strings.EqualFold(strings.TrimSpace(op), "collection_changes") || cursor {
+			name, _ := query.OperationInline["collection"].(string)
+			fixed := name != "" && strings.TrimSpace(name) == name && len(name) <= 255 && !strings.ContainsAny(name, "$\x00{}") && !strings.HasPrefix(name, "system.")
+			shape := len(query.OperationInline) == 2 || len(query.OperationInline) == 3 && query.OperationInline["type"] == "mongodb"
+			if !hasInline || op != "collection_changes" || !cursor || query.Incremental.Cursor != "resume_token" || len(query.Parameters) > 0 || !fixed || !shape {
+				return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Use inline MongoDB collection_changes with one fixed collection, cursor resume_token and no parameters.")
+			}
+		}
+	}
 	if query.OperationType == pipelinespec.OperationTypeGoogleWorkspace && query.Incremental != nil {
 		if !hasInline || query.Incremental.Cursor != "file_version" || len(query.Parameters) > 0 || query.OutputContract != nil && query.OutputContract.Representation != model.ContractRepresentationRows {
 			return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Use file_version with an inline Workspace row read and no parameters.")

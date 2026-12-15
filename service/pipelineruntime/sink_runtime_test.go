@@ -1852,3 +1852,20 @@ func TestSinkRuntimeDoesNotConfirmFailedReadback(t *testing.T) {
 	require.Zero(t, ledger.markCalls)
 	require.Equal(t, "unknown", input.DeliveryOutcome)
 }
+
+func TestQuietMongoCaptureSkipsDatabaseDispatch(t *testing.T) {
+	t.Parallel()
+	sink := NewSinkRuntime(&fakeSinkQueryExecutor{})
+	for _, capture := range []*result.MongoDBResult{
+		{OperationType: "collection_changes", Documents: []map[string]any{}},
+		{OperationType: "collection_changes", DocumentCount: new(int)},
+	} {
+		source := pipelinerun.NewStepResult(result.NewMongoDBResult(capture, 0, nil))
+		input := &SinkRuntimeInput{SinkBackend: model.SinkBackendDB, SourceResult: source}
+		require.NoError(t, sink.Execute(t.Context(), input))
+		require.Equal(t, "no_op", input.DeliveryOutcome)
+		require.Equal(t, "skip_empty_input", input.ReplayDecision)
+		input.EmptyInputPolicy = "reject"
+		require.ErrorContains(t, sink.Execute(t.Context(), input), "empty_input_policy")
+	}
+}

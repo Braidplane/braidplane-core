@@ -58,6 +58,9 @@ func validateBackfillWindows(pipeline *pipelinespec.Pipeline, windows map[slug.S
 }
 
 func checkpointBoundValue(raw json.RawMessage, kind, operationType string) (any, error) {
+	if operationType == pipelinespec.OperationTypeMongoDB && kind == "cursor" {
+		return nil, xerror.InvalidInput(xerror.PipelineRun).WithPublicDetail("MongoDB change reads start with a snapshot. Core manages the resume token. Cursor seeds and backfills are unavailable.")
+	}
 	invalid := func() (any, error) {
 		if operationType == "http" && kind == "watermark" {
 			message := "HTTP watermark seed or bound requires a value envelope containing an RFC3339 timestamp with an explicit timezone and at most nine fractional second digits"
