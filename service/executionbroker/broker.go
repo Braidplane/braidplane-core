@@ -1946,6 +1946,8 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 					case model.DataSourceTypeHubSpot:
 						if rows, ok := response.Result.ObjectRows(); ok && rows != nil && rows.Operation == "upsert" {
 							err = &crm.UpsertBatchError{Confirmed: rows.RowCount, Cause: err}
+						} else {
+							err = writegate.ErrAcknowledgementUncertain.Detail("Authority changed before the HubSpot write result could be returned")
 						}
 					}
 				}

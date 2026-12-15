@@ -145,7 +145,7 @@ func TestDescriptorForDefinesConnectorDomainContract(t *testing.T) {
 			sinkBackend:      model.SinkBackendHTTP,
 			source:           true,
 			sink:             true,
-			replayStrategies: []SinkReplayStrategy{SinkReplayStrategyIdempotentWithKey},
+			replayStrategies: []SinkReplayStrategy{SinkReplayStrategyIdempotentWithKey, SinkReplayStrategyUnsafe},
 			incremental:      []model.IncrementalCheckpointKind{model.IncrementalCheckpointKindCursor},
 			forcedReadOnly:   false,
 		},

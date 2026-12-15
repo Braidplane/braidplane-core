@@ -5,6 +5,7 @@
 **Preview.** [Support levels and provider evidence](support-levels.md#evidence-record)
 
 - **Available.** List and search supported CRM objects, and upsert records by a unique key with explicit property mappings.
+- **Beta.** A pipeline can [link a contact to a company or archive a company](#company-actions) by record ID.
 - **Limits.** Custom objects require account entitlement. A batch can partially succeed, so reconcile uncertain writes using the same record keys. [#187](https://github.com/Braidplane/braidplane-core/issues/187) describes which batch outcomes an operator needs to distinguish after a failure.
 - **Not integrated.** Generic create and delete sink operations.
 
@@ -159,7 +160,7 @@ as `after` to request the next page. Pipeline sources use
 `operation_type: hubspot`; a cursor contract can bind
 `after: "{{runtime.incremental.lower_bound.cursor}}"` and observe `next_cursor`.
 
-Sinks require a saved upsert operation and `idempotent_with_key`. Keys must
+Keyed writes use a saved upsert operation and `idempotent_with_key`. Keys must
 come from stable row values, not row order or run IDs. Contacts can use email
 only where supported; partial upserts require a custom unique identifier.
 Read-only, provider-managed, unknown, and unmapped properties are rejected.
@@ -178,10 +179,71 @@ For a delegated pipeline run, a lost acknowledgement stops automatic retry.
 An existing unconfirmed effect claim blocks replay of the same write. Use the
 stable unique keys to inspect the affected records in HubSpot before recovery.
 
+## Company actions
+
+These Beta actions run only in an inline pipeline sink. Use a writable
+connection and check the record IDs in the target HubSpot account. Each
+action takes one row. Send IDs as positive decimal strings. Leave out all
+other columns.
+
+### Link a contact to a company
+
+Supply `contact_id` and `company_id`. Core requires both
+`crm.objects.contacts.write` and `crm.objects.companies.write` for OAuth.
+The action requests a default association. HubSpot makes a contact’s only
+company primary, so check the contact’s current companies first.
+
+```yaml
+- kind: sink
+  slug: link-contact
+  sink:
+    input: selected-pair
+    data_source_ref: crm
+    operation_type: hubspot
+    idempotency_class: unsafe
+    operation_inline:
+      type: hubspot
+      object_type: companies
+      operation: associate_contact_company
+      rows: "{{input}}"
+```
+
+### Archive a company
+
+Supply only `company_id`. Core requires `crm.objects.companies.write` for
+OAuth. Check the company and its associated records before running this
+step. The action moves the company to HubSpot’s recycle bin.
+
+```yaml
+- kind: sink
+  slug: archive-company
+  sink:
+    input: selected-company
+    data_source_ref: crm
+    operation_type: hubspot
+    idempotency_class: unsafe
+    operation_inline:
+      type: hubspot
+      object_type: companies
+      operation: archive_company
+      rows: "{{input}}"
+```
+
+### Check an uncertain result
+
+Core uses `unsafe` for both actions to prevent automatic replay after a
+write starts. If the reply is missing or incomplete, inspect the contact’s
+companies or search the recycle bin for the exact company ID. A missing
+record alone cannot confirm an archive. If you still need the change,
+check the input again before starting a new run.
+
+Tests used synthetic records. Live portal permissions and repeated
+delivery remain unverified.
+
 ## Limits and troubleshooting
 
-- Upsert is the only write operation. No create-only, update-by-record-ID,
-  associations, merge, schema mutation, archive, delete, or arbitrary API calls.
+- Core does not support custom association labels, merges, permanent deletion,
+  schema changes or arbitrary API calls.
 - Standard objects beyond contacts, companies, and deals are unsupported.
 - File and multipart sink payloads are unsupported.
 - Missing-scope errors require checking/re-authorizing the provider grant;
@@ -190,8 +252,8 @@ stable unique keys to inspect the affected records in HubSpot before recovery.
 - Upsert validation errors: check unique-property configuration, mappings,
   duplicate input keys, and writable fields.
 - Reads may retry transient failures within a bounded deadline. Write rate
-  limits, locks, timeouts, and provider failures fail the current attempt; use
-  stable-key pipeline replay rather than assuming the entire batch rolled back.
+  limits, locks, timeouts and provider failures stop the current attempt.
+  Check the affected records before you retry an upsert.
 
 See [operation and pipeline basics](connect-a-system.md#use-the-examples) for
 where to use these statements, parameters, environment bindings, and replay

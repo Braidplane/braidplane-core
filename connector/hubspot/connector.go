@@ -19,6 +19,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	hubspotclient "github.com/Braidplane/braidplane-core/pkg/hubspot/crm"
+	"github.com/Braidplane/braidplane-core/pkg/sinkbinding"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -239,6 +240,9 @@ func (c *Connector) Execute(
 		), nil
 	}
 
+	if statement.Operation == sinkbinding.AssociateContactCompany || statement.Operation == sinkbinding.ArchiveCompany {
+		return c.executeCompanyAction(ctx, start, queryData, statement.Rows, statement.Operation, normalizedParams, execLimits.ReadOnly, maxResponseBytes), nil
+	}
 	objectType := strings.TrimSpace(statement.ObjectType)
 	customObjects, err := c.validateObjectType(ctx, objectType, maxResponseBytes)
 	if err != nil {
