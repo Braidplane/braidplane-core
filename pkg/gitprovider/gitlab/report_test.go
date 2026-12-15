@@ -124,3 +124,43 @@ func TestReadMergeRequests(t *testing.T) {
 		})
 	}
 }
+
+func TestReadIssues(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	for _, tc := range []struct{ name, extra string }{
+		{"visible", `,"confidential":false`},
+		{"confidential", `,"confidential":true`},
+		{"missing", ""},
+		{"unknown", `,"confidential":null`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/api/v4/projects/42/issues", r.URL.Path)
+				assert.Equal(t, "Bearer synthetic", r.Header.Get("Authorization"))
+				q := r.URL.Query()
+				assert.Equal(t, "all", q.Get("scope"))
+				assert.Equal(t, "false", q.Get("confidential"))
+				if q.Get("page") == "1" {
+					w.Header().Set("X-Next-Page", "2")
+					_, _ = io.WriteString(w, `[{"project_id":42,"iid":7,"confidential":false,"state":"opened","updated_at":"2026-01-01T00:00:00Z"}]`)
+					return
+				}
+				assert.Equal(t, "2", q.Get("page"))
+				_, _ = io.WriteString(w, `[{"project_id":42,"iid":8,"title":"private","state":"closed","updated_at":"2026-01-01T01:00:00Z"`+tc.extra+`}]`)
+			}))
+			t.Cleanup(server.Close)
+			ctx := providercall.WithCheck(transportsecurity.WithPlaintext(t.Context()), func(context.Context) error { return nil })
+			got, err := gitlabprovider.ReadIssues(ctx, gitprovider.Config{BaseURL: server.URL, AllowPrivateHosts: true}, gitprovider.Credentials{Token: "synthetic"}, 42, start, end, 2)
+			if tc.name == "visible" {
+				require.NoError(t, err)
+				require.Equal(t, []gitlabprovider.ProjectReportRow{{ProjectID: 42, IID: 7, State: "opened", UpdatedAt: start}, {ProjectID: 42, IID: 8, State: "closed", UpdatedAt: end}}, got)
+				return
+			}
+			require.ErrorIs(t, err, xerror.Forbidden(xerror.DataSource))
+			require.Nil(t, got)
+			require.NotContains(t, err.Error(), "private")
+		})
+	}
+}
