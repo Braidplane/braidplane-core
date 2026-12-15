@@ -29,6 +29,14 @@ func TestCaptureRows(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"_id":{"$numberLong":"9007199254740993"}}`, baseline.Documents[0]["document_key"].(string))
 	require.JSONEq(t, `{"_id":{"$numberLong":"9007199254740993"},"value":"one"}`, baseline.Documents[0]["payload"].(string))
+	replay, err := snapshot.Rows(4096)
+	require.NoError(t, err)
+	require.Equal(t, baseline.Documents, replay.Documents)
+	snapshot.At.I++
+	fresh, err := snapshot.Rows(4096)
+	require.NoError(t, err)
+	require.NotEqual(t, baseline.Documents[0]["event_id"], fresh.Documents[0]["event_id"])
+	require.Equal(t, baseline.Documents[0]["document_key"], fresh.Documents[0]["document_key"])
 	_, err = snapshot.Rows(10)
 	require.ErrorIs(t, err, xerror.ExecutionResponseSizeExceeded())
 	changes := CollectionChanges{Next: ChangePosition{SnapshotPosition: pos, Token: encode(bson.M{"_data": "after"})}}

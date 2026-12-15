@@ -131,6 +131,9 @@ func withIncrementalParamValues(
 		merged[key] = value
 	}
 
+	if mongoCapture(checkpoint) {
+		return merged, nil
+	}
 	if checkpoint == nil {
 		addIncrementalBoundParams(merged, runtimeIncrementalLowerBoundParamName, nil)
 		addIncrementalBoundParams(merged, runtimeIncrementalUpperBoundParamName, nil)
@@ -227,6 +230,12 @@ func incrementalObservationFromResult(
 	recordCount := incrementalResultRecordCount(execResult)
 	httpResult, isHTTP := execResult.HTTP()
 	switch {
+	case mongoCapture(checkpoint):
+		var err error
+		upperBound, err = observeMongoCapture(execResult, checkpoint)
+		if err != nil {
+			return nil, err
+		}
 	case checkpoint.Lookup.OperationType == pipelinespec.OperationTypeGoogleWorkspace:
 		var err error
 		upperBound, err = observeWorkspaceVersion(execResult, checkpoint)

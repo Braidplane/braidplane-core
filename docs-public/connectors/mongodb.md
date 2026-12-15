@@ -2,11 +2,11 @@
 
 ## Integration status
 
-**Preview. Keyed upserts are Beta.** [Support levels and provider evidence](support-levels.md#evidence-record)
+**Preview. Keyed upserts and [collection changes](#read-changes-from-one-collection) are Beta.** [Support levels and provider evidence](support-levels.md#evidence-record)
 
 - **Available.** Find, aggregate and count documents, and insert, update or delete documents. Ordinary pipeline sinks can also [upsert by key](#upsert-by-key).
-- **Limits.** Incremental queries must apply the watermark. Repeating a write requires checking the filter and the effect of the update.
-- **Not integrated.** Change streams (discovery in [#248](https://github.com/Braidplane/braidplane-core/issues/248)), automatic result paging (under evaluation in [#249](https://github.com/Braidplane/braidplane-core/issues/249)) and whole-document replacement.
+- **Limits.** Watermark queries must apply the filter. Repeating a write requires checking the filter and the effect of the update.
+- **Not integrated.** Automatic result paging (under evaluation in [#249](https://github.com/Braidplane/braidplane-core/issues/249)) and whole-document replacement.
 
 Read documents with find, count, and aggregation operations, or write documents
 to a collection. Nested fields remain structured values; inferred schemas are
@@ -201,9 +201,72 @@ configured watermark field. Incremental bounds can be referenced inside filters
 as `{{runtime.incremental.lower_bound.value}}` and
 `{{runtime.incremental.upper_bound.value}}`. Handle the initial empty checkpoint.
 
+### Read changes from one collection
+
+Use `collection_changes` to build an event log for one ordinary collection
+on a replica set. This Beta feature is available in source builds that include
+the operation. The local fixture used MongoDB 8.2.12.
+
+Configure a read-only source with `find` and `changeStream` on the collection
+and `listCollections` on its database. Start the pipeline manually with
+your own access. Use an inline query without filters. Saved queries,
+delegated runs and runs under a standing grant cannot use this operation.
+
+```yaml
+- kind: query
+  slug: changed-orders
+  query:
+    data_source_ref: selected-orders
+    operation_type: mongodb
+    operation_inline:
+      type: mongodb
+      operation: collection_changes
+      collection: orders
+    incremental:
+      checkpoint_kind: cursor
+      cursor: resume_token
+```
+
+Add the destination before running the pipeline. A successful source-only
+run can advance the checkpoint. The first run reads the entire collection
+at one timestamp. If the collection exceeds the row or byte limit, the
+read fails without delivering a partial snapshot.
+
+Core saves the resume token. You can’t supply a starting token or use
+cursor bounds for a backfill.
+
+Each later run reads one batch. Run again to drain a backlog. When there
+are no changes, Core returns an empty array. Set `empty_input_policy: skip`
+on any sink that should leave its destination alone in that case.
+
+If the initial write succeeds but Core cannot save the checkpoint, check
+the destination before starting a new run. A new snapshot can assign new
+event IDs to unchanged documents because the snapshot time is part of
+each ID. Reconcile the baseline by document key or write it to a separate
+table before switching over.
+
+Use `event_id` to deduplicate a replay of the same snapshot or change
+event. Several events can share a timestamp.
+The JSON array preserves their order. Each entry has a `document_key`
+containing the original `_id`, plus `cluster_seconds`, `cluster_increment`
+and an `operation`. The key and non-null payloads are canonical MongoDB
+Extended JSON strings.
+
+| Operation | Payload |
+|---|---|
+| `snapshot`, `insert`, `replace` | Full document |
+| `update` | MongoDB update description, including changed and removed fields |
+| `delete` | Null. Use the document key to identify the deleted record. |
+
+Keep enough history for the initial read and the longest expected outage.
+If the snapshot expires, the resume token falls out of the oplog or someone
+replaces the collection, stop and reconcile the destination. Start a fresh
+baseline with a new checkpoint. Check for records that disappeared during
+the gap. A new snapshot alone cannot tell you which records were deleted.
+
 ## Limitations and troubleshooting
 
-- No public pagination or automatic change stream/CDC.
+- Find and aggregate return one bounded result.
 - Use a selective filter and the deployment's execution limits to bound aggregation reads.
 - JSON-native transform execution is not generally available. Validate the
   source representation and downstream row contract before using SQL transforms.

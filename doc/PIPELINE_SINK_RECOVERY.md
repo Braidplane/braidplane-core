@@ -19,9 +19,13 @@ and protected-environment confirmation are required. The original immutable
 version, resolved datasource references, retained inputs, incremental source
 windows and effect identity are reused. Source query parameters supplied through
 `runtime.input` are not resolved again because their retained outputs replace
-source execution. Those request-local values remain unpersisted. Recovery does
-not read newer source rows or advance incremental checkpoints. Recovery of a
-recovery keeps the same original effect identity. Intent and terminal outcome are durable security audit
+source execution. Those request-local values remain unpersisted. Recovery reuses the saved rows. It usually leaves the source
+checkpoint alone. A window feeding HTTP `record_updates` can advance after
+all required writes are confirmed if the original checkpoint still matches.
+If another run moved the checkpoint, Core can refuse recovery before dispatch
+or block the checkpoint commit even when delivery succeeds. Check both
+statuses. A backfill leaves the regular checkpoint alone. Recovering a
+recovery keeps the original effect identity. Intent and terminal outcome are durable security audit
 events linked to the original run and version; unavailable intent auditing
 prevents dispatch.
 
@@ -41,8 +45,11 @@ history and provider state before another attempt. Confirmed repeat-safe effects
 are skipped with `skip_ledger_succeeded`; their completed ledger records stay
 immutable. An unknown deterministic S3 overwrite can be confirmed by complete object
 readback matching the prepared bytes, content type and user metadata. It cannot
-start another writer; missing or different output keeps recovery blocked. Unknown `deduplicated_by_ledger` attempts and attempted `unsafe`
-operations remain refused; there is no force-retry or manual success-marking API.
+start another writer; missing or different output keeps recovery blocked. For HTTP
+`record_updates`, recovery reads each uncertain record and checks its ID
+and mapped values. A mismatch blocks recovery. Core refuses to resend an
+unknown `deduplicated_by_ledger` write or an attempted `unsafe` operation.
+There is no force-retry or manual success-marking API.
 
 The initial representative workflow uses row input and S3 JSON export with
 `overwrite: true` and a key based on `runtime.sink.replay_identity`. Prerequisites
@@ -99,3 +106,51 @@ intentional object write under its consumer contract. Row-key upsert,
 deterministic object overwrite and append are distinct provider contracts.
 BigQuery append and best-effort `insertId` suppression do not establish
 exactly-once delivery.
+
+## Decide whether to recover a supplier price export
+
+Suppose a run updates two prices in PostgreSQL and overwrites a JSON object
+in S3. The run failed after the upload started. Open the original attempt
+and check each sink separately.
+
+1. If PostgreSQL shows `confirmed`, compare both keys and prices with the
+   intended batch. Eligible recovery skips that completed effect. Starting
+   a new run can send the SQL again.
+2. If S3 shows `unknown`, identify the original bucket and key. Check the
+   object version history for a later writer. For an eligible deterministic
+   overwrite, recovery reads the object and checks its contents and metadata
+   without another PUT. If the object differs, preserve the newer version
+   and resolve the discrepancy with its owner.
+3. Check the source checkpoint before scheduling the next run. Even a
+   successful sink recovery can leave the same prices in the next read.
+
+If the worker stopped, wait for Core to establish that the attempt has
+ended. A key built from the attempt slug can change during recovery. Use
+`runtime.sink.replay_identity` when you design a repeatable export.
+
+## Check an unconfirmed write
+
+Use the original inputs and destination. Wait for any outstanding request
+to finish. If only some writes took effect, identify the missing keys before
+you plan a repair. Finding the expected data does not unlock a blocked run.
+
+| Destination and operation | What to check before another write |
+|---|---|
+| PostgreSQL and MySQL statements | Compare keys, values and versions. Include trigger targets and generated IDs. A rejected statement can leave sequence gaps or audit rows even when the target is empty. |
+| MongoDB insert, update, delete and keyed upsert | Inspect each affected key. A multi-document update can stop partway through. Repeating an increment can apply it twice. A delete filter can match new documents. |
+| BigQuery append | Compare each input key and its row count. Check rejected rows separately. A repeated insert ID can still produce a duplicate. |
+| Snowflake INSERT and MERGE | For an insert, account for the SELECT filter. For a merge, compare each key and value. A matching count alone cannot show whether a later update would be overwritten. |
+| HTTP request and record updates | Check the endpoint's acknowledgement and the remote state for each record ID. A rejected reply can follow an applied update. Check downstream effects too. |
+| HubSpot upsert | Look up every unique key, including rows missing from the reply. A batch can succeed for some records and fail for others. |
+| HubSpot association and archive | Inspect the contact's companies or find the company ID in the recycle bin. A missing company alone cannot prove an archive. Both actions block replay once attempted. |
+| FTP and explicit FTPS upload | Compare the final bytes. For a streamed upload, also check the run's temporary file. The rename can succeed before the reply is lost. |
+| Git, GitHub and GitLab push | Check the branch history, file contents and hook effects. A rejected push can still trigger work outside the repository. |
+| S3 object write | Check the key, bytes, content type, user metadata and versions. The overwrite check above applies only to eligible overwrites. |
+| Sheets range update | Check the selected tab, coordinates and current row keys. After a sort, the same range can refer to different records. |
+| Drive file creation or update | For creation, inspect the selected folder for duplicates. For an update, compare the selected file ID, version and contents. |
+| Docs and Slides creation or text replacement | Look for a new file before creating another. Check the current text before repeating a replacement that could match again. |
+
+Stripe supplies source rows only. Check the sink that received the invoices.
+The [connector evidence record](../docs-public/connectors/support-levels.md#evidence-record)
+lists the tested releases, credentials and fixtures. These checks do not
+establish safe replay for an untested operation or provider.

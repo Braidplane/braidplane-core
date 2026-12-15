@@ -314,6 +314,25 @@ Define exactly one operation target:
 
 Connector guides define the accepted statement fields.
 
+For example, to [read a GitLab project report](../connectors/gitlab.md#read-project-reports),
+use an inline `git` query. Bind `selected-project` to a read-only GitLab OAuth
+source without a base path. Run it under a standing grant or through a
+delegated pipeline request. Both time bounds are inclusive.
+
+```yaml
+- kind: query
+  slug: updated-merge-requests
+  query:
+    data_source_ref: selected-project
+    operation_type: git
+    operation_inline:
+      type: git
+      operation: project_report
+      object_type: merge_requests
+      updated_from: "2026-01-01T00:00:00Z"
+      updated_before: "2026-01-01T23:59:59Z"
+```
+
 A MongoDB sink accepts a saved or inline write operation. An inline statement
 uses the same saved connection and `input` binding as a saved operation. Use
 an explicit filter for updates and deletes.
@@ -937,7 +956,9 @@ provider credentials on the data source.
 An incremental query reads from the last successfully committed position instead
 of reading the full source every time. The checkpoint belongs to the deployed
 pipeline version and source step. Braidplane commits a new checkpoint only after
-all dependent sinks succeed, so a failed run reads the same window again.
+all dependent sinks succeed. A new run starts from the last committed
+position. It can read newer data or take a new initial snapshot. Check
+the destination for earlier writes before you start over.
 
 An HTTP sink can require a terminal response before its dependent checkpoint advances.
 For an endpoint that returns 204 on completion and 202 when queued, set
@@ -994,7 +1015,7 @@ On the first run there is no lower bound. Do not put an initial checkpoint in
 the specification; checkpoint seeds and backfill ranges are runtime settings.
 Only add `incremental` to a query step when its connector guide documents the
 checkpoint kind. PostgreSQL, MySQL, BigQuery, Snowflake, and MongoDB support
-watermarks. HTTP and HubSpot support cursors. [HubSpot company changes](../connectors/hubspot.md#resume-after-a-successful-run)
+watermarks. MongoDB also supports a [resume token for one collection](../connectors/mongodb.md#read-changes-from-one-collection). HTTP and HubSpot support cursors. [HubSpot company changes](../connectors/hubspot.md#resume-after-a-successful-run)
 use a modification watermark with an explicit start time for the first read.
 Stripe accepts a creation-time
 watermark for an explicit [bounded invoice backfill](../connectors/stripe.md#run-a-bounded-invoice-backfill).

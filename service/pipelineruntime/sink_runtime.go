@@ -177,7 +177,7 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 	if input.EmptyInputPolicy != "" && input.EmptyInputPolicy != "skip" && input.EmptyInputPolicy != "reject" {
 		return errSinkNotConfigured.Detail("empty_input_policy must be skip or reject")
 	}
-	if payload, ok := input.SourceResult.Payload(); ok && payload.Representation == model.ContractRepresentationRows && payload.RowCount == 0 {
+	if emptySinkBatch(input.SourceResult) {
 		if input.EmptyInputPolicy == "reject" {
 			return xerror.InvalidInput(xerror.Pipeline).Detail("sink input has zero rows; empty_input_policy rejects unexpected empty data")
 		}
@@ -1467,4 +1467,16 @@ func (s *sinkRuntime) executeArtifactSink(ctx context.Context, input *SinkRuntim
 	}
 	input.ReplayDecision = "claim_artifact_effect"
 	return s.artifactProducer(ctx, input, payload.Rows, sinkEffectAttempt(input))
+}
+
+func emptySinkBatch(source *pipelinerun.StepResult) bool {
+	payload, ok := source.Payload()
+	if !ok || payload.RowCount != 0 {
+		return false
+	}
+	if payload.Representation == model.ContractRepresentationRows {
+		return true
+	}
+	data, ok := source.MongoDB()
+	return ok && data != nil && data.OperationType == "collection_changes" && payload.Representation == model.ContractRepresentationJSON && string(payload.Document) == "[]"
 }

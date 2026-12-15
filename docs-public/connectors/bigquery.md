@@ -24,6 +24,18 @@ provider resources. Running examples requires provider resources appropriate for
 See [streaming modes and limits](streaming.md) for this connector’s SQL-result
 streaming operations and operator settings.
 
+## Refreshing schema metadata
+
+Refresh the schema after you reconnect, change connection settings or switch
+access modes. Braidplane checks the saved connection and credential on each
+cache read. It shows table and column names for up to 24 hours after import.
+If the connection changes during an import, start a new import.
+
+A successful replacement clears the previous snapshot immediately. Scheduled
+retention removes expired snapshots on its next successful run for the
+organization. After upgrading to the new cache format, refresh the schema once
+to populate it.
+
 ## Connection settings
 
 | Field | Required | Type | Default | Notes |

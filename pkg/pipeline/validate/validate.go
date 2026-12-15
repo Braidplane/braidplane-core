@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/catalog"
+	"github.com/Braidplane/braidplane-core/pkg/connector/gitlabreport"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/model"
 	pipelinegraph "github.com/Braidplane/braidplane-core/pkg/pipeline/graph"
@@ -359,6 +360,12 @@ func validateQueryOperationContract(query *pipelinespec.QueryRef) error {
 		)
 	}
 
+	if op, _ := query.OperationInline["operation"].(string); query.OperationType == pipelinespec.OperationTypeGit && strings.EqualFold(strings.TrimSpace(op), "project_report") {
+		raw, err := json.Marshal(query.OperationInline)
+		if _, ok := gitlabreport.Parse(raw); err != nil || !ok || query.Incremental != nil || len(query.Parameters) > 0 || query.OutputContract != nil && query.OutputContract.Representation != model.ContractRepresentationRows {
+			return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Use project_report on a read-only GitLab project with fixed whole-second update bounds, row output and no checkpoint or parameters.")
+		}
+	}
 	if query.IncludeCSVRecordOrdinal {
 		switch query.OperationType {
 		case pipelinespec.OperationTypeFTP, pipelinespec.OperationTypeGit, pipelinespec.OperationTypeS3:
@@ -408,6 +415,18 @@ func validateQueryOperationContract(query *pipelinespec.QueryRef) error {
 		shape := len(query.OperationInline) == 3 || len(query.OperationInline) == 4 && query.OperationInline["type"] == "git"
 		if !hasInline || op != "read" || strings.TrimSpace(path) == "" || strings.ContainsAny(path, "{}") || format != "csv" && format != "json" || !shape || query.Incremental.Cursor != "branch_tip" || len(query.Parameters) > 0 || query.OutputContract != nil && query.OutputContract.Representation != model.ContractRepresentationRows {
 			return xerror.InvalidInput(xerror.Pipeline).Detail("Use branch_tip for one fixed inline Git CSV or JSON read on the saved branch")
+		}
+	}
+	if query.OperationType == pipelinespec.OperationTypeMongoDB {
+		op, _ := query.OperationInline["operation"].(string)
+		cursor := query.Incremental != nil && query.Incremental.CheckpointKind != nil && *query.Incremental.CheckpointKind == model.IncrementalCheckpointKindCursor
+		if strings.EqualFold(strings.TrimSpace(op), "collection_changes") || cursor {
+			name, _ := query.OperationInline["collection"].(string)
+			fixed := name != "" && strings.TrimSpace(name) == name && len(name) <= 255 && !strings.ContainsAny(name, "$\x00{}") && !strings.HasPrefix(name, "system.")
+			shape := len(query.OperationInline) == 2 || len(query.OperationInline) == 3 && query.OperationInline["type"] == "mongodb"
+			if !hasInline || op != "collection_changes" || !cursor || query.Incremental.Cursor != "resume_token" || len(query.Parameters) > 0 || !fixed || !shape {
+				return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Use inline MongoDB collection_changes with one fixed collection, cursor resume_token and no parameters.")
+			}
 		}
 	}
 	if query.OperationType == pipelinespec.OperationTypeGoogleWorkspace && query.Incremental != nil {

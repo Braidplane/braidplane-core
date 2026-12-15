@@ -69,6 +69,8 @@ Nested documents and arrays are returned as-is in the row values.
 
 **As a source**: the pipeline step uses `operation_type: mongodb` with the query (aggregation pipeline or find) in `operation_inline`. The runtime payload is a JSON document array; row-based consumers normalize that array to rows. Count results are metadata rather than an extraction payload.
 
+For a snapshot and change events on one replica-set collection, see [Read changes from one collection](../../docs-public/connectors/mongodb.md#read-changes-from-one-collection). The Beta operation requires a read-only inline source and a complete initial snapshot.
+
 MongoDB source steps support incremental `watermark` contracts. The operation
 must accept the previous checkpoint in its filter or aggregation pipeline and
 return the document field used to compute the next observed checkpoint.

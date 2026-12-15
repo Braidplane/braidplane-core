@@ -2478,8 +2478,8 @@ func (s *service) refreshSchema(ctx context.Context, orgSlug, dsSlug slug.Slug, 
 		}
 		var provider *jobs.SchemaImportProvider
 		delegated := standing != nil || authorization.DelegatedSource(ctx) != ""
-		if delegated {
-			version := schemaProviderVersion(ds)
+		if delegated || ds.Type == model.DataSourceTypeBigQuery {
+			version := importProviderVersion(ds, delegated)
 			if !supportsDelegatedSchema(ds.Type) || version == "" {
 				return ErrDelegatedSchemaUnavailable
 			}
@@ -2597,7 +2597,7 @@ func (s *service) ExecuteQueuedSchemaImport(
 		if err != nil {
 			return err
 		}
-		if args.Delegated && (args.Provider == nil || !schemaProviderMatches(ds, args.Provider, args.Provider.CredentialVersion)) {
+		if (args.Delegated || ds.Type == model.DataSourceTypeBigQuery) && (args.Provider == nil || !schemaProviderMatches(ds, args.Provider, args.Provider.CredentialVersion, args.Delegated)) {
 			return authorization.ErrQueuedAuthorityLost
 		}
 		return nil
@@ -2612,8 +2612,13 @@ func (s *service) ExecuteQueuedSchemaImport(
 	var schema SchemaResult
 	var providerErr error
 	var version string
-	if args.Delegated {
-		schema, version, providerErr = s.introspectDelegatedSchema(ctx, jobID, args, ds)
+	pinned := args.Delegated || ds.Type == model.DataSourceTypeBigQuery
+	if pinned {
+		if !args.Delegated {
+			// Native imports share credential checks without claiming a delegated execution.
+			jobID = 0
+		}
+		schema, version, providerErr = s.introspectPinnedSchema(ctx, jobID, args, ds)
 		if xerror.Is(providerErr, authorization.ErrQueuedAuthorityLost) {
 			return nil, s.recordSchemaAuthorityLoss(ctx, args, providerErr)
 		}
@@ -2625,19 +2630,21 @@ func (s *service) ExecuteQueuedSchemaImport(
 	}
 	var result *SchemaImportResult
 	err = s.runAuthorizedSchemaImport(ctx, args, func(ctx context.Context) error {
-		if args.Delegated {
-			live := args.IsDelegatedGitLab() || args.IsDelegatedWorkspace() || args.IsDelegatedBigQuery() && args.Provider.BigQueryAccountID != ""
-			if err := s.verifySchemaProvider(ctx, args, version, live && providerErr == nil); err != nil {
-				return err
+		return s.txm.RunInTx(ctx, func(ctx context.Context, _ postgres.DBTX) error {
+			if pinned {
+				live := args.IsDelegatedGitLab() || args.IsDelegatedWorkspace() || args.Provider.BigQueryAccountID != ""
+				if err := s.verifySchemaProvider(ctx, args, version, live && providerErr == nil); err != nil {
+					return err
+				}
 			}
-		}
-		var err error
-		if providerErr != nil {
-			result, err = s.markSchemaImportFailed(ctx, args.OrganizationSlug, args.DataSourceSlug, args.AttemptID, providerErr)
-		} else {
-			result, err = s.persistSchemaImportSuccess(ctx, args.OrganizationSlug, args.DataSourceSlug, args.AttemptID, schema, previous, hasPrevious)
-		}
-		return err
+			var err error
+			if providerErr != nil {
+				result, err = s.markSchemaImportFailed(ctx, args.OrganizationSlug, args.DataSourceSlug, args.AttemptID, providerErr)
+			} else {
+				result, err = s.persistSchemaImportSuccess(ctx, args.OrganizationSlug, args.DataSourceSlug, args.AttemptID, schema, previous, hasPrevious)
+			}
+			return err
+		})
 	})
 	if err != nil {
 		if xerror.Is(err, repods.ErrSchemaImportAttemptNotCurrent) {
@@ -2681,8 +2688,8 @@ func (s *service) loadSchemaImportInputs(
 		if err != nil {
 			return xerror.Wrapf("find data source in repo: %w", err)
 		}
-		// A queued Workspace import must not run with a replacement account after reconnect.
-		if args.Delegated || ds.Type == model.DataSourceTypeGoogleWorkspace {
+		// Reconnects and mode changes can invalidate a queued import before it starts.
+		if args.Delegated || ds.Type == model.DataSourceTypeGoogleWorkspace || ds.Type == model.DataSourceTypeBigQuery {
 			if _, err := s.schemaRepo.FindCurrentImportAttemptByDataSourceSlug(ctx, db, orgSlug, dsSlug, args.AttemptID); err != nil {
 				return err
 			}
@@ -2924,6 +2931,9 @@ func (s *service) findBySlug(
 	schema, err := s.schemaRepo.FindByDataSourceSlug(ctx, tx, orgSlug, dsSlug)
 	if err != nil {
 		if xerror.Is(err, repods.ErrSchemaMetadataNotFound) {
+			if ret.Type == model.DataSourceTypeBigQuery && ret.SchemaImportStatus == model.DataSourceSchemaImportStatusReady {
+				ret.SchemaImportStatus = model.DataSourceSchemaImportStatusNotImported
+			}
 			ret.Schema, err = emptySchemaForType(ret.Type)
 			if err != nil {
 				return nil, err

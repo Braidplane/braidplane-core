@@ -260,11 +260,19 @@ func httpContentType(headers map[string]string) string {
 }
 
 func runtimePayloadFromMongoDBResult(mongoResult *result.MongoDBResult) *pipepayload.Payload {
-	if mongoResult == nil || len(mongoResult.Documents) == 0 {
+	if mongoResult == nil {
 		return nil
 	}
 
-	documents, err := json.Marshal(mongoResult.Documents)
+	rows := mongoResult.Documents
+	if len(rows) == 0 {
+		if mongoResult.OperationType != "collection_changes" || (rows == nil && mongoResult.DocumentCount == nil) || (mongoResult.DocumentCount != nil && *mongoResult.DocumentCount != 0) {
+			return nil
+		}
+		rows = []map[string]any{}
+	}
+
+	documents, err := json.Marshal(rows)
 	if err != nil {
 		return nil
 	}

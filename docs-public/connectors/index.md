@@ -26,7 +26,7 @@ Inspect the installed CLI build with `braidplane data-source capabilities`.
 | [FTP](ftp.md) | Explicit FTPS file reads and writes | `format: file` read/write | — |
 | [Git](git.md) | Manually authenticated repository files | `format: file` read/write; Linux workers | — |
 | [GitHub](github.md) | Repository files through a GitHub App installation | `format: file` read/write; Linux workers | — |
-| [GitLab](gitlab.md) | Repository files through a managed OAuth connection | `format: file` read/write; Linux workers | — |
+| [GitLab](gitlab.md) | Repository files and [project reports](gitlab.md#read-project-reports) through managed OAuth | `format: file` read/write; Linux workers | — |
 | [S3](s3.md) | Structured objects and raw file transfers | `format: file` read/write | — |
 
 **Native-file streaming** preserves bytes. **SQL-result streaming** serializes
@@ -54,7 +54,7 @@ inputs; arbitrary JSON transformations and implicit file conversions are not
 available.
 
 Some sources support **incremental checkpoints**: SQL databases, BigQuery,
-Snowflake, and MongoDB use watermarks; HTTP supports timestamp watermarks and
+Snowflake and MongoDB use watermarks. MongoDB can also [read collection changes](mongodb.md#read-changes-from-one-collection). HTTP supports timestamp watermarks and
 cursors. HubSpot supports cursors and a [company modification watermark](hubspot.md#resume-after-a-successful-run). The operation
 must apply the corresponding filter or cursor. S3 can [track versions under one prefix](s3.md#read-changes-under-a-versioned-prefix).
 Google Workspace can [skip unchanged files](google-workspace.md#skip-unchanged-files).

@@ -124,6 +124,12 @@ the exact project, environment and run slug. Progress can be paginated: pass
 or watch timeout does not cancel the run or prove that a write failed. Inspect
 the original run and its effect evidence before retrying.
 
+Use `pipeline run get` with `--output text` to see what recovery can do
+for each recorded sink. For example, a failed export can show a confirmed
+database update and an unknown S3 upload. Check the original object before
+starting another run. If delivery shows `unavailable`, the snapshot has no
+outcome. The server checks whether recovery is allowed when you request it.
+
 Runtime input values can lose numeric precision after they reach the API. Use
 strings for identifiers or exact decimal values when the pipeline accepts them.
 Otherwise, verify the target server's numeric behavior before starting a run.

@@ -204,11 +204,12 @@ type service struct {
 // ConnectorExecutionRequest is the complete connector payload executed by a
 // worker. Remote implementations must encrypt it before persistence.
 type ConnectorExecutionRequest struct {
-	WorkspaceVersion    *string                `json:"workspace_version,omitempty"`
-	GitBranchCursor     *string                `json:"git_branch_cursor,omitempty"`
-	S3VersionCheckpoint *string                `json:"s3_version_checkpoint,omitempty"`
-	DelegatedQuery      *DelegatedSavedQuery   `json:"delegated_query,omitempty"`
-	QueuedSource        *QueuedConnectorSource `json:"queued_source,omitempty"`
+	MongoCapture        *mongoconnector.CaptureWindow `json:"mongo_capture,omitempty"`
+	WorkspaceVersion    *string                       `json:"workspace_version,omitempty"`
+	GitBranchCursor     *string                       `json:"git_branch_cursor,omitempty"`
+	S3VersionCheckpoint *string                       `json:"s3_version_checkpoint,omitempty"`
+	DelegatedQuery      *DelegatedSavedQuery          `json:"delegated_query,omitempty"`
+	QueuedSource        *QueuedConnectorSource        `json:"queued_source,omitempty"`
 	// ReconcileOnly is an encrypted executor protocol flag, valid only for S3 preparation requests.
 	ReconcileOnly           bool                        `json:"reconcile_only,omitempty"`
 	SinkExecution           bool                        `json:"sink_execution,omitempty"`
@@ -456,7 +457,7 @@ func (e localConnectorExecutor) ExecuteConnector(
 		if !authorization.HasQueuedPublication(ctx) {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
-		request.ConfigJSON, err = request.QueuedManagedGitConfig()
+		ctx, request.ConfigJSON, err = request.BindQueuedManagedGit(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -1389,6 +1390,13 @@ func (s *service) executePrepared(
 		typedParams = nil
 	} else if err := enforceReadOnlyDirectExecution(ds, dsSlug, prepared.statementJSON); err != nil {
 		return nil, err
+	}
+	if ds.Type == model.DataSourceTypeGitlab && git.IsGitLabReport(prepared.statementJSON) {
+		if !prepared.inline || !authorization.HasQueuedPublication(ctx) || !ds.ReadOnly || sinkbinding.IsSinkExecution(ctx) || len(paramValues) > 0 || pipelineruntime.IsIncrementalExecution(ctx) {
+			return nil, xerror.SourceQueryInvalid().WithPublicDetail("Use project_report in an inline query on a read-only GitLab project. Run it under a standing grant or a delegated pipeline request.")
+		}
+		// The fixed report accepts no substitutions, including reserved run parameters.
+		typedParams = nil
 	}
 	if ds.Type == model.DataSourceTypeStripe && pipelineruntime.IsIncrementalExecution(ctx) {
 		lower, _ := typedParams[runtimeIncrementalLowerBoundParamName+".value"].Value.(string)

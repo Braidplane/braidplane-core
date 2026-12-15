@@ -17,6 +17,7 @@ import (
 	pipelineruntimevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	pipelinevalidate "github.com/Braidplane/braidplane-core/pkg/pipeline/validate"
+	"github.com/Braidplane/braidplane-core/pkg/ptr"
 	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -1509,6 +1510,17 @@ func (o pipelineRunOutput) WriteCLIText(writer io.Writer) error {
 		}
 		if input.SinkDeliveryOutcome != nil {
 			lines = append(lines, fmt.Sprintf("Sink %s delivery: %s", snapshot.Step, *input.SinkDeliveryOutcome))
+			evidence := pipelineruntimevars.SinkRecoveryEvidence{
+				Outcome:        string(ptr.Value(input.SinkDeliveryOutcome)),
+				Strategy:       string(ptr.Value(input.SinkReplayStrategy)),
+				EffectState:    string(ptr.Value(input.SinkEffectState)),
+				OperationType:  ptr.Value(input.OperationType),
+				SavedOperation: input.OperationRef != nil,
+				ParameterKeys:  input.ParameterKeys,
+			}
+			lines = append(lines, fmt.Sprintf("Sink %s recovery: %s", snapshot.Step, evidence.Hint()))
+		} else if ptr.Value(snapshot.Kind) == api.PipelineStepKindSink {
+			lines = append(lines, fmt.Sprintf("Sink %s delivery: unavailable", snapshot.Step))
 		}
 	}
 	if schedule := pipelineRunSourceScheduleText(run.Metadata.Source); schedule != "" {

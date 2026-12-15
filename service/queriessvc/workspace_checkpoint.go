@@ -13,6 +13,9 @@ import (
 )
 
 func bindVersionCursor(ctx context.Context, cp *pipelinerun.IncrementalCheckpointInput, statement json.RawMessage) (context.Context, error) {
+	if mongoCapture(cp) {
+		return bindMongoCapture(ctx, cp, statement)
+	}
 	if cp == nil || cp.Lookup.OperationType != pipelinespec.OperationTypeGoogleWorkspace {
 		if cp != nil && cp.Lookup.OperationType == pipelinespec.OperationTypeGit {
 			return bindGitBranch(ctx, cp, statement)
@@ -25,7 +28,7 @@ func bindVersionCursor(ctx context.Context, cp *pipelinerun.IncrementalCheckpoin
 	}
 	cursor := ""
 	if len(cp.LowerBound) > 0 {
-		cursor = workspaceCursor(cp.LowerBound)
+		cursor = stringCursorBound(cp.LowerBound)
 		if cursor == "" {
 			return nil, xerror.SourceQueryInvalid().WithPublicDetail("The saved Workspace file version is invalid.")
 		}
@@ -33,7 +36,7 @@ func bindVersionCursor(ctx context.Context, cp *pipelinerun.IncrementalCheckpoin
 	return googleworkspace.WithFileVersion(ctx, cursor), nil
 }
 
-func workspaceCursor(raw json.RawMessage) string {
+func stringCursorBound(raw json.RawMessage) string {
 	var fields map[string]string
 	if json.Unmarshal(raw, &fields) != nil || len(fields) != 1 {
 		return ""
@@ -45,7 +48,7 @@ func observeWorkspaceVersion(output *result.ExecutionResult, cp *pipelinerun.Inc
 	if output.SourceCursor == "" || output.VendorType() != pipelinespec.OperationTypeGoogleWorkspace || cp.Lookup.CheckpointKind != "cursor" || cp.Lookup.IncrementalCursor != "file_version" {
 		return nil, ErrInvalidInput.Detail("Expected a complete Workspace row read")
 	}
-	if len(cp.UpperBound) > 0 && workspaceCursor(cp.UpperBound) != output.SourceCursor {
+	if len(cp.UpperBound) > 0 && stringCursorBound(cp.UpperBound) != output.SourceCursor {
 		return nil, xerror.SourceQueryInvalid().WithPublicDetail("The selected file changed since this window was recorded. Start a new run from the last committed checkpoint.")
 	}
 	return marshalIncrementalBound(map[string]any{"cursor": output.SourceCursor})
