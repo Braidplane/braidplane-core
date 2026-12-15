@@ -9975,32 +9975,37 @@ INSERT INTO
         query_id,
         slug,
         status,
-        result
+        result,
+        use_revision
     )
-SELECT q.id, $1, $2, $3
+SELECT q.id, $1, $2, $3, $4::bigint
 FROM
     queries q
     JOIN data_sources ds ON q.data_source_id = ds.id
     JOIN organizations o ON ds.organization_id = o.id
 WHERE
-    o.slug = $4
-    AND ds.slug = $5
+    o.slug = $5
+    AND ds.slug = $6
     AND ds.deleted_at IS NULL
-    AND q.slug = $6
+    AND q.slug = $7
     AND q.deleted_at IS NULL
+    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND $4::bigint = 0
+        OR ds.type IN ('google_workspace', 'bigquery') AND $4::bigint > 0)
 RETURNING
     id,
     query_id,
     slug,
     status,
     result,
-    executed_at
+    executed_at,
+    use_revision
 `
 
 type CreateQueryExecutionParams struct {
 	Slug           slug.Slug
 	Status         string
 	Result         []byte
+	UseRevision    int64
 	OrgSlug        slug.Slug
 	DataSourceSlug slug.Slug
 	QuerySlug      slug.Slug
@@ -10014,6 +10019,7 @@ func (q *Queries) CreateQueryExecution(ctx context.Context, arg CreateQueryExecu
 		arg.Slug,
 		arg.Status,
 		arg.Result,
+		arg.UseRevision,
 		arg.OrgSlug,
 		arg.DataSourceSlug,
 		arg.QuerySlug,
@@ -10026,6 +10032,7 @@ func (q *Queries) CreateQueryExecution(ctx context.Context, arg CreateQueryExecu
 		&i.Status,
 		&i.Result,
 		&i.ExecutedAt,
+		&i.UseRevision,
 	)
 	return i, err
 }
@@ -14412,6 +14419,7 @@ WHERE
     o.slug = $1
     AND ds.deleted_at IS NULL
     AND q.deleted_at IS NULL
+    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND qe.use_revision = 0)
     AND qe.status = 'success'
 ORDER BY qe.executed_at DESC, qe.slug DESC
 LIMIT 1
@@ -18158,7 +18166,7 @@ func (q *Queries) FindQueryDeletionState(ctx context.Context, arg FindQueryDelet
 }
 
 const findQueryExecutionBySlug = `-- name: FindQueryExecutionBySlug :one
-SELECT qe.id, qe.query_id, qe.slug, qe.status, qe.result, qe.executed_at
+SELECT qe.id, qe.query_id, qe.slug, qe.status, qe.result, qe.executed_at, qe.use_revision
 FROM
     query_executions qe
     JOIN queries q ON qe.query_id = q.id
@@ -18170,13 +18178,19 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = $3
     AND q.deleted_at IS NULL
-    AND qe.slug = $4
+    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND qe.use_revision = 0
+        OR ds.type IN ('google_workspace', 'bigquery') AND $4::bigint > 0
+            AND qe.use_revision = $4::bigint
+            AND qe.executed_at > $5::timestamptz)
+    AND qe.slug = $6
 `
 
 type FindQueryExecutionBySlugParams struct {
 	OrgSlug        slug.Slug
 	DataSourceSlug slug.Slug
 	QuerySlug      slug.Slug
+	UseRevision    int64
+	ApprovedAfter  pgtype.Timestamptz
 	ExecutionSlug  slug.Slug
 }
 
@@ -18185,6 +18199,8 @@ func (q *Queries) FindQueryExecutionBySlug(ctx context.Context, arg FindQueryExe
 		arg.OrgSlug,
 		arg.DataSourceSlug,
 		arg.QuerySlug,
+		arg.UseRevision,
+		arg.ApprovedAfter,
 		arg.ExecutionSlug,
 	)
 	var i QueryExecution
@@ -18195,6 +18211,7 @@ func (q *Queries) FindQueryExecutionBySlug(ctx context.Context, arg FindQueryExe
 		&i.Status,
 		&i.Result,
 		&i.ExecutedAt,
+		&i.UseRevision,
 	)
 	return i, err
 }
@@ -28521,7 +28538,7 @@ func (q *Queries) ListQueriesByDataSource(ctx context.Context, arg ListQueriesBy
 }
 
 const listQueryExecutionsByQuery = `-- name: ListQueryExecutionsByQuery :many
-SELECT qe.id, qe.query_id, qe.slug, qe.status, qe.result, qe.executed_at
+SELECT qe.id, qe.query_id, qe.slug, qe.status, qe.result, qe.executed_at, qe.use_revision
 FROM
     query_executions qe
     JOIN queries q ON qe.query_id = q.id
@@ -28533,45 +28550,51 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = $3
     AND q.deleted_at IS NULL
+    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND qe.use_revision = 0
+        OR ds.type IN ('google_workspace', 'bigquery') AND $4::bigint > 0
+            AND qe.use_revision = $4::bigint
+            AND qe.executed_at > $5::timestamptz)
     AND (
-        $4::text IS NULL
+        $6::text IS NULL
         OR (
             (
-                $5 = 'asc'
+                $7 = 'asc'
                 AND (qe.executed_at, qe.slug) > (
-                    $6::timestamptz,
-                    $4::text
+                    $8::timestamptz,
+                    $6::text
                 )
             )
             OR (
-                $5 = 'desc'
+                $7 = 'desc'
                 AND (qe.executed_at, qe.slug) < (
-                    $6::timestamptz,
-                    $4::text
+                    $8::timestamptz,
+                    $6::text
                 )
             )
         )
     )
 ORDER BY
     CASE
-        WHEN $5 = 'asc' THEN qe.executed_at
+        WHEN $7 = 'asc' THEN qe.executed_at
     END ASC,
     CASE
-        WHEN $5 = 'desc' THEN qe.executed_at
+        WHEN $7 = 'desc' THEN qe.executed_at
     END DESC,
     CASE
-        WHEN $5 = 'asc' THEN qe.slug
+        WHEN $7 = 'asc' THEN qe.slug
     END ASC,
     CASE
-        WHEN $5 = 'desc' THEN qe.slug
+        WHEN $7 = 'desc' THEN qe.slug
     END DESC
-LIMIT $7
+LIMIT $9
 `
 
 type ListQueryExecutionsByQueryParams struct {
 	OrgSlug         slug.Slug
 	DataSourceSlug  slug.Slug
 	QuerySlug       slug.Slug
+	UseRevision     int64
+	ApprovedAfter   pgtype.Timestamptz
 	CursorSlug      pgtype.Text
 	OrderDir        pgtype.Text
 	CursorTimestamp pgtype.Timestamptz
@@ -28583,6 +28606,8 @@ func (q *Queries) ListQueryExecutionsByQuery(ctx context.Context, arg ListQueryE
 		arg.OrgSlug,
 		arg.DataSourceSlug,
 		arg.QuerySlug,
+		arg.UseRevision,
+		arg.ApprovedAfter,
 		arg.CursorSlug,
 		arg.OrderDir,
 		arg.CursorTimestamp,
@@ -28602,6 +28627,7 @@ func (q *Queries) ListQueryExecutionsByQuery(ctx context.Context, arg ListQueryE
 			&i.Status,
 			&i.Result,
 			&i.ExecutedAt,
+			&i.UseRevision,
 		); err != nil {
 			return nil, err
 		}

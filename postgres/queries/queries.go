@@ -327,7 +327,9 @@ func (r *repository) CreateExecution(
 ) (*QueryExecution, error) {
 	queries := dbgen.New(tx)
 
+	filter := filterFor(ctx, tx, orgSlug, dsSlug, querySlug, true)
 	sqlcParams := dbgen.CreateQueryExecutionParams{
+		UseRevision:    filter.revision,
 		Slug:           params.Slug,
 		OrgSlug:        orgSlug,
 		DataSourceSlug: dsSlug,
@@ -361,7 +363,10 @@ func (r *repository) ListExecutions(
 		return nil, xerror.Wrapf("build query execution cursor values: %w", err)
 	}
 
+	filter := filterFor(ctx, tx, orgSlug, dsSlug, querySlug, false)
 	rows, err := queries.ListQueryExecutionsByQuery(ctx, dbgen.ListQueryExecutionsByQueryParams{
+		UseRevision:     filter.revision,
+		ApprovedAfter:   filter.after,
 		OrgSlug:         orgSlug,
 		DataSourceSlug:  dsSlug,
 		QuerySlug:       querySlug,
@@ -390,7 +395,10 @@ func (r *repository) GetExecution(
 ) (*QueryExecution, error) {
 	queries := dbgen.New(tx)
 
+	filter := filterFor(ctx, tx, orgSlug, dsSlug, querySlug, false)
 	row, err := queries.FindQueryExecutionBySlug(ctx, dbgen.FindQueryExecutionBySlugParams{
+		UseRevision:    filter.revision,
+		ApprovedAfter:  filter.after,
 		OrgSlug:        orgSlug,
 		DataSourceSlug: dsSlug,
 		QuerySlug:      querySlug,

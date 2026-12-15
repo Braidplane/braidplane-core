@@ -27,9 +27,9 @@ type Principal struct {
 }
 
 type Source struct {
-	Provider                          model.DataSourceType
-	Connection, Resource, SharedDrive slug.Slug
-	Binding                           [32]byte
+	Provider                                     model.DataSourceType
+	Connection, Operation, Resource, SharedDrive slug.Slug
+	Binding                                      [32]byte
 }
 
 // Binding identifies the exact resolved target, including path/table and
@@ -123,7 +123,7 @@ func (s Scope) valid() bool {
 		}
 	}
 	for _, src := range s.Sources {
-		if !valid(src.Connection, src.Resource) || src.Binding == [32]byte{} {
+		if !valid(src.Connection, src.Resource) || (src.Operation != "" && !valid(src.Operation)) || src.Binding == [32]byte{} {
 			return false
 		}
 		switch src.Provider {

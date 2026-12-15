@@ -5991,9 +5991,10 @@ INSERT INTO
         query_id,
         slug,
         status,
-        result
+        result,
+        use_revision
     )
-SELECT q.id, sqlc.arg ('slug'), sqlc.arg ('status'), sqlc.arg ('result')
+SELECT q.id, sqlc.arg ('slug'), sqlc.arg ('status'), sqlc.arg ('result'), sqlc.arg('use_revision')::bigint
 FROM
     queries q
     JOIN data_sources ds ON q.data_source_id = ds.id
@@ -6004,13 +6005,16 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = sqlc.arg ('query_slug')
     AND q.deleted_at IS NULL
+    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND sqlc.arg('use_revision')::bigint = 0
+        OR ds.type IN ('google_workspace', 'bigquery') AND sqlc.arg('use_revision')::bigint > 0)
 RETURNING
     id,
     query_id,
     slug,
     status,
     result,
-    executed_at;
+    executed_at,
+    use_revision;
 
 -- name: ListQueryExecutionsByQuery :many
 SELECT qe.*
@@ -6025,6 +6029,10 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = sqlc.arg ('query_slug')
     AND q.deleted_at IS NULL
+    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND qe.use_revision = 0
+        OR ds.type IN ('google_workspace', 'bigquery') AND sqlc.arg('use_revision')::bigint > 0
+            AND qe.use_revision = sqlc.arg('use_revision')::bigint
+            AND qe.executed_at > sqlc.arg('approved_after')::timestamptz)
     AND (
         sqlc.narg ('cursor_slug')::text IS NULL
         OR (
@@ -6072,6 +6080,10 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = sqlc.arg ('query_slug')
     AND q.deleted_at IS NULL
+    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND qe.use_revision = 0
+        OR ds.type IN ('google_workspace', 'bigquery') AND sqlc.arg('use_revision')::bigint > 0
+            AND qe.use_revision = sqlc.arg('use_revision')::bigint
+            AND qe.executed_at > sqlc.arg('approved_after')::timestamptz)
     AND qe.slug = sqlc.arg ('execution_slug');
 
 -- name: FindLatestSuccessfulQueryExecutionByOrganization :one
@@ -6089,6 +6101,7 @@ WHERE
     o.slug = sqlc.arg ('org_slug')
     AND ds.deleted_at IS NULL
     AND q.deleted_at IS NULL
+    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND qe.use_revision = 0)
     AND qe.status = 'success'
 ORDER BY qe.executed_at DESC, qe.slug DESC
 LIMIT 1;

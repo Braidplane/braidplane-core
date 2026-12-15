@@ -1973,12 +1973,13 @@ type Query struct {
 }
 
 type QueryExecution struct {
-	ID         int
-	QueryID    int64
-	Slug       slug.Slug
-	Status     string
-	Result     []byte
-	ExecutedAt pgtype.Timestamptz
+	ID          int
+	QueryID     int64
+	Slug        slug.Slug
+	Status      string
+	Result      []byte
+	ExecutedAt  pgtype.Timestamptz
+	UseRevision int64
 }
 
 type QueryParameter struct {
