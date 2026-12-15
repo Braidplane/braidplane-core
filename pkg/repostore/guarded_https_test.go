@@ -72,11 +72,14 @@ func TestGuardedGitHTTPSClone(t *testing.T) {
 		incomplete  bool
 		savedRead   bool
 		branches    bool
+		tip         bool
 		probe       bool
 		wantErr     string
 	}{
 		{name: "schema checkout", branch: "main"},
 		{name: "saved file checkout", branch: "main", savedRead: true},
+		{name: "branch tip", tip: true},
+		{name: "branch tip loses authority", tip: true, afterRefs: true},
 		{name: "branch listing", branches: true},
 		{name: "branch listing loses authority", branches: true, afterRefs: true},
 		{name: "connection test", probe: true},
@@ -116,6 +119,16 @@ func TestGuardedGitHTTPSClone(t *testing.T) {
 					}
 				case r.Method == http.MethodPost && r.URL.RequestURI() == "/fixture.git/git-upload-pack":
 					uploads.Add(1)
+					if tc.tip {
+						// Protocol v2 sends ls-refs through the same endpoint as fetch.
+						body, err := io.ReadAll(r.Body)
+						if err != nil || !bytes.Contains(body, []byte("command=ls-refs")) || bytes.Contains(body, []byte("command=fetch")) {
+							t.Error("branch discovery must only request refs")
+							w.WriteHeader(http.StatusBadRequest)
+							return
+						}
+						r.Body = io.NopCloser(bytes.NewReader(body))
+					}
 					if tc.incomplete {
 						complete := httptest.NewRecorder()
 						backend.ServeHTTP(complete, r)
@@ -154,6 +167,21 @@ func TestGuardedGitHTTPSClone(t *testing.T) {
 					return
 				}
 				require.NoError(t, err)
+				return
+			}
+			if tc.tip {
+				tip, err := RemoteBranchTip(ctx, repoURL, "main", env)
+				require.EqualValues(t, 1, discovery.Load())
+				require.Zero(t, unexpected.Load())
+				if tc.afterRefs {
+					require.ErrorIs(t, err, denial)
+					require.Empty(t, tip)
+					return
+				}
+				require.NoError(t, err)
+				expected, _, err := runGitCommandOutput(t.Context(), repo, nil, "rev-parse", "HEAD")
+				require.NoError(t, err)
+				require.Equal(t, expected, tip)
 				return
 			}
 			if tc.branches {

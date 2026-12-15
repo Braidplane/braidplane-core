@@ -26,10 +26,12 @@ import (
 
 func TestGuardedGitSSHClone(t *testing.T) {
 	for _, tc := range []struct {
-		name, branch, change string
-		savedRead, encrypted bool
-		wantUploads          int32
+		name, branch, change      string
+		savedRead, encrypted, tip bool
+		wantUploads               int32
 	}{
+		{name: "branch tip", branch: "main", tip: true},
+		{name: "branch tip revoked", branch: "main", tip: true, change: "authentication"},
 		{name: "schema checkout", branch: "main", wantUploads: 1},
 		{name: "saved file checkout", branch: "main", savedRead: true, wantUploads: 1},
 		{name: "encrypted key", branch: "main", savedRead: true, encrypted: true, wantUploads: 1},
@@ -93,6 +95,18 @@ func TestGuardedGitSSHClone(t *testing.T) {
 			require.NoError(t, os.WriteFile(knownPath, []byte(knownHosts), 0o600))
 			env = SSHAuthEnv(env, keyPath, knownPath)
 
+			if tc.tip {
+				tip, err := RemoteBranchTip(ctx, fixture.URL, tc.branch, env)
+				if tc.change == "authentication" {
+					require.ErrorIs(t, err, refusal)
+					require.Empty(t, tip)
+				} else {
+					require.NoError(t, err)
+					require.NotEmpty(t, tip)
+				}
+				require.Zero(t, fixture.Packs.Load())
+				return
+			}
 			var store RepoStore
 			var cleanup func()
 			var err error
