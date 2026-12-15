@@ -71,7 +71,7 @@ func TestHistory(t *testing.T) {
 					rows, err := repo.ListExecutions(ctx, tx, "one", source, "report", model.ListRequest{Limit: 10, Order: "desc"})
 					require.NoError(t, err)
 					require.Len(t, rows, 1)
-					require.Equal(t, slug.Slug("approved-"+source), rows[0].Slug)
+					require.Equal(t, "approved-"+source, rows[0].Slug)
 					_, err = repo.GetExecution(ctx, tx, "one", source, "report", "legacy-"+source)
 					require.Error(t, err)
 					row, err := repo.GetExecution(ctx, tx, "one", source, "report", "approved-"+source)

@@ -2,7 +2,6 @@ package workflowuse
 
 import (
 	"context"
-	"errors"
 
 	"github.com/jackc/pgx/v5"
 
@@ -14,7 +13,7 @@ import (
 
 func Latest(ctx context.Context, tx postgres.DBTX, org, workflow slug.Slug) (int64, []byte, error) {
 	row, err := dbgen.New(tx).LatestWorkflowUseDecision(ctx, dbgen.LatestWorkflowUseDecisionParams{OrgSlug: org, WorkflowKey: string(workflow)})
-	if errors.Is(err, pgx.ErrNoRows) {
+	if xerror.Is(err, pgx.ErrNoRows) {
 		return 0, nil, nil
 	}
 	if err != nil {

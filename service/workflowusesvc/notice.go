@@ -5,6 +5,7 @@ package workflowusesvc
 const NoticeText = `This decision covers the listed sources and the results this workflow derives from them.
 Approvers need permission to update the pipeline, read each source and execute each saved query.
 The original approver or an organization administrator can withdraw approval.
+Shared drive membership does not grant access to saved results. Drive managers control membership in Google.
 Only the named members and machine clients qualify. Joining a team later gives no access.
 Group recipients are unsupported. Each recipient still needs current Braidplane permissions.
 

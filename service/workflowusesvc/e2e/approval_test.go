@@ -27,9 +27,11 @@ func (f *fixture) Now() time.Time { return f.now }
 func (f *fixture) Withdrawer(context.Context, slug.Slug, use.Principal) (use.Principal, error) {
 	return f.actor, nil
 }
+
 func (f *fixture) Authorizer(context.Context, use.Scope) (use.Principal, error) {
 	return f.actor, nil
 }
+
 func (f *fixture) Resolve(_ context.Context, org, workflow slug.Slug) (use.Scope, error) {
 	if f.disconnected {
 		return use.Scope{}, xerror.Forbidden(xerror.Pipeline)
@@ -39,6 +41,7 @@ func (f *fixture) Resolve(_ context.Context, org, workflow slug.Slug) (use.Scope
 	s.Workflow = workflow
 	return s, nil
 }
+
 func (f *fixture) CheckUse(_ context.Context, _ use.Scope, actor use.Principal, _ use.Grant) error {
 	if f.denied || actor != f.actor {
 		return xerror.Forbidden(xerror.Pipeline)

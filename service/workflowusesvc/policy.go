@@ -15,7 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 )
 
-const NoticeVersion = 2
+const NoticeVersion = 3
 
 // Identities are fixed at review. Incarnation must change on deletion and
 // recreation, even when a slug is reused. Groups and delegated clients without
@@ -27,6 +27,7 @@ type Principal struct {
 }
 
 type Source struct {
+	Statement                                    [32]byte
 	Provider                                     model.DataSourceType
 	Connection, Operation, Resource, SharedDrive slug.Slug
 	Binding                                      [32]byte
@@ -35,8 +36,10 @@ type Source struct {
 // Binding identifies the exact resolved target, including path/table and
 // account. Never place raw configuration, tokens, queries or rows in a review.
 type Destination struct {
-	Target, Operator slug.Slug
-	Binding          [32]byte
+	Provider                    model.DataSourceType
+	Statement                   [32]byte
+	Target, Operator, Operation slug.Slug
+	Binding                     [32]byte
 }
 
 type Action string
@@ -65,6 +68,8 @@ type Scope struct {
 	Sources                        []Source
 	Purpose                        slug.Slug
 	ScheduleUTC                    string
+	Trigger                        slug.Slug
+	TriggerRevision                int64
 	Grants                         []Grant
 	Retention                      model.OrganizationRetentionPolicy
 }
@@ -150,7 +155,7 @@ func (s Scope) valid() bool {
 
 func (s Scope) matches(current Scope) bool {
 	return s.Organization == current.Organization && s.Workflow == current.Workflow && s.Project == current.Project && s.Environment == current.Environment && s.Pipeline == current.Pipeline &&
-		s.Definition == current.Definition && s.Purpose == current.Purpose && s.ScheduleUTC == current.ScheduleUTC &&
+		s.Definition == current.Definition && s.Purpose == current.Purpose && s.ScheduleUTC == current.ScheduleUTC && s.Trigger == current.Trigger && s.TriggerRevision == current.TriggerRevision &&
 		slices.Equal(s.Sources, current.Sources) && slices.Equal(s.Grants, current.Grants) &&
 		current.Retention.QueryExecutionRetentionDays <= s.Retention.QueryExecutionRetentionDays &&
 		current.Retention.ReplayCheckpointRetentionDays <= s.Retention.ReplayCheckpointRetentionDays &&
@@ -185,9 +190,9 @@ func (c Copy) live(now time.Time, policy model.OrganizationRetentionPolicy) bool
 	return !c.Created.After(now) && now.Before(c.Created.AddDate(0, 0, days))
 }
 
-func (d Decision) permits(now time.Time, current Scope, grant Grant, copy Copy, revision int64) bool {
-	return revision > 0 && copy.Revision == revision && d.Outcome == Approve && d.Notice == NoticeVersion &&
-		d.Actor.Kind == "member" && d.Actor.valid() && !d.At.IsZero() && !copy.Created.Before(d.At) &&
+func (d Decision) permits(now time.Time, current Scope, grant Grant, provenance Copy, revision int64) bool {
+	return revision > 0 && provenance.Revision == revision && d.Outcome == Approve && d.Notice == NoticeVersion &&
+		d.Actor.Kind == "member" && d.Actor.valid() && !d.At.IsZero() && !provenance.Created.Before(d.At) &&
 		now.Before(d.Expires) && current.valid() && d.Scope.valid() && d.Scope.matches(current) &&
-		slices.Contains(d.Scope.Grants, grant) && copy.live(now, current.Retention)
+		slices.Contains(d.Scope.Grants, grant) && provenance.live(now, current.Retention)
 }

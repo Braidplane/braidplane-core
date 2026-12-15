@@ -119,6 +119,11 @@ func (a *Authority) manage(ctx context.Context, s use.Scope, p use.Principal) er
 	if err := a.check(ctx, p, "updatePipeline", model.ResourcePipelines, model.Update, model.AuthorizationTarget{Kind: "pipelines", ProjectSlug: s.Project, Slug: s.Pipeline}); err != nil {
 		return err
 	}
+	if s.Trigger != "" {
+		if err := a.check(ctx, p, "getPipelineTrigger", model.ResourcePipelineTriggers, model.Read, model.AuthorizationTarget{Kind: "pipeline_triggers", Slug: s.Trigger, ProjectSlug: s.Project, EnvironmentSlug: s.Environment}); err != nil {
+			return err
+		}
+	}
 	for _, src := range s.Sources {
 		if src.Operation == "" || src.Connection == "" {
 			return forbidden()
@@ -165,8 +170,7 @@ func (a *Authority) Withdrawer(ctx context.Context, org slug.Slug, original use.
 	return current, nil
 }
 
-// CheckUse covers direct saved-query history. Other actions require an
-// adapter for their own live dispatch and destination permissions.
+// CheckUse rechecks the exact operation on both ends before dispatch.
 func (a *Authority) CheckUse(ctx context.Context, s use.Scope, actor use.Principal, g use.Grant) error {
 	if g.Recipient != a.caller || len(s.Sources) != 1 {
 		return forbidden()
@@ -179,7 +183,16 @@ func (a *Authority) CheckUse(ctx context.Context, s use.Scope, actor use.Princip
 	switch g.Action {
 	case use.Read:
 		return a.check(ctx, a.caller, "listQueryExecutions", model.ResourceQueries, model.Read, target)
-	case use.Save:
+	case use.Deliver:
+		d := g.Destination
+		if d.Operation == "" {
+			return forbidden()
+		}
+		if err := a.check(ctx, a.caller, "getDataSource", model.ResourceDataSources, model.Read, model.AuthorizationTarget{Kind: "datasources", Slug: d.Target}); err != nil {
+			return err
+		}
+		return a.check(ctx, a.caller, "executeQuery", model.ResourceQueries, model.Execute, model.AuthorizationTarget{Kind: "queries", Slug: d.Operation, DataSourceSlug: d.Target})
+	case use.Save, use.Replay:
 		return a.check(ctx, a.caller, "executeQuery", model.ResourceQueries, model.Execute, target)
 	default:
 		return forbidden()

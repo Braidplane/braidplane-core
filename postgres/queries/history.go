@@ -10,14 +10,16 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres"
 )
 
-type historyKey struct{}
-type historyFilter struct {
-	tx                     postgres.DBTX
-	org, source, operation slug.Slug
-	revision               int64
-	save                   bool
-	after                  pgtype.Timestamptz
-}
+type (
+	historyKey    struct{}
+	historyFilter struct {
+		tx                     postgres.DBTX
+		org, source, operation slug.Slug
+		revision               int64
+		save                   bool
+		after                  pgtype.Timestamptz
+	}
+)
 
 // WithHistoryFilter carries the service's checked SQL parameters only within
 // the transaction holding the decision lock.

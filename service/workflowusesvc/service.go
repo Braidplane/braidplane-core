@@ -172,11 +172,11 @@ func (s *Service) decide(ctx context.Context, review Review, outcome string, exp
 // Use runs the protected operation only after a fresh check. Pass persisted
 // provenance for reads, replays and queued work, never a request-supplied
 // revision. Keep the callback limited to the actual read or dispatch.
-func (s *Service) Use(ctx context.Context, org, workflow slug.Slug, grant Grant, copy Copy, perform func(context.Context) error) error {
-	if copy.Revision <= 0 {
+func (s *Service) Use(ctx context.Context, org, workflow slug.Slug, grant Grant, provenance Copy, perform func(context.Context) error) error {
+	if provenance.Revision <= 0 {
 		return denied()
 	}
-	return s.use(ctx, org, workflow, grant, &copy, perform)
+	return s.use(ctx, org, workflow, grant, &provenance, perform)
 }
 
 // QueryHistory opens a fresh saved-query read. The query itself filters by
@@ -211,17 +211,17 @@ func (s *Service) use(ctx context.Context, org, workflow slug.Slug, grant Grant,
 			return err
 		}
 		now := s.clock.Now().UTC()
-		copy := Copy{Kind: "query", Created: now, Revision: rev}
+		provenance := Copy{Kind: "query", Created: now, Revision: rev}
 		if origin != nil {
-			copy = *origin
+			provenance = *origin
 		} else if len(current.Sources) != 1 || current.Sources[0].Operation == "" {
 			return denied()
 		}
-		if !d.permits(now, current, grant, copy, rev) {
+		if !d.permits(now, current, grant, provenance, rev) {
 			return denied()
 		}
 		// Only a single, named saved operation can use query history.
-		if copy.Kind == "query" && len(current.Sources) == 1 && (grant.Action == Read || grant.Action == Save) {
+		if provenance.Kind == "query" && len(current.Sources) == 1 && (grant.Action == Read || grant.Action == Save) {
 			src := current.Sources[0]
 			if src.Operation != "" {
 				ctx = queries.WithHistoryFilter(ctx, tx, org, src.Connection, src.Operation, rev, grant.Action == Save, now.AddDate(0, 0, -current.Retention.QueryExecutionRetentionDays))
