@@ -39,6 +39,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
+	wa "github.com/Braidplane/braidplane-core/service/workflowapproval"
 )
 
 const (
@@ -814,6 +815,7 @@ func validateQueryOutputContractMatchesSchema(
 
 // RunRequest contains inputs that affect run metadata generation.
 type RunRequest struct {
+	WorkflowUse                *pipelinerun.WorkflowUse
 	ArtifactReader             ArtifactReader
 	ArtifactProducer           bool
 	executionContext           *pipelineruntimevars.ExecutionContext
@@ -946,6 +948,7 @@ type RunOutcomeMetadata struct {
 
 // ReplayRequest describes how to replay a previous run from a checkpoint.
 type ReplayRequest struct {
+	WorkflowUse       *pipelinerun.WorkflowUse
 	Source            pipelinerun.RunSourceSummary
 	OrgSlug           slug.Slug
 	ProjectSlug       slug.Slug
@@ -1100,6 +1103,9 @@ func (r *Runner) Replay(
 		return nil, ErrReplayRunNotFound
 	}
 
+	if err := wa.VerifyPin(ctx, req.WorkflowUse); err != nil {
+		return nil, err
+	}
 	checkpoint, err := r.store.GetCheckpoint(
 		ctx,
 		req.OrgSlug,
@@ -1117,6 +1123,11 @@ func (r *Runner) Replay(
 		return nil, ErrReplayRunNotFound.WithPublicDetail("Retained repair inputs are unavailable or incomplete. Reconcile provider effects before starting a new evaluation, which reads sources again.")
 	}
 
+	for _, item := range checkpoint.Results {
+		if wa.Google(model.DataSourceType(item.ExecutionVendor())) && req.WorkflowUse == nil {
+			return nil, ErrReplayUnsafe.WithPublicDetail("These inputs have no workflow approval.")
+		}
+	}
 	if checkpoint.Pipeline.UsesArtifactHandoff() {
 		return nil, ErrReplayUnsafe.WithPublicDetail("Artifact pipelines do not support generic recovery.")
 	}
@@ -1231,7 +1242,8 @@ func (r *Runner) Replay(
 		replayPipeline = nil
 	}
 	return r.Run(ctx, RunRequest{
-		OrgSlug: req.OrgSlug, ProjectSlug: req.ProjectSlug, EnvironmentSlug: req.EnvironmentSlug,
+		WorkflowUse: req.WorkflowUse,
+		OrgSlug:     req.OrgSlug, ProjectSlug: req.ProjectSlug, EnvironmentSlug: req.EnvironmentSlug,
 		RunSlug: replayRunSlug, Source: req.Source, Pipeline: replayPipeline,
 		CompiledPlan: checkpoint.CompiledPlan, CompiledPlanDigest: checkpoint.CompiledPlanDigest,
 		DeploymentPlan: checkpoint.DeploymentPlan, DeploymentResolutionDigest: checkpoint.DeploymentResolutionDigest,
@@ -1269,6 +1281,9 @@ func (r *Runner) Run(
 	ctx context.Context,
 	req RunRequest,
 ) (runResult *pipelinerun.RunResult, runErr error) {
+	if err := wa.VerifyPin(ctx, req.WorkflowUse); err != nil {
+		return nil, err
+	}
 	secretRedactor := runtimeSecretRedactor{}
 	defer func() {
 		if runResult != nil {
@@ -1459,6 +1474,7 @@ func (r *Runner) Run(
 
 	workerObservedAt := runStartedAt.UTC()
 	timeline := pipelinerun.RunTimeline{
+		WorkflowUse:        req.WorkflowUse,
 		WorkerLossBlocker:  workerLossBlocker(checkpointPipeline, operations, *snapshot),
 		SinkReplayIdentity: sinkReplayIdentity(runSlugValue, req.ReplayOfRunSlug, req.Source),
 		CompiledPlanDigest: req.CompiledPlanDigest, WorkerObservedAt: &workerObservedAt,
@@ -1761,6 +1777,9 @@ func (r *Runner) Run(
 		// Bound the complete retained artifact, including plans and all intermediate outputs.
 		if beforeSink && len(encoded) > 10*1024*1024 {
 			return unavailable
+		}
+		if err := wa.Checkpoint(ctx); err != nil {
+			return err
 		}
 		if err := r.store.SaveCheckpoint(ctx, req.OrgSlug, req.ProjectSlug, req.EnvironmentSlug, timeline.RunSlug, checkpoint); err != nil {
 			return err
@@ -2312,7 +2331,10 @@ func (r *Runner) Run(
 							IdempotencyKey:         idempotencyKey,
 							EmptyInputPolicy:       step.Sink.EmptyInputPolicy,
 						}
-						execErr = r.sinkRuntime.Execute(ctx, sinkRuntimeInput)
+						execErr = wa.CheckDelivery(ctx, sinkDSSlug, sinkRuntimeInput.SinkOperationRef)
+						if execErr == nil {
+							execErr = r.sinkRuntime.Execute(ctx, sinkRuntimeInput)
+						}
 						if execErr != nil {
 							if xerror.Is(execErr, errSinkReplayBlocked) || xerror.Is(execErr, errSinkConfigurationInvalid) {
 								sinkExecKind = failureKindPlatform

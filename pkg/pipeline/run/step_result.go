@@ -70,6 +70,14 @@ func newTransformStepResult(
 	}
 }
 
+// ExecutionVendor reports the connector only for retained query results.
+func (sr *StepResult) ExecutionVendor() string {
+	if sr == nil || sr.execution == nil {
+		return ""
+	}
+	return sr.execution.VendorType()
+}
+
 func (sr *StepResult) Execution() *result.ExecutionResult {
 	return sr.requireExecution()
 }

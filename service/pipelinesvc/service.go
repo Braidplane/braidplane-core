@@ -64,6 +64,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
+	wa "github.com/Braidplane/braidplane-core/service/workflowapproval"
 )
 
 var ErrPipelineNotFound = xerror.NotFound(xerror.Pipeline)
@@ -2790,6 +2791,12 @@ func (s *service) startRun(
 			Incremental:                incremental,
 			ProtectedEnvironment:       protection.Protected,
 		}
+		if args.DeploymentResolutionDigest != nil {
+			_, args.WorkflowUse, err = s.bindWorkflow(ctx, wa.Target{Org: orgSlug, Project: projectSlug, Environment: environmentSlug, Pipeline: pipelineSlug}, pipeline, args.Actor, source, version.ID, args.DeploymentResolutionDigest, len(runtimeInput) > 0 || windows != nil)
+			if err != nil {
+				return err
+			}
+		}
 		queued, err := s.pipelineRunProducer.EnqueuePipelineRunExecution(ctx, tx, args)
 		if err != nil {
 			return err
@@ -3031,6 +3038,7 @@ func (s *service) executeQueuedPipelineRun(ctx context.Context, args jobs.Pipeli
 	} else if checker == nil && (!args.Delegated || args.FTPArtifactProducer != nil) && args.Source.AllowsArtifactProduction(args.RunSlug.String()) {
 		ctx = context.WithValue(ctx, artifactProducerKey{}, true)
 	}
+	ctx = context.WithValue(ctx, queuedWorkflowKey{}, queuedWorkflow{args.WorkflowUse})
 	run, err := s.executeResolvedVersion(
 		ctx,
 		args.OrganizationSlug,
@@ -4173,7 +4181,12 @@ func (s *service) executeResolvedVersion(
 		}
 	}
 
+	ctx, pin, err := s.bindWorkflow(ctx, wa.Target{Org: orgSlug, Project: projectSlug, Environment: environmentSlug, Pipeline: pipeline.Metadata.Slug}, pipeline, actor, source, version.ID, resolutionDigest, len(runtimeInput) > 0 || eventInput != nil)
+	if err != nil {
+		return nil, err
+	}
 	runReq := pipelineruntime.RunRequest{
+		WorkflowUse:       pin,
 		DeploymentPlan:    deploymentRaw,
 		OrgSlug:           orgSlug,
 		ProjectSlug:       projectSlug,

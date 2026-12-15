@@ -47,6 +47,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
 	"github.com/Braidplane/braidplane-core/service/datasourcessvc"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
+	wa "github.com/Braidplane/braidplane-core/service/workflowapproval"
 )
 
 const (
@@ -441,7 +442,7 @@ func (e localConnectorExecutor) ExecuteConnector(
 	}
 	defer releaseAdmission()
 
-	if request.DelegatedQuery != nil || authorization.HasQueuedPublication(ctx) {
+	if request.DelegatedQuery != nil || authorization.HasQueuedPublication(ctx) || wa.Bound(ctx) {
 		if !providercall.HasCheck(ctx) {
 			return nil, authorization.ErrQueuedAuthorityLost
 		}
@@ -1310,6 +1311,23 @@ func (s *service) executePrepared(
 	if !ds.IsActive {
 		return nil, ErrDataSourceUnavailable
 	}
+	var approvedOperation slug.Slug
+	if wa.Bound(ctx) && sinkbinding.IsSinkExecution(ctx) {
+		// Sink responses may include derived rows. They have no separate history grant.
+		prepared.recordQuerySlug = ""
+	}
+	if wa.Google(ds.Type) && !sinkbinding.IsSinkExecution(ctx) {
+		approvedOperation, err = wa.SourceOperation(ctx, orgSlug, dsSlug)
+		if err != nil {
+			return nil, err
+		}
+		if approvedOperation != "" && !DirectOperationIsReadOnly(ds.Type, prepared.statementJSON) {
+			return nil, xerror.Forbidden(xerror.Pipeline)
+		}
+		if approvedOperation == "" {
+			prepared.recordQuerySlug = ""
+		}
+	}
 	if ds.Type == model.DataSourceTypeUnknown {
 		return nil, ErrUnsupportedDataSourceType
 	}
@@ -1498,7 +1516,16 @@ func (s *service) executePrepared(
 		// Delegated saved reads have no retained-file transfer capability.
 		connectorLimits.MaxFileBytes = 0
 	}
-	if queued {
+	if wa.Bound(ctx) {
+		parent := execCtx
+		execCtx = providercall.WithCheck(parent, func(call context.Context) error {
+			if err := providercall.Check(parent); err != nil {
+				return err
+			}
+			return wa.CheckDispatch(call, orgSlug, dsSlug, sinkbinding.IsSinkExecution(ctx), prepared.statementJSON)
+		})
+	}
+	if queued || wa.Bound(ctx) {
 		if err := providercall.Check(execCtx); err != nil {
 			return nil, err
 		}
@@ -1568,20 +1595,33 @@ func (s *service) executePrepared(
 		}
 	}
 
-	if prepared.savedQuery != nil {
+	switch {
+	case approvedOperation != "" && execResult != nil && execResult.Error() == nil:
+		errSave := wa.SaveResult(ctx, func(ctx context.Context) error {
+			return s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+				if err := providercall.Check(ctx); err != nil {
+					return err
+				}
+				return s.recordExecution(ctx, tx, orgSlug, dsSlug, approvedOperation, execResult, actor, metadataParameterKeys(paramValues))
+			})
+		})
+		if errSave != nil {
+			return nil, errSave
+		}
+	case prepared.savedQuery != nil:
 		err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 			if err := providercall.Check(ctx); err != nil {
 				return err
 			}
 			if prepared.recordQuerySlug != "" && execResult != nil && execResult.Error() == nil {
-				s.recordExecution(ctx, tx, orgSlug, dsSlug, prepared.recordQuerySlug, execResult, actor, metadataParameterKeys(paramValues))
+				_ = s.recordExecution(ctx, tx, orgSlug, dsSlug, prepared.recordQuerySlug, execResult, actor, metadataParameterKeys(paramValues))
 			}
 			return nil
 		})
 		if err != nil {
 			return nil, err
 		}
-	} else if prepared.recordQuerySlug != "" && execResult != nil {
+	case prepared.recordQuerySlug != "" && execResult != nil:
 		s.recordExecutionInNewTx(
 			ctx,
 			orgSlug,
@@ -1816,7 +1856,7 @@ func (s *service) recordExecutionInNewTx(
 	parameterKeys []string,
 ) {
 	if err := authorization.RunQueuedPublication(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) error {
-		s.recordExecution(ctx, tx, orgSlug, dsSlug, querySlug, result, actor, parameterKeys)
+		_ = s.recordExecution(ctx, tx, orgSlug, dsSlug, querySlug, result, actor, parameterKeys)
 		return nil
 	}); err != nil {
 		slog.Warn("failed to open query execution recording transaction", "error", err)
@@ -1824,7 +1864,7 @@ func (s *service) recordExecutionInNewTx(
 }
 
 // recordExecution persists an execution record within the provided transaction.
-// Failures are logged but not returned since execution recording is best-effort.
+// Approved saves must succeed. Ordinary history remains best effort.
 func (s *service) recordExecution(
 	ctx context.Context,
 	tx postgres.DBTX,
@@ -1832,18 +1872,18 @@ func (s *service) recordExecution(
 	result *result.ExecutionResult,
 	actor model.EventActor,
 	parameterKeys []string,
-) {
+) error {
 	execSlug, err := slug.WithRandomSuffix(querySlug+"-"+executionSlugBase, 12)
 	if err != nil {
 		slog.Warn("failed to generate execution slug", "error", err)
-		return
+		return xerror.Unexpected().With(err)
 	}
 
 	// Serialize the result to JSON for storage.
 	resultJSON, err := json.Marshal(result)
 	if err != nil {
 		slog.Warn("failed to marshal execution result", "error", err)
-		return
+		return xerror.Unexpected().With(err)
 	}
 
 	params := &repoq.CreateExecutionParams{
@@ -1855,7 +1895,7 @@ func (s *service) recordExecution(
 	execution, err := s.repo.CreateExecution(ctx, tx, orgSlug, dsSlug, querySlug, params)
 	if err != nil {
 		slog.Warn("failed to record query execution", "error", err)
-		return
+		return xerror.Unexpected().With(err)
 	}
 
 	status := executionStatusFromResult(result)
@@ -1871,6 +1911,7 @@ func (s *service) recordExecution(
 	}
 
 	s.eventProducer.EnqueueRecord(ctx, tx, orgSlug, actor, executed)
+	return nil
 }
 
 func metadataParameterKeys(values map[string]any) []string {
