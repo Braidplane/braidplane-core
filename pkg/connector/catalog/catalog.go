@@ -343,11 +343,11 @@ var descriptors = []Descriptor{
 	{
 		Type: model.DataSourceTypeStripe,
 		Capabilities: model.ConnectorCapabilityDetails{
-			ReadOperations: []string{"list"},
+			ReadOperations: []string{"list", "invoice_changes"},
 			SourcePayloads: []model.ContractRepresentation{model.ContractRepresentationRows},
-			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"starting_after"}, Scope: "one list page or a fixed invoice window", Limitation: "Each read returns one page by default. Set max_pages and both creation bounds to finish a fixed invoice window in one read.", Throttling: "A rate-limited read fails without an automatic retry. Retry the same read after backing off."},
+			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"starting_after"}, Scope: "one list page or a bounded invoice creation or event window", Limitation: "Each read returns one page by default. Set max_pages and both creation bounds to finish a fixed invoice window in one read.", Throttling: "A rate-limited read fails without an automatic retry. Retry the same read after backing off."},
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"oauth2", "restricted_api_key"}, Renewal: "The credential service refreshes the OAuth grant. Restricted keys require manual rotation.", Recovery: "Reconnect the Stripe account or replace its restricted key, then retest in the same mode."},
-			Limitations:    []string{"Read customers, subscriptions, invoices and PaymentIntents. Invoice watermarks require an explicit bounded backfill. In a time_series, use after_run_slug to continue after a successful run or recovery. No automatic incremental checkpoint or deletion tracking."},
+			Limitations:    []string{"Read customers, subscriptions, invoices and PaymentIntents. Invoice watermarks require an explicit bounded backfill. In a time_series, use after_run_slug to continue after a successful run or recovery. Inline invoice_changes needs Events and Invoices read access. It returns current rows and confirmed draft deletions within 30 days. No automatic incremental checkpoint."},
 		},
 		publicMaturity: model.ConnectorMaturity{
 			Level:         model.ConnectorMaturityBeta,
@@ -357,7 +357,7 @@ var descriptors = []Descriptor{
 				Name:       "Stripe invoice sync to PostgreSQL",
 				Level:      model.ConnectorMaturityBeta,
 				ObjectType: "invoices",
-				Limitation: "Scheduled reads can miss new invoices, updates to older invoices and deleted drafts. Reconcile those changes separately. Upsert fetched invoices by ID to avoid duplicate rows.",
+				Limitation: "Creation windows miss changes to older invoices. Reconcile event windows by ID and handle deleted rows separately.",
 			}},
 		},
 		ProofMetadata:          ProofMetadataCapability{UnsupportedReason: "The schema describes the fixed revenue row projection."},

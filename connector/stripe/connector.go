@@ -100,6 +100,7 @@ type statement struct {
 	Limit         *int                  `json:"limit"`
 	MaxPages      json.RawMessage       `json:"max_pages"`
 	Created       *invoiceCreatedWindow `json:"created"`
+	Events        *invoiceCreatedWindow `json:"events"`
 	pageCap       int
 }
 
@@ -114,14 +115,21 @@ func parseStatement(raw json.RawMessage) (statement, resource, error) {
 	dec.DisallowUnknownFields()
 	invalid := xerror.InvalidInput(xerror.Query).Detail("invalid Stripe list statement, object, cursor or limit")
 	if dec.Decode(&s) != nil || dec.Decode(&struct{}{}) != io.EOF ||
-		(s.Type != "" && s.Type != "stripe") || (s.Operation != "" && s.Operation != "list") ||
+		(s.Type != "" && s.Type != "stripe") || (s.Operation != "" && s.Operation != "list" && s.Operation != InvoiceChanges) ||
 		(s.Limit != nil && (*s.Limit < 1 || *s.Limit > 100)) {
+		return statement{}, resource{}, invalid
+	}
+	if s.Operation == InvoiceChanges {
+		if s.ObjectType != "invoices" || s.Created != nil || s.StartingAfter != "" || s.Limit != nil || s.Events == nil || !s.Events.valid() || json.Unmarshal(s.MaxPages, &s.pageCap) != nil || s.pageCap < 1 || s.pageCap > maxInvoicePages {
+			return statement{}, resource{}, xerror.InvalidInput(xerror.Query).WithPublicDetail("Use invoice_changes on invoices with events.from, events.before and max_pages from 1 to 100. Omit limit, starting_after and created.")
+		}
+	} else if s.Events != nil {
 		return statement{}, resource{}, invalid
 	}
 	if s.Created != nil && (s.ObjectType != "invoices" || !s.Created.valid()) {
 		return statement{}, resource{}, invalidInvoiceCreatedWindow()
 	}
-	if s.MaxPages != nil {
+	if s.MaxPages != nil && s.Operation != InvoiceChanges {
 		if json.Unmarshal(s.MaxPages, &s.pageCap) != nil || s.Created == nil || s.StartingAfter != "" || s.pageCap < 1 || s.pageCap > maxInvoicePages {
 			return statement{}, resource{}, xerror.InvalidInput(xerror.Query).
 				WithPublicDetail("Set max_pages to 1 through 100 for a fixed Stripe invoice window. Leave starting_after empty.")
@@ -231,6 +239,9 @@ func (c *Connector) Execute(ctx context.Context, raw json.RawMessage, params map
 		}
 	}
 	empty := &result.ObjectRowsResult{Rows: []map[string]any{}, ObjectType: r.name, Operation: "list"}
+	if s.Operation == InvoiceChanges {
+		empty.Operation = InvoiceChanges
+	}
 	return result.NewObjectRowsResult("stripe", empty, time.Since(start).Milliseconds(), err), nil
 }
 
@@ -247,6 +258,9 @@ func (c *Connector) executeList(ctx context.Context, s statement, r resource, pa
 		if b > 0 {
 			budget = min(budget, b)
 		}
+	}
+	if s.Operation == InvoiceChanges {
+		return c.invoiceChanges(ctx, s, r, params, exec.MaxResultRows, budget)
 	}
 	cursor := s.StartingAfter
 	if name, binding := param.ExactParamName(cursor); binding {

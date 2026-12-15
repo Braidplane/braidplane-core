@@ -6,7 +6,7 @@
 
 - **Available.** Read customers, subscriptions, invoices and PaymentIntents using Stripe Apps OAuth or a restricted key.
 - **Limits.** Reads return one page by default. An invoice read can finish a fixed creation window within a page cap. Tagged test-mode verification is pending for both credential methods. [#245](https://github.com/Braidplane/braidplane-core/issues/245)
-- **Not integrated.** Writes, automatic incremental checkpoints and deletion tracking.
+- **Not integrated.** Writes and automatic incremental checkpoints.
 
 Use Stripe as a pipeline source to join customers, subscriptions, invoices and payments to CRM or warehouse rows. Payments are Stripe PaymentIntents. They can include unsuccessful or incomplete attempts. Use the status and amount received when reconciling revenue. This connector only reads records.
 
@@ -59,6 +59,65 @@ Each row contains `id`, `created` (Unix seconds) and `livemode`. Monetary amount
 | `payments` | `customer`, `status`, `currency`, `amount`, `amount_received` |
 
 By default, reads return one page in Stripe's list order, newest first. Set `limit` from 1 to 100 (default 100). When `has_more` is true, pass `next_cursor` as `starting_after` on the next read of the same object type. For a reusable saved query, set `"starting_after": "{{cursor}}"` and declare a string parameter named `cursor`. Pass an empty string for the first page.
+
+## Read invoice changes
+
+Use `invoice_changes` in an inline pipeline query to pick up payments on older
+invoices and deletions of drafts. The connection needs Events and Invoices
+read permissions. For Stripe Apps, check `event_read` and `invoice_read`.
+Testing the connection only checks access to Customers.
+
+```yaml
+operation_type: stripe
+operation_inline:
+  type: stripe
+  operation: invoice_changes
+  object_type: invoices
+  events:
+    from: "{{from}}"
+    before: "{{before}}"
+  max_pages: 5
+```
+
+Supply whole-second RFC 3339 timestamps for the two text parameters.
+Choose a period within [Stripe’s 30-day event history](https://docs.stripe.com/api/events/list).
+The read includes events at `from` and stops before `before`. Set `max_pages`
+from 1 to 100. Each page holds up to 100 events. Omit `limit`, `created` and
+`starting_after`.
+
+Core looks for invoice creation, updates, finalization and payment events,
+including payments recorded outside Stripe. It also checks for invoices sent,
+voided, marked uncollectible or deleted. It skips due-date reminders, requests
+for an external payment attempt and upcoming previews without an invoice ID.
+See [Stripe’s event definitions](https://docs.stripe.com/api/events/types).
+
+Each changed invoice produces one row. Match it to PostgreSQL by `id`.
+The `event_created` timestamp is the latest matching event time in the window.
+The invoice’s own `created` field still gives its original creation time.
+
+- With `deleted: false`, upsert the invoice fields listed above. Core fetches
+  the current invoice once, so the row can include changes after the cutoff.
+- With `deleted: true`, mark the matching draft as deleted. Only
+  `invoice.deleted` produces this row. It carries the ID, mode and event time. The other
+  invoice fields are null.
+
+For example, this PostgreSQL sink keeps one row per invoice. The table needs
+a unique key on `id`, a nullable `bigint` amount and a Boolean `deleted` column.
+The cast also handles batches where every amount is null.
+
+```sql
+INSERT INTO invoices (id, amount_paid, deleted)
+SELECT id, amount_paid::bigint, deleted FROM input
+ON CONFLICT (id) DO UPDATE
+SET amount_paid = EXCLUDED.amount_paid, deleted = EXCLUDED.deleted
+```
+
+A missing invoice, a permission error or a failed page stops the entire read.
+After a transient failure, retry the same window. If Stripe deleted a draft
+after the cutoff, extend the window to include its deletion event. A missing
+invoice alone cannot confirm deletion. If the window has expired,
+reconcile the destination against Stripe, including draft deletions, before
+starting a new window. An invoice list alone cannot recover lost deletion events.
 
 ## Read a fixed invoice window
 
@@ -176,7 +235,8 @@ them changes or a read fails before Core saves the rows, check the account
 and destination. Start a new series at the first unfinished window, or use
 a single bounded run if only one window remains.
 
-A cursor continues an older page. Re-read the relevant pages to reconcile
-later status changes. Automatic checkpoints and invoice change tracking remain
-unavailable.
+A cursor continues an older page. Use a separate [event window](#read-invoice-changes)
+to reconcile later status changes and draft deletions. Supply both bounds on
+each run. Automatic checkpoints are unavailable.
+
 Canceled subscriptions are included. Canceling a run cancels the in-flight request.

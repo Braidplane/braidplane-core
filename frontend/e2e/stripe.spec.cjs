@@ -73,7 +73,9 @@ test("creates Stripe revenue sources with a restricted key and read-only OAuth",
         await expect(setup.getByText("Provider modes: test, live.", { exact: true })).toBeVisible();
         await expect(setup.getByText("Credential methods: OAuth, Restricted API key.", { exact: true })).toBeVisible();
         await expect(
-            setup.getByText(/Scheduled reads can miss new invoices, updates to older invoices and deleted drafts/),
+            setup.getByText(
+                /Creation windows miss changes to older invoices.*Reconcile event windows by ID and handle deleted rows separately/,
+            ),
         ).toBeVisible();
         await page.keyboard.press("Escape");
         await expect(workflow).toBeHidden();

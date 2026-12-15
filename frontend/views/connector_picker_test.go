@@ -99,7 +99,7 @@ func TestStripeMaturityAppearsBeforeAuthentication(t *testing.T) {
 	require.Contains(t, notice, "Stripe invoice sync to PostgreSQL (Beta)")
 	require.Contains(t, notice, "Provider modes: test, live")
 	require.Contains(t, notice, "Credential methods: OAuth, Restricted API key.")
-	require.Contains(t, notice, "Scheduled reads can miss new invoices, updates to older invoices and deleted drafts.")
+	require.Contains(t, notice, "Creation windows miss changes to older invoices. Reconcile event windows by ID and handle deleted rows separately.")
 	require.Contains(t, mode, `value="live" selected`)
 }
 
