@@ -146,6 +146,18 @@ func (s *server) DecideWorkflowUse(c fiber.Ctx, org api.SlugParam, project api.P
 		if err != nil {
 			return mapServiceError(err)
 		}
+		for _, g := range review.Scope.Grants {
+			if g.Action != use.Deliver {
+				continue
+			}
+			d := g.Destination
+			if err = s.canTarget(c, p.Org, model.Read, model.ResourceDataSources, model.AuthorizationTarget{Kind: "datasources", Slug: d.Target}); err != nil {
+				return err
+			}
+			if err = s.canTarget(c, p.Org, model.Execute, model.ResourceQueries, queryAuthorizationTarget(d.Target, d.Operation, "")); err != nil {
+				return err
+			}
+		}
 		for _, src := range review.Scope.Sources {
 			if err = s.canTarget(c, p.Org, model.Read, model.ResourceDataSources, model.AuthorizationTarget{Kind: "datasources", Slug: src.Connection}); err != nil {
 				return err

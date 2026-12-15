@@ -142,7 +142,24 @@ func (a *Authority) Authorizer(ctx context.Context, s use.Scope) (use.Principal,
 	if err := a.manage(ctx, s, a.caller); err != nil {
 		return use.Principal{}, err
 	}
+	for _, g := range s.Grants {
+		if g.Action == use.Deliver {
+			if err := a.destination(ctx, a.caller, g.Destination); err != nil {
+				return use.Principal{}, err
+			}
+		}
+	}
 	return a.caller, nil
+}
+
+func (a *Authority) destination(ctx context.Context, p use.Principal, d use.Destination) error {
+	if d.Operation == "" {
+		return forbidden()
+	}
+	if err := a.check(ctx, p, "getDataSource", model.ResourceDataSources, model.Read, model.AuthorizationTarget{Kind: "datasources", Slug: d.Target}); err != nil {
+		return err
+	}
+	return a.check(ctx, p, "executeQuery", model.ResourceQueries, model.Execute, model.AuthorizationTarget{Kind: "queries", Slug: d.Operation, DataSourceSlug: d.Target})
 }
 
 func (a *Authority) Withdrawer(ctx context.Context, org slug.Slug, original use.Principal) (use.Principal, error) {
@@ -184,14 +201,7 @@ func (a *Authority) CheckUse(ctx context.Context, s use.Scope, actor use.Princip
 	case use.Read:
 		return a.check(ctx, a.caller, "listQueryExecutions", model.ResourceQueries, model.Read, target)
 	case use.Deliver:
-		d := g.Destination
-		if d.Operation == "" {
-			return forbidden()
-		}
-		if err := a.check(ctx, a.caller, "getDataSource", model.ResourceDataSources, model.Read, model.AuthorizationTarget{Kind: "datasources", Slug: d.Target}); err != nil {
-			return err
-		}
-		return a.check(ctx, a.caller, "executeQuery", model.ResourceQueries, model.Execute, model.AuthorizationTarget{Kind: "queries", Slug: d.Operation, DataSourceSlug: d.Target})
+		return a.destination(ctx, a.caller, g.Destination)
 	case use.Save, use.Replay:
 		return a.check(ctx, a.caller, "executeQuery", model.ResourceQueries, model.Execute, target)
 	default:

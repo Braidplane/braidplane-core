@@ -15,7 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 )
 
-const NoticeVersion = 3
+const NoticeVersion = 4
 
 // Identities are fixed at review. Incarnation must change on deletion and
 // recreation, even when a slug is reused. Groups and delegated clients without

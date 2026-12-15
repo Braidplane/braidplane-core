@@ -83,7 +83,7 @@ func (a *Authority) Resolve(ctx context.Context, org, workflow slug.Slug) (use.S
 			if operation.DataSourceType != src.Provider {
 				return use.Scope{}, forbidden()
 			}
-			scope.Sources[i].Binding, err = digest(src.Binding, binding.CreatedAt, binding.UpdatedAt, ds.ID, ds.ConnectionTestRevision, ds.Credential.Slug, ds.Credential.Account.ID, operation)
+			scope.Sources[i].Binding, err = digest(src.Binding, binding.CreatedAt, binding.UpdatedAt, ds.ID, ds.Type, ds.Config, ds.Credential.Slug, ds.Credential.Provider, ds.Credential.Account.ID, ds.Credential.Scopes, operation)
 			if err != nil {
 				return use.Scope{}, err
 			}

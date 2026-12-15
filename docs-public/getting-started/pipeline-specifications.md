@@ -64,7 +64,8 @@ the preview again.
 Connecting Google gives Braidplane access to a source. Before running a
 pipeline that reads Google Workspace or BigQuery, review how the deployed
 pipeline will use the data. You need permission to update the pipeline, read
-the source and execute its saved operation.
+the source and execute its saved operation. For a sink, you also need
+permission to read the destination connection and execute the saved write.
 
 1. Select the project and environment. Open the pipeline's **Readiness**
    tab and find **Google data use**.
@@ -74,8 +75,8 @@ the source and execute its saved operation.
    Readers also need permission to read the query. A new team member or a
    replacement API key needs a new decision.
 3. For a sink, name the team responsible for deleting delivered copies,
-   for example `finance-team`. Leave the schedule blank for manual runs by the approver. For scheduled
-   runs, enter the slug of an enabled UTC schedule that uses the latest
+   for example `finance-team`. Leave the schedule blank for manual runs by
+   the approver. For scheduled runs, enter the slug of an enabled UTC schedule that uses the latest
    deployment. You need permission to read the trigger. Choose an expiry
    date. Access ends at the start of that date in UTC.
 4. Choose **Review use**. Check the source, readers, schedule, retention

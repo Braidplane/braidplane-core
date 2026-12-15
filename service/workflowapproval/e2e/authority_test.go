@@ -212,6 +212,20 @@ func TestDeploymentDecision(t *testing.T) {
 	r, err := p.Review(ctx, "report", "", "finance", []string{"member/reader", "api-key/machine"})
 	require.NoError(t, err)
 	require.Len(t, r.Scope.Grants, 5)
+	exec(`INSERT INTO roles(id,organization_id,name,slug) VALUES(4,101,'Scoped','scoped');
+ INSERT INTO role_permissions(role_id,permission_id) SELECT 4,id FROM permissions WHERE resource='queries' AND action='execute';
+ INSERT INTO authorization_scoped_grants(organization_id,member_id,role_id,scope,target_kind,target_id)
+ SELECT 101,m.id,4,'resource','queries',q.id FROM organization_members m CROSS JOIN queries q WHERE m.user_id=1 AND q.slug='report';
+ DELETE FROM role_permissions WHERE role_id=1 AND permission_id IN (SELECT id FROM permissions WHERE resource='queries' AND action='execute')`)
+	sourceOnly := r.Scope
+	sourceOnly.Grants = nil
+	_, err = p.Authority.Authorizer(ctx, sourceOnly)
+	require.NoError(t, err)
+	_, err = open().Review(ctx, "report", "", "finance", nil)
+	require.Error(t, err)
+	_, err = p.Service.Decide(ctx, r, use.Approve, time.Now().Add(time.Hour))
+	require.Error(t, err)
+	exec(`INSERT INTO role_permissions(role_id,permission_id) SELECT 1,id FROM permissions WHERE resource='queries' AND action='execute'`)
 	_, err = p.Service.Decide(ctx, r, use.Approve, time.Now().Add(time.Hour))
 	require.NoError(t, err)
 	bound, pin, err := workflowapproval.BindRun(ctx, txm, target, actor, 1, "resolution", nil, false)
@@ -224,7 +238,14 @@ func TestDeploymentDecision(t *testing.T) {
 	require.Equal(t, pin, queued.WorkflowUse)
 	claimed, _, err := workflowapproval.BindRun(ctx, txm, target, queued.Actor, 1, "resolution", queued.WorkflowUse, false)
 	require.NoError(t, err)
+	exec(`UPDATE data_sources SET connection_test_revision=connection_test_revision+1,updated_at=now()`)
 	require.NoError(t, workflowapproval.CheckDelivery(claimed, "warehouse", "publish"))
+	dispatch := workflowapproval.Capture(claimed)
+	require.NotNil(t, dispatch)
+	send := func() error {
+		return dispatch.Check(ctx, txm, target.Org, "warehouse", true, []byte(`{"sql":"INSERT INTO totals SELECT 42"}`))
+	}
+	require.NoError(t, send())
 	require.Error(t, workflowapproval.VerifyPin(ctx, queued.WorkflowUse))
 	require.NoError(t, workflowapproval.VerifyPin(claimed, queued.WorkflowUse))
 	require.NoError(t, workflowapproval.CheckDelivery(bound, "warehouse", "publish"))
@@ -233,6 +254,7 @@ func TestDeploymentDecision(t *testing.T) {
 	_, _, err = workflowapproval.BindRun(ctx, txm, target, actor, 1, "resolution", pin, true)
 	require.NoError(t, err)
 	exec(`UPDATE queries SET data=jsonb_build_object('statement','{"sql":"INSERT INTO changed SELECT 42"}'::text) WHERE slug='publish'`)
+	require.Error(t, send())
 	require.Error(t, workflowapproval.CheckDelivery(claimed, "warehouse", "publish"))
 	_, _, err = workflowapproval.BindRun(ctx, txm, target, actor, 1, "resolution", pin, false)
 	require.Error(t, err)
