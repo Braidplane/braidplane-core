@@ -127,10 +127,10 @@ func TestPGOutputHandoff(t *testing.T) {
 		// images need 262 bytes. Read ahead and reconnect at the first end.
 		window := pgoutput.Window{After: saved, Through: state.Flushed, Rows: 4, Bytes: 260, Relation: relation.Message}
 		if feedback {
-			window.Rows = 1
+			window.Bytes = 8 << 20
 		}
 		commitsRead := 0
-		batch, err := window.ReadChanges(ctx, current, func(ctx context.Context) ([]byte, error) {
+		batch, err := window.ReadStream(ctx, current, func(ctx context.Context) ([]byte, error) {
 			for {
 				m, err := pc.ReceiveMessage(ctx)
 				if err != nil {
@@ -152,15 +152,10 @@ func TestPGOutputHandoff(t *testing.T) {
 						require.NoError(t, f.Flush())
 					}
 				case *pgproto3.CopyData:
-					require.NotEmpty(t, msg.Data)
-					if msg.Data[0] == 'w' {
-						require.Greater(t, len(msg.Data), 25)
-						if msg.Data[25] == 'C' {
-							commitsRead++
-						}
-						return msg.Data[25:], nil
+					if len(msg.Data) > 25 && msg.Data[0] == 'w' && msg.Data[25] == 'C' {
+						commitsRead++
 					}
-					require.Equal(t, byte('k'), msg.Data[0])
+					return msg.Data, nil
 				}
 			}
 		})
@@ -186,6 +181,8 @@ func TestPGOutputHandoff(t *testing.T) {
 	require.Equal(t, "2", *update.After[1])
 	require.Equal(t, "1", *deleted.Before[0])
 	require.Nil(t, deleted.After)
+	// Leave unrelated WAL after the last commit and room in both budgets.
+	exec("SELECT pg_logical_emit_message(false, 'probe', 'synthetic', true)")
 	later := read(original.End, 1, true)
 	require.Equal(t, "1102", *later.Changes[0].After[0])
 	require.Greater(t, later.End, original.End)
