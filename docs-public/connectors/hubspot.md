@@ -5,7 +5,7 @@
 **Preview.** [Support levels and provider evidence](support-levels.md#evidence-record)
 
 - **Available.** List and search supported CRM objects, and upsert records by a unique key with explicit property mappings.
-- **Beta.** You can [list archived companies](#list-archived-companies). A pipeline can [link a contact to a company or archive a company](#company-actions) by record ID.
+- **Beta.** You can [read company changes](#read-company-changes) or [list archived companies](#list-archived-companies). A pipeline can [link a contact to a company or archive a company](#company-actions) by record ID.
 - **Limits.** Custom objects require account entitlement. A batch can partially succeed, so reconcile uncertain writes using the same record keys. [#187](https://github.com/Braidplane/braidplane-core/issues/187) describes which batch outcomes an operator needs to distinguish after a failure.
 - **Not integrated.** Generic create and delete sink operations.
 
@@ -217,10 +217,13 @@ IN, NOT_IN, HAS_PROPERTY, NOT_HAS_PROPERTY, and CONTAINS_TOKEN. Values can use
 ## Results, pagination, and replay
 
 Reads return rows with `hs_object_id` and projected properties, plus
-`column_names`, `row_count`, `next_cursor`, and `has_more`. Pass `next_cursor`
-as `after` to request the next page. Pipeline sources use
-`operation_type: hubspot`; a cursor contract can bind
+`column_names` and `row_count`. For `list`, `list_archived` and `search`, pass
+`next_cursor` as `after` when `has_more` is true. Pipeline sources use
+`operation_type: hubspot`. A cursor contract can bind
 `after: "{{runtime.incremental.lower_bound.cursor}}"` and observe `next_cursor`.
+
+For `company_changes`, supply a modification window on each run. Core reads
+all pages and returns no continuation cursor.
 
 Keyed writes use a saved upsert operation and `idempotent_with_key`. Keys must
 come from stable row values, not row order or run IDs. Contacts can use email
