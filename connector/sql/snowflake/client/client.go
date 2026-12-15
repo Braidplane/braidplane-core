@@ -263,7 +263,11 @@ func mapProviderError(err error, fallback *xerror.Error, safeDetail string) erro
 
 	var providerErr *gosnowflake.SnowflakeError
 	if xerror.As(err, &providerErr) {
-		if providerErr.SQLState == "28000" {
+		// gosnowflake reports failed logins under 08004, including role
+		// and account errors. Only 390100 identifies a rejected identity.
+		const rejectedIdentity = 390100
+		if providerErr.SQLState == "28000" ||
+			providerErr.SQLState == gosnowflake.SQLStateConnectionRejected && providerErr.Number == rejectedIdentity {
 			return xerror.InvalidCredentials().Detail("Snowflake credentials were rejected")
 		}
 		return fallback.Detail(safeDetail)
