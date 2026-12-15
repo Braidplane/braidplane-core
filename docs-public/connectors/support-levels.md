@@ -261,6 +261,26 @@ Independent reads found the same branch tip and file. Replacing the token
 restored the saved write. The repository then held the expected file and one
 new commit. [HTTPS write recovery](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7540507360)
 
+### Git push recovery
+
+On 15 December 2026 UTC, two pipelines wrote to disposable Git 2.54.0
+repositories over SSH. One wrote a raw file and the other wrote a JSON
+array. Both used a saved private key and a pinned host key.
+
+| What the repository did | What a separate read showed |
+|---|---|
+| A pre-receive hook declined the push. | The branch stayed at the same commit. |
+| Git accepted the push but the reply never reached Core. | Each push added one commit. All 32,768 bytes of the raw file matched the input. The JSON file contained the expected row. |
+
+On [signed Core v0.6.0-rc.41-linux-arm64](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7720132923),
+the hint suggested checking credentials even when the error named the hook.
+[Signed Core v0.6.0-rc.42-linux-arm64](https://github.com/Braidplane/braidplane-core/issues/760#issuecomment-7722609307)
+pointed to the branch rules and hook output instead. Both builds warned
+about lost replies. Recovery sent no second push in any of the eight runs.
+See [how to check a failed push](git.md#check-a-failed-push).
+
+### Reading the evidence
+
 Use the recorded operation, authentication mode and version when comparing test
 results. Metadata-only Proof checks metadata; test extraction, delivery and
 recovery through the corresponding operations.
