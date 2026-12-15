@@ -5,7 +5,7 @@
 **Preview.** [Support levels and provider evidence](support-levels.md#evidence-record)
 
 - **Available.** List and search supported CRM objects, and upsert records by a unique key with explicit property mappings.
-- **Beta.** You can [list archived companies](#list-archived-companies). A pipeline can [link a contact to a company or archive a company](#company-actions) by record ID.
+- **Beta.** You can [read company changes](#read-company-changes) or [list archived companies](#list-archived-companies). A pipeline can [link a contact to a company or archive a company](#company-actions) by record ID.
 - **Limits.** Custom objects require account entitlement. A batch can partially succeed, so reconcile uncertain writes using the same record keys. [#187](https://github.com/Braidplane/braidplane-core/issues/187) describes which batch outcomes an operator needs to distinguish after a failure.
 - **Not integrated.** Generic create and delete sink operations.
 
@@ -86,6 +86,35 @@ metadata. It does not create a contact.
   "limit": 10
 }
 ```
+
+## Read company changes
+
+Use this Beta inline query to copy active companies modified during a specific
+period. It needs `crm.objects.companies.read`. The example includes changes at
+midnight on May 1 UTC and excludes changes at midnight on May 2.
+
+```yaml
+operation_type: hubspot
+operation_inline:
+  type: hubspot
+  object_type: companies
+  operation: company_changes
+  modified_from: "2026-05-01T00:00:00Z"
+  modified_before: "2026-05-02T00:00:00Z"
+  properties: [name, domain]
+  limit: 100
+```
+
+Use RFC 3339 timestamps with at most millisecond precision. Each row includes
+`hs_object_id` and `hs_lastmodifieddate`. Use the ID as your destination key.
+The query reads every page in ID order. `limit` sets the page size (1–200).
+If the search exceeds 100 pages, 10,000 companies or a run limit, narrow the
+window. A failed page or inconsistent result count fails the whole read.
+
+HubSpot can index changes late. Overlap adjacent windows and upsert by ID to
+catch late arrivals within the overlap. Search shows the latest indexed state
+of each active company. It can miss intermediate changes and records that
+leave the window during a read. Check archives separately.
 
 ## List archived companies
 
@@ -170,7 +199,8 @@ properties across two executions. Live HubSpot qualification is pending.
 |---|---|
 | `type` | `hubspot` |
 | `object_type` | `contacts`, `companies`, `deals`, or a discovered custom object ID |
-| `operation` | `list`, `list_archived` (companies only), `search`, or `upsert` |
+| `operation` | `list`, `search`, `upsert`, or the company reads `list_archived` and inline `company_changes` |
+| `modified_from`, `modified_before` | Inclusive start and exclusive end for `company_changes`. |
 | `properties` | Read projection |
 | `query`, `filter_groups`, `sorts` | Search terms, filter groups, and sort expressions |
 | `limit` | Page size, 1–200 |
@@ -187,10 +217,13 @@ IN, NOT_IN, HAS_PROPERTY, NOT_HAS_PROPERTY, and CONTAINS_TOKEN. Values can use
 ## Results, pagination, and replay
 
 Reads return rows with `hs_object_id` and projected properties, plus
-`column_names`, `row_count`, `next_cursor`, and `has_more`. Pass `next_cursor`
-as `after` to request the next page. Pipeline sources use
-`operation_type: hubspot`; a cursor contract can bind
+`column_names` and `row_count`. For `list`, `list_archived` and `search`, pass
+`next_cursor` as `after` when `has_more` is true. Pipeline sources use
+`operation_type: hubspot`. A cursor contract can bind
 `after: "{{runtime.incremental.lower_bound.cursor}}"` and observe `next_cursor`.
+
+For `company_changes`, supply a modification window on each run. Core reads
+all pages and returns no continuation cursor.
 
 Keyed writes use a saved upsert operation and `idempotent_with_key`. Keys must
 come from stable row values, not row order or run IDs. Contacts can use email

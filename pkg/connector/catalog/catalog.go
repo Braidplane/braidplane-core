@@ -372,14 +372,14 @@ var descriptors = []Descriptor{
 	{
 		Type: model.DataSourceTypeHubSpot,
 		Capabilities: model.ConnectorCapabilityDetails{
-			ReadOperations: []string{"list", "search", "list_archived"}, WriteOperations: []string{"upsert", "associate_contact_company", "archive_company"}, LoadModes: []string{"keyed_upsert", "associate", "archive"},
+			ReadOperations: []string{"list", "search", "list_archived", "company_changes"}, WriteOperations: []string{"upsert", "associate_contact_company", "archive_company"}, LoadModes: []string{"keyed_upsert", "associate", "archive"},
 			SourcePayloads: []model.ContractRepresentation{model.ContractRepresentationRows},
 			SinkPayloads: []model.ConnectorSinkPayloadSupport{
 				{Representation: model.ContractRepresentationRows, Mode: model.ConnectorPayloadModeNative, Limitation: "Keyed upserts require idempotent_with_key. Inline company actions require one row and unsafe replay."},
 				{Representation: model.ContractRepresentationJSON, Mode: model.ConnectorPayloadModeRowNormalized, Limitation: "Only objects/arrays that normalize to mapped rows."},
 				{Representation: model.ContractRepresentationCSV, Mode: model.ConnectorPayloadModeRowNormalized, Limitation: "Only CSV that normalizes to mapped rows."},
 			},
-			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"cursor"}, Scope: "list, list_archived and search after cursor", Limitation: "Provider search windows and execution bounds apply; a cursor does not guarantee late-update completeness or CDC.", Throttling: "Bounded read retries and keyed-upsert retry policy; long retry windows fail within the deadline."},
+			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"cursor"}, Scope: "list, list_archived and search after cursor. Inline company_changes reads all pages in [modified_from, modified_before), up to 100 pages and 10,000 active companies.", Limitation: "Provider search windows and execution bounds apply; a cursor does not guarantee late-update completeness or CDC.", Throttling: "Bounded read retries and keyed-upsert retry policy; long retry windows fail within the deadline."},
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"oauth2", "private_app_token"}, Renewal: "Managed OAuth refresh; static private-app tokens require customer rotation. Refresh does not add scopes.", Recovery: "Reconnect/reinstall revoked grants or request new scopes explicitly; no fallback from failed OAuth to a static token."},
 			Limitations:    []string{"API 2026-03; contacts, companies, deals and discovered custom objects only. Custom objects need account entitlement/scopes. No generic create/delete sink."},
 		},

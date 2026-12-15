@@ -30,6 +30,10 @@ metadata. Adapters use [`xerror`](../pkg/xerror/xerror.go) for typed failures su
 operations, connection failures and limit violations. Callers check both the
 returned error and `ExecutionResult.Error()` according to the existing contract.
 
+HubSpot's [inline company search](../docs-public/connectors/hubspot.md#read-company-changes)
+uses one row and byte budget across pages. A failed page discards the whole
+window. The separate archive scan still returns one page per request.
+
 Core supplies [execution limits](../connector/types/param.go)
 and trusted transport policy. Adapters apply the relevant fields and honor context
 cancellation. Shared [schema quotas](../pkg/connector/schemaquota/quota.go) bound discovery,

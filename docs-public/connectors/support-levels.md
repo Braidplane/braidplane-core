@@ -70,6 +70,10 @@ shows the gaps still open for existing Preview scopes.
 | [S3](s3.md) | Preview, provider-limited | CSV/JSON/XLSX → rows; raw object/file | Object put/overwrite, not record merge; no multipart form sink | Full read only; pagination for object listing only | Static access keys, optional session token. Customer rotates keys/session credentials; automatic AssumeRole renewal is unavailable. |
 | [Google Workspace](google-workspace.md) | Preview, provider-limited | Selected-file Sheets ranges → rows; Drive JSON/CSV/file; native Docs/Slides structured reads/PDF | Exact-range RAW Sheets update; Drive create/update; blank native document creation and text replacement | Full read only; Drive discovery pages; no CDC | Managed selected-file `drive.file` OAuth and Picker. Folder selection does not grant existing children. Testing-mode grants expire after seven days. Docs and Slides passed synthetic checks on stable Core. Live selected-file verification is pending. |
 
+The Beta [HubSpot company search](hubspot.md#read-company-changes) returns
+active companies modified in a fixed time window. Check archives separately.
+Search can miss changes that HubSpot has yet to index.
+
 No listed connector implements general CDC. A watermark/cursor must be applied
 by the authored operation; it is not a complete synchronization guarantee.
 Deletes, late updates, ordering and schema drift require an explicit workflow
