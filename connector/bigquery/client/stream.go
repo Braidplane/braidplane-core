@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"time"
 
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"google.golang.org/api/bigquery/v2"
@@ -17,11 +18,12 @@ func (c *Client) QueryPages(ctx context.Context, req QueryRequest, consume func(
 	if req.MaxResultRows < 0 || consume == nil {
 		return xerror.InvalidInput(xerror.Query).WithPublicDetail("BigQuery file queries require a nonnegative stream_max_rows quota and page consumer.")
 	}
-	if req.Timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, req.Timeout)
-		defer cancel()
+	timeout := req.Timeout
+	if timeout <= 0 {
+		timeout = c.client.Timeout
 	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	budget := effectiveMaxResponseBytes(req.MaxResponseBytes)
 	guarded := providercall.HasCheck(ctx)
 	dry := buildQueryPayload(req)
@@ -38,8 +40,15 @@ func (c *Client) QueryPages(ctx context.Context, req QueryRequest, consume func(
 	}
 	payload := buildQueryPayload(req)
 	payload.MaxResults = streamPageRows(req.MaxResultRows, 0)
-	if guarded {
-		payload.JobTimeoutMs = req.Timeout.Milliseconds()
+	// timeoutMs only bounds the wait for results. Ask BigQuery to stop the
+	// job itself within the remaining budget, including time spent on the dry run.
+	deadline, _ := ctx.Deadline()
+	payload.JobTimeoutMs = time.Until(deadline).Milliseconds()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if payload.JobTimeoutMs < 1 {
+		return context.DeadlineExceeded
 	}
 	response, body, err := callSDK(ctx, 0, budget, func(ctx context.Context) (*bigquery.QueryResponse, error) {
 		return c.api.Jobs.Query(req.ProjectID, payload).Context(ctx).Do()
@@ -56,7 +65,8 @@ func (c *Client) QueryPages(ctx context.Context, req QueryRequest, consume func(
 		location = firstNonEmpty(response.JobReference.Location, location)
 	}
 	defer func() {
-		if retErr == nil || jobID == "" {
+		// jobs.cancel requires broader permission than a read-only export.
+		if retErr == nil || jobID == "" || req.ReadOnly || c.scope != bq.FullScope {
 			return
 		}
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

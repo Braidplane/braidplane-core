@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -125,7 +126,7 @@ func (c *dataSourceProviderOnboardCommand) Run(output *cliOutput, runtime *cliRu
 	if err != nil {
 		return err
 	}
-	return writeCLIJSON(output.stdout, install)
+	return writeProviderStart(output, install.Install, install)
 }
 
 type dataSourceProviderInstallCommand struct {
@@ -137,6 +138,9 @@ type dataSourceProviderInstallCommand struct {
 
 func (c *dataSourceProviderInstallCommand) Run(output *cliOutput, runtime *cliRuntime) error {
 	intent := api.ProviderInstallIntent(strings.ToLower(strings.TrimSpace(c.Intent)))
+	if intent == api.EnableBigqueryWrites {
+		return xerror.InvalidInput(xerror.DataSource).Detail("Open BigQuery connection settings in a browser to review write access with Google")
+	}
 	if !intent.Valid() {
 		return xerror.InvalidInput(xerror.DataSource).Detail("intent must be create_grant or rotate_grant")
 	}
@@ -148,7 +152,7 @@ func (c *dataSourceProviderInstallCommand) Run(output *cliOutput, runtime *cliRu
 	if err != nil {
 		return err
 	}
-	return writeCLIJSON(output.stdout, install)
+	return writeProviderStart(output, *install, install)
 }
 
 type dataSourceProviderGrantRefreshCommand struct {
@@ -220,7 +224,7 @@ func (c *dataSourceProviderGrantRotateCommand) Run(output *cliOutput, runtime *c
 	if err != nil {
 		return err
 	}
-	return writeCLIJSON(output.stdout, install)
+	return writeProviderStart(output, *install, install)
 }
 
 type snowflakeOnboardingCommand struct {
@@ -385,4 +389,13 @@ func (c *dataSourceHTTPOAuthConnectCommand) Run(output *cliOutput, runtime *cliR
 		return err
 	}
 	return writeCLIJSON(output.stdout, connection)
+}
+
+func writeProviderStart(output *cliOutput, start api.ProviderConnectorInstall, payload any) error {
+	if start.Provider == "google_workspace" {
+		if _, err := fmt.Fprintln(output.stderr, "Open authorization_url privately as the member who started this review. Accept or decline before the link expires. Do not share the link."); err != nil {
+			return xerror.Wrapf("write Workspace review instructions: %w", err)
+		}
+	}
+	return writeCLIJSON(output.stdout, payload)
 }

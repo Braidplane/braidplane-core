@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -19,7 +20,7 @@ func TestTransportPolicyRejectsPlaintextProviderAndTokenEndpoints(t *testing.T) 
 		{BaseURL: "http://127.0.0.1:1", AllowPrivateHosts: true},
 		{TokenURL: "http://127.0.0.1:1/token", AllowPrivateHosts: true},
 	} {
-		_, err := New(t.Context(), cfg, Credentials{AccessToken: "synthetic-token"})
+		_, err := New(t.Context(), cfg, fixtureOAuthCredential("synthetic-token", bq.ReadOnlyScope))
 		require.ErrorContains(t, err, "requires HTTPS")
 	}
 }

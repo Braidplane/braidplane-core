@@ -365,3 +365,8 @@ func TestBackendTemplateReviewPreservesDelegatedAdoptionConsent(t *testing.T) {
 		require.Equal(t, delegationScopeKey(source, id, legacy), DelegationScopeKey(source, id))
 	}
 }
+
+func TestWorkspaceReviewRequiresMember(t *testing.T) {
+	require.ElementsMatch(t, []string{"session", "PAT"}, operationRules["startGoogleWorkspacePickerReview"].sources)
+	require.Equal(t, []string{"session"}, operationRules["reviewGoogleWorkspaceAccess"].sources)
+}

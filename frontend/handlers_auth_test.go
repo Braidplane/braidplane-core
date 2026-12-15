@@ -224,6 +224,57 @@ func TestRouter_HandleLoginPage_ReturnsHTML(t *testing.T) {
 	require.Contains(t, string(body), "href=\"/api/auth/google\"")
 }
 
+type privacyTestPresentation struct{ CommunityPresentation }
+
+func (privacyTestPresentation) GooglePrivacyNoticePath() string { return "legal/google/" }
+
+func TestGoogleSignInDisclosureFollowsDistribution(t *testing.T) {
+	t.Parallel()
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"google_sign_in_enabled":true}`)
+	}))
+	defer backend.Close()
+	const docs = "https://instance.example.test/guides/"
+	for _, tc := range []struct {
+		name         string
+		presentation RoutePresentation
+		base         string
+		link         bool
+	}{
+		{"combined", privacyTestPresentation{}, docs, true},
+		{"workspace only", CommunityPresentation{}, docs, false},
+		{"no documentation site", privacyTestPresentation{}, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router, err := newHandlerTestRouter(backend.URL, slog.New(slog.DiscardHandler), session.NewStore())
+			require.NoError(t, err)
+			router.SetDocumentationURL(tc.base)
+			router.SetWorkspacePrivacyURL(docs + "workspace-only/")
+			app := fiber.New()
+			router.RegisterRoutes(app, tc.presentation)
+			for _, path := range []string{"/auth/login", "/auth/signup"} {
+				response, err := app.Test(httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+				require.NoError(t, err)
+				body, err := io.ReadAll(response.Body)
+				require.NoError(t, err)
+				require.NoError(t, response.Body.Close())
+				require.Equal(t, http.StatusOK, response.StatusCode)
+				before, after, found := strings.Cut(string(body), "Continue with Google")
+				require.True(t, found)
+				require.Contains(t, before, "verified email and profile")
+				require.Contains(t, after, "Continue with Google (100 minutes)")
+				require.NotContains(t, string(body), "workspace-only/")
+				if tc.link {
+					require.Contains(t, before, `href="`+docs+`legal/google/"`)
+				} else {
+					require.NotContains(t, string(body), "Google data privacy notice")
+				}
+			}
+		})
+	}
+}
+
 func TestAuthenticationPagesHideUnavailableGoogleSignIn(t *testing.T) {
 	t.Parallel()
 	for _, status := range []int{http.StatusOK, http.StatusServiceUnavailable} {
@@ -237,7 +288,8 @@ func TestAuthenticationPagesHideUnavailableGoogleSignIn(t *testing.T) {
 			router, err := newHandlerTestRouter(backend.URL, slog.New(slog.DiscardHandler), session.NewStore())
 			require.NoError(t, err)
 			app := fiber.New()
-			router.RegisterRoutes(app, CommunityPresentation{})
+			router.SetDocumentationURL("https://docs.example.test/")
+			router.RegisterRoutes(app, privacyTestPresentation{})
 			for _, path := range []string{"/auth/login", "/auth/signup"} {
 				resp, err := app.Test(httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 				require.NoError(t, err)
@@ -246,6 +298,7 @@ func TestAuthenticationPagesHideUnavailableGoogleSignIn(t *testing.T) {
 				require.NoError(t, resp.Body.Close())
 				require.Equal(t, http.StatusOK, resp.StatusCode)
 				require.NotContains(t, string(body), "/api/auth/google")
+				require.NotContains(t, string(body), "Google data privacy notice")
 			}
 		})
 	}

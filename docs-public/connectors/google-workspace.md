@@ -26,6 +26,11 @@ data sources or run:
 braidplane data-source provider onboard google_workspace --name workspace
 ```
 
+Open `install.authorization_url` privately in a browser signed in as the member
+who ran the command. Review the source and permissions, then decline or continue
+to Google. The link expires in ten minutes. If it expires, reconnect from the
+saved source. Reconnecting and choosing files each require a new review.
+
 Static credentials, static data-source creation and unsaved draft connection
 tests are unavailable. The managed grant uses `drive.file`, `openid` and `email`.
 Braidplane connections default to read-only; provider permission alone cannot
@@ -33,11 +38,26 @@ enable writes. Reconnect through explicit consent after revocation or scope
 changes. Testing-mode grants expire after seven days.
 
 Choose **Select files with Google** in the operation editor using the connected
-account. A selected folder does not grant access to its existing children;
-authorize each existing source/update file. New files created by the app in an
-authorized folder are accessible. Discovery lists app-authorized resources,
-not the whole account; cached schema discovery is limited to the first 100 files.
-Explicit file listing supports bounded pages and continuation tokens.
+account. Authorize each existing file individually, even inside a selected
+folder. Braidplane can also access files it creates there.
+
+### Refresh the file list
+
+In **Schema**, refresh the inventory to see files authorized for the app.
+Braidplane saves names, file IDs and MIME types without opening file contents.
+A native refresh lists up to 100 files. Delegated refreshes can read more
+pages within the configured limits. Use the `list` operation with continuation
+tokens to browse additional pages.
+
+The inventory has no automatic expiry. Refresh it after sharing changes in
+Drive. A successful reconnect clears the list, even for the same account.
+Refresh it again to see the current files. A cancelled or failed reconnect
+keeps the previous connection and list.
+
+Revoking access in Braidplane, detecting a revoked Google grant during token
+renewal, deleting the source or restoring it also clears the list. Review saved
+queries, execution history, replay data and destination copies separately.
+Clearing a file list does not erase those records or undo writes.
 
 ## Operations and payloads
 

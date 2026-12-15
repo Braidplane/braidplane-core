@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
@@ -32,10 +33,12 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	repocredentials "github.com/Braidplane/braidplane-core/postgres/credentials"
+	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	repoevents "github.com/Braidplane/braidplane-core/postgres/events"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/eventssvc"
+	"github.com/Braidplane/braidplane-core/service/internal/schemacache"
 )
 
 type Service interface {
@@ -155,6 +158,7 @@ type PipelineWebhookSecretLifecycleService interface {
 }
 
 type FullService interface {
+	WorkspaceReviewer
 	Service
 	ProofResolver
 	CheckProofCredential(context.Context, proofevidence.Grant) error
@@ -301,6 +305,7 @@ func (s *service) GetOrganizationGitLabConnection(ctx context.Context, orgSlug s
 }
 
 type service struct {
+	notice                      WorkspaceNotice
 	txm                         postgres.TransactionManager
 	repo                        repocredentials.Repository
 	audit                       eventrecorder.Recorder
@@ -318,6 +323,7 @@ func New(
 	providers ProviderRegistry,
 	clock clock.Clock,
 	allowPrivateDataSourceHosts bool,
+	options ...ServiceOption,
 ) (FullService, error) {
 	if txm == nil {
 		return nil, xerror.Unexpected().Detail("transaction manager is required")
@@ -331,7 +337,8 @@ func New(
 	if clock == nil {
 		return nil, xerror.Unexpected().Detail("clock is required")
 	}
-	return &service{
+	svc := &service{
+		notice:                      WorkspaceNotice{Version: "core-1"},
 		txm:                         txm,
 		repo:                        repo,
 		audit:                       eventrecorder.New(eventssvc.New(txm, repoevents.New(), clock)),
@@ -339,7 +346,11 @@ func New(
 		providers:                   providers,
 		clock:                       clock,
 		allowPrivateDataSourceHosts: allowPrivateDataSourceHosts,
-	}, nil
+	}
+	for _, option := range options {
+		option(svc)
+	}
+	return svc, nil
 }
 
 // CreateStaticSecret encrypts a non-OAuth credential payload and returns only safe metadata.
@@ -479,7 +490,7 @@ func (s *service) FindOAuthInstall(
 
 	var install CredentialInstall
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
-		repoInstall, err := s.findInstall(ctx, tx, params.Provider, oauthflow.HashState(params.State))
+		repoInstall, err := s.findInstall(ctx, tx, params.Provider, s.callbackHash(params.Provider, params.State))
 		install = fromRepoCredentialInstall(repoInstall)
 		if err != nil {
 			return err
@@ -501,7 +512,7 @@ func (s *service) ConsumeOAuthInstall(
 		return CredentialInstall{}, ErrInvalidInput.With(err)
 	}
 
-	stateHash := oauthflow.HashState(params.State)
+	stateHash := s.callbackHash(params.Provider, params.State)
 	var install CredentialInstall
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		pending, err := s.findInstall(ctx, tx, params.Provider, stateHash)
@@ -527,8 +538,8 @@ func (s *service) ConsumeOAuthInstall(
 	return install, nil
 }
 
-// CompleteOAuthCallback validates the pending install, exchanges the provider code without
-// holding a database transaction, then atomically consumes the install and stores the grant.
+// CompleteOAuthCallback exchanges the provider code outside the transaction and
+// rechecks the saved connection before committing any credential changes.
 func (s *service) CompleteOAuthCallback(
 	ctx context.Context,
 	params CompleteOAuthCallbackParams,
@@ -541,8 +552,9 @@ func (s *service) CompleteOAuthCallback(
 
 	now := s.now()
 	var prepared CredentialInstall
+	var bigQuerySubject string
 	err = s.txm.RunInTx(postgres.WithoutTransaction(ctx), func(ctx context.Context, tx postgres.DBTX) error {
-		repoInstall, err := s.findInstall(ctx, tx, params.Provider, oauthflow.HashState(params.State))
+		repoInstall, err := s.findInstall(ctx, tx, params.Provider, s.callbackHash(params.Provider, params.State))
 		if err != nil {
 			return err
 		}
@@ -554,7 +566,14 @@ func (s *service) CompleteOAuthCallback(
 		if err != nil {
 			return err
 		}
-		return validateOAuthGrantIntentState(prepared, intentState)
+		if err := validateOAuthGrantIntentState(prepared, intentState); err != nil {
+			return err
+		}
+		if prepared.Intent == OAuthInstallIntentEnableBigQueryWrites {
+			bigQuerySubject, err = s.claimBigQueryWriteConsent(ctx, tx, params, prepared, now)
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		return CompleteOAuthCallbackResult{}, err
@@ -578,6 +597,10 @@ func (s *service) CompleteOAuthCallback(
 				return err
 			}
 			current, err := s.FindOAuthInstall(callCtx, FindOAuthInstallParams{Provider: params.Provider, State: params.State})
+			// Only this callback claimed the upgrade before exchange. Departure still removes the member-bound install.
+			if prepared.Intent == OAuthInstallIntentEnableBigQueryWrites && xerror.Is(err, ErrOAuthStateConsumed) && s.now().Before(prepared.ExpiresAt) {
+				err = nil
+			}
 			if err != nil {
 				return err
 			}
@@ -598,6 +621,17 @@ func (s *service) CompleteOAuthCallback(
 			return CompleteOAuthCallbackResult{}, err
 		}
 		return CompleteOAuthCallbackResult{}, ErrProviderUnavailable.With(err)
+	}
+	if prepared.Intent == OAuthInstallIntentEnableBigQueryWrites {
+		if err := providercall.Check(providerCtx); err != nil {
+			return CompleteOAuthCallbackResult{}, err
+		}
+		if err := verifyBigQueryWriteConsent(providerCtx, params, prepared, bigQuerySubject, tokenSet, s.now()); err != nil {
+			return CompleteOAuthCallbackResult{}, err
+		}
+		if err := ctx.Err(); err != nil {
+			return CompleteOAuthCallbackResult{}, err
+		}
 	}
 	grant, err := s.grantFromTokenSet(prepared.Owner, params.Provider, tokenSet, now, initialGrantSlug(prepared))
 	if err != nil {
@@ -622,7 +656,7 @@ func (s *service) CompleteOAuthCallback(
 	finalizeNow := s.now()
 	err = s.txm.RunInTx(finalizeCtx, func(ctx context.Context, tx postgres.DBTX) error {
 		var err error
-		result, err = s.finalizeOAuthCallback(ctx, tx, params, grant, tokenSet, finalizeNow)
+		result, err = s.finalizeOAuthCallback(ctx, tx, params, prepared, grant, tokenSet, finalizeNow)
 		return err
 	})
 	if err != nil {
@@ -849,6 +883,24 @@ func (s *service) findStaticSecret(
 	}
 }
 
+func (s *service) markOAuthGrantRevoked(ctx context.Context, tx postgres.DBTX, grant CredentialGrant) (repocredentials.CredentialGrant, error) {
+	if grant.Provider == model.DataSourceTypeGoogleWorkspace.String() {
+		// Serialize with consent so a late revocation cannot clear a replacement account's inventory.
+		owner := grant.Owner
+		current, err := s.repo.LockOAuthGrantIntent(ctx, tx, toRepoResolveParams(ResolveRuntimeCredentialParams{Owner: owner}))
+		if err != nil {
+			return repocredentials.CredentialGrant{}, err
+		}
+		if current.SourceType != grant.Provider || current.CredentialSlug != grant.Slug {
+			return repocredentials.CredentialGrant{}, ErrOAuthGrantConflict
+		}
+		if err := schemacache.Invalidate(ctx, tx, repods.NewSchemaMetadataRepository(), owner.OrgSlug, owner.DataSourceSlug); err != nil {
+			return repocredentials.CredentialGrant{}, err
+		}
+	}
+	return s.repo.MarkOAuthGrantRevoked(ctx, tx, toRepoCredentialGrant(grant))
+}
+
 // revokeDataSourceOAuthGrant revokes a data-source OAuth grant locally and at the provider when available.
 func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeParams) (CredentialMetadata, error) {
 	now := s.now()
@@ -920,7 +972,7 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 	defer cancel()
 	var stored CredentialGrant
 	err = s.txm.RunInTx(finalizeCtx, func(ctx context.Context, tx postgres.DBTX) error {
-		repoStored, err := s.repo.MarkOAuthGrantRevoked(ctx, tx, toRepoCredentialGrant(grant))
+		repoStored, err := s.markOAuthGrantRevoked(ctx, tx, grant)
 		if err != nil {
 			return err
 		}
@@ -985,7 +1037,7 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 	confirmedCtx, cancelConfirmation := credentialFinalizeContext(ctx)
 	defer cancelConfirmation()
 	confirmed, err := postgres.InTx(confirmedCtx, s.txm, func(ctx context.Context, tx postgres.DBTX) (CredentialGrant, error) {
-		result, err := s.repo.MarkOAuthGrantRevoked(ctx, tx, toRepoCredentialGrant(stored))
+		result, err := s.markOAuthGrantRevoked(ctx, tx, stored)
 		if err != nil {
 			return CredentialGrant{}, err
 		}
@@ -1096,22 +1148,36 @@ func (s *service) finalizeOAuthCallback(
 	ctx context.Context,
 	tx postgres.DBTX,
 	params CompleteOAuthCallbackParams,
+	install CredentialInstall,
 	grant CredentialGrant,
 	tokenSet OAuthTokenSet,
 	now time.Time,
 ) (CompleteOAuthCallbackResult, error) {
-	stateHash := oauthflow.HashState(params.State)
+	stateHash := s.callbackHash(params.Provider, params.State)
 	if memberBoundConsent(params.Provider) {
 		if err := s.repo.LockMemberInstallOrganization(ctx, tx, params.Provider, stateHash); err != nil {
 			return CompleteOAuthCallbackResult{}, err
 		}
 		now = s.now()
 	}
-	repoInstall, err := s.repo.ConsumeOAuthInstall(ctx, tx, params.Provider, stateHash, now)
-	if err != nil {
-		return CompleteOAuthCallbackResult{}, err
+	if install.Intent == OAuthInstallIntentEnableBigQueryWrites {
+		// This attempt was consumed before exchange, even when verification fails.
+		if now.After(install.ExpiresAt) {
+			return CompleteOAuthCallbackResult{}, ErrOAuthStateExpired
+		}
+		if !tokenSet.ExpiresAt.After(now) {
+			return CompleteOAuthCallbackResult{}, ErrOAuthIntentConflict
+		}
+	} else {
+		repoInstall, err := s.repo.ConsumeOAuthInstall(ctx, tx, params.Provider, stateHash, now)
+		if err != nil {
+			return CompleteOAuthCallbackResult{}, err
+		}
+		if repoInstall.Slug != install.Slug || repoInstall.Intent != install.Intent.String() {
+			return CompleteOAuthCallbackResult{}, ErrOAuthStateInvalid
+		}
+		install = fromRepoCredentialInstall(repoInstall)
 	}
-	install := fromRepoCredentialInstall(repoInstall)
 	if !install.AllowsCallbackActor(params.Actor) {
 		return CompleteOAuthCallbackResult{}, ErrOAuthStateInvalid
 	}
@@ -1140,13 +1206,22 @@ func (s *service) finalizeOAuthCallback(
 			return CompleteOAuthCallbackResult{}, err
 		}
 	}
+	storageIntent := install.Intent
+	if storageIntent == OAuthInstallIntentEnableBigQueryWrites {
+		storageIntent = OAuthInstallIntentRotate
+	}
 	record := toRepoCredentialGrant(grant)
 	if memberBoundConsent(params.Provider) {
 		record.InstallStateHash = stateHash
 	}
-	repoStored, err := s.repo.CreateOAuthGrant(ctx, tx, record, install.Intent.String())
+	repoStored, err := s.repo.CreateOAuthGrant(ctx, tx, record, storageIntent.String())
 	if err != nil {
 		return CompleteOAuthCallbackResult{}, xerror.Wrapf("create oauth grant: %w", err)
+	}
+	if install.Intent == OAuthInstallIntentEnableBigQueryWrites {
+		if err := params.FinalizeBigQueryWrites(ctx, install); err != nil {
+			return CompleteOAuthCallbackResult{}, err
+		}
 	}
 	stored := fromRepoCredentialGrant(repoStored)
 	if err := s.recordOAuthLifecycle(ctx, install, install.Actor, metadataFromGrant(stored), "active"); err != nil {
@@ -1170,8 +1245,24 @@ func validateOAuthGrantIntentState(
 	if mode := stripeOAuthMode(install.Provider); mode != "" && (state.SourceType != "stripe" || state.SourceMode != mode) {
 		return ErrOAuthIntentConflict
 	}
-	if (install.Provider == "http" || stripeOAuthMode(install.Provider) != "") && (install.ExpectedSourceRevision == nil || *install.ExpectedSourceRevision != state.SourceRevision || install.ExpectedCredentialSlug != state.CredentialSlug) {
+	if install.Intent == OAuthInstallIntentEnableBigQueryWrites {
+		if install.Owner.Kind != CredentialOwnerKindDataSource || install.Provider != model.DataSourceTypeBigQuery.String() ||
+			install.Actor.UserSlugValue() == "" || !canUpgradeBigQueryGrant(state) ||
+			install.ExpectedCredentialStatus != CredentialStatusActive || bq.GrantScope(install.RequestedScopes) != bq.FullScope {
+			return ErrOAuthIntentConflict
+		}
+	} else if install.Provider == model.DataSourceTypeBigQuery.String() {
+		scope := bq.GrantScope(install.RequestedScopes)
+		if state.SourceType != install.Provider || scope == "" || (scope == bq.ReadOnlyScope) != state.ReadOnly {
+			return ErrOAuthIntentConflict
+		}
+	}
+	if (install.Provider == "http" || stripeOAuthMode(install.Provider) != "" || install.Provider == model.DataSourceTypeBigQuery.String()) &&
+		(install.ExpectedSourceRevision == nil || *install.ExpectedSourceRevision != state.SourceRevision || install.ExpectedCredentialSlug != state.CredentialSlug) {
 		return ErrOAuthIntentConflict
+	}
+	if install.Intent == OAuthInstallIntentEnableBigQueryWrites {
+		return nil
 	}
 	if install.Intent == OAuthInstallIntentRotate {
 		// Rotation can either replace an OAuth grant or switch a static credential to OAuth.
@@ -1210,6 +1301,9 @@ func (s *service) startOAuthInstall(
 	if memberBoundConsent(params.Provider) && params.Actor.UserSlugValue() == "" {
 		return ProviderConnectorInstall{}, ErrInvalidInput.Detail("Personal consent requires an organization member")
 	}
+	if params.Intent == OAuthInstallIntentEnableBigQueryWrites && params.Provider != model.DataSourceTypeBigQuery.String() {
+		return ProviderConnectorInstall{}, ErrInvalidInput.Detail("Only BigQuery supports Google write consent")
+	}
 	if (params.RepositorySetupSlug != "" || params.RepositorySetupProjectSlug != "") && (params.RepositorySetupSlug == "" || params.RepositorySetupProjectSlug == "" || params.Provider != "gitlab" || params.Owner.Kind != CredentialOwnerKindOrganizationGitLab || params.Actor.UserSlugValue() == "" || !params.IncludeWriteScopes) {
 		return ProviderConnectorInstall{}, ErrInvalidInput.Detail("Repository setup consent requires a GitLab organization connection, user actor and API write access.")
 	}
@@ -1237,6 +1331,19 @@ func (s *service) startOAuthInstall(
 	// Match departure and deletion lock order before HTTP locks the source.
 	if memberBoundConsent(params.Provider) {
 		if err := s.repo.LockMemberConsentStart(ctx, tx, params.Owner.OrgSlug); err != nil {
+			return ProviderConnectorInstall{}, err
+		}
+	}
+	if params.Provider == model.DataSourceTypeBigQuery.String() {
+		if params.Owner.Kind != CredentialOwnerKindDataSource {
+			return ProviderConnectorInstall{}, ErrInvalidInput.Detail("BigQuery OAuth requires a data source")
+		}
+		// The caller may have read the source before a concurrent access-mode change.
+		source, err := s.repo.LockOAuthGrantIntent(ctx, tx, toRepoResolveParams(ResolveRuntimeCredentialParams{Owner: params.Owner}))
+		if err != nil {
+			return ProviderConnectorInstall{}, err
+		}
+		if err := validateBigQueryInstallStart(params, source); err != nil {
 			return ProviderConnectorInstall{}, err
 		}
 	}
@@ -1285,19 +1392,30 @@ func (s *service) startOAuthInstall(
 	}
 	requestedScopes := append([]string{}, scopePlan.Required...)
 	requestedScopes = append(requestedScopes, scopePlan.Optional...)
+	if params.Intent == OAuthInstallIntentEnableBigQueryWrites && bq.GrantScope(requestedScopes) != bq.FullScope {
+		return ProviderConnectorInstall{}, ErrOAuthIntentConflict
+	}
 	install := CredentialInstall{
 		RepositorySetupSlug:        params.RepositorySetupSlug,
 		RepositorySetupProjectSlug: params.RepositorySetupProjectSlug,
 		Slug:                       installSlug,
 		Owner:                      params.Owner,
 		Provider:                   params.Provider,
-		StateHash:                  oauthflow.HashState(rawState),
+		StateHash:                  s.callbackHash(params.Provider, rawState),
 		Intent:                     params.Intent,
 		Actor:                      normalizeEventActor(params.Actor),
 		RequestedScopes:            requestedScopes,
 		ExpiresAt:                  expiresAt,
 		CreatedAt:                  now,
 		UpdatedAt:                  now,
+	}
+	if params.Provider == "google_workspace" {
+		if params.workspaceReview == nil {
+			return s.startWorkspaceReview(ctx, tx, install, rawState, params.Picker, params.MoreTime)
+		}
+		if !slices.Equal(params.workspaceReview.RequestedScopes, requestedScopes) {
+			return ProviderConnectorInstall{}, ErrOAuthIntentConflict
+		}
 	}
 	verifier := ""
 	if app != nil {
@@ -1347,6 +1465,11 @@ func (s *service) startOAuthInstall(
 	}, nil
 }
 
+func validBigQueryGrant(grant CredentialGrant, tokens OAuthTokenSet) bool {
+	return strings.TrimSpace(grant.Account.ID) != "" && tokens.Account.ID == grant.Account.ID &&
+		bq.GrantScope(grant.Scopes) != "" && googleoauth.SameScopes(grant.Scopes, tokens.Scopes)
+}
+
 func (s *service) resolveGrant(
 	ctx context.Context,
 	grant CredentialGrant,
@@ -1363,6 +1486,9 @@ func (s *service) resolveGrant(
 	tokenSet, err := s.decryptTokenSet(grant)
 	if err != nil {
 		return revision, err
+	}
+	if grant.Provider == model.DataSourceTypeBigQuery.String() && !validBigQueryGrant(grant, tokenSet) {
+		return revision, ErrGoogleGrantReconnectRequired
 	}
 	if googleGrant(grant.Provider) &&
 		(grant.Account.ID == "" || tokenSet.Account.ID != grant.Account.ID) {
@@ -1450,6 +1576,9 @@ func (s *service) refreshGrantUnlocked(
 	if googleGrant(grant.Provider) && (grant.Account.ID == "" || tokenSet.Account.ID != grant.Account.ID) {
 		return CredentialGrant{}, ErrGoogleGrantReconnectRequired
 	}
+	if grant.Provider == model.DataSourceTypeBigQuery.String() && !validBigQueryGrant(grant, tokenSet) {
+		return CredentialGrant{}, ErrGoogleGrantReconnectRequired
+	}
 	provider, err := s.providerForGrant(grant, tokenSet)
 	if err != nil {
 		return CredentialGrant{}, err
@@ -1473,7 +1602,7 @@ func (s *service) refreshGrantUnlocked(
 	}
 	verifiedGitLab := gitlaboauth.RequiresVerifiedRefresh(ctx)
 	verifiedHubSpot := hubspotoauth.RequiresVerifiedRefresh(ctx)
-	verifiedGoogle := ctx.Value(verifiedGoogleRefreshKey{}) != nil
+	verifiedGoogle := grant.Provider == model.DataSourceTypeBigQuery.String() || ctx.Value(verifiedGoogleRefreshKey{}) != nil
 	verifiedHTTP := ctx.Value(verifiedHTTPRefreshKey{}) != nil
 	verifiedStripe := ctx.Value(verifiedStripeRefreshKey{}) != nil
 	refreshed, err := provider.Refresh(
@@ -1517,7 +1646,7 @@ func (s *service) refreshGrantUnlocked(
 			finalizeCtx, cancel := credentialRefreshFinalizeContext(ctx)
 			defer cancel()
 			updateErr := s.txm.RunInTx(finalizeCtx, func(ctx context.Context, tx postgres.DBTX) error {
-				stored, updateErr := s.repo.MarkOAuthGrantRevoked(ctx, tx, toRepoCredentialGrant(revoked))
+				stored, updateErr := s.markOAuthGrantRevoked(ctx, tx, revoked)
 				if updateErr != nil {
 					return updateErr
 				}
@@ -1644,7 +1773,7 @@ func (s *service) blockUnverifiedGrant(ctx context.Context, grant CredentialGran
 	finalizeCtx, cancel := credentialRefreshFinalizeContext(ctx)
 	defer cancel()
 	return s.txm.RunInTx(finalizeCtx, func(ctx context.Context, tx postgres.DBTX) error {
-		stored, err := s.repo.MarkOAuthGrantRevoked(ctx, tx, toRepoCredentialGrant(grant))
+		stored, err := s.markOAuthGrantRevoked(ctx, tx, grant)
 		if err != nil {
 			return err
 		}

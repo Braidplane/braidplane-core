@@ -357,6 +357,7 @@ func (repository) LockOAuthGrantIntent(
 		return OAuthGrantIntentState{}, mapRepositoryError(err)
 	}
 	return OAuthGrantIntentState{
+		ReadOnly:       row.ReadOnly,
 		SourceType:     row.SourceType,
 		SourceMode:     row.SourceMode,
 		SourceRevision: row.ConnectionTestRevision,

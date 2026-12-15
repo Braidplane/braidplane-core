@@ -49,7 +49,7 @@ func checkQueuedBigQueryAppend(t *testing.T, db *pgxpool.Pool, stack *datasource
         "input_contract":{"name":"append-rows","representation":"rows","fields":[{"name":"value","type":"string","required":true}]},
         "idempotency_class":"deduplicated_by_ledger",
         "operation_inline":{"type":"bigquery","operation":"insert_rows","table":"orders","rows":"{{input}}"}}}]`
-	fixture := newBigQueryProviderFixture(t, db, stack, providers, schemaJobs, name, config)
+	fixture := newBigQueryProviderFixture(t, db, stack, providers, schemaJobs, name, config, false)
 	previousExecutor := *queuedExecutor
 	*queuedExecutor = fixture.control
 	t.Cleanup(func() {
@@ -86,6 +86,7 @@ INSERT INTO data_source_bindings (project_environment_id,data_source_ref_id,data
 			{"lost-broker-ack", "failed", "in_progress", 1, 2, true},
 			{"revoked-after-commit", "canceled", "in_progress", 1, 2, true},
 			{"changed-project-after-handoff", "canceled", "in_progress", 0, 0, false},
+			{"narrow-grant-after-handoff", "canceled", "in_progress", 0, 0, false},
 			{"rotated-credential-after-handoff", "canceled", "in_progress", 0, 0, false},
 			{"revoked-during-renewal", "canceled", "in_progress", 0, 0, false},
 			{"confirmed-after-renewal", "succeeded", "succeeded", 1, 2, false},
@@ -343,6 +344,16 @@ func changeBigQueryAppendAfterHandoff(t *testing.T, ctx context.Context, db *pgx
 		require.NoError(t, err)
 		t.Cleanup(func() {
 			_, err := db.Exec(context.WithoutCancel(ctx), `UPDATE data_sources SET config=$2 WHERE organization_id=10 AND slug=$1`, sink, config)
+			require.NoError(t, err)
+		})
+	case "narrow-grant-after-handoff":
+		const change = `UPDATE credential_oauth_grants SET scopes=array_replace(scopes, $2::text, $3::text)
+			WHERE credential_id=(SELECT credential_id FROM data_sources WHERE organization_id=10 AND slug=$1)`
+		const full = "https://www.googleapis.com/auth/bigquery"
+		_, err := db.Exec(ctx, change, sink, full, full+".readonly")
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_, err := db.Exec(context.WithoutCancel(ctx), change, sink, full+".readonly", full)
 			require.NoError(t, err)
 		})
 	case "rotated-credential-after-handoff":

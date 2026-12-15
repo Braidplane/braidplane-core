@@ -1091,8 +1091,12 @@ func TestPickerConfigurationUsesTenantUpdatePermission(t *testing.T) {
 				require.Equal(t, model.Update, input.Action)
 				require.Equal(t, model.ResourceDataSources, input.Resource)
 				return allowed, nil
-			}}, datasourcesService: &fakeDataSourcesService{}})
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/organizations/acme/data-sources/workspace/google-workspace/picker", nil)
+			}}, datasourcesService: &fakeDataSourcesService{}, credentialsService: &fakeCredentialsService{StartOAuthInstallFn: func(_ context.Context, p credentialssvc.StartOAuthInstallParams) (credentialssvc.ProviderConnectorInstall, error) {
+				require.True(t, p.Picker)
+				require.Equal(t, slug.Slug("alice"), p.Actor.UserSlugValue())
+				return credentialssvc.ProviderConnectorInstall{Provider: "google_workspace", AuthorizationURL: "https://app.test/review"}, nil
+			}}})
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/organizations/acme/data-sources/workspace/google-workspace/picker", nil)
 			resp := authenticatedRequest(t, app, store, slug.Slug("alice"), req)
 			defer func() { _ = resp.Body.Close() }()
 			if !allowed {
@@ -1101,10 +1105,8 @@ func TestPickerConfigurationUsesTenantUpdatePermission(t *testing.T) {
 			}
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 			require.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
-			body := parseResponse[api.GoogleWorkspacePicker](t, resp)
-			require.Equal(t, "picker-client", body.ClientId)
-			require.Equal(t, "test@example.com", body.AccountEmail)
-			require.EqualValues(t, 7, body.ExpectedRevision)
+			body := parseResponse[api.ProviderConnectorInstall](t, resp)
+			require.Equal(t, "https://app.test/review", body.AuthorizationUrl)
 		})
 	}
 }

@@ -68,6 +68,58 @@ append permissions.
 Advanced API and CLI connections can use static service-account credentials.
 Keep those credentials out of operation statements and source control.
 
+## Google access and scheduled runs
+
+Braidplane verifies your Google account and email. Choose the access your
+workflow needs before you connect.
+
+- **Read-only source** requests `bigquery.readonly` to inspect datasets and
+  tables, run read queries and retrieve results. This is the default.
+- **Write-enabled destination** requests `bigquery` to also append rows and
+  run queries that change data. Google IAM still limits what you can do.
+
+An older read-only source may still have full Google access. Braidplane
+blocks writes on that source. Choose **Reconnect Google** in **Settings**
+to request the narrower grant. Reconnecting and refreshing keep the saved
+access mode.
+
+To enable writes on an active read-only Google connection, open **Settings**
+and choose **Review write access**. You need permission to read and update
+the connection. Choose **Enable writes with Google** and approve full
+BigQuery access using the same Google account. Choose **Keep read-only**
+to go back without contacting Google.
+
+Braidplane checks the new grant before switching the connection to write
+mode. If you cancel, decline, choose another account or the check fails,
+the saved grant stays in place. If someone edits the connection during
+consent, review the latest settings and try again. The connection check
+doesn’t write a test row. Check Google IAM for the tables you plan to change.
+
+Queries can incur charges. Set `maximum_bytes_billed` to limit the cost of
+a query. If a file export fails, Braidplane stops reading and discards the
+partial result. Read-only exports ask Google to enforce a
+[job timeout](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/query).
+The job may continue and incur charges. Check its status in BigQuery before
+you retry.
+
+Braidplane stores your account details and an encrypted authorization grant.
+It uses that grant to read dataset and table metadata and run jobs while
+you’re signed out. Results can appear in run history and reach destinations
+you configure. Revoking Google access doesn’t erase those copies. Ask your
+instance administrator about retention and deletion.
+
+Braidplane refreshes access automatically while the grant is valid.
+If the Google app is in [Testing](https://support.google.com/cloud/answer/15549945?hl=en)
+when you connect, the grant expires seven days after consent. If access
+expires or you revoke it, open the data source’s **Settings**, choose
+**Reconnect Google** and then **Recheck access**. Signing in to Braidplane
+again won’t renew a connector grant.
+
+The seven-day limit doesn’t apply to service accounts. **Switch to OAuth**
+replaces the service account for this connection. Check the permissions of
+the new Google account before switching, including those needed by scheduled
+pipelines.
+
 ## Test and discover
 
 The connection test reads metadata for the selected dataset. Refresh discovers

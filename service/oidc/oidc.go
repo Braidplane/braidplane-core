@@ -156,5 +156,5 @@ func (s *service) GetAuthURL(ctx context.Context, state, redirectURI string) (st
 	oauth2Config := s.oauth2Config
 	oauth2Config.RedirectURL = redirectURI
 
-	return oauth2Config.AuthCodeURL(state, oauth2.AccessTypeOffline), nil
+	return oauth2Config.AuthCodeURL(state), nil
 }

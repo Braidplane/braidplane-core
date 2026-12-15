@@ -107,6 +107,12 @@ type RoutePresentation interface {
 	RegisterWorkspaceRoutes(fiber.Router, ManagedHost)
 }
 
+// GooglePrivacyNotice supplies the distribution's combined notice for sign-in and Google connectors.
+// A Workspace-only policy cannot explain BigQuery access or sign-in.
+type GooglePrivacyNotice interface {
+	GooglePrivacyNoticePath() string
+}
+
 // WorkspaceNavigation lets hosted distributions customize project actions and the admin menu.
 type WorkspaceNavigation interface {
 	ProjectOverviewAction(fiber.Ctx, ManagedHost, slug.Slug, slug.Slug) templ.Component
@@ -157,6 +163,15 @@ func (r *Router) RegisterRoutes(app *fiber.App, presentation RoutePresentation) 
 	app.Get(browserSessionStatusPath, r.handleBrowserSessionStatus)
 	app.Use(r.securityMiddleware())
 
+	if notice, ok := presentation.(GooglePrivacyNotice); ok {
+		if path := notice.GooglePrivacyNoticePath(); path != "" && r.documentationURL != "" {
+			privacyURL := views.DocumentationPageURL(r.documentationURL, path)
+			app.Use(func(c fiber.Ctx) error {
+				c.SetContext(views.WithGooglePrivacyURL(c.Context(), privacyURL))
+				return c.Next()
+			})
+		}
+	}
 	presentation.RegisterPublicRoutes(app, routerManagedHost{router: r})
 	app.All("/roadmap", retiredPublicPathNotFound)
 	app.All("/wishlist", retiredPublicPathNotFound)
@@ -384,7 +399,9 @@ func (r *Router) RegisterRoutes(app *fiber.App, presentation RoutePresentation) 
 	protected.Post("/orgs/:slug/data-sources/:dsSlug/google_workspace/oauth", r.handleStartExistingWorkspaceOAuthSubmit)
 	protected.Get("/orgs/:slug/data-sources/:dsSlug/google_workspace/worksheets", r.handleWorkspaceWorksheets)
 	protected.Get("/orgs/:slug/data-sources/:dsSlug/google_workspace/files", r.handleWorkspaceDiscovery)
-	protected.Get("/orgs/:slug/data-sources/:dsSlug/google_workspace/picker", r.handleWorkspacePicker)
+	protected.Post("/orgs/:slug/data-sources/:dsSlug/google_workspace/picker", r.handleWorkspacePicker)
+	protected.Get("/orgs/:slug/data-sources/:dsSlug/google_workspace/review", r.handleWorkspaceReview)
+	protected.Post("/orgs/:slug/data-sources/:dsSlug/google_workspace/review", r.handleWorkspaceReview)
 	protected.Post("/orgs/:slug/data-sources/:dsSlug/google_workspace/files/verify", r.handleWorkspaceVerify)
 	protected.Post("/orgs/:slug/data-sources/:dsSlug/provider-repository", r.handleSelectDataSourceProviderRepositorySubmit)
 	protected.Post("/orgs/:slug/data-sources/:dsSlug/http/oauth", r.handleConnectHTTPOAuthSubmit)

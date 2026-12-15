@@ -18,6 +18,17 @@ draft connection tests, static credentials, and source-level spreadsheet IDs are
 unavailable. Reconnect or rotate a grant through an explicit Google consent flow. Failed or cancelled
 consent preserves the prior grant.
 
+Open the CLI or API response’s `authorization_url` in a browser signed in as
+the member who started the connection. For onboarding, look under `install`.
+The link expires in ten minutes. Decline to stop, or continue to Google.
+If the link expires or the source changes, start again from the saved source.
+
+Picker clients now start a review with
+`POST /organizations/{slug}/data-sources/{ds_slug}/google-workspace/picker`.
+This replaces the previous GET request for browser settings. Open the returned
+`authorization_url` to review access. Only the member’s browser session can
+accept or decline. Keep these links private.
+
 Both read-only and write-enabled connections request `openid`, `email` and
 `https://www.googleapis.com/auth/drive.file`. Google grants read/write capability
 on files authorized to Braidplane or created by it. Braidplane blocks writes on
@@ -79,10 +90,26 @@ metadata only; they cannot authorize files or return credentials.
 
 The data-source Operations tab lists saved queries; the query library owns
 authoring and pagination. Connection management and Recheck access live in
-Settings. The Schema tab displays a cached file inventory after an explicit
+Settings.
+
+### File inventory and saved results
+
+The Schema tab displays a cached file inventory after an explicit
 refresh, including names, stable IDs, and MIME types without reading contents.
-Schema discovery returns at most the first 100 accessible files; use explicit
-`list` operations and continuation tokens for additional pages.
+A native refresh reads one page of up to 100 accessible files. Delegated
+refreshes can read additional pages within the configured limits. For a
+specific search, use `list` with continuation tokens.
+
+The inventory has no automatic expiry. Refresh it after changes in Drive.
+A successful reconnect, even with the same account, clears the inventory and
+discards pending refreshes. Revoking the grant in Braidplane, detecting a
+revoked grant during token refresh, deleting the source, or restoring it also
+clears the inventory. A normal token refresh or a failed or cancelled reconnect
+keeps the existing inventory.
+
+Clearing the inventory does not erase saved statements, previous query results,
+pipeline history, or data already written to a destination. Review each copy
+when you remove access.
 
 ## Statements
 

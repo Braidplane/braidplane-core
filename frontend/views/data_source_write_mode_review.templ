@@ -1,26 +1,51 @@
 package views
 
-templ DataSourceWriteModeReview(org, source, href, csrf, outcome string) {
+import api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+
+templ DataSourceWriteModeReview(org, source, href, csrf, outcome string, googleConsent bool) {
 	<!DOCTYPE html>
 	<html lang="en" data-theme="control-room">
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			<title>Make data source writable | Braidplane</title>
+			<title>Review write access | Braidplane</title>
 			<link rel="stylesheet" href={ versionedAssetPath("/assets/css/app.css") }/>
 		</head>
 		<body class="min-h-screen bg-base-200 px-4 py-12">
 			<main class="mx-auto max-w-xl space-y-5 rounded-lg border border-base-300 bg-base-100 p-6 text-base-content">
-				<h1 class="text-2xl font-semibold">Make data source writable</h1>
+				<h1 class="text-2xl font-semibold">
+					if googleConsent {
+						Review BigQuery write access
+					} else {
+						Make data source writable
+					}
+				</h1>
 				<p class="break-words">{ org } / <code>{ source }</code></p>
-				if outcome == "" {
+				if outcome != "" {
+					<p role="status">{ outcome }</p>
+					<a class="link link-primary" href={ templ.URL(DataSourceDetailHref(org, "", source) + "?section=settings") }>Back to Settings</a>
+				} else if googleConsent {
+					<p>Google will ask for full BigQuery access. Authorized queries and pipelines can then change data within your Google IAM permissions. Queries can incur charges.</p>
+					<p>Use the same Google account. Braidplane checks the new connection and stores the grant encrypted for scheduled runs. If you cancel or the check fails, the current grant stays in place and the source stays read-only.</p>
+					<div class="space-y-2 text-sm text-base-content/80">
+						@googleGrantLifetime()
+						@googlePrivacyLink()
+					</div>
+					<form method="post" class="space-y-4" action={ templ.URL(href) }>
+						<input type="hidden" name="_csrf" value={ csrf }/>
+						<input type="hidden" name="intent" value={ string(api.EnableBigqueryWrites) }/>
+						@OAuthCallbackTimeOption(false)
+						<div class="flex flex-wrap items-center gap-3">
+							<button class="btn btn-primary" type="submit">Enable writes with Google</button>
+							<a class="btn btn-ghost" href={ templ.URL(DataSourceDetailHref(org, "", source) + "?section=settings") }>Keep read-only</a>
+						</div>
+					</form>
+				} else {
 					<p>Core will test the saved connection using its stored credentials. Authorized pipelines can write to this source when the connection is active.</p>
 					<form method="post" action={ templ.URL(href) }>
 						<input type="hidden" name="_csrf" value={ csrf }/>
 						<button class="btn btn-primary" type="submit">Make source writable</button>
 					</form>
-				} else {
-					<p role="status">{ outcome }</p>
 				}
 			</main>
 		</body>

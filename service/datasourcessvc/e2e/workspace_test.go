@@ -56,6 +56,8 @@ func TestWorkspaceAccountConsentAtomicity(t *testing.T) {
 			pending, err := svc.StartProviderDataSourceInstall(t.Context(), org, actor, "google_workspace", &datasourcessvc.StartProviderDataSourceInstallParams{Name: "Workspace", Slug: source, Type: model.DataSourceTypeGoogleWorkspace, ConfigJSON: []byte(`{"access_mode":"` + mode + `"}`)})
 			require.NoError(t, err)
 			require.False(t, pending.DataSource.IsActive)
+			owner := credentialssvc.CredentialOwner{OrgSlug: org, DataSourceSlug: source}
+			pending.Install = datasourcee2e.AcceptWorkspaceReview(t.Context(), t, pool, stack.Credentials, owner, actor, pending.Install)
 			_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Actor: actor, Provider: "google_workspace", State: pending.Install.State, Code: "first"})
 			require.NoError(t, err)
 			require.Equal(t, 1, tests)
@@ -65,10 +67,43 @@ func TestWorkspaceAccountConsentAtomicity(t *testing.T) {
 			require.Equal(t, credentialssvc.CredentialStatusActive, connected.Credential.Status)
 			require.NotNil(t, connected.LastTestedAt)
 			require.JSONEq(t, `{"access_mode":"`+mode+`"}`, string(connected.Config))
-			otherMode := "selected_files"
-			owner := credentialssvc.CredentialOwner{OrgSlug: org, DataSourceSlug: source}
-			install, err := stack.Credentials.StartOAuthInstall(t.Context(), credentialssvc.StartOAuthInstallParams{Actor: actor, Owner: owner, Provider: "google_workspace", Intent: credentialssvc.OAuthInstallIntentRotate, AccessMode: otherMode})
+			reviewer := stack.Credentials.(credentialssvc.WorkspaceReviewer)
+			startReplacement := func() credentialssvc.ProviderConnectorInstall {
+				start, err := stack.Credentials.StartOAuthInstall(t.Context(), credentialssvc.StartOAuthInstallParams{Actor: actor, Owner: owner, Provider: "google_workspace", Intent: credentialssvc.OAuthInstallIntentRotate, AccessMode: mode})
+				require.NoError(t, err)
+				return start
+			}
+			declined := startReplacement()
+			decision := credentialssvc.WorkspaceReviewParams{Owner: owner, Actor: actor, Ticket: declined.State, Decision: "decline", ReadOnly: connected.ReadOnly, Revision: connected.ConnectionRevision}
+			_, err = reviewer.ReviewWorkspace(t.Context(), decision)
 			require.NoError(t, err)
+			decision.Decision = "accept"
+			_, err = reviewer.ReviewWorkspace(t.Context(), decision)
+			require.ErrorIs(t, err, credentialssvc.ErrOAuthStateConsumed)
+			var audit string
+			err = pool.QueryRow(t.Context(), `SELECT e.metadata::text FROM events e JOIN organizations o ON o.id=e.organization_id
+ WHERE o.slug=$1 AND e.actor_slug=$2 AND e.entity_slug=$3 AND e.metadata->>'outcome'='workspace_reconnect_decline'
+ AND e.metadata->'workspace_review'->>'notice_version'='core-1'
+ AND (e.metadata->'workspace_review'->>'source_revision')::bigint=$4
+ AND (e.metadata->'workspace_review'->>'read_only')::boolean=$5`, org, actor.UserSlugValue(), source, connected.ConnectionRevision, connected.ReadOnly).Scan(&audit)
+			require.NoError(t, err)
+			require.Contains(t, audit, "drive.file")
+			require.NotContains(t, audit, declined.State)
+			require.NotContains(t, audit, "account-1")
+			canceled := datasourcee2e.AcceptWorkspaceReview(t.Context(), t, pool, stack.Credentials, owner, actor, startReplacement())
+			_, err = stack.Credentials.ConsumeOAuthInstall(t.Context(), credentialssvc.ConsumeOAuthInstallParams{Provider: "google_workspace", Actor: actor, State: canceled.State})
+			require.NoError(t, err)
+			_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Actor: actor, Provider: "google_workspace", State: canceled.State, Code: "cancelled"})
+			require.ErrorIs(t, err, credentialssvc.ErrOAuthStateConsumed)
+			unchanged := stack.FindDataSource(t, org, source)
+			require.Equal(t, connected.Credential.Slug, unchanged.Credential.Slug)
+			require.Equal(t, connected.ConnectionRevision, unchanged.ConnectionTestRevision)
+			require.True(t, unchanged.IsActive)
+			require.Equal(t, 1, tests)
+			otherMode := "selected_files"
+
+			install := startReplacement()
+			install = datasourcee2e.AcceptWorkspaceReview(t.Context(), t, pool, stack.Credentials, owner, actor, install)
 			before := stack.FindDataSource(t, org, source)
 			oldCredential := before.Credential.Slug
 			fail = true
@@ -87,8 +122,8 @@ func TestWorkspaceAccountConsentAtomicity(t *testing.T) {
 			require.True(t, after.IsActive)
 			require.NotEqual(t, oldCredential, after.Credential.Slug)
 			require.JSONEq(t, `{"access_mode":"`+otherMode+`"}`, string(after.Config))
-			stale, err := stack.Credentials.StartOAuthInstall(t.Context(), credentialssvc.StartOAuthInstallParams{Actor: actor, Owner: owner, Provider: "google_workspace", Intent: credentialssvc.OAuthInstallIntentRotate, AccessMode: otherMode})
-			require.NoError(t, err)
+			stale := startReplacement()
+			stale = datasourcee2e.AcceptWorkspaceReview(t.Context(), t, pool, stack.Credentials, owner, actor, stale)
 			_, err = svc.Update(t.Context(), org, source, model.SystemEventActor(), &datasourcessvc.UpdateParams{Name: "Renamed"})
 			require.NoError(t, err)
 			_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Actor: actor, Provider: "google_workspace", State: stale.State, Code: "stale"})

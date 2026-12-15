@@ -65,8 +65,9 @@ const (
 type OAuthInstallIntent int
 
 const (
-	OAuthInstallIntentCreate OAuthInstallIntent = iota // create_grant
-	OAuthInstallIntentRotate                           // rotate_grant
+	OAuthInstallIntentCreate               OAuthInstallIntent = iota // create_grant
+	OAuthInstallIntentRotate                                         // rotate_grant
+	OAuthInstallIntentEnableBigQueryWrites                           // enable_bigquery_writes
 )
 
 type CredentialOwner struct {
@@ -155,7 +156,7 @@ type CredentialInstall struct {
 
 // AllowsCallbackActor checks user continuity for an OAuth install.
 func (install CredentialInstall) AllowsCallbackActor(actor model.EventActor) bool {
-	if install.Actor.Type != model.EventActorTypeUser && install.RepositorySetupSlug == "" && install.RepositorySetupProjectSlug == "" {
+	if install.Intent != OAuthInstallIntentEnableBigQueryWrites && install.Actor.Type != model.EventActorTypeUser && install.RepositorySetupSlug == "" && install.RepositorySetupProjectSlug == "" {
 		return true
 	}
 	user := install.Actor.UserSlugValue()
@@ -239,6 +240,11 @@ type (
 )
 
 type StartOAuthInstallParams struct {
+	// Write consent must still target the connection and grant reviewed in the browser.
+	ExpectedSourceRevision     *int64
+	ExpectedCredentialSlug     slug.Slug
+	Picker                     bool
+	workspaceReview            *CredentialInstall
 	RepositorySetupSlug        slug.Slug
 	RepositorySetupProjectSlug slug.Slug
 	Owner                      CredentialOwner `validate:"required"`
@@ -265,6 +271,9 @@ type ProviderConnectorInstall struct {
 
 type CompleteOAuthCallbackParams struct {
 	Issuer string
+	// An upgrade tests only the candidate access token, then switches mode in the grant transaction.
+	ValidateBigQueryWrites func(context.Context, CredentialInstall, RuntimeCredential) error `validate:"-"`
+	FinalizeBigQueryWrites func(context.Context, CredentialInstall) error                    `validate:"-"`
 	// ValidateWorkspace checks provider access before opening the finalization transaction.
 	ValidateWorkspace func(context.Context, CredentialInstall, OAuthTokenSet) error `validate:"-"`
 	// FinalizeWorkspace updates the source atomically with its grant.

@@ -3181,6 +3181,9 @@ VALUES (10,19,NULL,94,'project','projects',11),(10,NULL,15,94,'project','project
 				return issueUserToken(t, "first", mcpauthsvc.ConsentReadWrite).AccessToken
 			})
 	})
+	t.Run("isolated BigQuery grant transition", func(t *testing.T) {
+		checkBigQueryGrantTransition(t, db, sourceStack, providerFixtures, schemaJobs)
+	})
 	t.Run("isolated BigQuery schema authority", func(t *testing.T) {
 		checkDelegatedBigQuerySchema(t, db, sourceStack, providerFixtures, schemaJobs, request, func(t *testing.T, machineActor bool) string {
 			if machineActor {

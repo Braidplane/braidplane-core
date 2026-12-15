@@ -851,8 +851,17 @@ refresh token during such an attempt, the connection may require consent again.
 The isolated executor checks the current authorization, configuration,
 credential revision, account, scopes and expiry before each page of Drive file
 metadata. It follows at most 100 pages under the schema item and byte budgets.
-Revocation, stale bindings and incomplete results leave the prior schema cache
-in place. Native Workspace schema refresh continues to use one page.
+Losing the caller's delegated authority or receiving an incomplete result
+cannot replace the prior inventory. A successful Workspace reconnect, local
+OAuth revocation, a confirmed invalid grant, deletion or restoration clears
+the [file inventory](data-sources/GOOGLE_WORKSPACE.md#file-inventory-and-saved-results)
+and retires the pending refresh in the same transaction. An in-flight result
+from that attempt is discarded.
+
+Native Workspace refresh reads one page. It checks the current import attempt
+and requests the credential revision it loaded. `TestWorkspaceInventoryLifecycle`
+covers reconnect before dispatch, during credential lookup and during a read,
+late refresh failures, rollback and isolation between organizations.
 
 `TestWorkspaceOAuthRenewalUsesPinnedGrantAndRechecksDispatch` verifies renewal
 and credential claim fencing on PostgreSQL. `TestDelegatedCoreOperations/isolated_Workspace_schema_authority`
@@ -1010,9 +1019,13 @@ Carry these cases into installed #326 acceptance.
 
 ## BigQuery schema refresh
 
-Core pins the saved project and credential revision. An OAuth refresh uses
-the original Google subject. A service account can exchange a token only at
-the official endpoint. A different URI in the credential file prevents dispatch.
+Core pins the saved project and credential revision. OAuth refresh preserves
+the Google subject and granted scopes. A read-only source accepts
+`bigquery.readonly` or an existing full grant. A write-enabled source needs
+the full `bigquery` grant. A delegated client can prepare a write-mode review.
+Only the [signed-in user](data-sources/BIGQUERY.md#enable-writes-on-an-existing-google-connection)
+can confirm the change through Google. A service account can exchange a token
+only at the official endpoint. A different URI in the credential file prevents dispatch.
 The executor checks authority at token exchange and before each catalog call.
 Dataset and table references must belong to the requested project and dataset.
 Revocation, stale bindings and incomplete responses preserve the prior cache.
@@ -1052,8 +1065,10 @@ The executor checks authority before table metadata, job submission, polling
 and each result page. It uses the project, location and job ID from the
 verified job reference. Successful pages must agree on the total row count.
 A partial or repeated page produces no result. A pipeline can receive rows
-or retain a JSON file. When staging a file fails, an authorized cleanup may
-cancel the verified job. Revocation prevents further provider requests.
+or retain a JSON file. A failed export stops reading and leaves no usable
+file. The query carries the remaining job timeout and any configured billing
+cap. These reads skip `jobs.cancel` even with a legacy full grant. Google may
+continue the job and charge for it. Revocation stops further provider calls.
 [BigQuery job references](https://cloud.google.com/bigquery/docs/reference/rest/v2/JobReference),
 [BigQuery result pages](https://cloud.google.com/bigquery/docs/reference/rest/v2/jobs/getQueryResults).
 
@@ -1066,7 +1081,9 @@ these cases into installed #326 acceptance.
 ## BigQuery append sinks
 
 Delegated manual runs and retained webhook replay can dispatch `insert_rows`
-as a sink. The destination uses the bound data source's project and the saved
+as a sink. The destination must be write-enabled. For OAuth it must hold the
+full BigQuery permission, including after renewal and at dispatch.
+The destination uses the bound data source's project and the saved
 operation's table and dataset. If the operation omits the dataset, it uses the
 saved source default. Core checks the saved configuration and credential
 revision, and rechecks authority before OAuth renewal, identity verification
@@ -1430,9 +1447,9 @@ exchange, between exchange and API dispatch, and before fetching another
 result page. A guarded partial HTTP response returns no rows. The bounded
 query client now polls unfinished jobs using the project, job ID and location
 from the admitted request and provider response. It returns no rows before
-job completion. The retained-file path can cancel its verified job while the
-grant remains current. Statements that reference routines or external data
-still need qualification.
+job completion. [Read-only file exports](#bigquery-queued-pipeline-reads)
+use a best-effort job deadline. Statements that reference routines or
+external data still need qualification.
 
 The MongoDB transport checks driver commands at the socket even when topology
 monitoring or pooled connections start with background contexts. The
@@ -1507,7 +1524,10 @@ retire older attempts without contacting a provider.
 Schema and saved-query execution retain their scoped executor request kinds.
 Migration 24 binds queued GitHub and GitLab file reads and BigQuery reads and
 appends to their dedicated request kinds. Earlier generic connector requests
-for those providers are refused after the upgrade. Disable Snowflake platform
+for those providers are refused after the upgrade. Migration 75 checks the
+BigQuery grant against the saved source mode for schema, query and pipeline
+claims. Apply it before enabling read-only OAuth grants on matching API,
+worker and executor builds. Disable Snowflake platform
 probes in the connector-capable process as described in
 [Snowflake schema refresh](#snowflake-schema-refresh).
 

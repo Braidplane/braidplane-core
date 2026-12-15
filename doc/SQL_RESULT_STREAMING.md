@@ -67,7 +67,7 @@ for defaults, precedence and preserving an existing row quota.
 | Interruption | Behavior |
 |---|---|
 | SQL scanning or serialization fails | No reference is published. Ordinary failure discards unsealed input. A new run starts a new snapshot. |
-| SQL execution is cancelled | Database rows and connector slots are released; BigQuery job cancellation is attempted. Cancellation invalidates the storage claim; partial chunks can remain unreadable until expiry and maintenance cleanup. |
+| SQL execution is cancelled | Database rows and connector slots are released; BigQuery exports use a best-effort job timeout. Only write-enabled execution with full access also attempts job cancellation. Cancellation invalidates the storage claim; partial chunks can remain unreadable until expiry and maintenance cleanup. |
 | Source worker is lost | No offset resume or continuation of the lost snapshot is supported. Claim fencing and expiry apply to incomplete input. |
 | Destination write is partial or its acknowledgement is lost | Native-file sink guards apply. Missing acknowledgement is not success and cannot authorize automatic replay. Inspect the destination and clean provider remnants before recovery. |
 | A checkpoint is replayed | A private checkpoint association restores complete sealed file input within its retention window. A new live sink claim reads the original bytes. Missing or expired input is refused before source reread or sink dispatch; public checkpoints expose metadata only. |

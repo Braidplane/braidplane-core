@@ -75,15 +75,48 @@ refresh tokens can expire after seven days; reconnect when Google requires conse
 See [Google's web-server OAuth guide](https://developers.google.com/identity/protocols/oauth2/web-server)
 and [OAuth verification requirements](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification).
 
-Consent requests `openid`, `email`, and
-`https://www.googleapis.com/auth/bigquery`. The BigQuery scope is required for the
-connector's query jobs and supported inserts; `bigquery.readonly` alone does not
-cover job creation. Braidplane's read-only enforcement still applies. Use Google
-IAM to restrict the connected identity to required resources and operations.
+The connector requests `openid`, `email` and offline access for scheduled work.
+The saved mode determines the BigQuery permission at creation, reconnect and rotation.
+
+| Mode | Google OAuth scope | Use |
+|---|---|---|
+| Read-only (default) | `https://www.googleapis.com/auth/bigquery.readonly` | Read metadata, [run queries](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/query) and [retrieve results](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/getQueryResults) |
+| Write-enabled | `https://www.googleapis.com/auth/bigquery` | Read data, run SQL that changes data and [append rows](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/tabledata/insertAll) |
+
+An existing full grant remains valid for reads. Setting `read_only: true`
+blocks writes immediately. Reconnect to replace the saved grant with a
+read-only one. A refresh retains the original Google account and permissions.
+If Google returns different permissions, Braidplane rejects the replacement.
+A local mode change cannot enable writes on a read-only OAuth source, even
+if the source still has a full grant.
+
+### Enable writes on an existing Google connection
+
+Open **Settings → Review write access** on an active read-only source. Choose
+**Enable writes with Google** and approve full BigQuery access with the same
+Google account. **Keep read-only** returns to Settings without opening Google.
+The connection check reads the project. Google IAM still controls each write.
+
+The browser uses `prepareDataSourceWriteModeRestoration` to review the saved
+source. Only a signed-in session can start `enable_bigquery_writes` through
+`startProviderConnectorInstall` with that review's `write_mode_review_digest`.
+The callback checks the same user, update permission, source revision,
+credential and Google account. It requires the full scope and a refresh token.
+The connector tests the new access token before Core commits the replacement
+grant, connection check, write mode and audit record together. A failed or
+cancelled attempt leaves the saved connection intact. A stale review requires
+a new confirmation. The CLI and delegated clients cannot confirm consent.
+
+File exports send `jobTimeoutMs` with the remaining execution time and retain
+the configured `maximumBytesBilled` limit. A failed export stops reading results
+and never publishes a partial file. Read-only exports skip
+[job cancellation](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/cancel).
+A write-enabled export with full access can also request cancellation.
+Google may continue running the query and charge for it in either case.
 
 Grants use the shared `oauth2_grant` lifecycle: encrypted tokens, write-only
 credentials, tenant-scoped resolution, and automatic refresh. **Reconnect Google**
-replaces the grant or migrates an existing service-account connection. API and CLI
+replaces an OAuth grant. **Switch to OAuth** replaces a service account. API and CLI
 lifecycle operations also support explicit refresh and revocation. Expired or
 revoked refresh tokens require reconnect. Safe metadata includes the provider,
 account, granted scopes, status, expiry, and last refresh time, never token values.
@@ -106,7 +139,7 @@ and inspect the destination after executing a write.
 
 BigQuery has no read-only transaction or session setting. For a source with
 `read_only: true`, Braidplane's enforced read-only classifier permits supported
-GoogleSQL reads and blocks `insert_rows`, DML, DDL, export, procedure, and
+GoogleSQL reads and blocks `insert_rows`, DML, DDL, SQL `EXPORT DATA`, procedure, and
 multi-statement forms. Configured read-only IAM is the independent
 provider-enforced boundary.
 

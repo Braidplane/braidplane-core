@@ -112,6 +112,7 @@ WHERE organization_id = (SELECT id FROM organizations WHERE slug = $1) AND slug 
 				Owner: owner, Provider: provider, Intent: credentialssvc.OAuthInstallIntentRotate, AccessMode: workspace.SelectedFiles,
 			})
 			require.NoError(t, err)
+			install = datasourcee2e.AcceptWorkspaceReview(ctx, t, pool, svc, owner, actor, install)
 			consent := func(context.Context, credentialssvc.CredentialInstall, credentialssvc.OAuthTokenSet) error {
 				return nil
 			}

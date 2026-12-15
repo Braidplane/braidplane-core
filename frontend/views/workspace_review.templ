@@ -1,0 +1,82 @@
+package views
+
+import (
+	"fmt"
+	api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+)
+
+templ WorkspaceReviewPage(org, source, ticket, csrf, outcome string, review *api.WorkspaceAccessReview) {
+	<!DOCTYPE html>
+	<html lang="en" data-theme="control-room">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="csrf-token" content={ csrf }/>
+			<title>Review Google Workspace access | Braidplane</title>
+			<link rel="stylesheet" href={ versionedAssetPath("/assets/css/app.css") }/>
+			if review!=nil && review.Picker!=nil {
+				<script src={ versionedAssetPath("/assets/js/workspace_connector.js") } defer></script>
+			}
+		</head>
+		<body class="min-h-screen bg-base-200 p-3 sm:py-10">
+			<main class="mx-auto max-w-xl space-y-4 rounded-lg border border-base-300 bg-base-100 p-4 sm:p-6 break-words">
+				<h1 class="text-xl font-semibold">Review Google Workspace access</h1>
+				<p class="break-all">{ org } / <code>{ source }</code></p>
+				if outcome!="" {
+					<p role="status">{ outcome }</p>
+				} else if review!=nil && review.Picker!=nil {
+					<div data-workspace-operation data-controls-bound="true" data-org={ org } data-source={ source } data-picker-config={ templ.JSONString(review.Picker) }>
+						<button type="button" class="btn btn-primary" data-workspace-pick>Open Google Picker</button>
+						<p role="status" data-workspace-feedback></p>
+						<code data-workspace-target-id></code>
+					</div>
+				} else if review!=nil {
+					<p class="font-semibold">
+						switch review.Purpose {
+							case "picker":
+								Choose files with the connected Google account
+							case "reconnect":
+								Replace this connection only after Google approves access and the connection passes its test.
+							default:
+								Connect this source to Google
+						}
+					</p>
+					<p>Google can let this app read, edit and delete whole files, even if you only use one sheet or range. Braidplane offers no file deletion operation. This includes files you select, files this app creates and files already shared with the same Google app and account.</p>
+					if review.ReadOnly {
+						<p><strong>Read-only in Braidplane.</strong> Braidplane blocks writes through this source.</p>
+					} else {
+						<p><strong>Writes enabled.</strong> Authorized workflows can change these files.</p>
+					}
+					if review.Purpose=="picker" {
+						<p>Picker uses a temporary browser token. Braidplane verifies your selection with the saved connection.</p>
+					} else {
+						<p>Google shares your account ID and email. Braidplane encrypts the saved grant so scheduled work can run while you’re offline.</p>
+						@googleGrantLifetime()
+					}
+					<p>This step sets no schedule or delivery destination. Existing workflows can use the connection. Authorized members can see retained results and workflows can send copies to configured destinations.</p>
+					<p>Disconnecting stops future use of this connection. Revoking access at Google can affect other connections using this app. Restoring a deleted source requires reconnecting. Neither disconnection nor revocation removes saved history or delivered copies.</p>
+					<p>
+						For retention periods, help or erasure requests, contact your instance administrator.
+						if review.NoticeUrl!="" {
+							<a href={ templ.URL(review.NoticeUrl) } target="_blank" rel="noopener noreferrer" class="link link-primary">Google data privacy notice</a>
+						} else {
+							@googlePrivacyLink()
+						}
+					</p>
+					<p class="text-sm break-all">{ fmt.Sprintf("Notice %s · Source revision %d",review.NoticeVersion,review.Revision) }</p>
+					<ul class="text-sm break-all">
+						for _,scope:=range review.Scopes {
+							<li>{ scope }</li>
+						}
+					</ul>
+					<form method="post" action={ templ.URL("/orgs/" + org + "/data-sources/" + source + "/google_workspace/review") } class="flex flex-wrap gap-3" data-review-form>
+						<input type="hidden" name="_csrf" value={ csrf }/>
+						<input type="hidden" name="ticket" value={ ticket }/>
+						<button type="submit" class="btn btn-outline" name="decision" value="decline">Decline</button>
+						<button type="submit" class="btn btn-primary" name="decision" value="accept">Continue to Google</button>
+					</form>
+				}
+			</main>
+		</body>
+	</html>
+}

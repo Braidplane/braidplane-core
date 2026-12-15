@@ -22,8 +22,11 @@ func enforceReadOnlyDirectExecution(
 	dsSlug slug.Slug,
 	statementJSON json.RawMessage,
 ) error {
-	if ds == nil || !ds.ReadOnly {
+	if ds == nil {
 		return nil
+	}
+	if !ds.ReadOnly {
+		return ds.CheckWriteGrant()
 	}
 
 	if reason := directOperationReadOnlyRejection(ds.Type, statementJSON); reason == "" {

@@ -46,6 +46,12 @@ func (s *server) dataSourceWriteModeReview(ctx context.Context, org, source slug
 	if !ds.ReadOnly {
 		return api.DataSourceWriteModeReview{}, datasourcessvc.ErrConnectionTestConflict.WithPublicDetail("The saved data source is already writable.")
 	}
+	var requiresGoogleConsent *bool
+	if ds.CanRequestBigQueryWrites() {
+		requiresGoogleConsent = new(true)
+	} else if err := ds.CheckWriteGrant(); err != nil {
+		return api.DataSourceWriteModeReview{}, err
+	}
 	descriptor, known := s.connectorRegistry.Capability(ds.Type)
 	if !known || descriptor.ForcedReadOnly || !descriptor.SupportsPipelineSink {
 		return api.DataSourceWriteModeReview{}, apierror.New(fiber.StatusServiceUnavailable, "WRITE_MODE_REVIEW_UNAVAILABLE", "The saved connector is read-only")
@@ -60,8 +66,9 @@ func (s *server) dataSourceWriteModeReview(ctx context.Context, org, source slug
 	digest := ds.WriteModeReviewDigest(org)
 	query := url.Values{"review": {digest}}
 	return api.DataSourceWriteModeReview{
-		ReviewDigest: digest,
-		ReviewUrl:    fmt.Sprintf("https://%s/orgs/%s/data-sources/%s/restore-write-mode/review?%s", authority, org, source, query.Encode()),
+		RequiresGoogleConsent: requiresGoogleConsent,
+		ReviewDigest:          digest,
+		ReviewUrl:             fmt.Sprintf("https://%s/orgs/%s/data-sources/%s/restore-write-mode/review?%s", authority, org, source, query.Encode()),
 	}, nil
 }
 

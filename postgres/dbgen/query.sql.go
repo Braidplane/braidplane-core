@@ -1387,8 +1387,7 @@ WHERE req.id = $10::uuid AND req.state = 'pending'
                 OR (credential.kind = 'oauth2_grant' AND oauth.provider = 'bigquery'
                     AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = $6::text
                     AND oauth.access_token_expires_at > clock_timestamp()
-                    AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
-                    AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
+                    AND public.bigquery_grant_allows_mode(oauth.scopes, source.read_only)))))
     AND origin.organization_id = req.organization_id::text AND origin.project_id = run.project_id::text
     AND COALESCE(origin.related_kind IN ('standing_create', 'standing_update', 'standing_completion'), false) = $11::boolean
     AND CASE WHEN origin.related_kind = 'standing_completion' THEN EXISTS (
@@ -1864,8 +1863,7 @@ WHERE req.id = $14::uuid AND req.state = 'pending'
             AND ((c.kind = 'static_secret' AND c.credential_type = 'bigquery' AND $12::text IS NULL)
                 OR (c.kind = 'oauth2_grant' AND oauth.provider = 'bigquery' AND oauth.access_token_expires_at > clock_timestamp()
                     AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = $12::text
-                    AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
-                    AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[])))
+                    AND public.bigquery_grant_allows_mode(oauth.scopes, ds.read_only))))
         OR (req.kind = 'delegated_stripe_saved_query' AND ds.type = 'stripe' AND ds.read_only))
     AND req.organization_id::text = $15::text AND 'queries:' || q.id::text = $16::text
     AND ds.is_active AND ds.deleted_at IS NULL AND ds.config = $17::jsonb
@@ -1999,8 +1997,7 @@ WHERE req.id = $4::uuid AND req.state = 'pending'
             AND ((c.kind = 'static_secret' AND c.credential_type = 'bigquery' AND COALESCE(job.args #>> '{provider,bigquery_account_id}', '') = '')
                 OR (c.kind = 'oauth2_grant' AND oauth.provider = 'bigquery' AND oauth.access_token_expires_at > clock_timestamp()
                     AND btrim(oauth.account->>'ID') <> '' AND oauth.account->>'ID' = job.args #>> '{provider,bigquery_account_id}'
-                    AND oauth.scopes @> ARRAY['openid','https://www.googleapis.com/auth/bigquery']::text[]
-                    AND oauth.scopes && ARRAY['email','https://www.googleapis.com/auth/userinfo.email']::text[]))))
+                    AND public.bigquery_grant_allows_mode(oauth.scopes, ds.read_only)))))
     AND (standing.organization_id = req.organization_id AND standing.data_source_id = ds.id
         OR (q.organization_id = req.organization_id::text AND q.target_id = 'datasources:' || ds.id::text
             AND job.kind = 'data_source_schema_import' AND job.queue = 'data_source_schema_import_delegated_v2'
@@ -31689,6 +31686,7 @@ func (q *Queries) LockNotificationConnectionOAuthGrantIntent(ctx context.Context
 const lockOAuthGrantIntent = `-- name: LockOAuthGrantIntent :one
 SELECT
     ds.type AS source_type,
+    ds.read_only,
     COALESCE(ds.config ->> 'mode', '')::text AS source_mode,
     c.slug AS credential_slug,
     c.kind,
@@ -31718,6 +31716,7 @@ type LockOAuthGrantIntentParams struct {
 
 type LockOAuthGrantIntentRow struct {
 	SourceType             string
+	ReadOnly               bool
 	SourceMode             string
 	CredentialSlug         slug.Slug
 	Kind                   string
@@ -31731,6 +31730,7 @@ func (q *Queries) LockOAuthGrantIntent(ctx context.Context, arg LockOAuthGrantIn
 	var i LockOAuthGrantIntentRow
 	err := row.Scan(
 		&i.SourceType,
+		&i.ReadOnly,
 		&i.SourceMode,
 		&i.CredentialSlug,
 		&i.Kind,

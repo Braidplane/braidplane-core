@@ -775,7 +775,9 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 		repocredentials.New(),
 		credentialCipher,
 		providerRegistry,
-		clock.New(), cfg.Security.AllowPrivateDataSourceHosts)
+		clock.New(), cfg.Security.AllowPrivateDataSourceHosts, credentialssvc.WithWorkspaceNotice(credentialssvc.WorkspaceNotice{
+			Origin: cfg.FrontendURL, URL: cfg.GoogleWorkspace.NoticeURL, Version: cfg.GoogleWorkspace.NoticeVersion, ClientID: cfg.GoogleWorkspace.OAuthClientID, Project: cfg.GoogleWorkspace.ProjectNumber,
+		}))
 	if err != nil {
 		return xerror.Wrapf("failed to create credentials service: %w", err)
 	}

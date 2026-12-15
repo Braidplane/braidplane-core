@@ -31,11 +31,20 @@ func WorkspaceDataDisclosure(privacyURL string) templ.Component {
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"space-y-2 text-sm text-base-content/80\" data-workspace-data-disclosure><p>Google access covers files you explicitly share with Braidplane and files Braidplane creates. Select files or folders with Google, then choose targets and spreadsheet ranges for queries and scheduled pipelines. Google grants read and write permission on those files; Braidplane blocks writes by default unless you enable them.</p><p>Braidplane stores an encrypted Google authorization grant so scheduled workflows can run while access remains valid. Results may be retained in workflow history, viewed by authorized workspace members and sent to destinations you configure. Revoking Google access does not erase retained history or delivered copies.</p>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"space-y-2 text-sm text-base-content/80\" data-workspace-data-disclosure><p>Google access covers files you explicitly share with Braidplane and files Braidplane creates. Google authorizes the whole file, including every worksheet. Other connections using this Google account and app may have access to the same files.</p><p>Google allows reading, changing and deleting these files. Braidplane offers no delete operation and blocks writes in read-only mode.</p><p>Braidplane verifies your Google account and email and encrypts the saved grant so scheduled workflows can run while you’re signed out. Authorized members can view saved results. Revoking Google access does not erase retained history or delivered copies at destinations you choose.</p>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if privacyURL != "" {
+		templ_7745c5c3_Err = googleGrantLifetime().Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if googlePrivacyURL(ctx) != "" {
+			templ_7745c5c3_Err = googlePrivacyLink().Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		} else if privacyURL != "" {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<p>Before connecting, review <a class=\"link link-primary\" href=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -43,7 +52,7 @@ func WorkspaceDataDisclosure(privacyURL string) templ.Component {
 			var templ_7745c5c3_Var2 templ.SafeURL
 			templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(privacyURL))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 10, Col: 89}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 14, Col: 89}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
 			if templ_7745c5c3_Err != nil {
@@ -95,7 +104,7 @@ func WorkspaceSelection(org string, source *api.DataSource, privacyURL string) t
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.ResolveAttributeValue(org)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 18, Col: 93}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 22, Col: 93}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 		if templ_7745c5c3_Err != nil {
@@ -108,7 +117,7 @@ func WorkspaceSelection(org string, source *api.DataSource, privacyURL string) t
 		var templ_7745c5c3_Var5 string
 		templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.ResolveAttributeValue(string(source.Slug))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 18, Col: 129}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 22, Col: 129}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
 		if templ_7745c5c3_Err != nil {
@@ -130,7 +139,7 @@ func WorkspaceSelection(org string, source *api.DataSource, privacyURL string) t
 		var templ_7745c5c3_Var6 templ.SafeURL
 		templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(action))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 22, Col: 48}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 26, Col: 48}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 		if templ_7745c5c3_Err != nil {
@@ -143,7 +152,7 @@ func WorkspaceSelection(org string, source *api.DataSource, privacyURL string) t
 		var templ_7745c5c3_Var7 string
 		templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.ResolveAttributeValue(action)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 22, Col: 67}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 26, Col: 67}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var7)
 		if templ_7745c5c3_Err != nil {
@@ -193,7 +202,7 @@ func WorkspaceOperationFields(form QueryEditorFormData, org string, source strin
 		var templ_7745c5c3_Var9 string
 		templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.ResolveAttributeValue(org)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 30, Col: 87}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 34, Col: 87}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var9)
 		if templ_7745c5c3_Err != nil {
@@ -206,7 +215,7 @@ func WorkspaceOperationFields(form QueryEditorFormData, org string, source strin
 		var templ_7745c5c3_Var10 string
 		templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.ResolveAttributeValue(source)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 30, Col: 110}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 34, Col: 110}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var10)
 		if templ_7745c5c3_Err != nil {
@@ -302,343 +311,351 @@ func WorkspaceOperationFields(form QueryEditorFormData, org string, source strin
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, ">Export PDF</option></select></label><div class=\"md:col-span-2 flex flex-wrap gap-2\"><button class=\"btn btn-primary btn-sm\" type=\"button\" data-workspace-pick disabled>Select files with Google</button><button class=\"btn btn-outline btn-sm\" type=\"button\" data-workspace-discover>Browse authorized files</button><button class=\"btn btn-outline btn-sm hidden\" type=\"button\" data-workspace-next>Next page</button></div><select class=\"select select-bordered select-sm min-w-0 w-full hidden md:col-span-2\" aria-label=\"Authorized Workspace files\" data-workspace-files></select><p class=\"text-sm md:col-span-2\" role=\"status\" data-workspace-feedback></p><div data-workspace-fields=\"sheet\"><input type=\"hidden\" name=\"workspace_spreadsheet_id\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, ">Export PDF</option></select></label><p class=\"text-sm text-base-content/80 md:col-span-2\">Use the connected Google account. Select each existing file individually. Choosing a folder does not share its existing files.")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = googlePrivacyLink().Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "</p><div class=\"md:col-span-2 flex flex-wrap gap-2\"><button class=\"btn btn-primary btn-sm\" type=\"button\" data-workspace-pick disabled>Select files with Google</button><button class=\"btn btn-outline btn-sm\" type=\"button\" data-workspace-discover>Browse authorized files</button><button class=\"btn btn-outline btn-sm hidden\" type=\"button\" data-workspace-next>Next page</button></div><select class=\"select select-bordered select-sm min-w-0 w-full hidden md:col-span-2\" aria-label=\"Authorized Workspace files\" data-workspace-files></select><p class=\"text-sm md:col-span-2\" role=\"status\" data-workspace-feedback></p><div data-workspace-fields=\"sheet\"><input type=\"hidden\" name=\"workspace_spreadsheet_id\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var11 string
 		templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.WorkspaceSpreadsheetID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 36, Col: 125}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 44, Col: 125}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var11)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "\"><p class=\"text-xs\">Spreadsheet: <span data-workspace-target-name>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "\"><p class=\"text-xs\">Spreadsheet: <span data-workspace-target-name>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var12 string
 		templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(form.WorkspaceSpreadsheetID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 36, Col: 223}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 44, Col: 223}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "</span></p><p class=\"text-xs text-base-content/70 break-all\">File ID: <span data-workspace-target-id>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</span></p><p class=\"text-xs text-base-content/70 break-all\">File ID: <span data-workspace-target-id>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var13 string
 		templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(form.WorkspaceSpreadsheetID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 36, Col: 355}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 44, Col: 355}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</span></p></div><div class=\"space-y-2\" data-workspace-fields=\"sheet\"><label class=\"form-control\"><span class=\"label-text text-xs\">Worksheet</span><select class=\"select select-bordered select-sm\" name=\"workspace_worksheet_id\" aria-label=\"Worksheet\"><option value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "</span></p></div><div class=\"space-y-2\" data-workspace-fields=\"sheet\"><label class=\"form-control\"><span class=\"label-text text-xs\">Worksheet</span><select class=\"select select-bordered select-sm\" name=\"workspace_worksheet_id\" aria-label=\"Worksheet\"><option value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var14 string
 		templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.WorkspaceWorksheetID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 38, Col: 223}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 46, Col: 223}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var14)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "\">Loading worksheets…</option></select><span class=\"block text-xs text-base-content/70 break-all\">Worksheet ID: <span data-workspace-worksheet-id>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "\">Loading worksheets…</option></select><span class=\"block text-xs text-base-content/70 break-all\">Worksheet ID: <span data-workspace-worksheet-id>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var15 string
 		templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(form.WorkspaceWorksheetID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 38, Col: 399}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 46, Col: 399}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "</span></span></label><p class=\"text-sm\" role=\"status\" data-workspace-worksheet-status></p><button class=\"btn btn-outline btn-sm h-auto min-h-8 max-w-full whitespace-normal\" type=\"button\" data-workspace-worksheet-retry hidden>Retry loading worksheets</button></div><label class=\"form-control\" data-workspace-fields=\"sheet\"><span class=\"label-text text-xs\">Bounded A1 range, e.g. A1:C10</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_range\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "</span></span></label><p class=\"text-sm\" role=\"status\" data-workspace-worksheet-status></p><button class=\"btn btn-outline btn-sm h-auto min-h-8 max-w-full whitespace-normal\" type=\"button\" data-workspace-worksheet-retry hidden>Retry loading worksheets</button></div><label class=\"form-control\" data-workspace-fields=\"sheet\"><span class=\"label-text text-xs\">Bounded A1 range, e.g. A1:C10</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_range\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var16 string
 		templ_7745c5c3_Var16, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.WorkspaceRange)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 42, Col: 234}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 50, Col: 234}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var16)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "\"></label><div data-workspace-fields=\"file-target\"><input type=\"hidden\" name=\"workspace_file_id\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "\"></label><div data-workspace-fields=\"file-target\"><input type=\"hidden\" name=\"workspace_file_id\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var17 string
 		templ_7745c5c3_Var17, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.WorkspaceFileID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 43, Col: 117}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 51, Col: 117}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var17)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "\"><p class=\"text-xs\">File: <span data-workspace-target-name>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 41, "\"><p class=\"text-xs\">File: <span data-workspace-target-name>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var18 string
 		templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(form.WorkspaceFileID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 43, Col: 201}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 51, Col: 201}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 41, "</span></p><p class=\"text-xs text-base-content/70 break-all\">File ID: <span data-workspace-target-id>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "</span></p><p class=\"text-xs text-base-content/70 break-all\">File ID: <span data-workspace-target-id>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var19 string
 		templ_7745c5c3_Var19, templ_7745c5c3_Err = templ.JoinStringErrs(form.WorkspaceFileID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 43, Col: 326}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 51, Col: 326}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var19))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "</span></p></div><label class=\"form-control\" data-workspace-fields=\"folder\"><span class=\"label-text text-xs\">Authorized folder ID (required to create; optional list filter)</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_folder_id\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 43, "</span></p></div><label class=\"form-control\" data-workspace-fields=\"folder\"><span class=\"label-text text-xs\">Authorized folder ID (required to create; optional list filter)</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_folder_id\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var20 string
 		templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.WorkspaceFolderID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 44, Col: 276}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 52, Col: 276}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var20)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 43, "\"></label> <label class=\"form-control\" data-workspace-fields=\"list\"><span class=\"label-text text-xs\">Shared drive ID (optional list filter)</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_drive_id\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "\"></label> <label class=\"form-control\" data-workspace-fields=\"list\"><span class=\"label-text text-xs\">Shared drive ID (optional list filter)</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_drive_id\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var21 string
 		templ_7745c5c3_Var21, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.WorkspaceDriveID)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 45, Col: 247}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 53, Col: 247}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var21)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 44, "\"></label> <label class=\"form-control\" data-workspace-fields=\"create\"><span class=\"label-text text-xs\">Filename (creates a new file)</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_name\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "\"></label> <label class=\"form-control\" data-workspace-fields=\"create\"><span class=\"label-text text-xs\">Filename (creates a new file)</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_name\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var22 string
 		templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.WorkspaceName)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 46, Col: 233}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 54, Col: 233}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var22)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 45, "\"></label> <label class=\"form-control\" data-workspace-fields=\"mime\"><span class=\"label-text text-xs\">MIME type (optional)</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_mime_type\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 46, "\"></label> <label class=\"form-control\" data-workspace-fields=\"mime\"><span class=\"label-text text-xs\">MIME type (optional)</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_mime_type\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var23 string
 		templ_7745c5c3_Var23, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.WorkspaceMIMEType)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 47, Col: 231}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 55, Col: 231}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var23)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 46, "\"></label> <label class=\"form-control\" data-workspace-fields=\"list\"><span class=\"label-text text-xs\">Continuation token (optional)</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_page_token\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "\"></label> <label class=\"form-control\" data-workspace-fields=\"list\"><span class=\"label-text text-xs\">Continuation token (optional)</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_page_token\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var24 string
 		templ_7745c5c3_Var24, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.WorkspacePageToken)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 48, Col: 242}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 56, Col: 242}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var24)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 47, "\"></label> <label class=\"form-control\" data-workspace-fields=\"csv\"><span class=\"label-text text-xs\">CSV delimiter (optional)</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_delimiter\" value=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "\"></label> <label class=\"form-control\" data-workspace-fields=\"csv\"><span class=\"label-text text-xs\">CSV delimiter (optional)</span><input class=\"input input-bordered input-sm font-mono\" name=\"workspace_delimiter\" value=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var25 string
 		templ_7745c5c3_Var25, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.WorkspaceDelimiter)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 49, Col: 235}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 57, Col: 235}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var25)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "\"></label> <label class=\"form-control\" data-workspace-fields=\"format\"><span class=\"label-text text-xs\">Format</span><select name=\"workspace_format\" class=\"select select-bordered select-sm\"><option value=\"json\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 49, "\"></label> <label class=\"form-control\" data-workspace-fields=\"format\"><span class=\"label-text text-xs\">Format</span><select name=\"workspace_format\" class=\"select select-bordered select-sm\"><option value=\"json\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if form.WorkspaceFormat == "json" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 49, " selected")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 50, " selected")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 50, ">JSON</option><option value=\"csv\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 51, ">JSON</option><option value=\"csv\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if form.WorkspaceFormat == "csv" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 51, " selected")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 52, " selected")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 52, ">CSV</option><option value=\"file\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 53, ">CSV</option><option value=\"file\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if form.WorkspaceFormat == "file" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 53, " selected")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 54, " selected")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 54, ">File payload</option></select></label> <label class=\"form-control\" data-workspace-fields=\"csv\"><span class=\"label-text text-xs\">CSV header</span><select class=\"select select-bordered select-sm\" name=\"workspace_has_header\"><option value=\"\">Default</option><option value=\"true\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 55, ">File payload</option></select></label> <label class=\"form-control\" data-workspace-fields=\"csv\"><span class=\"label-text text-xs\">CSV header</span><select class=\"select select-bordered select-sm\" name=\"workspace_has_header\"><option value=\"\">Default</option><option value=\"true\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if form.WorkspaceHasHeader == "true" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 55, " selected")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 56, " selected")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 56, ">Present</option><option value=\"false\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 57, ">Present</option><option value=\"false\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if form.WorkspaceHasHeader == "false" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 57, " selected")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 58, " selected")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 58, ">Absent</option></select></label> <label class=\"form-control md:col-span-2\" data-workspace-fields=\"sheet-update\"><span class=\"label-text text-xs\">Ordered columns (JSON array)</span><textarea class=\"textarea textarea-bordered font-mono text-xs\" name=\"workspace_columns\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 59, ">Absent</option></select></label> <label class=\"form-control md:col-span-2\" data-workspace-fields=\"sheet-update\"><span class=\"label-text text-xs\">Ordered columns (JSON array)</span><textarea class=\"textarea textarea-bordered font-mono text-xs\" name=\"workspace_columns\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var26 string
 		templ_7745c5c3_Var26, templ_7745c5c3_Err = templ.JoinStringErrs(form.WorkspaceColumns)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 52, Col: 260}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 60, Col: 260}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var26))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 59, "</textarea></label> <label class=\"form-control md:col-span-2\" data-workspace-fields=\"sheet-update\"><span class=\"label-text text-xs\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 60, "</textarea></label> <label class=\"form-control md:col-span-2\" data-workspace-fields=\"sheet-update\"><span class=\"label-text text-xs\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var27 string
 		templ_7745c5c3_Var27, templ_7745c5c3_Err = templ.JoinStringErrs("Rows (JSON objects or {{input}})")
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 53, Col: 150}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 61, Col: 150}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var27))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 60, "</span><textarea class=\"textarea textarea-bordered font-mono text-xs\" name=\"workspace_rows\" data-param-source-input>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 61, "</span><textarea class=\"textarea textarea-bordered font-mono text-xs\" name=\"workspace_rows\" data-param-source-input>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var28 string
 		templ_7745c5c3_Var28, templ_7745c5c3_Err = templ.JoinStringErrs(form.WorkspaceRows)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 53, Col: 288}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 61, Col: 288}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var28))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 61, "</textarea></label> <label class=\"form-control md:col-span-2\" data-workspace-fields=\"native-update\"><span class=\"label-text text-xs\">Exact text to replace (case-sensitive)</span><textarea class=\"textarea textarea-bordered font-mono text-xs\" rows=\"2\" name=\"workspace_match_text\" data-workspace-initial-match-text=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 62, "</textarea></label> <label class=\"form-control md:col-span-2\" data-workspace-fields=\"native-update\"><span class=\"label-text text-xs\">Exact text to replace (case-sensitive)</span><textarea class=\"textarea textarea-bordered font-mono text-xs\" rows=\"2\" name=\"workspace_match_text\" data-workspace-initial-match-text=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var29 string
 		templ_7745c5c3_Var29, templ_7745c5c3_Err = templ.ResolveAttributeValue(form.WorkspaceMatchText)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 54, Col: 319}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 62, Col: 319}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var29)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 62, "\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 63, "\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var30 string
 		templ_7745c5c3_Var30, templ_7745c5c3_Err = templ.JoinStringErrs(form.WorkspaceMatchText)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 54, Col: 347}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 62, Col: 347}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var30))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 63, "</textarea></label><p class=\"text-xs md:col-span-2\" data-workspace-fields=\"native\">Native reads retain structure. Create makes a blank file; update replaces all exact matches; export produces PDF. Native writes require unsafe replay.</p><label class=\"form-control md:col-span-2\" data-workspace-fields=\"file-write\"><span class=\"label-text text-xs\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 64, "</textarea></label><p class=\"text-xs md:col-span-2\" data-workspace-fields=\"native\">Native reads retain structure. Create makes a blank file; update replaces all exact matches; export produces PDF. Native writes require unsafe replay.</p><label class=\"form-control md:col-span-2\" data-workspace-fields=\"file-write\"><span class=\"label-text text-xs\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var31 string
 		templ_7745c5c3_Var31, templ_7745c5c3_Err = templ.JoinStringErrs("Content (native replacement: JSON string or {{input}})")
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 56, Col: 170}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 64, Col: 170}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var31))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 64, "</span><textarea class=\"textarea textarea-bordered font-mono text-xs\" name=\"workspace_content\" data-param-source-input>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 65, "</span><textarea class=\"textarea textarea-bordered font-mono text-xs\" name=\"workspace_content\" data-param-source-input>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var32 string
 		templ_7745c5c3_Var32, templ_7745c5c3_Err = templ.JoinStringErrs(form.WorkspaceContent)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 56, Col: 314}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `frontend/views/workspace_connector.templ`, Line: 64, Col: 314}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var32))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 65, "</textarea></label><p class=\"text-xs md:col-span-2\" data-workspace-fields=\"create\">Create always creates a new file, including when the filename already exists. Pipelines must use unsafe replay policy.</p></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 66, "</textarea></label><p class=\"text-xs md:col-span-2\" data-workspace-fields=\"create\">Create always creates a new file, including when the filename already exists. Pipelines must use unsafe replay policy.</p></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

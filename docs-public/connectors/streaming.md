@@ -16,8 +16,10 @@ PostgreSQL, MySQL, BigQuery and Snowflake support `format: file`:
 The file contains `column_names`, `rows` and `row_count`. Duplicate column names
 and multiple result sets are refused. PostgreSQL/MySQL use a read-only
 repeatable-read transaction. Use InnoDB tables for a MySQL snapshot. BigQuery
-reads bounded pages from one SELECT job. For Snowflake, select a read-only
-source role. Decimals stay exact strings. Consumers must preserve integer JSON
+reads bounded pages from one SELECT job. If a
+[BigQuery export](bigquery.md#google-access-and-scheduled-runs) fails, the
+job may keep running and incur charges. Check its status before retrying.
+For Snowflake, select a read-only source role. Decimals stay exact strings. Consumers must preserve integer JSON
 precision.
 
 For example, an operator can keep the default streamed row policy and explicitly

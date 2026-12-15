@@ -526,7 +526,7 @@ func TestServiceStartOAuthInstallPassesWriteIntentAndFileAccessModeToProviderSco
 	}
 	svc := newTestService(t, newCredentialRepo(), ProviderRegistry{"google_workspace": provider})
 
-	_, err := svc.StartOAuthInstall(context.Background(), StartOAuthInstallParams{
+	start, err := svc.StartOAuthInstall(context.Background(), StartOAuthInstallParams{
 		Owner:              testOwner(),
 		Provider:           "google_workspace",
 		Actor:              model.UserEventActor("alice"),
@@ -537,7 +537,8 @@ func TestServiceStartOAuthInstallPassesWriteIntentAndFileAccessModeToProviderSco
 	require.NoError(t, err)
 	assert.True(t, provider.params.IncludeWriteScopes)
 	assert.Equal(t, "selected_files", provider.params.AccessMode)
-	assert.Equal(t, []string{"contacts.read", "contacts.write"}, provider.authorization.OptionalScopes)
+	assert.Equal(t, []string{"contacts.read", "contacts.write"}, start.RequestedScopes)
+	assert.Empty(t, provider.authorization.State)
 }
 
 func TestServiceCompleteOAuthCallbackConsumesStateAndStoresGrant(t *testing.T) {
@@ -1445,7 +1446,7 @@ func (r *credentialRepo) CreateOAuthInstall(
 ) (repocredentials.CredentialInstall, error) {
 	install.ExpectedCredentialSlug = r.oauthGrantIntentState.CredentialSlug
 	install.ExpectedCredentialStatus = r.oauthGrantIntentState.Status
-	if install.Provider == "http" {
+	if memberBoundConsent(install.Provider) {
 		revision := r.oauthGrantIntentState.SourceRevision
 		install.ExpectedSourceRevision = &revision
 	}
@@ -1552,7 +1553,7 @@ func (r *credentialRepo) seedInstall(install repocredentials.CredentialInstall) 
 	if install.ExpectedCredentialStatus == "" {
 		install.ExpectedCredentialSlug = r.oauthGrantIntentState.CredentialSlug
 		install.ExpectedCredentialStatus = r.oauthGrantIntentState.Status
-		if install.Provider == "http" {
+		if memberBoundConsent(install.Provider) {
 			revision := r.oauthGrantIntentState.SourceRevision
 			install.ExpectedSourceRevision = &revision
 		}
@@ -1755,8 +1756,18 @@ func TestPersonalGoogleConsentRequiresUserAndSubject(t *testing.T) {
 			require.ErrorIs(t, err, ErrInvalidInput)
 			require.Empty(t, repo.installs)
 			params.Actor = model.UserEventActor("alice")
+			repo.oauthGrantIntentState.SourceType = provider
+			if provider == "bigquery" {
+				repo.oauthGrantIntentState.ReadOnly = true
+				params.RequestedScopes = []string{"openid", "email", "https://www.googleapis.com/auth/bigquery.readonly"}
+			}
 			install, err := svc.StartOAuthInstall(t.Context(), params)
 			require.NoError(t, err)
+			if provider == "google_workspace" {
+				review, err := svc.ReviewWorkspace(t.Context(), WorkspaceReviewParams{Actor: params.Actor, Owner: params.Owner, Ticket: install.State, Decision: "accept"})
+				require.NoError(t, err)
+				install = review.Install
+			}
 			_, err = svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Provider: provider, Actor: params.Actor, State: install.State, Code: "fixture-code"})
 			require.ErrorIs(t, err, ErrGoogleGrantReconnectRequired)
 		})
@@ -1771,13 +1782,23 @@ func TestGoogleRefreshRejectsTokenExpiredBeforeResponse(t *testing.T) {
 			repo := newCredentialRepo()
 			original := activeRepoGrant(t, start.Add(-time.Minute))
 			original.Provider = provider
+			scope := "https://www.googleapis.com/auth/drive.file"
+			expected := ErrOAuthIntentConflict
+			if provider == "bigquery" {
+				scope = "https://www.googleapis.com/auth/bigquery.readonly"
+				expected = ErrGoogleGrantReconnectRequired
+			}
+			original.Scopes = []string{"openid", "email", scope}
+			payload, marshalErr := marshalOAuthTokenSet(OAuthTokenSet{AccessToken: "initial", RefreshToken: "refresh", Account: ProviderAccount{ID: "acct-1"}, ExpiresAt: original.AccessTokenExpires, Scopes: original.Scopes})
+			require.NoError(t, marshalErr)
+			original.EncryptedTokenSet = append([]byte("encrypted:"), payload...)
 			repo.grant = original
 			adapter := &fakeProviderAdapter{refresh: OAuthTokenSet{
-				AccessToken: "fixture", ExpiresAt: start.Add(time.Second), Account: ProviderAccount{ID: "acct-1"},
+				Scopes: original.Scopes, AccessToken: "fixture", ExpiresAt: start.Add(time.Second), Account: ProviderAccount{ID: "acct-1"},
 			}}
 			svc := newTestServiceAt(t, repo, ProviderRegistry{provider: adapter}, start.Add(2*time.Second))
 			_, err := svc.(*service).refreshGrantUnlocked(t.Context(), fromRepoCredentialGrant(original), start, model.SystemEventActor())
-			require.ErrorIs(t, err, ErrOAuthIntentConflict)
+			require.ErrorIs(t, err, expected)
 			require.Equal(t, 1, adapter.refreshCalls)
 			require.Equal(t, original, repo.grant)
 		})
@@ -1790,4 +1811,97 @@ func (*credentialRepo) LockMemberInstallOrganization(context.Context, postgres.D
 
 func (*credentialRepo) LockMemberConsentStart(context.Context, postgres.DBTX, slug.Slug) error {
 	return nil
+}
+
+func TestWorkspaceReviewBindsDecision(t *testing.T) {
+	for _, test := range []string{"create", "legacy callback", "notice changed", "app changed", "picker", "decline", "actor", "source", "revision", "version", "timeout", "purpose", "invalid", "scopes", "org"} {
+		t.Run(test, func(t *testing.T) {
+			repo := newCredentialRepo()
+			repo.oauthGrantIntentState.SourceType = "google_workspace"
+			adapter := &plannedProviderAdapter{fakeProviderAdapter: &fakeProviderAdapter{authURL: "https://google.test/authorize"}, plan: OAuthScopePlan{Required: []string{"openid", "email", "https://www.googleapis.com/auth/drive.file"}}}
+			svc := newTestService(t, repo, ProviderRegistry{"google_workspace": adapter}).(*service)
+			params := StartOAuthInstallParams{Actor: model.UserEventActor("alice"), Owner: testOwner(), Provider: "google_workspace", Intent: OAuthInstallIntentCreate, RequestedScopes: []string{"openid", "email", "https://www.googleapis.com/auth/drive.file"}}
+			if test == "picker" {
+				params.Picker = true
+				params.Intent = OAuthInstallIntentRotate
+				repo.oauthGrantIntentState.Status = "active"
+				repo.oauthGrantIntentState.HasGrant = true
+			}
+			start, err := svc.StartOAuthInstall(t.Context(), params)
+			require.NoError(t, err)
+			require.Contains(t, start.AuthorizationURL, "/google_workspace/review?ticket=")
+			require.Empty(t, adapter.authorization.State)
+			_, err = svc.FindOAuthInstall(t.Context(), FindOAuthInstallParams{Provider: params.Provider, State: start.State})
+			require.ErrorIs(t, err, ErrOAuthStateInvalid)
+			p := WorkspaceReviewParams{Actor: params.Actor, Owner: params.Owner, Ticket: start.State, Decision: "preview"}
+			preview, err := svc.ReviewWorkspace(t.Context(), p)
+			require.NoError(t, err)
+			require.Equal(t, "core-1", preview.NoticeVersion)
+			require.Empty(t, preview.Install.State)
+			p.Decision = "accept"
+			switch test {
+			case "actor":
+				p.Actor = model.UserEventActor("bob")
+			case "scopes":
+				adapter.plan.Required = []string{"changed"}
+			case "org":
+				p.Owner.OrgSlug = "other"
+			case "source":
+				p.Owner.DataSourceSlug = "other"
+			case "revision":
+				repo.oauthGrantIntentState.SourceRevision++
+			case "version":
+				svc.notice.Version = "updated"
+			case "timeout":
+				repo.installs[0].ExpiresAt = svc.now().Add(-time.Minute)
+			case "purpose":
+				p.Ticket = "picker." + p.Ticket
+			case "decline":
+				p.Decision = "decline"
+			case "invalid":
+				p.Decision = ""
+			}
+			result, err := svc.ReviewWorkspace(t.Context(), p)
+			switch test {
+			case "legacy callback", "notice changed", "app changed":
+				require.NoError(t, err)
+				state := result.Install.State
+				require.NotEmpty(t, state)
+				switch test {
+				case "legacy callback":
+					repo.installs[1].StateHash = oauthflow.HashState(state)
+				case "notice changed":
+					svc.notice.Version = "new"
+				case "app changed":
+					svc.notice.ClientID = "another-client"
+				}
+				_, err = svc.FindOAuthInstall(t.Context(), FindOAuthInstallParams{Provider: params.Provider, State: state})
+				require.ErrorIs(t, err, ErrOAuthStateInvalid)
+				_, err = svc.ConsumeOAuthInstall(t.Context(), ConsumeOAuthInstallParams{Provider: params.Provider, State: state, Actor: params.Actor})
+				require.ErrorIs(t, err, ErrOAuthStateInvalid)
+				_, err = svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Provider: params.Provider, State: state, Actor: params.Actor, Code: "fixture"})
+				require.ErrorIs(t, err, ErrOAuthStateInvalid)
+				require.Zero(t, adapter.exchangeCalls)
+				require.Empty(t, repo.grants)
+				return
+			case "create", "picker", "decline":
+				require.NoError(t, err)
+				_, err = svc.ReviewWorkspace(t.Context(), p)
+				require.ErrorIs(t, err, ErrOAuthStateConsumed)
+			default:
+				require.Error(t, err)
+			}
+			if test == "create" {
+				require.Equal(t, adapter.authURL, result.Install.AuthorizationURL)
+				require.NotEqual(t, start.State, result.Install.State)
+			} else {
+				require.Empty(t, adapter.authorization.State)
+				require.Empty(t, result.Install.AuthorizationURL)
+			}
+			if test == "picker" {
+				require.Equal(t, params.RequestedScopes[2:], result.Scopes)
+			}
+			require.Empty(t, repo.grants)
+		})
+	}
 }

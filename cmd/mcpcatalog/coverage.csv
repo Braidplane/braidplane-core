@@ -131,7 +131,8 @@ getEnvironment,tool,,,,
 getEnvironmentRuntimeVariable,tool,,,,
 getEnvironmentSecret,tool,,,metadata only; existing Core secret entry,
 getGoogleWorkspaceFile,tool,,,,
-getGoogleWorkspacePicker,workflow_stage,Provider authorization,read,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
+startGoogleWorkspacePickerReview,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
+reviewGoogleWorkspaceAccess,workflow_stage,Provider authorization,product state change,OAuth issuer or first-party browser,Verify browser or provider callback binding and token disclosure boundaries
 getGoogleWorkspaceWorksheets,tool,,,,
 getMemberInvitation,tool,,read,,
 getNotification,tool,,,,

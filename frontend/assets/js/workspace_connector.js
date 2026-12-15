@@ -58,6 +58,46 @@
         }
         return pickerLibraries;
     };
+    const reviewPicker = async (base) => {
+        const start = await jsonRequest(`${base}/picker`, {});
+        const link = new URL(start.authorization_url, location.origin);
+        if (link.origin !== location.origin || link.pathname !== `${base}/review`) throw new Error("Invalid review");
+        const preview = await fetch(link, { credentials: "same-origin", redirect: "error" });
+        if (!preview.ok) throw new Error("Review expired");
+        const page = new DOMParser().parseFromString(await preview.text(), "text/html");
+        const main = page.querySelector("main");
+        const form = main?.querySelector("[data-review-form]");
+        if (!form) throw new Error("Review unavailable");
+        const dialog = document.createElement("dialog");
+        dialog.className = "mx-auto my-auto max-w-full max-h-[90vh] overflow-auto rounded-lg bg-base-100";
+        dialog.setAttribute("aria-label", "Review Google Workspace access");
+        dialog.append(main);
+        document.body.append(dialog);
+        try {
+            const decision = await new Promise((resolve) => {
+                form.addEventListener("submit", (event) => {
+                    event.preventDefault();
+                    resolve(event.submitter?.value);
+                });
+                dialog.addEventListener("close", () => resolve(null));
+                dialog.showModal();
+            });
+            if (!decision) return null;
+            const body = new FormData(form);
+            body.set("decision", decision);
+            const response = await fetch(`${base}/review`, {
+                method: "POST",
+                credentials: "same-origin",
+                redirect: "error",
+                headers: { "X-Workspace-Picker": "dialog" },
+                body,
+            });
+            if (!response.ok) throw new Error("Review expired");
+            return decision === "accept" ? response.json() : null;
+        } finally {
+            dialog.remove();
+        }
+    };
     const init = (root = document) => {
         root.querySelectorAll("[data-workspace-operation]").forEach((panel) => {
             if (panel.dataset.bound) return;
@@ -70,6 +110,10 @@
             });
             const choose = (file) => {
                 if (!file) return;
+                if (panel.dataset.pickerConfig) {
+                    panel.querySelector("[data-workspace-target-id]").textContent = file.file_id;
+                    return;
+                }
                 selectionRevision++;
                 const key =
                     file.mime_type === "application/vnd.google-apps.folder"
@@ -101,14 +145,25 @@
             };
             const pickButton = panel.querySelector("[data-workspace-pick]");
             if (pickButton) {
-                pickButton.disabled = true;
-                Promise.all([jsonRequest(`${base}/picker`), loadPickerLibraries()])
-                    .then(([config]) => {
+                const original = pickButton.textContent;
+                const prepare = async () => {
+                    pickButton.disabled = true;
+                    try {
+                        const config = panel.dataset.pickerConfig
+                            ? JSON.parse(panel.dataset.pickerConfig)
+                            : await reviewPicker(base);
+                        if (!config || !panel.isConnected) {
+                            feedback.textContent = "Selection cancelled. The operation is unchanged.";
+                            pickButton.disabled = false;
+                            return;
+                        }
+                        await loadPickerLibraries();
                         if (!panel.isConnected) return;
-                        let browserAuthorized = false;
                         const finishSelection = (message) => {
                             if (!panel.isConnected) return;
-                            pickButton.disabled = false;
+                            pickButton.disabled = Boolean(panel.dataset.pickerConfig);
+                            pickButton.textContent = original;
+                            pickButton.onclick = prepare;
                             feedback.textContent = message;
                             if (document.activeElement === document.body) pickButton.focus();
                         };
@@ -132,7 +187,7 @@
                                     );
                                     return;
                                 }
-                                browserAuthorized = true;
+
                                 // This browser-only token never comes from the stored backend grant.
                                 const picker = new window.google.picker.PickerBuilder()
                                     .setDeveloperKey(config.developer_key)
@@ -191,16 +246,26 @@
                             },
                         });
                         pickButton.disabled = false;
-                        pickButton.addEventListener("click", () => {
+                        pickButton.textContent = "Open Google Picker";
+                        feedback.textContent = `Select using ${config.account_email}.`;
+                        const expires = Date.now() + 60000;
+                        pickButton.onclick = () => {
+                            if (Date.now() >= expires) {
+                                finishSelection("Review expired. Start a new selection.");
+                                return;
+                            }
                             pickButton.disabled = true;
-                            feedback.textContent = `Select using ${config.account_email}.`;
-                            tokenClient.requestAccessToken({ prompt: browserAuthorized ? "" : "consent" });
-                        });
-                    })
-                    .catch(() => {
+                            tokenClient.requestAccessToken({ prompt: "consent" });
+                        };
+                    } catch {
                         feedback.textContent =
-                            "File selection unavailable. Check your connection and permission, then reload.";
-                    });
+                            "File selection unavailable. Check your connection and permission, then retry.";
+                        pickButton.disabled = false;
+                    }
+                };
+                pickButton.disabled = false;
+                pickButton.onclick = prepare;
+                if (panel.dataset.pickerConfig) void prepare();
             }
             let listed = [];
             let next = "";

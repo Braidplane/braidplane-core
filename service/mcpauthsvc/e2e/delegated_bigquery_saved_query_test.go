@@ -36,7 +36,7 @@ func checkDelegatedBigQuerySavedQueries(t *testing.T, db *pgxpool.Pool, stack *d
 	const jobReference = `"jobReference":{"projectId":"saved-project","jobId":"fixture-job","location":"EU"}`
 	const marker = "qualified-bigquery-order"
 	const readSQL = "SELECT id FROM analytics.orders WHERE priority >= {{minimum}} ORDER BY id LIMIT 2"
-	fixture := newBigQueryProviderFixture(t, db, stack, providers, schemaJobs, "bigquery-saved", projectConfig)
+	fixture := newBigQueryProviderFixture(t, db, stack, providers, schemaJobs, "bigquery-saved", projectConfig, true)
 	*queryExecutor = fixture.control
 	t.Cleanup(func() { *queryExecutor = nil })
 	for _, source := range []slug.Slug{"bigquery-saved-oauth", "bigquery-saved-static", "bigquery-saved-custom-token"} {
@@ -93,6 +93,11 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		{name: "revoked_before_poll", pending: true, status: http.StatusForbidden, revokeAt: 2, routes: []string{metadata, submitJob}},
 		{name: "revoked_during_result", pending: true, status: http.StatusForbidden, revokeAt: 3, routes: []string{metadata, submitJob, pollJob}},
 		{name: "incomplete_query_response", status: http.StatusUnprocessableEntity, routes: []string{metadata, submitJob}},
+		{
+			name: "mixed_scopes_after_handoff", status: http.StatusForbidden,
+			change: `UPDATE credential_oauth_grants SET scopes=array_append(scopes, 'https://www.googleapis.com/auth/bigquery') WHERE credential_id=` + credential,
+			undo:   `UPDATE credential_oauth_grants SET scopes=array_remove(scopes, 'https://www.googleapis.com/auth/bigquery') WHERE credential_id=` + credential,
+		},
 		{
 			name: "changed_statement_after_handoff", status: http.StatusForbidden,
 			change: `UPDATE queries SET data=jsonb_set(data,'{statement}',to_jsonb(replace(data->>'statement','analytics.orders','analytics.other')))` + queryMatch,

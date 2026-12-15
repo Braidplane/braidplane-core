@@ -51,6 +51,11 @@ Allow only the expected destinations and test both enabled and unconfigured
 features. Those checks establish whether the tested flows need a vendor service
 at runtime.
 
+Google sign-in requests `openid`, `profile` and `email` with Google's default
+online access. The Workspace and BigQuery connectors request offline access
+separately so scheduled runs can refresh their grants after sign-out. This
+distinction also applies when the flows share a Google OAuth client.
+
 | Caller | Destination and data | Disable / restrict |
 |---|---|---|
 | API, workers, frontend | Customer PostgreSQL: accounts, sessions, metadata, credentials, queue/run state | Required customer endpoint; narrow roles, verified TLS and network ACLs. |

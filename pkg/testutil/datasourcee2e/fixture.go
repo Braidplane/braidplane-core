@@ -211,3 +211,24 @@ func SeedConsentMember(t testing.TB, pool *pgxpool.Pool, org slug.Slug) model.Ev
 	require.NoError(t, err)
 	return model.UserEventActor(user)
 }
+
+// AcceptWorkspaceReview advances a synthetic member's review to provider consent.
+func AcceptWorkspaceReview(ctx context.Context, t testing.TB, pool *pgxpool.Pool, svc credentialssvc.Service, owner credentialssvc.CredentialOwner, actor model.EventActor, install credentialssvc.ProviderConnectorInstall) credentialssvc.ProviderConnectorInstall {
+	t.Helper()
+	if install.Provider != "google_workspace" {
+		return install
+	}
+	ds, err := repods.New().FindBySlug(ctx, pool, owner.OrgSlug, owner.DataSourceSlug)
+	require.NoError(t, err)
+	reviewer := svc.(credentialssvc.WorkspaceReviewer)
+	params := credentialssvc.WorkspaceReviewParams{Owner: owner, Actor: actor, Ticket: install.State, Decision: "preview", Revision: ds.ConnectionTestRevision, ReadOnly: ds.ReadOnly}
+	preview, err := reviewer.ReviewWorkspace(ctx, params)
+	require.NoError(t, err)
+	require.Empty(t, preview.Install.AuthorizationURL)
+	params.Decision = "accept"
+	result, err := reviewer.ReviewWorkspace(ctx, params)
+	require.NoError(t, err)
+	require.NotEmpty(t, result.Install.State)
+	require.NotEqual(t, install.State, result.Install.State)
+	return result.Install
+}

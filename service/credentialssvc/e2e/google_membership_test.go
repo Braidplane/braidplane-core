@@ -25,6 +25,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func googleMemberScopes(provider string) []string {
+	scope := "https://www.googleapis.com/auth/drive.file"
+	if provider == "bigquery" {
+		scope = "https://www.googleapis.com/auth/bigquery.readonly"
+	}
+	return []string{"openid", "email", scope}
+}
+
 func TestGoogleMembershipLifecycle(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires PostgreSQL")
@@ -49,7 +57,7 @@ func TestGoogleMembershipLifecycle(t *testing.T) {
 				require.NoError(t, err)
 				_, err = pool.Exec(ctx, `UPDATE data_sources SET type='bigquery' WHERE slug='service-account'`)
 				require.NoError(t, err)
-				tokens := credentialssvc.OAuthTokenSet{AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour), Account: credentialssvc.ProviderAccount{ID: "subject"}}
+				tokens := credentialssvc.OAuthTokenSet{Scopes: googleMemberScopes(provider), AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour), Account: credentialssvc.ProviderAccount{ID: "subject"}}
 				stub := &fakeProviderAdapter{authURL: "https://fixture.test", exchange: tokens, refresh: tokens}
 				stack := datasourcee2e.NewStack(t, pool, credentialssvc.ProviderRegistry{provider: stub})
 				svc := stack.Credentials
@@ -57,8 +65,9 @@ func TestGoogleMembershipLifecycle(t *testing.T) {
 				sibling := credentialOwner(org, "sibling")
 				separate := credentialOwner("other", source)
 				start := func(o credentialssvc.CredentialOwner, actor model.EventActor) credentialssvc.CompleteOAuthCallbackParams {
-					install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: o, Actor: actor, Provider: provider, Intent: credentialssvc.OAuthInstallIntentRotate})
+					install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: o, Actor: actor, Provider: provider, RequestedScopes: tokens.Scopes, Intent: credentialssvc.OAuthInstallIntentRotate})
 					require.NoError(t, err)
+					install = datasourcee2e.AcceptWorkspaceReview(ctx, t, pool, svc, o, actor, install)
 					verify := func(context.Context, credentialssvc.CredentialInstall, credentialssvc.OAuthTokenSet) error {
 						return nil
 					}
@@ -72,7 +81,7 @@ func TestGoogleMembershipLifecycle(t *testing.T) {
 					_, err := svc.ResolveRuntimeCredential(ctx, credentialssvc.ResolveRuntimeCredentialParams{Owner: o})
 					return err
 				}
-				_, err = svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Actor: other, Provider: provider, Intent: credentialssvc.OAuthInstallIntentRotate})
+				_, err = svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Actor: other, Provider: provider, RequestedScopes: tokens.Scopes, Intent: credentialssvc.OAuthInstallIntentRotate})
 				require.Error(t, err)
 				connect(owner, alice)
 				connect(sibling, bob)
@@ -183,10 +192,12 @@ func TestConcurrentGoogleSourceDeletesWaitForRefreshAndDisconnectLastAttachment(
 	org := uniqueCredentialE2ESlug("shared-google")
 	seedCredentialLifecycleDataSource(t, pool, org, "first")
 	actor := datasourcee2e.SeedConsentMember(t, pool, org)
-	tokens := credentialssvc.OAuthTokenSet{AccessToken: "fixture", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour), Account: credentialssvc.ProviderAccount{ID: "subject"}}
+	_, err := pool.Exec(ctx, `UPDATE data_sources SET type='bigquery' WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1)`, org)
+	require.NoError(t, err)
+	tokens := credentialssvc.OAuthTokenSet{Scopes: googleMemberScopes("bigquery"), AccessToken: "fixture", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour), Account: credentialssvc.ProviderAccount{ID: "subject"}}
 	stack := datasourcee2e.NewStack(t, pool, credentialssvc.ProviderRegistry{"bigquery": &fakeProviderAdapter{authURL: "https://fixture.test", exchange: tokens}})
 	install, err := stack.Credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
-		Owner: credentialOwner(org, "first"), Actor: actor, Provider: "bigquery", Intent: credentialssvc.OAuthInstallIntentRotate,
+		Owner: credentialOwner(org, "first"), Actor: actor, Provider: "bigquery", RequestedScopes: googleMemberScopes("bigquery"), Intent: credentialssvc.OAuthInstallIntentRotate,
 	})
 	require.NoError(t, err)
 	_, err = stack.Credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{
@@ -237,7 +248,7 @@ func TestGoogleCallbackWaitingForDepartureCannotExchange(t *testing.T) {
 	stub := &fakeProviderAdapter{authURL: "https://fixture.test"}
 	svc := datasourcee2e.NewStack(t, openNamedCredentialE2EPool(t, org.String()), credentialssvc.ProviderRegistry{"bigquery": stub}).Credentials
 	install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
-		Owner: credentialOwner(org, "source"), Actor: alice, Provider: "bigquery", Intent: credentialssvc.OAuthInstallIntentRotate,
+		Owner: credentialOwner(org, "source"), Actor: alice, Provider: "bigquery", RequestedScopes: googleMemberScopes("bigquery"), Intent: credentialssvc.OAuthInstallIntentRotate,
 	})
 	require.NoError(t, err)
 	txm := postgres.NewTransactionManager(pool)
@@ -284,6 +295,7 @@ func TestWorkspaceDepartureDuringExchangeStopsVerification(t *testing.T) {
 		Owner: credentialOwner(org, "source"), Actor: alice, Provider: "google_workspace", Intent: credentialssvc.OAuthInstallIntentRotate,
 	})
 	require.NoError(t, err)
+	install = datasourcee2e.AcceptWorkspaceReview(ctx, t, pool, stack.Credentials, credentialOwner(org, "source"), alice, install)
 	done := make(chan error, 1)
 	verify := func(context.Context, credentialssvc.CredentialInstall, credentialssvc.OAuthTokenSet) error {
 		t.Error("workspace verification after membership removal")
@@ -328,7 +340,7 @@ func TestSourceDeletionWaitsForPendingGoogleConsent(t *testing.T) {
 	err = stack.Txm.RunInTx(ctx, func(starting context.Context, _ postgres.DBTX) error {
 		var startErr error
 		install, startErr = stack.Credentials.StartOAuthInstall(starting, credentialssvc.StartOAuthInstallParams{
-			Owner: credentialOwner(org, "source"), Actor: actor, Provider: "bigquery", Intent: credentialssvc.OAuthInstallIntentRotate,
+			Owner: credentialOwner(org, "source"), Actor: actor, Provider: "bigquery", RequestedScopes: googleMemberScopes("bigquery"), Intent: credentialssvc.OAuthInstallIntentRotate,
 		})
 		if startErr != nil {
 			return startErr

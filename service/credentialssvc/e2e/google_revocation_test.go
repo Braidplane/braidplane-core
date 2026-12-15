@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
+	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc/provider"
 
 	"github.com/Braidplane/braidplane-core/pkg/slug"
@@ -44,14 +46,22 @@ func TestGoogleSourceDisconnection(t *testing.T) {
 				actor := datasourcee2e.SeedConsentMember(t, pool, org)
 				_, err := pool.Exec(ctx, `UPDATE data_sources SET type=$2, read_only=$3 WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1)`, org, mode.provider, !mode.write)
 				require.NoError(t, err)
-				tokens := credentialssvc.OAuthTokenSet{AccessToken: "fixture", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour), Account: credentialssvc.ProviderAccount{ID: "subject"}}
+				scope := workspace.FileScope
+				if mode.provider == "bigquery" {
+					scope = bq.ReadOnlyScope
+					if mode.write {
+						scope = bq.FullScope
+					}
+				}
+				tokens := credentialssvc.OAuthTokenSet{Scopes: []string{"openid", "email", scope}, AccessToken: "fixture", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour), Account: credentialssvc.ProviderAccount{ID: "subject"}}
 				stub := &googleRevokeFixture{fakeProviderAdapter: &fakeProviderAdapter{authURL: "https://fixture.test", exchange: tokens}}
 				stack := datasourcee2e.NewStack(t, pool, credentialssvc.ProviderRegistry{mode.provider: stub})
 				svc := stack.Credentials
 				owner := credentialOwner(org, source)
 				start := func() credentialssvc.CompleteOAuthCallbackParams {
-					install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Actor: actor, Provider: mode.provider, Intent: credentialssvc.OAuthInstallIntentRotate, IncludeWriteScopes: mode.write})
+					install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Actor: actor, Provider: mode.provider, Intent: credentialssvc.OAuthInstallIntentRotate, IncludeWriteScopes: mode.write, RequestedScopes: tokens.Scopes})
 					require.NoError(t, err)
+					install = datasourcee2e.AcceptWorkspaceReview(ctx, t, pool, svc, owner, actor, install)
 					verify := func(context.Context, credentialssvc.CredentialInstall, credentialssvc.OAuthTokenSet) error {
 						return nil
 					}

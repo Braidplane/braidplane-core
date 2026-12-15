@@ -24,9 +24,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Braidplane/braidplane-core/connector"
+	bq "github.com/Braidplane/braidplane-core/pkg/connector/bigquery"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/eventtest"
+	"github.com/Braidplane/braidplane-core/pkg/googleoauth"
 	"github.com/Braidplane/braidplane-core/pkg/oauthflow"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
@@ -51,11 +53,14 @@ type bigQueryProviderFixture struct {
 }
 
 func newBigQueryProviderFixture(t *testing.T, db *pgxpool.Pool, stack *datasourcee2e.Stack, providers credentialssvc.ProviderRegistry,
-	schemaJobs producer.DataSourceSchemaImportProducer, prefix, projectConfig string,
+	schemaJobs producer.DataSourceSchemaImportProducer, prefix, projectConfig string, readOnly bool,
 ) bigQueryProviderFixture {
 	t.Helper()
 	ctx := t.Context()
-	const scopes = "openid email https://www.googleapis.com/auth/bigquery"
+	scope := bq.FullScope
+	if readOnly {
+		scope = bq.ReadOnlyScope
+	}
 	pinProposalFixtureDNS(t)
 	var dispatchProvider atomic.Pointer[http.HandlerFunc]
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,14 +70,36 @@ func newBigQueryProviderFixture(t *testing.T, db *pgxpool.Pool, stack *datasourc
 			assert.NoError(t, r.ParseForm())
 			if r.Form.Get("grant_type") == "authorization_code" {
 				assert.Equal(t, "oauth2.googleapis.com", r.Host)
-				_, _ = fmt.Fprintf(w, `{"access_token":"oauth-initial","refresh_token":"fixture-refresh","expires_in":3600,"token_type":"Bearer","scope":%q}`, scopes)
+				scopes := "openid email " + scope
+				access, refresh := "oauth-initial", "fixture-refresh"
+				switch r.Form.Get("code") {
+				case "read-only-reconnect":
+					scopes = "openid email " + bq.ReadOnlyScope
+				case "write-grant":
+					access = "oauth-write"
+				case "other-account":
+					access = "oauth-other"
+				case "missing-refresh":
+					refresh = ""
+				case "declined-code":
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = fmt.Fprint(w, `{"error":"invalid_grant"}`)
+					return
+				}
+				_, _ = fmt.Fprintf(w, `{"access_token":%q,"refresh_token":%q,"expires_in":3600,"token_type":"Bearer","scope":%q}`, access, refresh, scopes)
 				return
 			}
 		}
-		if r.URL.Path == "/v1/userinfo" && r.Header.Get("Authorization") == "Bearer oauth-initial" {
-			assert.Equal(t, "openidconnect.googleapis.com", r.Host)
-			_, _ = fmt.Fprint(w, `{"sub":"bigquery-account","email":"fixture@example.test","email_verified":true}`)
-			return
+		if r.URL.Path == "/v1/userinfo" {
+			switch r.Header.Get("Authorization") {
+			case "Bearer oauth-initial", "Bearer oauth-write":
+				assert.Equal(t, "openidconnect.googleapis.com", r.Host)
+				_, _ = fmt.Fprint(w, `{"sub":"bigquery-account","email":"fixture@example.test","email_verified":true}`)
+				return
+			case "Bearer oauth-other":
+				_, _ = fmt.Fprint(w, `{"sub":"another-account","email":"fixture@example.test","email_verified":true}`)
+				return
+			}
 		}
 		if handler := dispatchProvider.Load(); handler != nil {
 			(*handler)(w, r)
@@ -118,11 +145,13 @@ func newBigQueryProviderFixture(t *testing.T, db *pgxpool.Pool, stack *datasourc
 		})
 	require.NoError(t, err)
 	install, err := service.StartProviderDataSourceInstall(ctx, "first", model.UserEventActor("member"), "bigquery", &datasourcessvc.StartProviderDataSourceInstallParams{
-		Name: "BigQuery OAuth", Slug: slug.Slug(prefix + "-oauth"), Type: model.DataSourceTypeBigQuery, ConfigJSON: []byte(projectConfig),
+		Name: "BigQuery OAuth", Slug: slug.Slug(prefix + "-oauth"), Type: model.DataSourceTypeBigQuery, ConfigJSON: []byte(projectConfig), ReadOnly: &readOnly,
 	})
 	require.NoError(t, err)
-	_, err = service.CompleteProviderOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Actor: model.UserEventActor("member"), Provider: "bigquery", State: install.Install.State, Code: "fixture-code"})
+	require.ElementsMatch(t, []string{"openid", "email", scope}, install.Install.RequestedScopes)
+	completed, err := service.CompleteProviderOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Actor: model.UserEventActor("member"), Provider: "bigquery", State: install.Install.State, Code: "fixture-code"})
 	require.NoError(t, err)
+	require.ElementsMatch(t, install.Install.RequestedScopes, completed.Credential.OAuth.Scopes)
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	pkcs8, err := x509.MarshalPKCS8PrivateKey(key)
@@ -147,6 +176,55 @@ func newBigQueryProviderFixture(t *testing.T, db *pgxpool.Pool, stack *datasourc
 	return bigQueryProviderFixture{control: broker, isolated: isolated, dispatch: dispatch, provider: &dispatchProvider, service: service}
 }
 
+func checkBigQueryGrantTransition(t *testing.T, db *pgxpool.Pool, stack *datasourcee2e.Stack, providers credentialssvc.ProviderRegistry, schemaJobs producer.DataSourceSchemaImportProducer) {
+	t.Helper()
+	const source = "bigquery-modes-oauth"
+	ctx := t.Context()
+	actor := model.UserEventActor("member")
+	fixture := newBigQueryProviderFixture(t, db, stack, providers, schemaJobs, "bigquery-modes", `{"project_id":"saved-project"}`, false)
+	current, err := fixture.service.Update(ctx, "first", source, actor, &datasourcessvc.UpdateParams{ReadOnlySet: true, ReadOnly: true})
+	require.NoError(t, err)
+	require.True(t, current.ReadOnly)
+	require.Equal(t, bq.FullScope, bq.GrantScope(current.Credential.OAuth.Scopes))
+
+	// Changing the local mode blocks writes immediately. Only a successful
+	// reconnect can replace the existing full Google permission.
+	owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindDataSource, OrgSlug: "first", DataSourceSlug: source}
+	complete := func(install credentialssvc.ProviderConnectorInstall, code string) error {
+		t.Helper()
+		require.ElementsMatch(t, []string{"openid", "email", bq.ReadOnlyScope}, install.RequestedScopes)
+		_, err := fixture.service.CompleteProviderOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{
+			Actor: actor, Provider: "bigquery", State: install.State, Code: code,
+		})
+		return err
+	}
+	reconnect, err := stack.Credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
+		Owner: owner, Provider: "bigquery", Intent: credentialssvc.OAuthInstallIntentRotate,
+		IncludeWriteScopes: !current.ReadOnly, Actor: actor,
+	})
+	require.NoError(t, err)
+	require.ErrorIs(t, complete(reconnect, "fixture-code"), googleoauth.ErrScopeMismatch)
+	saved, err := fixture.service.FindBySlug(ctx, "first", source)
+	require.NoError(t, err)
+	require.Equal(t, current.Credential.Slug, saved.Credential.Slug)
+	require.Equal(t, bq.FullScope, bq.GrantScope(saved.Credential.OAuth.Scopes))
+	require.True(t, saved.ReadOnly)
+
+	// Rotation copies the old scopes as input. The saved source mode must win.
+	rotation, err := stack.Credentials.Rotate(ctx, credentialssvc.RotateParams{
+		Owner: owner, IncludeWriteScopes: !saved.ReadOnly, Actor: actor,
+	})
+	require.NoError(t, err)
+	require.NoError(t, complete(rotation, "read-only-reconnect"))
+	saved, err = fixture.service.FindBySlug(ctx, "first", source)
+	require.NoError(t, err)
+	require.Equal(t, bq.ReadOnlyScope, bq.GrantScope(saved.Credential.OAuth.Scopes))
+	require.True(t, saved.ReadOnly)
+	_, err = fixture.service.Update(ctx, "first", source, actor, &datasourcessvc.UpdateParams{ReadOnlySet: true, ReadOnly: false})
+	require.ErrorIs(t, err, datasourcessvc.ErrDataSourceReadOnly)
+	checkBigQueryWriteConsent(t, stack, fixture, owner, saved)
+}
+
 func checkDelegatedBigQuerySchema(t *testing.T, db *pgxpool.Pool, stack *datasourcee2e.Stack, providers credentialssvc.ProviderRegistry,
 	schemaJobs producer.DataSourceSchemaImportProducer,
 	request func(*testing.T, string, string, string, string, int) string, issueToken func(*testing.T, bool) string,
@@ -158,7 +236,7 @@ func checkDelegatedBigQuerySchema(t *testing.T, db *pgxpool.Pool, stack *datasou
 	const tableList = datasetList + "/analytics/tables"
 	const tableMetadata = tableList + "/orders"
 	const marker = "qualified_order_id"
-	fixture := newBigQueryProviderFixture(t, db, stack, providers, schemaJobs, "bigquery", projectConfig)
+	fixture := newBigQueryProviderFixture(t, db, stack, providers, schemaJobs, "bigquery", projectConfig, true)
 	_, err := db.Exec(ctx, `
 INSERT INTO roles (organization_id,name,slug) VALUES (10,'BigQuery schema fixture','bigquery-schema-fixture');
 INSERT INTO permissions (resource,action) VALUES ('datasources','update') ON CONFLICT DO NOTHING;
@@ -183,6 +261,11 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		{name: "allowed_service_account", source: "bigquery-static", ready: true, machine: true, routes: []string{"/token", datasetList, datasetList, tableList, tableMetadata}},
 		{name: "service_account_revoked_after_exchange", source: "bigquery-static", lost: true, revokeAt: 1, routes: []string{"/token"}},
 		{name: "custom_token_uri_refused", source: "bigquery-custom-token"},
+		{
+			name: "write_mode_with_narrow_grant_before_claim", lost: true,
+			beforeClaim: `UPDATE data_sources SET read_only=false WHERE organization_id=10 AND slug=$1`,
+			restore:     `UPDATE data_sources SET read_only=true WHERE organization_id=10 AND slug=$1`,
+		},
 		{
 			name: "changed_project_before_claim", lost: true,
 			beforeClaim: `UPDATE data_sources SET config='{"project_id":"other-project"}' WHERE organization_id=10 AND slug=$1`,
@@ -363,7 +446,7 @@ WHERE j.kind='data_source_schema_import' AND d.organization_id=10 AND d.slug=$1`
 				require.Equal(t, "ready", status)
 				require.Contains(t, after, "analytics.orders")
 				require.Contains(t, after, marker)
-			case tc.name == "changed_project_before_claim":
+			case tc.name == "changed_project_before_claim" || tc.name == "write_mode_with_narrow_grant_before_claim":
 				require.Empty(t, after)
 				require.Equal(t, "not_imported", status)
 			default:

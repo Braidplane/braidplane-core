@@ -55,7 +55,7 @@ func TestBigQueryDiscovery(t *testing.T) {
 	actor := model.UserEventActor(org)
 	provider := &discoveryProvider{}
 	provider.authorizationURL = "https://fixture.example/authorize"
-	provider.exchange = credentialssvc.OAuthTokenSet{AccessToken: "fixture", RefreshToken: "fixture-refresh", ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"https://www.googleapis.com/auth/bigquery", "openid", "email"}, Account: credentialssvc.ProviderAccount{ID: "first"}}
+	provider.exchange = credentialssvc.OAuthTokenSet{AccessToken: "fixture", RefreshToken: "fixture-refresh", ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"https://www.googleapis.com/auth/bigquery.readonly", "openid", "email"}, Account: credentialssvc.ProviderAccount{ID: "first"}}
 	stack := datasourcee2e.NewStack(t, db, credentialssvc.ProviderRegistry{"bigquery": provider})
 	producer := &capturingSchemaImportProducer{}
 	var during func()
@@ -138,6 +138,13 @@ func TestBigQueryDiscovery(t *testing.T) {
 	require.Equal(t, 4, calls)
 	// Mode changes invalidate even when the underlying credential stays attached.
 	_, err = db.Exec(ctx, `UPDATE data_sources d SET read_only=NOT read_only FROM organizations o WHERE o.id=d.organization_id AND o.slug=$1 AND d.slug=$2`, org, ds)
+	require.NoError(t, err)
+	check(org, "")
+	// The read-only grant cannot authorize a source switched to write mode.
+	_, err = svc.RefreshSchema(ctx, org, ds, actor)
+	require.ErrorIs(t, err, datasourcessvc.ErrDelegatedSchemaUnavailable)
+	require.Equal(t, 4, calls)
+	_, err = db.Exec(ctx, `UPDATE data_sources d SET read_only=true FROM organizations o WHERE o.id=d.organization_id AND o.slug=$1 AND d.slug=$2`, org, ds)
 	require.NoError(t, err)
 	check(org, "")
 	refreshAndExecuteSchemaImport(t, svc, producer, org, ds)
