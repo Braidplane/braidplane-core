@@ -84,6 +84,15 @@ func (c *Connector) Execute(ctx context.Context, raw json.RawMessage, params map
 	pl := providerLimits(lim)
 	ctx, cancel := context.WithTimeout(ctx, pl.Timeout)
 	defer cancel()
+	if cursor, ok := ctx.Value(versionKey{}).(string); ok {
+		return c.changedRows(ctx, statement, params, lim, cursor, start)
+	}
+	return c.executeStatement(ctx, statement, params, lim, start)
+}
+
+func (c *Connector) executeStatement(ctx context.Context, statement workspace.Statement, params map[string]types.TypedParam, lim types.ExecutionLimits, start time.Time) (*result.ExecutionResult, error) {
+	fail := func(err error) (*result.ExecutionResult, error) { return executionError(statement, start, err), nil }
+	pl := providerLimits(lim)
 	if statement.Resource == "file" && statement.Operation == "create" || statement.IsNative() && !statement.IsRead() {
 		if policy, ok := params[sinkbinding.InternalIdempotencyClass]; ok && policy.Value != "unsafe" {
 			return fail(xerror.ReplayUnsafe().Detail("Workspace native writes and Drive create require unsafe replay policy"))
