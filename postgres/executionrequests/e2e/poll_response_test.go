@@ -35,7 +35,7 @@ func TestPollResponseProjectsEnvelopesByState(t *testing.T) {
 		executionrequests.StateSucceeded, executionrequests.StateFailed,
 	} {
 		t.Run(string(state), func(t *testing.T) {
-			_, err := pool.Exec(ctx, `UPDATE execution_requests SET state=$2, kind='query',
+			_, err := pool.Exec(ctx, `UPDATE execution_requests SET state=$2, kind='query', expires_at=now()+interval '15 minutes',
 				cancel_requested_at=now(), queue_deadline_at=now() WHERE id=$1`, id, state)
 			require.NoError(t, err)
 			row, err := repo.PollResponse(ctx, pool, id, org)
@@ -56,6 +56,14 @@ func TestPollResponseProjectsEnvelopesByState(t *testing.T) {
 				require.Nil(t, row.RequestCiphertext)
 				require.Nil(t, row.ResultCiphertext)
 			}
+
+			_, err = pool.Exec(ctx, `UPDATE execution_requests SET kind='query', expires_at=clock_timestamp() WHERE id=$1`, id)
+			require.NoError(t, err)
+			row, err = repo.PollResponse(ctx, pool, id, org)
+			require.NoError(t, err)
+			require.Equal(t, state, row.State)
+			require.Nil(t, row.RequestCiphertext)
+			require.Nil(t, row.ResultCiphertext)
 		})
 	}
 }
