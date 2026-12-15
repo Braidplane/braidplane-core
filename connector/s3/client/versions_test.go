@@ -81,6 +81,10 @@ func TestListCurrentVersions(t *testing.T) {
 func TestListCurrentVersionsRejectsInconsistentPages(t *testing.T) {
 	t.Parallel()
 	for name, page := range map[string]string{
+		"invented cursor":    strings.ReplaceAll(versionMore, "orders/a", "orders/z") + oldObject,
+		"unknown version":    strings.ReplaceAll(versionMore, "v+2=", "v9") + oldObject,
+		"backwards key":      versionEnd + strings.ReplaceAll(strings.ReplaceAll(oldObject, "orders/a", "orders/0"), "false", "true"),
+		"earlier key":        strings.ReplaceAll(versionMore, "v+2=", "v1") + oldObject + strings.ReplaceAll(oldObject, "orders/a", "orders/b"),
 		"missing status":     oldObject,
 		"cursor cycle":       versionMore + oldObject,
 		"multiple current":   versionEnd + strings.Replace(oldObject, "false", "true", 1),

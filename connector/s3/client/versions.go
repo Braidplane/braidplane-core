@@ -38,13 +38,15 @@ func (c *Client) ListCurrentVersions(ctx context.Context, req ListObjectsRequest
 	input := &s3.ListObjectVersionsInput{Bucket: aws.String(req.Bucket), Prefix: aws.String(req.Prefix)}
 	invalid := xerror.ConnectionFailed(xerror.DataSource).Detail("S3 returned an inconsistent version listing")
 	limit := xerror.ExecutionRowLimitExceeded().Detail("Narrow the versioned S3 prefix")
-	seen := make(map[versionMarker]bool)
+	seen := make(map[versionMarker]int)
+	var pageNumber int
+	var lastKey string
 	keys := make(map[string]bool)
 	latest := make(map[string]bool)
 	current := []CurrentVersion{}
 	add := func(key, id *string, isLatest *bool, deleted bool) error {
 		marker := versionMarker{aws.ToString(key), aws.ToString(id)}
-		if !marker.valid(req.Prefix) || isLatest == nil || seen[marker] {
+		if !marker.valid(req.Prefix) || isLatest == nil || seen[marker] != 0 || marker.key < aws.ToString(input.KeyMarker) {
 			return invalid
 		}
 		if len(seen) >= maxEntries {
@@ -53,7 +55,8 @@ func (c *Client) ListCurrentVersions(ctx context.Context, req ListObjectsRequest
 		if err := schemaquota.Charge(ctx, 1, len(marker.key)+len(marker.id)); err != nil {
 			return err
 		}
-		seen[marker] = true
+		seen[marker] = pageNumber
+		lastKey = max(lastKey, marker.key)
 		keys[marker.key] = true
 		if *isLatest {
 			if latest[marker.key] {
@@ -67,8 +70,7 @@ func (c *Client) ListCurrentVersions(ctx context.Context, req ListObjectsRequest
 		}
 		return nil
 	}
-	markers := make(map[versionMarker]bool)
-	for range 100 {
+	for pageNumber = 1; pageNumber <= 100; pageNumber++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -112,13 +114,13 @@ func (c *Client) ListCurrentVersions(ctx context.Context, req ListObjectsRequest
 			}
 			return current, nil
 		}
-		if count == 0 || !next.valid(req.Prefix) || markers[next] {
+		// Accept only cursors anchored to a returned version at the page boundary.
+		if next.key != lastKey || seen[next] != pageNumber {
 			return nil, invalid
 		}
 		if err := schemaquota.Charge(ctx, 0, len(next.key)+len(next.id)); err != nil {
 			return nil, err
 		}
-		markers[next] = true
 		input.KeyMarker, input.VersionIdMarker = page.NextKeyMarker, page.NextVersionIdMarker
 	}
 	return nil, limit
