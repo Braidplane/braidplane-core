@@ -494,7 +494,7 @@ var descriptors = []Descriptor{
 	{
 		Type: model.DataSourceTypeGitlab,
 		Capabilities: model.ConnectorCapabilityDetails{
-			ReadOperations: []string{"read"}, WriteOperations: []string{"write"}, LoadModes: []string{"commit_file"},
+			ReadOperations: []string{"read", "project_report"}, WriteOperations: []string{"write"}, LoadModes: []string{"commit_file"},
 			SourcePayloads: []model.ContractRepresentation{model.ContractRepresentationRows, model.ContractRepresentationFile},
 			SinkPayloads: []model.ConnectorSinkPayloadSupport{
 				{Representation: model.ContractRepresentationRows, Mode: model.ConnectorPayloadModeSerialized, Limitation: "CSV/JSON/XLSX file content."},
@@ -502,7 +502,7 @@ var descriptors = []Descriptor{
 				{Representation: model.ContractRepresentationCSV, Mode: model.ConnectorPayloadModeSerialized, Limitation: "CSV output only; no implicit JSON/XLSX conversion."},
 				{Representation: model.ContractRepresentationFile, Mode: model.ConnectorPayloadModeNative, Limitation: "Raw bytes require format:file."},
 			},
-			Pagination:     model.ConnectorPaginationSupport{Methods: []string{}, Scope: "unsupported", Limitation: "The Beta branch_tip cursor skips unchanged branch reads for one CSV or JSON file. No issue or merge request extraction.", Throttling: "Clone/file/byte/time bounds; repository selection is not data pagination."},
+			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"page_number"}, Scope: "internal GitLab project reports", Limitation: "The Beta branch_tip cursor skips unchanged CSV or JSON files. Beta project reports require a standing grant or delegated pipeline run and a read-only OAuth source without a base path. Offset pages can shift during edits. No report checkpoints.", Throttling: "Up to 10 pages and 1,000 rows. Retry the full report after a rate limit."},
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"oauth2"}, Renewal: "Organization GitLab OAuth grant uses the managed credential lifecycle.", Recovery: "Reconnect revoked/expired grants and recheck project access. Manual project tokens/SSH belong to Generic Git."},
 			Limitations:    []string{"Write access depends on grant permissions and branch rules. File-backed XLSX has no formula evaluation or existing-workbook preservation."},
 		},

@@ -26,7 +26,7 @@ Inspect the installed CLI build with `braidplane data-source capabilities`.
 | [FTP](ftp.md) | Explicit FTPS file reads and writes | `format: file` read/write | — |
 | [Git](git.md) | Manually authenticated repository files | `format: file` read/write; Linux workers | — |
 | [GitHub](github.md) | Repository files through a GitHub App installation | `format: file` read/write; Linux workers | — |
-| [GitLab](gitlab.md) | Repository files through a managed OAuth connection | `format: file` read/write; Linux workers | — |
+| [GitLab](gitlab.md) | Repository files and [project reports](gitlab.md#read-project-reports) through managed OAuth | `format: file` read/write; Linux workers | — |
 | [S3](s3.md) | Structured objects and raw file transfers | `format: file` read/write | — |
 
 **Native-file streaming** preserves bytes. **SQL-result streaming** serializes

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/gitlabreport"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/gitprovider"
@@ -25,32 +26,15 @@ func WithGitLabReport(ctx context.Context, saved ProviderRepository) context.Con
 	return context.WithValue(ctx, gitLabReportKey{}, saved)
 }
 
-type reportQuery struct {
-	object       string
-	from, before time.Time
-}
-
 // IsGitLabReport accepts a fixed report with no project or endpoint overrides.
 func IsGitLabReport(raw json.RawMessage) bool {
-	_, ok := parseReport(raw)
+	_, ok := gitlabreport.Parse(raw)
 	return ok
-}
-
-func parseReport(raw json.RawMessage) (reportQuery, bool) {
-	var fields map[string]string
-	if json.Unmarshal(raw, &fields) != nil || fields["operation"] != "project_report" ||
-		len(fields) != 4 && (len(fields) != 5 || fields["type"] != "git") {
-		return reportQuery{}, false
-	}
-	object := fields["object_type"]
-	from, err := time.Parse(time.RFC3339, fields["updated_from"])
-	before, endErr := time.Parse(time.RFC3339, fields["updated_before"])
-	return reportQuery{object, from, before}, (object == "issues" || object == "merge_requests") && err == nil && endErr == nil && !from.IsZero() && from.Before(before) && from.Nanosecond() == 0 && before.Nanosecond() == 0
 }
 
 func (c *Connector) projectReport(ctx context.Context, saved ProviderRepository, raw json.RawMessage, params map[string]types.TypedParam, limits types.ExecutionLimits) (*result.ExecutionResult, error) {
 	start := time.Now()
-	q, ok := parseReport(raw)
+	q, ok := gitlabreport.Parse(raw)
 	if !ok || len(params) != 0 || limits.MaxResultRows < 0 || limits.MaxResponseBytes < 0 {
 		return nil, xerror.SourceQueryInvalid().Detail("Use project_report with issues or merge_requests and increasing whole-second update bounds")
 	}
@@ -71,7 +55,7 @@ func (c *Connector) projectReport(ctx context.Context, saved ProviderRepository,
 	remote.Path = strings.TrimSuffix(remote.Path, "/"+saved.FullName) + "/api/v4"
 	cfg := gitprovider.Config{BaseURL: remote.String(), AllowPrivateHosts: c.config.AllowPrivateHosts}
 	read := gitlab.ReadMergeRequests
-	if q.object == "issues" {
+	if q.Object == "issues" {
 		read = gitlab.ReadIssues
 	}
 	if limits.ConnectorTimeout > 0 {
@@ -83,7 +67,7 @@ func (c *Connector) projectReport(ctx context.Context, saved ProviderRepository,
 	if limits.MaxResultRows > 0 {
 		limit = min(limit, limits.MaxResultRows)
 	}
-	items, err := read(ctx, cfg, gitprovider.Credentials{Token: c.creds.Token}, projectID, q.from, q.before, limit)
+	items, err := read(ctx, cfg, gitprovider.Credentials{Token: c.creds.Token}, projectID, q.From, q.Before, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +75,7 @@ func (c *Connector) projectReport(ctx context.Context, saved ProviderRepository,
 	for _, item := range items {
 		rows = append(rows, map[string]any{"project_id": saved.ID, "iid": strconv.FormatInt(item.IID, 10), "state": item.State, "updated_at": item.UpdatedAt.UTC().Format(time.RFC3339Nano)})
 	}
-	out := &result.ObjectRowsResult{ObjectType: q.object, Operation: "project_report", Rows: rows, RowCount: len(rows), ColumnNames: []string{"project_id", "iid", "state", "updated_at"}}
+	out := &result.ObjectRowsResult{ObjectType: q.Object, Operation: "project_report", Rows: rows, RowCount: len(rows), ColumnNames: []string{"project_id", "iid", "state", "updated_at"}}
 	if limits.MaxResponseBytes > 0 {
 		encoded, err := json.Marshal(out)
 		if err != nil || int64(len(encoded)) > limits.MaxResponseBytes {
