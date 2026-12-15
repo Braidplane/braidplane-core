@@ -5504,13 +5504,20 @@ WHERE
             WHERE a.source_id = ds.id AND a.binding = sm.bigquery_authority)
     ));
 
--- name: DeleteExpiredBigQuerySchemas :exec
-DELETE FROM schema_metadata sm USING data_sources ds, organizations o
-WHERE sm.data_source_id = ds.id AND ds.organization_id = o.id
-    AND o.slug = sqlc.arg('org_slug') AND ds.type = 'bigquery'
-    AND (sm.updated_at IS NULL OR sm.updated_at <= sqlc.arg('as_of')::timestamptz - interval '24 hours'
-        OR NOT EXISTS (SELECT 1 FROM bigquery_schema_authority a
-            WHERE a.source_id = ds.id AND a.binding = sm.bigquery_authority));
+-- name: DeleteExpiredSchemaMetadata :exec
+-- One sweep per organization. Sources without an expiry policy keep their snapshots.
+WITH policy(source_type, max_age) AS (
+    VALUES ('bigquery'::text, interval '24 hours')
+)
+DELETE FROM schema_metadata sm
+USING data_sources ds
+JOIN organizations o ON o.id = ds.organization_id
+JOIN policy p ON p.source_type = ds.type
+WHERE sm.data_source_id = ds.id AND o.slug = sqlc.arg('org_slug')
+    AND (sm.updated_at IS NULL OR sm.updated_at <= sqlc.arg('as_of')::timestamptz - p.max_age
+        OR (ds.type = 'bigquery' AND NOT EXISTS (
+            SELECT 1 FROM bigquery_schema_authority a
+            WHERE a.source_id = ds.id AND a.binding = sm.bigquery_authority)));
 
 -- name: DeleteSchemaMetadataByDataSourceSlug :exec
 DELETE FROM schema_metadata sm

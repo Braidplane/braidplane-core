@@ -142,12 +142,16 @@ func TestBigQueryDiscovery(t *testing.T) {
 	check(org, "")
 	refreshAndExecuteSchemaImport(t, svc, producer, org, ds)
 	check(org, "second")
+	// The organization sweep must leave untimed connectors alone.
+	_, err = svc.Create(ctx, org, actor, datasourcee2e.NewPostgresDataSourceParams("untimed", "Untimed"))
+	require.NoError(t, err)
+	refreshAndExecuteSchemaImport(t, svc, producer, org, "untimed")
 	_, err = db.Exec(ctx, `UPDATE schema_metadata sm SET updated_at=now()-interval '24 hours' FROM data_sources d JOIN organizations o ON o.id=d.organization_id WHERE sm.data_source_id=d.id AND o.slug=$1`, org)
 	require.NoError(t, err)
 	check(org, "")
-	require.NoError(t, retention.New().DeleteExpiredBigQuerySchemas(ctx, db, org, time.Now().Add(48*time.Hour)))
-	var count int
-	require.NoError(t, db.QueryRow(ctx, `SELECT count(*) FROM schema_metadata sm JOIN data_sources d ON d.id=sm.data_source_id JOIN organizations o ON o.id=d.organization_id WHERE o.slug=$1`, org).Scan(&count))
-	require.Zero(t, count)
+	require.NoError(t, retention.New().DeleteExpiredSchemaMetadata(ctx, db, org, time.Now().Add(48*time.Hour)))
+	var remaining []string
+	require.NoError(t, db.QueryRow(ctx, `SELECT array_agg(d.slug::text) FROM schema_metadata sm JOIN data_sources d ON d.id=sm.data_source_id JOIN organizations o ON o.id=d.organization_id WHERE o.slug=$1`, org).Scan(&remaining))
+	require.Equal(t, []string{"untimed"}, remaining)
 	check(other, "first")
 }

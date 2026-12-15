@@ -11085,25 +11085,6 @@ func (q *Queries) DeleteExpiredAbuseControlBuckets(ctx context.Context, cutoff p
 	return result.RowsAffected(), nil
 }
 
-const deleteExpiredBigQuerySchemas = `-- name: DeleteExpiredBigQuerySchemas :exec
-DELETE FROM schema_metadata sm USING data_sources ds, organizations o
-WHERE sm.data_source_id = ds.id AND ds.organization_id = o.id
-    AND o.slug = $1 AND ds.type = 'bigquery'
-    AND (sm.updated_at IS NULL OR sm.updated_at <= $2::timestamptz - interval '24 hours'
-        OR NOT EXISTS (SELECT 1 FROM bigquery_schema_authority a
-            WHERE a.source_id = ds.id AND a.binding = sm.bigquery_authority))
-`
-
-type DeleteExpiredBigQuerySchemasParams struct {
-	OrgSlug slug.Slug
-	AsOf    pgtype.Timestamptz
-}
-
-func (q *Queries) DeleteExpiredBigQuerySchemas(ctx context.Context, arg DeleteExpiredBigQuerySchemasParams) error {
-	_, err := q.db.Exec(ctx, deleteExpiredBigQuerySchemas, arg.OrgSlug, arg.AsOf)
-	return err
-}
-
 const deleteExpiredMCPOAuthMachineClients = `-- name: DeleteExpiredMCPOAuthMachineClients :execrows
 DELETE FROM mcp_oauth_machine_clients WHERE expires_at <= statement_timestamp()
 `
@@ -11382,6 +11363,32 @@ func (q *Queries) DeleteExpiredProofReceipts(ctx context.Context, orgSlug slug.S
 		return nil, err
 	}
 	return items, nil
+}
+
+const deleteExpiredSchemaMetadata = `-- name: DeleteExpiredSchemaMetadata :exec
+WITH policy(source_type, max_age) AS (
+    VALUES ('bigquery'::text, interval '24 hours')
+)
+DELETE FROM schema_metadata sm
+USING data_sources ds
+JOIN organizations o ON o.id = ds.organization_id
+JOIN policy p ON p.source_type = ds.type
+WHERE sm.data_source_id = ds.id AND o.slug = $1
+    AND (sm.updated_at IS NULL OR sm.updated_at <= $2::timestamptz - p.max_age
+        OR (ds.type = 'bigquery' AND NOT EXISTS (
+            SELECT 1 FROM bigquery_schema_authority a
+            WHERE a.source_id = ds.id AND a.binding = sm.bigquery_authority)))
+`
+
+type DeleteExpiredSchemaMetadataParams struct {
+	OrgSlug slug.Slug
+	AsOf    pgtype.Timestamptz
+}
+
+// One sweep per organization. Sources without an expiry policy keep their snapshots.
+func (q *Queries) DeleteExpiredSchemaMetadata(ctx context.Context, arg DeleteExpiredSchemaMetadataParams) error {
+	_, err := q.db.Exec(ctx, deleteExpiredSchemaMetadata, arg.OrgSlug, arg.AsOf)
+	return err
 }
 
 const deleteInactiveMCPOAuthGrants = `-- name: DeleteInactiveMCPOAuthGrants :execrows

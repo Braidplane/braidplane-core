@@ -66,6 +66,7 @@ func TestPruneExpiredCustomerDataDeletesOrganizationScopedRecordsAtPolicyCutoffs
 	require.NoError(t, err)
 	require.Equal(t, Result{AbuseControlBuckets: 6, MCPOAuthRowsDeleted: 6, QueryExecutions: 1, ReplayCheckpoints: 2, PipelineRuns: 3, Events: 4}, result)
 	require.Equal(t, []time.Time{now.Add(-abuseControlRetention)}, repo.abuseControlBuckets)
+	require.Equal(t, []retentionDeleteCall{{org: org, cutoff: now}}, repo.schemaSweeps)
 	require.Equal(t, []retentionDeleteCall{{org: org, cutoff: now.AddDate(0, 0, -2)}}, repo.queryExecutions)
 	require.Equal(t, []retentionDeleteCall{{org: org, cutoff: now.AddDate(0, 0, -3)}}, repo.replayCheckpoints)
 	require.Equal(t, []retentionDeleteCall{{org: org, cutoff: now.AddDate(0, 0, -4)}}, repo.pipelineRuns)
@@ -321,6 +322,7 @@ type recordingRetentionRepository struct {
 	succeededByJob      map[retentionJobKey]bool
 	createdRuns         []retentionRunCall
 	createRunErrors     map[slug.Slug]error
+	schemaSweeps        []retentionDeleteCall
 	retentionRuns       []retentionDeleteCall
 	deleteEventsErrors  map[slug.Slug]error
 	deleteAbuseError    error
@@ -449,6 +451,7 @@ func (r *recordingRetentionRepository) PruneCompletionDetailsBefore(context.Cont
 	return nil
 }
 
-func (r *recordingRetentionRepository) DeleteExpiredBigQuerySchemas(context.Context, postgres.DBTX, slug.Slug, time.Time) error {
+func (r *recordingRetentionRepository) DeleteExpiredSchemaMetadata(_ context.Context, _ postgres.DBTX, org slug.Slug, now time.Time) error {
+	r.schemaSweeps = append(r.schemaSweeps, retentionDeleteCall{org: org, cutoff: now})
 	return nil
 }
