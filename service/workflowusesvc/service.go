@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
@@ -58,6 +59,8 @@ func (s *Service) resolve(ctx context.Context, org, workflow slug.Slug, settings
 	if scope.Organization != org || scope.Workflow != workflow || !scope.valid() {
 		return Scope{}, denied()
 	}
+	scope.Grants = slices.Clone(scope.Grants)
+	scope.Sources = slices.Clone(scope.Sources)
 	return scope, nil
 }
 

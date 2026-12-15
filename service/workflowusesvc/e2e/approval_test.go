@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -87,7 +88,21 @@ func TestWorkflowUse(t *testing.T) {
 		}
 	}
 	check("one", read, saved, true)
-	check("one", delivery, queued, true)
+	var encoded []byte
+	require.NoError(t, svc.Enqueue(ctx, use.Delivery{Organization: "one", Workflow: "weekly", Origin: queued, Grant: delivery}, func(_ context.Context, job use.Delivery) error {
+		var err error
+		encoded, err = json.Marshal(job)
+		return err
+	}))
+	var pending use.Delivery
+	require.NoError(t, json.Unmarshal(encoded, &pending))
+	sends := 0
+	send := func(_ context.Context, target use.Grant) error {
+		require.Equal(t, delivery, target)
+		sends++
+		return nil
+	}
+	require.NoError(t, svc.Dispatch(ctx, pending, delivery, send))
 	check("one", replay, checkpoint, true)
 	check("two", read, saved, false)
 	check("one", read, use.Copy{}, false)
@@ -96,8 +111,10 @@ func TestWorkflowUse(t *testing.T) {
 	check("one", newcomer, saved, false)
 	changed := delivery
 	changed.Destination.Binding[0]++
+	require.Error(t, svc.Dispatch(ctx, pending, changed, send))
 	check("one", changed, queued, false)
 	f.denied = true
+	require.Error(t, svc.Dispatch(ctx, pending, delivery, send))
 	check("one", read, saved, false)
 	check("one", delivery, queued, false)
 	f.denied = false
@@ -120,5 +137,7 @@ func TestWorkflowUse(t *testing.T) {
 	_, err = svc.Decide(ctx, latest, use.Withdraw, time.Time{})
 	require.NoError(t, err)
 	f.disconnected = false
+	require.Error(t, svc.Dispatch(ctx, pending, delivery, send))
+	require.Equal(t, 1, sends)
 	check("one", delivery, queued, false)
 }
