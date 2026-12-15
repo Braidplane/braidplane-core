@@ -88,10 +88,8 @@ func transfersGoogleData(targets []api.PipelineDeploymentTarget) bool {
 	for _, target := range targets {
 		switch target.Role {
 		case api.PipelineDeploymentTargetRoleRead:
-			switch api.DataSourceType(target.DataSourceType) {
-			case api.DataSourceTypeGoogleWorkspace, api.DataSourceTypeBigquery:
-				googleRead = true
-			}
+			provider := api.DataSourceType(target.DataSourceType)
+			googleRead = googleRead || provider == api.DataSourceTypeGoogleWorkspace || provider == api.DataSourceTypeBigquery
 		case api.PipelineDeploymentTargetRoleWrite:
 			write = true
 		}
