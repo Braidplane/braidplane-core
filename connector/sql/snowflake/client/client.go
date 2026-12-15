@@ -271,7 +271,18 @@ func mapProviderError(err error, fallback *xerror.Error, safeDetail string) erro
 	return fallback.Detail(safeDetail)
 }
 
-func unconfirmedAppend() error {
+type mergeInputCount struct{}
+
+// WithMergeInputCount requires a MERGE receipt accounting for every supplied row.
+// The adapter only uses this for unconditional update-or-insert statements.
+func WithMergeInputCount(ctx context.Context, count int) context.Context {
+	return context.WithValue(ctx, mergeInputCount{}, count)
+}
+
+func unconfirmedWrite(ctx context.Context) error {
+	if _, ok := ctx.Value(mergeInputCount{}).(int); ok {
+		return writegate.ErrAcknowledgementUncertain.WithPublicDetail("Snowflake did not confirm the merge. Compare the destination with the input before retrying.")
+	}
 	return writegate.ErrAcknowledgementUncertain.WithPublicDetail("Snowflake did not confirm the append. Compare the destination with the input before retrying.")
 }
 
@@ -282,7 +293,7 @@ func mapAppendError(ctx context.Context, err error) error {
 		if xerror.Is(err, context.Canceled) || xerror.Is(err, context.DeadlineExceeded) ||
 			xerror.Is(err, io.EOF) || xerror.Is(err, io.ErrUnexpectedEOF) || xerror.As(err, &networkErr) ||
 			(xerror.As(err, &providerErr) && providerErr.Number == gosnowflake.ErrFailedToPostQuery) {
-			return unconfirmedAppend()
+			return unconfirmedWrite(ctx)
 		}
 	}
 	return mapProviderError(err, xerror.Unexpected(), "Snowflake query failed")
@@ -364,7 +375,7 @@ func (c *Client) Execute(
 	}
 	if !query {
 		if sinkbinding.IsSinkExecution(ctx) {
-			return c.appendRows(ctx, statement, args)
+			return c.writeRows(ctx, statement, args)
 		}
 		execResult, err := c.db.ExecContext(ctx, statement, args...)
 		if err != nil {
@@ -462,9 +473,9 @@ func (c *Client) providerError(err error) error {
 	return err
 }
 
-// appendRows reads the INSERT result directly. RowsAffected can return zero
+// writeRows reads the sink result directly. RowsAffected can return zero
 // both for a missing row set and for a SELECT that matched no rows.
-func (c *Client) appendRows(ctx context.Context, statement string, args []any) (Result, error) {
+func (c *Client) writeRows(ctx context.Context, statement string, args []any) (Result, error) {
 	rows, err := c.db.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return Result{}, mapAppendError(ctx, err)
@@ -472,12 +483,22 @@ func (c *Client) appendRows(ctx context.Context, statement string, args []any) (
 	defer func() { _ = rows.Close() }()
 
 	columns, err := rows.Columns()
-	if err != nil || len(columns) != 1 || !strings.EqualFold(columns[0], "number of rows inserted") {
-		return Result{}, unconfirmedAppend()
+	if err != nil || !rows.Next() {
+		return Result{}, unconfirmedWrite(ctx)
 	}
 	var count int
-	if !rows.Next() || rows.Scan(&count) != nil || count < 0 || rows.Next() || rows.NextResultSet() || rows.Err() != nil {
-		return Result{}, unconfirmedAppend()
+	if expected, merge := ctx.Value(mergeInputCount{}).(int); merge {
+		var inserted, updated int
+		if len(columns) != 2 || !strings.EqualFold(columns[0], "number of rows inserted") || !strings.EqualFold(columns[1], "number of rows updated") ||
+			rows.Scan(&inserted, &updated) != nil || inserted < 0 || updated < 0 || inserted > expected || updated != expected-inserted {
+			return Result{}, unconfirmedWrite(ctx)
+		}
+		count = expected
+	} else if len(columns) != 1 || !strings.EqualFold(columns[0], "number of rows inserted") || rows.Scan(&count) != nil || count < 0 {
+		return Result{}, unconfirmedWrite(ctx)
+	}
+	if rows.Next() || rows.NextResultSet() || rows.Err() != nil {
+		return Result{}, unconfirmedWrite(ctx)
 	}
 	return Result{Rows: []map[string]any{}, ColumnNames: []string{}, RowCount: count}, nil
 }
