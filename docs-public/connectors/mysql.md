@@ -126,8 +126,12 @@ for late-arriving records. This is not CDC.
 - If retained recovery stays blocked after a failed write, confirm the original
   write has finished. Check the destination by key and include any tables its
   triggers can change. A constraint failure can leave the target empty while
-  an audit table still contains new rows. Keep recovery blocked until you can
-  account for the changes and establish that a new run is safe.
+  an audit table still contains new rows. Even if both tables are empty,
+  the write can [consume generated IDs](https://github.com/Braidplane/braidplane-core/issues/603#issuecomment-7722714272).
+  Check for gaps if another system relies on those IDs. If your account
+  [cannot see all triggers](https://github.com/Braidplane/braidplane-core/issues/603#issuecomment-7723311469),
+  ask the database owner to check their effects. Keep recovery blocked until
+  you can account for the changes and establish that a new run is safe.
   [MySQL rollback evidence](https://github.com/Braidplane/braidplane-core/issues/603#issuecomment-7547093654)
 - Read-only MySQL statements reject backslash-escaped string literals. Use
   standard doubled quotes for literal escaping.
