@@ -4534,15 +4534,25 @@ SELECT EXISTS (
 );
 
 -- name: LockDataSourceForUpdate :one
-SELECT ds.id
-FROM
-    data_sources ds
-    JOIN organizations o ON ds.organization_id = o.id
-WHERE
-    o.slug = sqlc.arg ('org_slug')
-    AND ds.slug = sqlc.arg ('ds_slug')
-    AND ds.deleted_at IS NULL
-FOR UPDATE;
+-- Serialize sibling deletions before the separate DeleteDataSource statement
+-- takes its snapshot. Match the credential-before-source order of refresh.
+WITH locked_org AS MATERIALIZED (
+    SELECT o.id FROM organizations o WHERE o.slug = sqlc.arg('org_slug') FOR UPDATE
+), target AS MATERIALIZED (
+    SELECT ds.id, ds.organization_id, ds.credential_id
+    FROM locked_org o JOIN data_sources ds ON ds.organization_id = o.id
+    WHERE ds.slug = sqlc.arg('ds_slug') AND ds.deleted_at IS NULL
+), locked_google AS MATERIALIZED (
+    SELECT c.id FROM target t
+    JOIN credentials c ON (c.organization_id, c.id) = (t.organization_id, t.credential_id)
+    JOIN credential_oauth_grants g ON g.credential_id = c.id
+    WHERE g.provider IN ('google_workspace', 'bigquery')
+    FOR UPDATE OF c
+)
+SELECT ds.id FROM target t
+JOIN data_sources ds ON (ds.organization_id, ds.id, ds.credential_id) = (t.organization_id, t.id, t.credential_id)
+WHERE ds.deleted_at IS NULL AND (SELECT count(*) FROM locked_google) >= 0
+FOR UPDATE OF ds;
 
 -- name: LockProjectGitDataSource :one
 -- Credential lifecycle operations lock the credential before updating attached sources.

@@ -176,3 +176,51 @@ func TestGoogleMembershipLifecycle(t *testing.T) {
 		}
 	}
 }
+
+func TestConcurrentGoogleSourceDeletesWaitForRefreshAndDisconnectLastAttachment(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	pool := e2edb.OpenPostgresPool(t, "shared Google credential")
+	org := uniqueCredentialE2ESlug("shared-google")
+	seedCredentialLifecycleDataSource(t, pool, org, "first")
+	actor := datasourcee2e.SeedConsentMember(t, pool, org)
+	tokens := credentialssvc.OAuthTokenSet{AccessToken: "fixture", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour), Account: credentialssvc.ProviderAccount{ID: "subject"}}
+	stack := datasourcee2e.NewStack(t, pool, credentialssvc.ProviderRegistry{"bigquery": &fakeProviderAdapter{authURL: "https://fixture.test", exchange: tokens}})
+	install, err := stack.Credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
+		Owner: credentialOwner(org, "first"), Actor: actor, Provider: "bigquery", Intent: credentialssvc.OAuthInstallIntentRotate,
+	})
+	require.NoError(t, err)
+	_, err = stack.Credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{
+		Actor: actor, State: install.State, Provider: "bigquery", Code: "code",
+	})
+	require.NoError(t, err)
+	grant := storedDataSourceCredentialSlug(t, pool, org, "first")
+	seedDataSourceUsingCredential(t, pool, org, "second", grant)
+	_, err = pool.Exec(ctx, `UPDATE data_sources SET type='bigquery' WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1)`, org)
+	require.NoError(t, err)
+
+	// Hold the same first lock as refresh finalization, then overlap both deletions.
+	refresh, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer refresh.Rollback(context.Background())
+	_, err = refresh.Exec(ctx, `SELECT id FROM credentials WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1) AND slug=$2 FOR UPDATE`, org, grant)
+	require.NoError(t, err)
+	done := make(chan error, 2)
+	for _, source := range []slug.Slug{"first", "second"} {
+		name := org.String() + "-" + source.String()
+		svc := datasourcee2e.NewStack(t, openNamedCredentialE2EPool(t, name)).Service(t, nil)
+		go func() { done <- svc.Delete(ctx, org, source, actor) }()
+		waitForCredentialSQLLock(t, ctx, pool, name, "LockDataSourceForUpdate")
+	}
+	_, err = refresh.Exec(ctx, `SELECT id FROM data_sources WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1) FOR UPDATE NOWAIT`, org)
+	require.NoError(t, err)
+	require.NoError(t, refresh.Commit(ctx))
+	require.NoError(t, <-done)
+	require.NoError(t, <-done)
+	status, _ := storedCredentialStatusAndPayloadLen(t, pool, org, grant)
+	require.Equal(t, "revoked", status)
+	require.Zero(t, storedOAuthGrantTokenPayloadLenByCredentialSlug(t, pool, org, grant))
+}
