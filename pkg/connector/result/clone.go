@@ -12,9 +12,10 @@ func (r *ExecutionResult) Clone() *ExecutionResult {
 	}
 
 	cloned := &ExecutionResult{
-		resultType: r.resultType,
-		vendorType: r.vendorType,
-		durationMs: r.durationMs,
+		SourceCursor: r.SourceCursor,
+		resultType:   r.resultType,
+		vendorType:   r.vendorType,
+		durationMs:   r.durationMs,
 	}
 
 	if r.err != nil {
