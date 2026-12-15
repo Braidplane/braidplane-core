@@ -35,29 +35,20 @@ type CollectionSnapshot struct {
 // A nil position asks the server for a fresh snapshot. A retry supplies the
 // original position and restarts the entire scan. Never mix pages across runs.
 func (c *Connector) ReadCollectionSnapshot(ctx context.Context, collection string, prior *SnapshotPosition, limits types.ExecutionLimits) (*CollectionSnapshot, error) {
-	if !validDelegatedCollection(collection) || !limits.ReadOnly || limits.ConnectorTimeout <= 0 || limits.MaxResultRows <= 0 || limits.MaxResponseBytes <= 0 || c.provider != nil || providercall.HasCheck(ctx) || writegate.HasGuard(ctx) || sinkbinding.IsSinkExecution(ctx) {
-		return nil, xerror.SourceQueryInvalid().Detail("MongoDB snapshots require a bounded, read-only collection source without delegation")
+	if err := c.validateCapture(ctx, collection, limits); err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, limits.ConnectorTimeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return nil, xerror.Wrapf("MongoDB snapshot cancelled: %w", err)
 	}
-	db := c.client.Database(c.database)
-	var hello struct {
-		SetName string `bson:"setName"`
-	}
-	if err := db.RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Decode(&hello); err != nil {
-		return nil, snapshotFailure(err)
-	}
-	if hello.SetName == "" {
-		return nil, xerror.SourceQueryInvalid().Detail("MongoDB snapshots require a replica set")
-	}
-	id, err := delegatedCollectionUUID(ctx, db, collection)
+	position, err := c.collectionIdentity(ctx, collection)
 	if err != nil {
 		return nil, err
 	}
-	position := SnapshotPosition{ReplicaSet: hello.SetName, Database: c.database, Collection: collection, CollectionID: id}
+	db := c.client.Database(c.database)
+	id := position.CollectionID
 	var at bson.Timestamp
 	if prior != nil {
 		if !position.matches(*prior) {
@@ -144,4 +135,29 @@ func collectSnapshot(ctx context.Context, cursor *mongo.Cursor, position Snapsho
 		return nil, xerror.Wrapf("MongoDB snapshot cancelled: %w", err)
 	}
 	return snapshot, nil
+}
+
+func (c *Connector) validateCapture(ctx context.Context, collection string, limits types.ExecutionLimits) error {
+	if !validDelegatedCollection(collection) || !limits.ReadOnly || limits.ConnectorTimeout <= 0 || limits.MaxResultRows <= 0 || limits.MaxResponseBytes <= 0 || c.provider != nil || providercall.HasCheck(ctx) || writegate.HasGuard(ctx) || sinkbinding.IsSinkExecution(ctx) {
+		return xerror.SourceQueryInvalid().Detail("MongoDB capture requires a bounded, read-only collection source without delegation")
+	}
+	return nil
+}
+
+func (c *Connector) collectionIdentity(ctx context.Context, collection string) (SnapshotPosition, error) {
+	db := c.client.Database(c.database)
+	var hello struct {
+		SetName string `bson:"setName"`
+	}
+	if err := db.RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Decode(&hello); err != nil {
+		return SnapshotPosition{}, snapshotFailure(err)
+	}
+	if hello.SetName == "" {
+		return SnapshotPosition{}, xerror.SourceQueryInvalid().Detail("MongoDB snapshots require a replica set")
+	}
+	id, err := delegatedCollectionUUID(ctx, db, collection)
+	if err != nil {
+		return SnapshotPosition{}, err
+	}
+	return SnapshotPosition{ReplicaSet: hello.SetName, Database: c.database, Collection: collection, CollectionID: id}, nil
 }
