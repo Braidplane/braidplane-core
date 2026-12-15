@@ -445,6 +445,7 @@ func TestRouter_HandleQueriesPage_SelectedHubSpotDataSource_IsSupported(t *testi
 	require.Contains(t, string(body), "Data source type: hubspot")
 	require.Contains(t, string(body), "New query")
 	require.Contains(t, string(body), "Read CRM rows. Row limit caps returned rows.")
+	require.Contains(t, string(body), `value="list_archived"`)
 	require.NotContains(t, string(body), "key-based upsert sink")
 	require.NotContains(t, string(body), `value="upsert"`)
 }
@@ -2965,4 +2966,27 @@ func TestStripeInvoiceWindowQueryEditorRoundTrip(t *testing.T) {
 	resp, err := app.Test(req)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
+}
+
+func TestHubSpotArchiveForm(t *testing.T) {
+	t.Parallel()
+	for _, object := range []string{"companies", "contacts"} {
+		app := fiber.New()
+		app.Post("/", func(c fiber.Ctx) error {
+			stmt, message := buildHubSpotStatementFromRequest(c)
+			if object == "companies" {
+				require.Empty(t, message)
+				require.Equal(t, api.HubSpotStatementOperationListArchived, *stmt.Operation)
+				require.Equal(t, "42", *stmt.After)
+			} else {
+				require.NotEmpty(t, message)
+			}
+			return c.SendStatus(http.StatusOK)
+		})
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader("hubspot_operation=list_archived&hubspot_object_type="+object+"&hubspot_after=42"))
+		req.Header.Set("Content-Type", fiber.MIMEApplicationForm)
+		resp, err := app.Test(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+	}
 }

@@ -286,6 +286,12 @@ func (c *Client) List(ctx context.Context, req ListRequest) (*Page, error) {
 	}
 
 	query := url.Values{}
+	if req.Archived {
+		if objectType != "companies" {
+			return nil, xerror.InvalidInput(xerror.Query).Detail("Only companies support archived reads")
+		}
+		query.Set("archived", "true")
+	}
 	query.Set("limit", strconv.Itoa(normalizeLimit(req.Limit)))
 	if len(req.Properties) > 0 {
 		query.Set("properties", strings.Join(req.Properties, ","))
@@ -305,8 +311,14 @@ func (c *Client) List(ctx context.Context, req ListRequest) (*Page, error) {
 	}
 
 	var response objectsResponse
-	if _, err := c.doJSON(request, &response, effectiveMaxResponseBytes(req.MaxResponseBytes)); err != nil {
+	status, _, err := c.doJSONStatus(request, &response, effectiveMaxResponseBytes(req.MaxResponseBytes))
+	if err != nil {
 		return nil, err
+	}
+	if req.Archived {
+		if err := validateArchivePage(status, response, req); err != nil {
+			return nil, err
+		}
 	}
 	if err := checkCollection(ctx, response.Results); err != nil {
 		return nil, err
@@ -505,15 +517,38 @@ func buildFilterGroups(groups []FilterGroup) []map[string]any {
 	return resolvedGroups
 }
 
+func validateArchivePage(status int, page objectsResponse, req ListRequest) error {
+	invalid := xerror.Unavailable(xerror.DataSource).Detail("HubSpot returned an incomplete or inconsistent company archive page")
+	if status != http.StatusOK || page.Results == nil || len(page.Results) > normalizeLimit(req.Limit) {
+		return invalid
+	}
+	if next := page.Paging.Next; next != nil {
+		after := strings.TrimSpace(next.After)
+		if after == "" || after == strings.TrimSpace(req.After) {
+			return invalid
+		}
+	}
+	seen := make(map[string]bool, len(page.Results))
+	for _, record := range page.Results {
+		if !record.Archived || !ValidRecordID(record.ID) || seen[record.ID] {
+			return invalid
+		}
+		seen[record.ID] = true
+	}
+	return nil
+}
+
 func pageFromResponse(objectType string, response objectsResponse) *Page {
 	records := make([]Record, 0, len(response.Results))
 	for _, item := range response.Results {
-		records = append(records, Record(item))
+		records = append(records, Record{ID: item.ID, Properties: item.Properties})
 	}
 
 	var nextAfter *string
-	if after := strings.TrimSpace(response.Paging.Next.After); after != "" {
-		nextAfter = &after
+	if next := response.Paging.Next; next != nil {
+		if after := strings.TrimSpace(next.After); after != "" {
+			nextAfter = &after
+		}
 	}
 
 	return &Page{

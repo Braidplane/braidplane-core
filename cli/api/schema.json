@@ -6394,7 +6394,8 @@
               "operation": {
                 "enum": [
                   "list",
-                  "search"
+                  "search",
+                  "list_archived"
                 ],
                 "type": "string"
               }
@@ -6459,6 +6460,7 @@
             "enum": [
               "list",
               "search",
+              "list_archived",
               "upsert"
             ],
             "type": "string"

@@ -5,7 +5,7 @@
 **Preview.** [Support levels and provider evidence](support-levels.md#evidence-record)
 
 - **Available.** List and search supported CRM objects, and upsert records by a unique key with explicit property mappings.
-- **Beta.** A pipeline can [link a contact to a company or archive a company](#company-actions) by record ID.
+- **Beta.** You can [list archived companies](#list-archived-companies). A pipeline can [link a contact to a company or archive a company](#company-actions) by record ID.
 - **Limits.** Custom objects require account entitlement. A batch can partially succeed, so reconcile uncertain writes using the same record keys. [#187](https://github.com/Braidplane/braidplane-core/issues/187) describes which batch outcomes an operator needs to distinguish after a failure.
 - **Not integrated.** Generic create and delete sink operations.
 
@@ -87,6 +87,38 @@ metadata. It does not create a contact.
 }
 ```
 
+## List archived companies
+
+Use `list_archived` to check which companies HubSpot currently reports as
+archived. This Beta read works on a read-only connection with
+`crm.objects.companies.read`. It does not change any records.
+
+```json
+{
+  "type": "hubspot",
+  "object_type": "companies",
+  "operation": "list_archived",
+  "properties": ["name"],
+  "limit": 100
+}
+```
+
+Start without `after`. Pass each page’s `next_cursor` as `after` until
+`has_more` is false. If a page fails, retry it with the same cursor.
+Start each new scan from the beginning. An archive cursor only locates a
+page within a scan.
+
+For a PostgreSQL mirror, match each returned `hs_object_id` to the company
+ID and mark that row archived. Keep the active company search separate.
+A company missing from search may simply fall outside your filters. A
+company missing from the archive may have been restored or permanently
+deleted. Check its current state before changing the mirror.
+
+The scan can miss a company archived and restored between reads. It cannot
+reconstruct deletion history or guarantee a consistent snapshot while
+records change. Tests used a synthetic HubSpot endpoint. Live portal
+coverage remains pending.
+
 ## Write example
 
 First create `external_customer_id` as a unique HubSpot contact property and
@@ -138,7 +170,7 @@ properties across two executions. Live HubSpot qualification is pending.
 |---|---|
 | `type` | `hubspot` |
 | `object_type` | `contacts`, `companies`, `deals`, or a discovered custom object ID |
-| `operation` | `list`, `search`, or `upsert` |
+| `operation` | `list`, `list_archived` (companies only), `search`, or `upsert` |
 | `properties` | Read projection |
 | `query`, `filter_groups`, `sorts` | Search terms, filter groups, and sort expressions |
 | `limit` | Page size, 1–200 |

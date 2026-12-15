@@ -2341,9 +2341,13 @@ func buildHubSpotStatementFromRequest(c fiber.Ctx) (api.HubSpotStatement, string
 
 	operation := api.HubSpotStatementOperation(operationValue)
 	switch operation {
+	case api.HubSpotStatementOperationListArchived:
+		if objectType != "companies" {
+			return api.HubSpotStatement{}, "Choose companies to list archived records."
+		}
 	case api.HubSpotStatementOperationList, api.HubSpotStatementOperationSearch, api.HubSpotStatementOperationUpsert:
 	default:
-		return api.HubSpotStatement{}, "HubSpot operation must be list, search, or upsert."
+		return api.HubSpotStatement{}, "HubSpot operation must be list, list_archived, search, or upsert."
 	}
 
 	statement := api.HubSpotStatement{

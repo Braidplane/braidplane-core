@@ -75738,7 +75738,8 @@
                     "operation": {
                       "enum": [
                         "list",
-                        "search"
+                        "search",
+                        "list_archived"
                       ],
                       "type": "string"
                     }
@@ -75825,10 +75826,11 @@
                 },
                 "operation": {
                   "default": "search",
-                  "description": "HubSpot CRM operation",
+                  "description": "HubSpot CRM operation. Use list_archived with companies to read the current archive.",
                   "enum": [
                     "list",
                     "search",
+                    "list_archived",
                     "upsert"
                   ],
                   "examples": [
@@ -84609,7 +84611,8 @@
                     "operation": {
                       "enum": [
                         "list",
-                        "search"
+                        "search",
+                        "list_archived"
                       ],
                       "type": "string"
                     }
@@ -84696,10 +84699,11 @@
                 },
                 "operation": {
                   "default": "search",
-                  "description": "HubSpot CRM operation",
+                  "description": "HubSpot CRM operation. Use list_archived with companies to read the current archive.",
                   "enum": [
                     "list",
                     "search",
+                    "list_archived",
                     "upsert"
                   ],
                   "examples": [
@@ -88026,7 +88030,8 @@
                     "operation": {
                       "enum": [
                         "list",
-                        "search"
+                        "search",
+                        "list_archived"
                       ],
                       "type": "string"
                     }
@@ -88113,10 +88118,11 @@
                 },
                 "operation": {
                   "default": "search",
-                  "description": "HubSpot CRM operation",
+                  "description": "HubSpot CRM operation. Use list_archived with companies to read the current archive.",
                   "enum": [
                     "list",
                     "search",
+                    "list_archived",
                     "upsert"
                   ],
                   "examples": [
@@ -105148,7 +105154,8 @@
                     "operation": {
                       "enum": [
                         "list",
-                        "search"
+                        "search",
+                        "list_archived"
                       ],
                       "type": "string"
                     }
@@ -105235,10 +105242,11 @@
                 },
                 "operation": {
                   "default": "search",
-                  "description": "HubSpot CRM operation",
+                  "description": "HubSpot CRM operation. Use list_archived with companies to read the current archive.",
                   "enum": [
                     "list",
                     "search",
+                    "list_archived",
                     "upsert"
                   ],
                   "examples": [

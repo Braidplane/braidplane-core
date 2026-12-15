@@ -223,6 +223,7 @@ templ QueryDetailPageContent(orgSlug string, dataSourceSlug string, query api.Qu
 								<select class="select select-bordered input-sm w-full" name="hubspot_operation" data-hubspot-operation-select>
 									<option selected?={ editFormData.HubSpotOperation == "search" } value="search">search</option>
 									<option selected?={ editFormData.HubSpotOperation == "list" } value="list">list</option>
+									<option selected?={ editFormData.HubSpotOperation == "list_archived" } value="list_archived">list archived companies</option>
 									<option selected?={ editFormData.HubSpotOperation == "upsert" } value="upsert">upsert</option>
 								</select>
 							</label>

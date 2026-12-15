@@ -338,3 +338,49 @@ func TestConnector_Execute_RateLimitIncludesRetryAfter(t *testing.T) {
 	assert.Equal(t, 0, hubspotResult.RowCount)
 	assert.Empty(t, hubspotResult.Rows)
 }
+
+func TestListArchivedCompanies(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "/crm/objects/2026-03/companies", r.URL.Path)
+		assert.Equal(t, "true", r.URL.Query().Get("archived"))
+		if r.URL.Query().Get("after") == "42" {
+			_, _ = w.Write([]byte(`{"results":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"results":[{"id":"22","archived":true,"properties":{"name":"Sample","hs_object_id":"99"}}],"paging":{"next":{"after":"42"}}}`))
+	}))
+	defer server.Close()
+	c, err := New(transportsecurity.WithPlaintext(t.Context()), hubspotclient.Config{BaseURL: server.URL, AllowPrivateHosts: true}, Credentials{AccessToken: "synthetic", GrantedScopes: []string{"crm.objects.companies.read"}})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, c.Close()) }()
+	for _, projection := range []string{"", `,"properties":["hs_object_id","name"]`} {
+		res, err := c.Execute(t.Context(), json.RawMessage(`{"type":"hubspot","object_type":"companies","operation":"list_archived"`+projection+`}`), nil, types.ExecutionLimits{ReadOnly: true})
+		require.NoError(t, err)
+		require.NoError(t, res.Error())
+		rows, ok := res.ObjectRows()
+		require.True(t, ok)
+		require.Equal(t, []string{"hs_object_id", "name"}, rows.ColumnNames)
+		require.Equal(t, []map[string]any{{"hs_object_id": "22", "name": "Sample"}}, rows.Rows)
+		require.True(t, rows.HasMore)
+		require.Equal(t, "42", *rows.NextCursor)
+	}
+	res, err := c.Execute(t.Context(), json.RawMessage(`{"type":"hubspot","object_type":"companies","operation":"list_archived","after":"{{cursor}}"}`), map[string]types.TypedParam{"cursor": {Value: "42"}})
+	require.NoError(t, err)
+	require.NoError(t, res.Error())
+	rows, ok := res.ObjectRows()
+	require.True(t, ok)
+	require.False(t, rows.HasMore)
+	require.Empty(t, rows.Rows)
+}
+
+func TestArchivedCompaniesRequireExplicitReadScopeAndListFields(t *testing.T) {
+	t.Parallel()
+	for _, stmt := range []string{`{"object_type":"contacts","operation":"list_archived"}`, `{"object_type":"companies","operation":"list_archived","query":"x"}`, `{"object_type":"companies","operation":"list_archived"}`} {
+		c := newWithClientAndScopes(&stubClient{}, []string{"crm.objects.contacts.read"})
+		res, err := c.Execute(t.Context(), json.RawMessage(stmt), nil)
+		require.NoError(t, err)
+		require.Error(t, res.Error())
+	}
+}

@@ -19523,8 +19523,8 @@ components:
           example: contacts
         operation:
           type: string
-          description: HubSpot CRM operation
-          enum: [list, search, upsert]
+          description: HubSpot CRM operation. Use list_archived with companies to read the current archive.
+          enum: [list, search, list_archived, upsert]
           default: search
           example: search
         properties:
@@ -19590,7 +19590,7 @@ components:
           properties:
             operation:
               type: string
-              enum: [list, search]
+              enum: [list, search, list_archived]
           required:
             - type
             - object_type
