@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/service/credentialssvc/provider"
+
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Braidplane/braidplane-core/pkg/clock"
@@ -847,33 +849,6 @@ func (s *service) findStaticSecret(
 	}
 }
 
-// The stored marker distinguishes confirmed revokes from older local-only revokes.
-const (
-	hubspotRevokeConfirmed = "hubspot_revoke_confirmed"
-	googleRevokeConfirmed  = "google_revoke_confirmed"
-)
-
-var (
-	ErrGoogleRevokeUnconfirmed = xerror.New(xerror.KindUnavailable, "GOOGLE_REVOKE_UNCONFIRMED", "Disconnected locally. Google revocation is unconfirmed. Review third-party connections in your Google Account at https://myaccount.google.com/connections.")
-	ErrGoogleReviewRequired    = xerror.New(xerror.KindInvalidInput, "GOOGLE_REVIEW_REQUIRED", "Review the grant first and supply its ETag in If-Match. Revocation may disconnect other connections for the same Google user and OAuth project.")
-)
-
-func (m CredentialOAuthMetadata) GoogleRevocationOutcome() string {
-	if !googleGrant(m.Provider) || m.RevokedAt == nil {
-		return ""
-	}
-	switch m.FailureCode {
-	case googleRevokeConfirmed:
-		return "confirmed"
-	case "invalid_grant":
-		return "already_invalid"
-	case "OAUTH_RECONNECT_REQUIRED":
-		return "local_only"
-	default:
-		return "unconfirmed"
-	}
-}
-
 // revokeDataSourceOAuthGrant revokes a data-source OAuth grant locally and at the provider when available.
 func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeParams) (CredentialMetadata, error) {
 	now := s.now()
@@ -905,30 +880,23 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 	if grant.Owner.Kind != params.Owner.Kind {
 		return CredentialMetadata{}, ErrInvalidInput.Detail("Manage the shared GitLab connection in organization settings.")
 	}
+	policy := provider.Revocation(grant.Provider)
 	localDisconnect := grant.Owner.Kind == CredentialOwnerKindNotificationConnection
-	if localDisconnect && grant.Provider != model.AlertDestinationTypeSlack.String() {
+	if localDisconnect && !policy.LocalOnly {
 		return CredentialMetadata{}, ErrInvalidInput.Detail("Unsupported notification connection provider.")
 	}
-	confirmHubSpotRevoke := grant.Provider == model.DataSourceTypeHubSpot.String()
-	google := googleGrant(grant.Provider)
-	unconfirmed := ErrProviderRevokeUnconfirmed
-	if google {
-		unconfirmed = ErrGoogleRevokeUnconfirmed
-		if grant.Status == CredentialStatusActive && params.ExpectedETag == nil {
-			return CredentialMetadata{}, ErrGoogleReviewRequired
-		}
+	if grant.Status == CredentialStatusActive && params.ExpectedETag == nil && policy.ReviewRequired != nil {
+		return CredentialMetadata{}, policy.ReviewRequired
 	}
+	unconfirmed := policy.Unconfirmed
 	if grant.Status == CredentialStatusRevoked {
-		if google && metadataFromGrant(grant).OAuth.GoogleRevocationOutcome() == "unconfirmed" {
-			return metadataFromGrant(grant), unconfirmed
+		metadata := metadataFromGrant(grant)
+		if policy.Outcome(grant.FailureCode) == "unconfirmed" {
+			metadata.OAuth.FailureCode = unconfirmed.Code()
+			metadata.OAuth.FailureMessage = unconfirmed.Message()
+			return metadata, unconfirmed
 		}
-		if confirmHubSpotRevoke && grant.FailureCode != hubspotRevokeConfirmed && grant.FailureCode != "invalid_grant" {
-			metadata := metadataFromGrant(grant)
-			metadata.OAuth.FailureCode = ErrProviderRevokeUnconfirmed.Code()
-			metadata.OAuth.FailureMessage = ErrProviderRevokeUnconfirmed.Message()
-			return metadata, ErrProviderRevokeUnconfirmed
-		}
-		return metadataFromGrant(grant), nil
+		return metadata, nil
 	}
 	if grant.Status != CredentialStatusActive {
 		return CredentialMetadata{}, ErrCredentialNotFound
@@ -943,7 +911,7 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 	grant.Status = CredentialStatusRevoked
 	grant.RevokedAt = &now
 	grant.UpdatedAt = now
-	if confirmHubSpotRevoke || google {
+	if unconfirmed != nil {
 		// Revocation clears stored tokens. Persist the unconfirmed outcome before calling the provider.
 		grant.FailureCode = unconfirmed.Code()
 		grant.FailureMessage = unconfirmed.Message()
@@ -994,7 +962,7 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 		providerErr = providercall.Check(providerCtx)
 	}
 	if providerErr == nil {
-		if (confirmHubSpotRevoke || google) && strings.TrimSpace(tokenSet.RefreshToken) == "" {
+		if unconfirmed != nil && strings.TrimSpace(tokenSet.RefreshToken) == "" {
 			return metadata, unconfirmed
 		}
 		providerErr = provider.Revoke(providerCtx, RevokeProviderGrantParams{
@@ -1002,19 +970,16 @@ func (s *service) revokeDataSourceOAuthGrant(ctx context.Context, params RevokeP
 			RefreshToken: tokenSet.RefreshToken,
 		})
 	}
-	if !confirmHubSpotRevoke && !google {
+	if unconfirmed == nil {
 		return metadata, nil
 	}
 	if providerErr != nil && !xerror.Is(providerErr, ErrProviderInvalidGrant) {
 		return metadata, unconfirmed.With(providerErr)
 	}
 
-	stored.FailureCode = hubspotRevokeConfirmed
-	if google {
-		stored.FailureCode = googleRevokeConfirmed
-		if providerErr != nil {
-			stored.FailureCode = "invalid_grant"
-		}
+	stored.FailureCode = policy.ConfirmedCode
+	if providerErr != nil {
+		stored.FailureCode = policy.InvalidCode
 	}
 	stored.FailureMessage = ""
 	confirmedCtx, cancelConfirmation := credentialFinalizeContext(ctx)
@@ -1853,8 +1818,9 @@ func metadataFromRecord(record CredentialRecord) CredentialMetadata {
 
 func metadataFromGrant(grant CredentialGrant) CredentialMetadata {
 	failureCode := grant.FailureCode
-	if failureCode == hubspotRevokeConfirmed {
-		failureCode = ""
+	outcome := ""
+	if grant.Status == CredentialStatusRevoked {
+		failureCode, outcome = provider.Revocation(grant.Provider).PublicResult(failureCode)
 	}
 	return CredentialMetadata{
 		Slug:      grant.Slug,
@@ -1868,6 +1834,7 @@ func metadataFromGrant(grant CredentialGrant) CredentialMetadata {
 			AccessTokenExpiresAt: grant.AccessTokenExpires,
 			LastRefreshedAt:      grant.LastRefreshedAt,
 			RevokedAt:            grant.RevokedAt,
+			RevocationOutcome:    outcome,
 			FailureCode:          failureCode,
 			FailureMessage:       grant.FailureMessage,
 		},

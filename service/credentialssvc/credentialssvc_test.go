@@ -1123,7 +1123,7 @@ func TestServiceClearsUnconfirmedAfterHubSpotRevocation(t *testing.T) {
 			metadata, err := svc.Revoke(t.Context(), RevokeParams{Owner: testOwner()})
 			require.NoError(t, err)
 			require.Equal(t, CredentialStatusRevoked, metadata.Status)
-			require.Equal(t, hubspotRevokeConfirmed, repo.grant.FailureCode)
+			require.Equal(t, "hubspot_revoke_confirmed", repo.grant.FailureCode)
 			require.Empty(t, metadata.OAuth.FailureCode)
 
 			_, err = svc.Revoke(t.Context(), RevokeParams{Owner: testOwner()})

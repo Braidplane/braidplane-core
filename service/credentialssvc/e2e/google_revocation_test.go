@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/service/credentialssvc/provider"
+
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
@@ -71,8 +73,8 @@ func TestGoogleSourceDisconnection(t *testing.T) {
 					require.NoError(t, err)
 					require.Zero(t, size)
 					interim, err := svc.Revoke(ctx, credentialssvc.RevokeParams{Owner: owner})
-					require.ErrorIs(t, err, credentialssvc.ErrGoogleRevokeUnconfirmed)
-					require.Equal(t, "unconfirmed", interim.OAuth.GoogleRevocationOutcome())
+					require.ErrorIs(t, err, provider.ErrGoogleRevokeUnconfirmed)
+					require.Equal(t, "unconfirmed", interim.OAuth.RevocationOutcome)
 					switch scenario {
 					case "already_invalid":
 						return credentialssvc.ErrProviderInvalidGrant
@@ -104,12 +106,12 @@ func TestGoogleSourceDisconnection(t *testing.T) {
 						require.Zero(t, storedGrantTokenPayloadLen(t, pool, org, source))
 						again, err := svc.Revoke(ctx, credentialssvc.RevokeParams{Owner: owner})
 						require.NoError(t, err)
-						require.Equal(t, "local_only", again.OAuth.GoogleRevocationOutcome())
+						require.Equal(t, "local_only", again.OAuth.RevocationOutcome)
 					}
 				default:
 					params := credentialssvc.RevokeParams{Owner: owner, Actor: actor}
 					_, err = svc.Revoke(ctx, params)
-					require.ErrorIs(t, err, credentialssvc.ErrGoogleReviewRequired)
+					require.ErrorIs(t, err, credentialssvc.ErrGrantReviewRequired)
 					stale := "stale"
 					params.ExpectedETag = &stale
 					_, err = svc.Revoke(ctx, params)
@@ -119,7 +121,7 @@ func TestGoogleSourceDisconnection(t *testing.T) {
 					params.ExpectedETag = &tag
 					_, err = svc.Revoke(ctx, params)
 					if scenario == "unconfirmed" || scenario == "replacement" {
-						require.ErrorIs(t, err, credentialssvc.ErrGoogleRevokeUnconfirmed)
+						require.ErrorIs(t, err, provider.ErrGoogleRevokeUnconfirmed)
 					} else {
 						require.NoError(t, err)
 					}
@@ -132,11 +134,11 @@ func TestGoogleSourceDisconnection(t *testing.T) {
 					}
 					again, err := svc.Revoke(ctx, credentialssvc.RevokeParams{Owner: owner})
 					if scenario == "unconfirmed" {
-						require.ErrorIs(t, err, credentialssvc.ErrGoogleRevokeUnconfirmed)
+						require.ErrorIs(t, err, provider.ErrGoogleRevokeUnconfirmed)
 					} else {
 						require.NoError(t, err)
 					}
-					require.Equal(t, scenario, again.OAuth.GoogleRevocationOutcome())
+					require.Equal(t, scenario, again.OAuth.RevocationOutcome)
 					require.Equal(t, 1, calls)
 				}
 				ds := stack.FindDataSource(t, org, source)
