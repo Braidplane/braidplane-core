@@ -4745,3 +4745,30 @@ steps:
 	require.NoError(t, runWithArgs(args, &stdout, &stderr))
 	require.Contains(t, stdout.String(), "pipeline validation succeeded")
 }
+
+func TestPipelineRunTextExplainsEachSinkAttempt(t *testing.T) {
+	t.Parallel()
+	var run api.PipelineRunRecord
+	require.NoError(t, json.Unmarshal([]byte(`{"metadata":{"status":"failed"},"timeline":{"snapshots":[
+ {"kind":"query","step":"read"},
+ {"kind":"sink","step":"prices","input":{"sink_delivery_outcome":"confirmed","sink_replay_strategy":"idempotent_with_key","sink_replay_decision":"skip_ledger_succeeded"}},
+ {"kind":"sink","step":"export","input":{"operation_type":"s3","parameter_keys":["overwrite"],"sink_delivery_outcome":"unknown","sink_replay_strategy":"naturally_idempotent"}},
+ {"kind":"sink","step":"archive","input":{"sink_delivery_outcome":"unknown","sink_replay_strategy":"unsafe"}},
+ {"kind":"sink","step":"old"}
+ ]}}`), &run))
+	var text bytes.Buffer
+	require.NoError(t, writePipelineRunOutput(&text, &run, "text"))
+	require.Contains(t, text.String(), "Sink prices replay decision: skip_ledger_succeeded")
+	require.Contains(t, text.String(), "Sink prices recovery: Recovery skips this confirmed write.")
+	require.Contains(t, text.String(), "Sink export delivery: unknown")
+	require.Contains(t, text.String(), "Sink export recovery: For a claimed S3 write, recovery can only read back")
+	require.Contains(t, text.String(), "The bytes, content type and user metadata must all match.")
+	require.Contains(t, text.String(), "Sink archive recovery: Recovery is blocked")
+	require.Contains(t, text.String(), "Sink old delivery: unavailable")
+	require.NotContains(t, text.String(), "Sink read")
+	var encoded bytes.Buffer
+	require.NoError(t, writePipelineRunOutput(&encoded, &run, "json"))
+	want, err := json.Marshal(run)
+	require.NoError(t, err)
+	require.JSONEq(t, string(want), encoded.String())
+}
