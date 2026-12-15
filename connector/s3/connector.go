@@ -112,6 +112,13 @@ func (c *Connector) execute(ctx context.Context, queryData json.RawMessage, para
 	original := stmt
 
 	operation := normalizeOperation(stmt.Operation)
+	if operation == VersionChanges {
+		if scope != nil {
+			return nil, resourcescope.ErrInvalid
+		}
+		payload, err := c.versionChanges(ctx, queryData, execLimits)
+		return result.NewS3Result(payload, time.Since(start).Milliseconds(), err), nil
+	}
 	if execLimits.ReadOnly && operation != operationRead {
 		return result.NewS3Result(nil, time.Since(start).Milliseconds(), xerror.Forbidden(xerror.DataSource).Detail("S3 data source is read-only")), nil
 	}

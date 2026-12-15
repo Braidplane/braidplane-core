@@ -552,3 +552,43 @@ steps:
 	require.NoError(t, err)
 	require.Equal(t, "items[].updated_at", pipeline.Steps[0].Query.Incremental.Field)
 }
+
+func TestS3VersionCursorRequiresInlineInventory(t *testing.T) {
+	t.Parallel()
+	kind := model.IncrementalCheckpointKindCursor
+	q := &pipelinespec.QueryRef{OperationType: "s3", OperationInline: map[string]any{"operation": "version_changes"}, Incremental: &pipelinespec.IncrementalSourceContract{CheckpointKind: &kind, Cursor: "versions"}}
+	require.NoError(t, validateQueryOperationContract(q))
+	require.NoError(t, validateIncrementalSourceContract(q))
+	q.OperationInline["bucket"] = "other"
+	require.Error(t, validateQueryOperationContract(q))
+	delete(q.OperationInline, "bucket")
+	q.Incremental.Cursor = "other"
+	require.Error(t, validateQueryOperationContract(q))
+	q.Incremental.Cursor = "versions"
+	q.OperationInline["operation"] = "read"
+	require.Error(t, validateQueryOperationContract(q))
+	q.OperationInline["operation"] = "version_changes"
+	q.Incremental = nil
+	require.Error(t, validateQueryOperationContract(q))
+}
+
+func TestLoadS3VersionChanges(t *testing.T) {
+	t.Parallel()
+	_, err := Load("orders.pipeline.yaml", []byte(`metadata:
+  slug: orders
+  name: Order files
+steps:
+  - kind: query
+    slug: changed-files
+    query:
+      data_source_ref: orders-bucket
+      operation_type: s3
+      operation_inline:
+        type: s3
+        operation: version_changes
+      incremental:
+        checkpoint_kind: cursor
+        cursor: versions
+`))
+	require.NoError(t, err)
+}

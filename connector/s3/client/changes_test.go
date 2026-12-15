@@ -77,6 +77,16 @@ func TestVersionChanges(t *testing.T) {
 	require.Equal(t, int32(4), gets.Swap(0))
 	prior := &initial.Candidate
 	require.NotContains(t, fmt.Sprint(prior), "orders/")
+	stage.Store(4)
+	for _, limits := range []VersionLimits{
+		{Entries: 10, Keys: 3, Rows: 4, Bytes: 8},
+		{Entries: 10, Keys: 4, Rows: 2, Bytes: 8},
+	} {
+		rejected, err := c.ReadVersionChangesWithLimits(ctx, req, prior, limits)
+		require.ErrorIs(t, err, xerror.ExecutionRowLimitExceeded())
+		require.Nil(t, rejected)
+		require.Zero(t, gets.Load())
+	}
 	for i := int32(1); i <= 3; i++ {
 		stage.Store(i)
 		failed, err := c.ReadVersionChanges(ctx, req, prior, 10, 10)

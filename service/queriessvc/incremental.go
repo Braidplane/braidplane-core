@@ -76,6 +76,10 @@ func (s *service) ExecuteInlineIncremental(
 	if err != nil {
 		return nil, nil, xerror.Wrapf("execute inline incremental query: %w", err)
 	}
+	ctx, err = s3Inventory(ctx, checkpoint, preparedResult.statementJSON)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	checkpoint, err = bindCompanyWindow(ctx, preparedResult, checkpoint)
 	if err != nil {
@@ -202,13 +206,20 @@ func incrementalObservationFromResult(
 	upperBound := cloneRawJSON(checkpoint.UpperBound)
 	recordCount := incrementalResultRecordCount(execResult)
 	httpResult, isHTTP := execResult.HTTP()
-	if isHTTP && checkpoint.Lookup.CheckpointKind == "watermark" {
+	switch {
+	case checkpoint.Lookup.OperationType == pipelinespec.OperationTypeS3:
+		var err error
+		upperBound, err = observeS3Inventory(execResult, checkpoint)
+		if err != nil {
+			return nil, err
+		}
+	case isHTTP && checkpoint.Lookup.CheckpointKind == "watermark":
 		var err error
 		upperBound, recordCount, err = observeHTTPTimestampWatermark(httpResult, checkpoint)
 		if err != nil {
 			return nil, err
 		}
-	} else if len(upperBound) == 0 {
+	case len(upperBound) == 0:
 		var err error
 		switch checkpoint.Lookup.CheckpointKind {
 		case "watermark":

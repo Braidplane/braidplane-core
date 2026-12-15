@@ -32,6 +32,10 @@ func (s *service) ExecuteSnapshot(ctx context.Context, org, source slug.Slug, co
 		prepared.queryParams = append(prepared.queryParams, &QueryParameter{Slug: param.Slug, Name: param.Name, DataType: dataType, IsRequired: param.Required, DefaultValue: param.Default})
 	}
 	if checkpoint != nil {
+		ctx, err = s3Inventory(ctx, checkpoint, prepared.statementJSON)
+		if err != nil {
+			return nil, nil, err
+		}
 		ctx = pipelineruntime.WithIncrementalExecution(ctx)
 		checkpoint, err = bindCompanyWindow(ctx, prepared, checkpoint)
 		if err != nil {

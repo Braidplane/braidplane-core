@@ -334,3 +334,15 @@ func testFileResult() *FileResult {
 		WrittenRows:   &writtenRows,
 	}
 }
+
+func TestExecutionResult_Clone_S3VersionCursor(t *testing.T) {
+	t.Parallel()
+	input := NewS3Result(&FileResult{VersionCursor: "synthetic-inventory"}, 1, nil)
+	cloned := input.Clone()
+	file, ok := cloned.S3()
+	require.True(t, ok)
+	require.Equal(t, "synthetic-inventory", file.VersionCursor)
+	encoded, err := json.Marshal(cloned)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), file.VersionCursor)
+}

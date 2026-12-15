@@ -994,7 +994,8 @@ watermarks. HTTP and HubSpot support cursors. [HubSpot company changes](../conne
 use a modification watermark with an explicit start time for the first read.
 Stripe accepts a creation-time
 watermark for an explicit [bounded invoice backfill](../connectors/stripe.md#run-a-bounded-invoice-backfill).
-FTP, Git, and S3 currently perform full reads.
+S3 supports a [version cursor for one prefix](../connectors/s3.md#read-changes-under-a-versioned-prefix).
+FTP and Git read files in full.
 
 ### Keep an invoice table current
 

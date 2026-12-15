@@ -391,6 +391,8 @@ type ObjectRowsResult struct {
 
 // FileResult contains data from FTP and Git file read/write execution.
 type FileResult struct {
+	// VersionCursor is an internal checkpoint candidate, never part of the output rows.
+	VersionCursor         string                           `json:"-"`
 	ResourceID            string                           `json:"file_id,omitempty"`
 	Name                  string                           `json:"name,omitempty"`
 	MIMEType              string                           `json:"mime_type,omitempty"`

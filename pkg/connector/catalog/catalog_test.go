@@ -207,6 +207,7 @@ func TestDescriptorForDefinesConnectorDomainContract(t *testing.T) {
 			dsType:       model.DataSourceTypeS3,
 			schemaFamily: SchemaFamilyObjectStore,
 			queryOpType:  OperationTypeS3,
+			incremental:  []model.IncrementalCheckpointKind{model.IncrementalCheckpointKindCursor},
 			sinkBackend:  model.SinkBackendS3,
 			source:       true,
 			sink:         true,
@@ -378,10 +379,10 @@ func TestSupportsIncrementalSourceCheckpointKind(t *testing.T) {
 			want:          false,
 		},
 		{
-			name:          "S3SupportsNoCursor",
+			name:          "S3SupportsVersionCursor",
 			operationType: OperationTypeS3,
 			kind:          model.IncrementalCheckpointKindCursor,
-			want:          false,
+			want:          true,
 		},
 		{
 			name:          "HTTPWatermarkSupported",
