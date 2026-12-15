@@ -12,6 +12,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -589,6 +590,7 @@ func TestClient_Upsert_UsesBatchEndpointAndRejectsMixedResults(t *testing.T) {
 	require.Nil(t, got)
 	require.Error(t, err)
 	require.ErrorIs(t, err, xerror.Unavailable(xerror.DataSource))
+	require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
 }
 
 func TestProviderFailurePublicDetailExcludesResponseData(t *testing.T) {

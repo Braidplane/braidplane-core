@@ -17,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	hubspotclient "github.com/Braidplane/braidplane-core/pkg/hubspot/crm"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -649,6 +650,8 @@ func (c *Connector) executeUpsert(
 		return hubSpotFailureResult(start, objectType, OperationUpsert, nil, err)
 	}
 
+	// Distinct input keys require distinct destination records across all batches.
+	seenRecords := make(map[string]struct{}, len(inputs))
 	outputRows := make([]map[string]any, 0, len(inputs))
 	for offset := 0; offset < len(inputs); offset += hubspotclient.MaxBatchUpsertInputs {
 		end := min(offset+hubspotclient.MaxBatchUpsertInputs, len(inputs))
@@ -657,6 +660,9 @@ func (c *Connector) executeUpsert(
 			Inputs:           inputs[offset:end],
 			MaxResponseBytes: maxResponseBytes,
 		})
+		if upsertErr == nil {
+			upsertErr = validateUpsertReceipt(upsertResult, end-offset, seenRecords)
+		}
 		if upsertErr != nil {
 			progress := &hubspotclient.UpsertBatchError{
 				Confirmed: offset, Unresolved: end - offset, Undispatched: len(inputs) - end, Cause: upsertErr,
@@ -689,6 +695,20 @@ func (c *Connector) executeUpsert(
 		time.Since(start).Milliseconds(),
 		nil,
 	)
+}
+
+func validateUpsertReceipt(batch *hubspotclient.UpsertResult, expected int, seen map[string]struct{}) error {
+	if batch == nil || len(batch.Records) != expected {
+		return writegate.ErrAcknowledgementUncertain
+	}
+	for _, record := range batch.Records {
+		id := strings.TrimSpace(record.ID)
+		if _, repeated := seen[id]; id == "" || repeated {
+			return writegate.ErrAcknowledgementUncertain
+		}
+		seen[id] = struct{}{}
+	}
+	return nil
 }
 
 func (c *Connector) objectProperties(

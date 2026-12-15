@@ -163,12 +163,16 @@ Sinks require a saved upsert operation and `idempotent_with_key`. Keys must
 come from stable row values, not row order or run IDs. Contacts can use email
 only where supported; partial upserts require a custom unique identifier.
 Read-only, provider-managed, unknown, and unmapped properties are rejected.
-Upsert results expose record IDs, created flags, and counts, not submitted
-property values. A mixed response or lost acknowledgement fails the step and blocks its
-dependent checkpoint. The failure reports how many inputs earlier batches
-confirmed, how many were in the unresolved batch, and how many were never
-dispatched. Individual outcomes in the unresolved batch remain unknown. Replay
-uses the same unique keys.
+Upsert results show record IDs, created flags and counts. They omit the
+submitted property values. Each distinct input key needs a distinct HubSpot
+record ID, even across batches in the same step. If HubSpot repeats an ID,
+returns mixed results or loses the reply, Core stops sending batches and
+leaves the dependent checkpoint unchanged.
+
+The run shows how many inputs earlier batches confirmed, how many were in
+the unresolved batch and how many Core never sent. Check each key in the
+unresolved batch against HubSpot. If two keys point to the same record,
+review the unique property and its mapping before starting another run.
 
 For a delegated pipeline run, a lost acknowledgement stops automatic retry.
 An existing unconfirmed effect claim blocks replay of the same write. Use the
