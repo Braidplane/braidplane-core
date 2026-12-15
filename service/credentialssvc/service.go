@@ -1520,7 +1520,7 @@ func (s *service) refreshGrantUnlocked(
 		return CredentialGrant{}, ErrGoogleGrantReconnectRequired
 	}
 	if personalGoogleGrant(grant.Provider) &&
-		(refreshed.Account.ID == "" || (grant.Account.ID != "" && refreshed.Account.ID != grant.Account.ID) || !refreshed.ExpiresAt.After(now)) {
+		(refreshed.Account.ID != grant.Account.ID || !refreshed.ExpiresAt.After(s.now())) {
 		return CredentialGrant{}, ErrOAuthIntentConflict.Detail("Google refresh returned a different account or an expired credential")
 	}
 	if grant.Provider == "gitlab" {

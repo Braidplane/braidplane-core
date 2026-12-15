@@ -1762,3 +1762,24 @@ func TestPersonalGoogleConsentRequiresUserAndSubject(t *testing.T) {
 		})
 	}
 }
+
+func TestGoogleRefreshRejectsTokenExpiredBeforeResponse(t *testing.T) {
+	t.Parallel()
+	for _, provider := range []string{"google_workspace", "bigquery"} {
+		t.Run(provider, func(t *testing.T) {
+			start := time.Date(2026, 6, 3, 10, 0, 0, 0, time.UTC)
+			repo := newCredentialRepo()
+			original := activeRepoGrant(t, start.Add(-time.Minute))
+			original.Provider = provider
+			repo.grant = original
+			adapter := &fakeProviderAdapter{refresh: OAuthTokenSet{
+				AccessToken: "fixture", ExpiresAt: start.Add(time.Second), Account: ProviderAccount{ID: "acct-1"},
+			}}
+			svc := newTestServiceAt(t, repo, ProviderRegistry{provider: adapter}, start.Add(2*time.Second))
+			_, err := svc.(*service).refreshGrantUnlocked(t.Context(), fromRepoCredentialGrant(original), start, model.SystemEventActor())
+			require.ErrorIs(t, err, ErrOAuthIntentConflict)
+			require.Equal(t, 1, adapter.refreshCalls)
+			require.Equal(t, original, repo.grant)
+		})
+	}
+}

@@ -267,7 +267,11 @@ WHERE j.kind='data_source_schema_import' AND d.organization_id=10 AND d.slug='wo
 							return
 						}
 						if tc.beforeClaim != "" {
-							if _, err := db.Exec(ctx, tc.beforeClaim); err != nil {
+							tag, err := db.Exec(ctx, tc.beforeClaim)
+							if err == nil && tag.RowsAffected() != 1 {
+								err = fmt.Errorf("expected one pre-claim change, got %d", tag.RowsAffected())
+							}
+							if err != nil {
 								processed <- err
 								return
 							}

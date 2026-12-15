@@ -178,6 +178,7 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		revokeAt                                    int
 		routes                                      []string
 	}{
+		{name: "allowed_machine_oauth", machine: true, ready: true, routes: []string{datasetList, datasetList, tableList, tableMetadata}},
 		{name: "allowed_current_oauth", ready: true, routes: []string{datasetList, datasetList, tableList, tableMetadata}},
 		{name: "allowed_service_account", source: "bigquery-static", ready: true, machine: true, routes: []string{"/token", datasetList, datasetList, tableList, tableMetadata}},
 		{name: "service_account_revoked_after_exchange", source: "bigquery-static", lost: true, revokeAt: 1, routes: []string{"/token"}},
@@ -327,7 +328,11 @@ WHERE j.kind='data_source_schema_import' AND d.organization_id=10 AND d.slug=$1`
 							return
 						}
 						if tc.beforeClaim != "" {
-							if _, err := db.Exec(ctx, tc.beforeClaim, source); err != nil {
+							tag, err := db.Exec(ctx, tc.beforeClaim, source)
+							if err == nil && tag.RowsAffected() != 1 {
+								err = fmt.Errorf("expected one pre-claim change, got %d", tag.RowsAffected())
+							}
+							if err != nil {
 								processed <- err
 								return
 							}
