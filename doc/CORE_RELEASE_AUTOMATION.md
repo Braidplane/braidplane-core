@@ -336,7 +336,8 @@ additional statement and investigate before accepting the set.
 
 ```bash
 set -euo pipefail
-export EVIDENCE="$(mktemp -d)"
+EVIDENCE=$(mktemp -d)
+export EVIDENCE
 export DOCKER_CONFIG="$EVIDENCE/docker"
 mkdir -p "$DOCKER_CONFIG/cli-plugins"
 if [ -x "$HOME/.docker/cli-plugins/docker-buildx" ]; then
@@ -351,13 +352,24 @@ for arch in amd64 arm64; do
   mkdir "$d"
   jq --arg a "$arch" '.[$a]' doc/rc53-verification.json > "$d/pins.json"
   jq .expectations "$d/pins.json" > "$d/expected.json"
+  source_sha=$(gh api "repos/$repo/commits/$tag" --jq .sha)
+  test "$source_sha" = "$(jq -r .source_sha "$d/expected.json")"
   object=$(gh api "repos/$repo/git/ref/tags/core-published/v0.6.0-rc.53/linux-$arch" --jq .object.sha)
   test "$object" = "$(jq -r .completion_tag_object "$d/pins.json")"
   gh api "repos/$repo/git/tags/$object" > "$d/tag.json"
-  gh release download "$tag" --repo "$repo" --dir "$d"
-  jq -e --slurpfile i "$d/identity.json" --slurpfile e "$d/expected.json" \
+  gh release download "$tag" --repo "$repo" --dir "$d/assets"
+  python3.12 -I - "$d" <<'PYFILES'
+import json, sys
+from pathlib import Path
+
+directory = Path(sys.argv[1])
+pins = json.loads((directory / "pins.json").read_bytes())
+if {p.name for p in (directory / "assets").iterdir()} != set(pins["assets"]):
+    raise SystemExit("release asset list differs from the pinned inventory")
+PYFILES
+  jq -e --slurpfile i "$d/assets/identity.json" --slurpfile e "$d/expected.json" \
     '.object.sha == $e[0].source_sha and (.message | fromjson) == $i[0]' "$d/tag.json"
-  python3.12 -m scripts.verify_core_release "$d/record.json" "$d/installation.tar.gz" \
+  python3.12 -m scripts.verify_core_release "$d/assets/record.json" "$d/assets/installation.tar.gz" \
     "$d/expected.json" "$d/verified" "$DOCKER_CONFIG"
 done
 curl -fsSL https://raw.githubusercontent.com/spdx/spdx-spec/aadf3b0b8dbbabdb4d880b0fc714255fea436ff7/schemas/spdx-schema.json -o "$EVIDENCE/schema.json"
@@ -379,12 +391,13 @@ for arch, pins in json.loads(Path("doc/rc53-verification.json").read_bytes()).it
     receipt = json.loads((result / "verification.json").read_bytes())
     assert receipt["expectations"] == pins["expectations"]
     assert receipt["release"]["images"] == pins["images"]
+    assets = d / "assets"
     for name, digest in pins["assets"].items():
-        assert hashlib.sha256((d / name).read_bytes()).hexdigest() == digest
-    with tarfile.open(d / "installation.tar.gz") as archive:
+        assert hashlib.sha256((assets / name).read_bytes()).hexdigest() == digest
+    with tarfile.open(assets / "installation.tar.gz") as archive:
         for name in ("release.json", "release-inputs.json", "release-plan.json", "CHANGELOG.md"):
             path = f"braidplane-v0.6.0-rc.53-linux-{arch}/{name}"
-            assert archive.extractfile(path).read() == (d / name).read_bytes()
+            assert archive.extractfile(path).read() == (assets / name).read_bytes()
     subjects = {"record": "record.json", "archive": "installation.tar.gz"}
     expected = {key: (name, pins["assets"][name]) for key, name in subjects.items()}
     for key, image in pins["images"].items():
