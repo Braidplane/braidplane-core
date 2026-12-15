@@ -40,13 +40,13 @@ func (c *Client) ListCurrentVersions(ctx context.Context, req ListObjectsRequest
 	limit := xerror.ExecutionRowLimitExceeded().Detail("Narrow the versioned S3 prefix")
 	seen := make(map[versionMarker]int)
 	var pageNumber int
-	var lastKey string
+	var lastKey, previousKey string
 	keys := make(map[string]bool)
 	latest := make(map[string]bool)
 	current := []CurrentVersion{}
 	add := func(key, id *string, isLatest *bool, deleted bool) error {
 		marker := versionMarker{aws.ToString(key), aws.ToString(id)}
-		if !marker.valid(req.Prefix) || isLatest == nil || seen[marker] != 0 || marker.key < aws.ToString(input.KeyMarker) {
+		if !marker.valid(req.Prefix) || isLatest == nil || seen[marker] != 0 || marker.key < previousKey {
 			return invalid
 		}
 		if len(seen) >= maxEntries {
@@ -115,12 +115,19 @@ func (c *Client) ListCurrentVersions(ctx context.Context, req ListObjectsRequest
 			return current, nil
 		}
 		// Accept only cursors anchored to a returned version at the page boundary.
-		if next.key != lastKey || seen[next] != pageNumber {
+		// MinIO can append cache metadata to the continuation key. Match
+		// the boundary against the actual key, then send the token verbatim.
+		boundary := next
+		if c.explicitEndpoint && next.key == lastKey+"[minio_cache:v2,return:]" {
+			boundary.key = lastKey
+		}
+		if boundary.key != lastKey || seen[boundary] != pageNumber {
 			return nil, invalid
 		}
 		if err := schemaquota.Charge(ctx, 0, len(next.key)+len(next.id)); err != nil {
 			return nil, err
 		}
+		previousKey = lastKey
 		input.KeyMarker, input.VersionIdMarker = page.NextKeyMarker, page.NextVersionIdMarker
 	}
 	return nil, limit
