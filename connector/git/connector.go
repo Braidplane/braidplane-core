@@ -365,6 +365,9 @@ func (c *Connector) Execute(
 			xerror.Wrapf("parameter normalization failed: %w", err)), nil
 	}
 
+	if saved, ok := ctx.Value(gitLabReportKey{}).(ProviderRepository); ok {
+		return c.projectReport(ctx, saved, queryData, params, execLimits)
+	}
 	qd, err := remotefile.DecodeStatement(queryData)
 	if err != nil {
 		return result.NewGitResult(nil, time.Since(start).Milliseconds(),
