@@ -3579,6 +3579,8 @@ VALUES (10,19,NULL,59,'organization','organizations',10),(10,NULL,15,59,'organiz
 			require.JSONEq(t, retention, request(t, http.MethodGet, first+"/retention", token, "", http.StatusOK))
 		}
 		require.Equal(t, []model.EventActor{model.UserEventActor("member"), model.APIKeyEventActor("worker")}, audit.actors[auditStart:])
+		// Earlier connector scenarios can leave personal grants on this membership.
+		require.NoError(t, members.NewRepository().DisconnectMemberGrants(t.Context(), db, "first", "member"))
 		exec(`
 DELETE FROM organization_members WHERE id=19;
 INSERT INTO organization_members (id,organization_id,user_id,role_id) VALUES (197,10,18,59);
