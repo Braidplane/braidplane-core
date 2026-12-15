@@ -19,11 +19,11 @@ and [evidence maintenance](CONNECTOR_SUPPORT_EVIDENCE.md) for contributor guidan
 | [MongoDB](data-sources/MONGODB.md) | MongoDB wire protocol | Document stores, flexible schemas |
 | [HTTP](data-sources/HTTP.md) | HTTP/HTTPS | REST APIs, webhooks, JSON/CSV endpoints, and opaque file responses |
 | [Stripe](data-sources/STRIPE.md) | Stripe HTTPS API | Join bounded revenue rows to CRM and warehouse data |
-| [HubSpot](data-sources/HUBSPOT.md) | HubSpot CRM APIs over HTTPS | SaaS CRM reads and key-based upserts for contacts, companies, deals, and discovered custom objects |
+| [HubSpot](data-sources/HUBSPOT.md) | HubSpot CRM APIs over HTTPS | CRM reads and keyed upserts, contact-to-company links and company archives |
 | [FTP](data-sources/FTP.md) | FTP over TCP | File-based data, CSV/JSON/Excel workbook ingestion/export, and opaque file pass-through |
 | [Git](data-sources/GIT.md) | Git over SSH/HTTPS | Versioned file data, CSV/JSON/Excel workbook reads, raw file reads, and file writes in repositories |
-| [GitHub](data-sources/GIT.md) | Git over SSH/HTTPS | GitHub-hosted repository data with the shared Git runtime connector |
-| [GitLab](data-sources/GIT.md) | Git over SSH/HTTPS | GitLab-hosted repository data with the shared Git runtime connector |
+| [GitHub](../docs-public/connectors/github.md) | HTTPS with a GitHub App | Repository files in the selected repository |
+| [GitLab](../docs-public/connectors/gitlab.md) | HTTPS with GitLab OAuth | Repository files and bounded project reports |
 | [S3](data-sources/S3.md) | S3-compatible object-store APIs over HTTP/HTTPS | Durable object routing, CSV/JSON/Excel workbook ingestion/export, and opaque file/blob pass-through |
 
 Managed GitHub and GitLab sources select a verified repository using the
@@ -241,19 +241,19 @@ that differs from the supported connector set.
 
 ## Capability matrix
 
-| Capability | PostgreSQL | MySQL | BigQuery | MongoDB | HTTP | HubSpot | FTP | Git | S3 | Google Workspace | Stripe |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:| :---: | :---: |
-| Test connection | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| Schema introspection | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | fixed fields |
-| Schema refresh | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| Query execution | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| Parameterized queries | yes | yes | yes | yes | yes | yes | yes | yes | yes | exact update `{{input}}` binding | starting_after |
-| `read_only: true` enforcement | classifier + native transaction | classifier + native transaction | classifier | adapter classifier | method classifier | operation classifier | operation classifier | operation classifier | operation classifier | read/list/export versus create/update classifier | always read-only |
-| Required source credential boundary | configured read-only | configured read-only | configured IAM | configured read-only | configured read-only or unauthenticated | configured scopes | configured read-only | configured read-only or public read | configured read-only | managed OAuth; Braidplane read-only enforcement | Stripe Apps OAuth or restricted account key |
-| Pipeline source | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| Pipeline sink | yes | yes | yes | yes | yes | yes (`idempotent_with_key`) | yes | yes | yes | yes | no |
-| Pagination | no | no | yes | no | [GET cursor, page number or next link](data-sources/HTTP.md#next-link-pagination), [POST search cursor](data-sources/HTTP.md#cursor-pagination) | yes | no | no | schema and version inventory | Drive discovery only | starting_after |
-| Incremental source checkpoints | watermark | watermark | watermark | watermark or resume_token | timestamp watermark, cursor | cursor | no | branch_tip cursor | versions cursor | file_version cursor | no |
+| Capability | PostgreSQL | MySQL | BigQuery | Snowflake | MongoDB | HTTP | HubSpot | FTP | Git, GitHub and GitLab | S3 | Google Workspace | Stripe |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Test connection | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| Schema introspection | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | fixed fields |
+| Schema refresh | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| Query execution | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| Parameterized queries | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | exact update `{{input}}` binding | starting_after |
+| `read_only: true` enforcement | classifier + native transaction | classifier + native transaction | classifier | SQL classifier | adapter classifier | method classifier | operation classifier | operation classifier | operation classifier | operation classifier | read/list/export versus create/update classifier | always read-only |
+| Required source credential boundary | configured read-only | configured read-only | configured IAM | read-only warehouse role | configured read-only | configured read-only or unauthenticated | configured scopes | configured read-only | Generic Git credentials or public read, GitHub App or GitLab OAuth | configured read-only | managed OAuth; Braidplane read-only enforcement | Stripe Apps OAuth or restricted account key |
+| Pipeline source | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| Pipeline sink | yes | yes | yes | INSERT or keyed MERGE | yes | yes | keyed upserts or unsafe company actions | yes | yes | yes | yes | no |
+| Pagination | no | no | yes | no | no | [GET cursor, page number or next link](data-sources/HTTP.md#next-link-pagination), [POST search cursor](data-sources/HTTP.md#cursor-pagination) | yes | no | GitLab project reports only | schema and version inventory | Drive discovery only | starting_after or bounded invoice windows |
+| Incremental source checkpoints | watermark | watermark | watermark | watermark | watermark or resume_token | timestamp watermark, cursor | cursor or company watermark | no | branch_tip cursor | versions cursor | file_version cursor | invoice watermark |
 
 Incremental source checkpoint support is static connector capability metadata
 used by pipeline spec validation. Validation does not call live connectors.
@@ -262,8 +262,14 @@ value, optionally apply a positive duration `lookback_window`, and report the
 next observed value. `cursor` means the operation can accept and report an
 opaque connector-native cursor token. FTP reads files in full. Git can skip a CSV or JSON read if the branch tip is unchanged.
 
-During incremental source execution, Braidplane injects reserved runtime parameters
-for both saved and inline operations:
+For a [MongoDB change stream](../docs-public/connectors/mongodb.md#read-changes-from-one-collection),
+start the pipeline manually with your own access. Core supplies the snapshot
+position or resume token. You cannot seed a cursor or set backfill bounds.
+A [GitLab project report](../docs-public/connectors/gitlab.md#read-project-reports)
+requires a standing grant or a delegated pipeline request. Both time bounds
+are inclusive. The report has no checkpoint.
+
+Saved and inline queries can use these runtime parameters for authored filters.
 
 - `runtime.incremental.lower_bound`: full decoded lower-bound checkpoint object
 - `runtime.incremental.lower_bound.value`: comparable watermark lower bound
@@ -272,23 +278,27 @@ for both saved and inline operations:
 - `runtime.incremental.upper_bound.value`: comparable watermark upper bound
 - `runtime.incremental.upper_bound.cursor`: opaque cursor upper bound
 
-PostgreSQL, MySQL, BigQuery, and MongoDB operations use the `value` fields for
+PostgreSQL, MySQL, BigQuery, Snowflake and MongoDB operations use the `value` fields for
 watermark filters and must return the configured watermark field so Braidplane can
 observe the maximum returned value. HTTP uses `value` for timestamps and `cursor` for opaque tokens; see
 [HTTP](data-sources/HTTP.md#timestamp-watermarks).
-HubSpot operations bind the cursor to `after` and observe the shared object-row
-`next_cursor` result field. S3
-source steps are full-object reads and do not support incremental checkpoints in
-the first object-store slice. Opaque
-cursor values are execution state, not display data; run diagnostics expose only
-safe summaries. The connector contract verifies parameter binding and
-observation mechanics; it does not prove that a user-authored predicate, filter,
-or request applies the declared watermark or cursor to the intended remote
-dataset.
+
+For paged HubSpot reads, bind `after` to the cursor and read `next_cursor`
+from the result. [Company changes](../docs-public/connectors/hubspot.md#resume-after-a-successful-run)
+use a modification watermark instead. Stripe [invoice changes](../docs-public/connectors/stripe.md#resume-invoice-changes)
+use a seeded event watermark. On ordinary runs, both save the window cutoff after a successful
+read and any dependent writes, including windows with no matching rows.
+
+S3 [version changes](../docs-public/connectors/s3.md#read-changes-under-a-versioned-prefix)
+compare a versioned prefix with the last committed inventory. A plain S3
+`read` still loads one object without a checkpoint.
+
+Run diagnostics omit opaque cursor values. Check the source predicate
+against synthetic data to confirm that it applies the intended bounds.
 
 ## Pipeline payload compatibility matrix
 
-This matrix tracks pipeline runtime payload representations, not scalar query parameter types such as `text`, `integer`, or `pkg/uuid`.
+Use the source output and sink input columns to choose compatible pipeline steps.
 
 Legend:
 - `native` — the connector/runtime can consume or emit that payload shape directly.
@@ -296,18 +306,23 @@ Legend:
 - `binding fallback` — saved sink operations consume the standardized contextual `input` binding explicitly.
 - `row-normalized` — the remote system may return JSON or CSV externally, but the pipeline source result entering the graph is normalized to rows.
 
+PostgreSQL, MySQL, BigQuery and Snowflake can also return a finite query as
+a [JSON file](../docs-public/connectors/streaming.md#sql-exports). The table
+below lists their default row results.
+
 | Data source | Source output into pipeline | Rows sink input | JSON sink input | CSV sink input | File sink input | Multipart form sink input |
 |---|---|---|---|---|---|---|
 | [PostgreSQL](data-sources/POSTGRES.md) | `rows` (`native`) | `native` via SQL `input` relation | `binding fallback` via `input` | `binding fallback` via `input` | `binding fallback` via `input` | `not supported` |
 | [MySQL](data-sources/MYSQL.md) | `rows` (`native`) | `native` via SQL `input` relation | `binding fallback` via `input` | `binding fallback` via `input` | `binding fallback` via `input` | `not supported` |
 | [Google Workspace](data-sources/GOOGLE_WORKSPACE.md) | `rows` from spreadsheet/native reads, selected file format, or PDF `file` from native export | exact-range spreadsheet `update` via `rows: "{{input}}"`; native text replacement consumes encoded string `content: "{{input}}"` | file create/update with `format: json` | file create/update with `format: csv` | file create/update with `format: file` | not supported |
 | [BigQuery](data-sources/BIGQUERY.md) | `rows` (`native`) | `native` via `insert_rows` `rows: "{{input}}"` | `row-normalized fallback` via `input` when object/array payloads can become rows | `row-normalized fallback` via `input` when CSV can become rows | `not supported` | `not supported` |
+| [Snowflake](data-sources/SNOWFLAKE.md) | `rows` | SQL `input` for INSERT or keyed MERGE | Objects or arrays converted to rows | Header-based rows | Not supported | Not supported |
 | [MongoDB](data-sources/MONGODB.md) | `json` (`native` document array) | `binding fallback` via `input` | `binding fallback` via `input` | `binding fallback` via `input` | `binding fallback` via `input` | `not supported` |
 | [HTTP](data-sources/HTTP.md) | `json`, `csv`, `file`, or `multipart_form` by response media type | `native` body via `body: "{{input}}"` | `native` body via `body: "{{input}}"` | `native` raw body via `body: "{{input}}"` | `native` raw body via `body: "{{input}}"` | `native` generated form body via `body: "{{input}}"` |
 | [Stripe](data-sources/STRIPE.md) | `rows` | unsupported | unsupported | unsupported | unsupported | unsupported |
-| [HubSpot](data-sources/HUBSPOT.md) | `rows` (`row-normalized` from HubSpot CRM objects) | `native` via upsert `rows: "{{input}}"` | `row-normalized fallback` via `input` when object/array payloads can become rows | `row-normalized fallback` via `input` when CSV can become rows | `not supported` | `not supported` |
+| [HubSpot](data-sources/HUBSPOT.md) | `rows` (`row-normalized` from HubSpot CRM objects) | `native` via `rows: "{{input}}"` for upsert, association or archive | `row-normalized fallback` via `input` when object/array payloads can become rows | `row-normalized fallback` via `input` when CSV can become rows | `not supported` | `not supported` |
 | [FTP](data-sources/FTP.md) | `rows` for CSV/JSON/Excel workbooks, `file` for `format: file` | `serialized` to the configured file format | `serialized` to JSON file output | `serialized` to CSV file output | `native` raw write with `format: file` | `not supported` |
-| [Git](data-sources/GIT.md) | `rows` for CSV/JSON/Excel workbooks, `file` for `format: file` | `serialized` to the configured file format | `serialized` to JSON file output | `serialized` to CSV file output | `native` raw write with `format: file` | `not supported` |
+| [Git](data-sources/GIT.md), GitHub and GitLab | `rows` for GitLab reports or CSV/JSON/Excel workbooks, `file` for `format: file` | `serialized` to the configured file format | `serialized` to JSON file output | `serialized` to CSV file output | `native` raw write with `format: file` | `not supported` |
 | [S3](data-sources/S3.md) | `rows` for CSV/JSON/Excel workbooks, `file` for `format: file` | `serialized` to the configured object format | `serialized` to JSON object output | `serialized` to CSV object output | `native` raw write with `format: file` | `not supported` |
 
 Notes:

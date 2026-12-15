@@ -14,9 +14,8 @@ Provider endpoints require HTTPS and provider clients refuse redirects. Operator
 
 ## Shared capabilities
 
-HubSpot supports the shared data-source lifecycle, CRM read and upsert
-execution, cursor pagination, pipeline source roles, and
-`idempotent_with_key` pipeline sink roles. See the [capability matrix](../DATA_SOURCES.md#capability-matrix)
+HubSpot supports paged reads, company modification windows and keyed
+upserts. Two inline company actions require `unsafe` replay. See the [capability matrix](../DATA_SOURCES.md#capability-matrix)
 and [payload compatibility matrix](../DATA_SOURCES.md#pipeline-payload-compatibility-matrix)
 for the canonical cross-connector contract.
 
@@ -120,11 +119,12 @@ operations allowed by the active grant. Archived schemas are omitted.
 
 ## Query and operation model
 
-Queries use a dedicated `HubSpotStatement` with these core fields:
+Saved HubSpot operations use `HubSpotStatement` with these fields.
 
 - `object_type`: `contacts`, `companies`, `deals`, or a discovered custom
   object `objectTypeId` such as `2-7282133`
-- `operation`: `list`, `search`, or `upsert`
+- `operation`: `list`, `search` or `upsert`. Companies also support
+  `list_archived`.
 - `properties`: projected property names
 - `query`: optional free-text search input
 - `filter_groups`: optional HubSpot search filters
@@ -135,6 +135,9 @@ Queries use a dedicated `HubSpotStatement` with these core fields:
 - `property_mapping`: explicit input-field to HubSpot-property mapping for
   `upsert`
 - `rows`: row object or row array, normally `{{input}}` in a pipeline sink
+
+Three operations require an inline pipeline step. Use `company_changes`
+in a query. Use `associate_contact_company` or `archive_company` in a sink.
 
 Parameter placeholders use the shared `{{param_name}}` syntax and can be used
 in projected properties, search query text, pagination cursors, filter values,
@@ -193,16 +196,23 @@ The MySQL example uses an inline HubSpot source operation and a saved SQL sink
 query. The Postgres example uses an inline SQL source operation and a saved
 HubSpot upsert sink operation.
 
-**As a sink**: use a saved HubSpot `upsert` operation, a writable HubSpot data
+For keyed writes, use a saved HubSpot `upsert` operation, a writable HubSpot data
 source, and `idempotency_class: idempotent_with_key`. The runtime binds upstream
 rows to the operation's `rows` field and rejects read-only destinations before
 connector dispatch.
 
+The [company actions](../../docs-public/connectors/hubspot.md#company-actions)
+use an inline sink with `idempotency_class: unsafe`. Send one row with
+`company_id` for an archive. Include `contact_id` as well for a contact
+link. If the reply is lost, check the exact record in HubSpot before
+starting another run. A missing company alone cannot confirm an archive.
+
 ## Read-only behavior
 
 HubSpot data sources may be created as read-only sources or writable
-destinations. Read-only sources permit `list` and `search` and reject `upsert`
-before provider dispatch. Writable destinations still require the matching
+destinations. Read-only sources allow list and search operations, including
+archived company lists and modification windows. Core blocks all writes
+before dispatch. Writable destinations still require the matching
 provider object read and write scopes; setting `read_only: false` never grants
 provider access.
 
@@ -218,9 +228,8 @@ inaccessible ID fails without becoming an arbitrary provider path.
 ## Expansion contract
 
 HubSpot supports custom-object `list` and `search` reads plus CRM record upsert.
-Schema mutation,
-record archive/delete, association mutation, and arbitrary provider requests
-remain unsupported.
+The company actions do not extend to custom objects. Schema changes,
+permanent deletion and arbitrary provider requests remain unsupported.
 
 ### Object identity and discovery
 
@@ -293,27 +302,20 @@ limits. It normalizes only safe record IDs and per-row outcomes. Submitted
 property values, access tokens, raw provider bodies, and provider correlation
 identifiers do not enter logs, traces, run metadata, or durable events.
 
-HubSpot batch writes are not assumed atomic. A response containing any row
-failure fails the sink step and records only a safe aggregate outcome. Replays
-use the same unique keys and property mapping, so both confirmed and ambiguous
-attempts are safe to repeat as `idempotent_with_key`; replay may update the same
-records but cannot create a second record for the same declared unique key.
+HubSpot can apply part of a batch before the step fails. Recovery skips
+confirmed writes. An unresolved claim in the effect ledger blocks another
+dispatch, even with `idempotent_with_key`. Check each unresolved key in
+HubSpot and compare the stored properties with the intended changes before
+starting a new run. If two keys point to one record, check the mapping.
 
-Create-only, update-by-record-ID, association changes, schema changes, merge,
-archive, and delete are excluded. Each requires a separate contract because
-its replay and destructive-action properties differ.
+Company actions use `unsafe`. Check the association or archive state in
+HubSpot before deciding whether to submit the action again.
 
 ### Rate limits and provider failures
 
-The provider client maps authentication, missing-scope, validation, not-found,
-rate-limit, lock, timeout, and server failures into typed `xerror` values.
-
-For reads, bounded retries may honor provider retry guidance while remaining
-inside the effective execution deadline. For writes, `429`, `423`, `5xx`,
-timeout, and transport failures fail the current connector attempt with a typed
-error. The pipeline runtime may replay the sink using the same stable unique
-keys. Daily or otherwise long retry windows fail with an actionable rate-limit
-error rather than holding a worker.
+After a `429`, wait before repeating a read. Follow the retry interval
+when available. For a write, check the delivery outcome first. A timeout
+alone cannot tell you whether HubSpot applied the write.
 
 ### Testing and rollout gates
 
@@ -347,9 +349,9 @@ HubSpot is the first concrete application of that rule.
 The HubSpot implementation is intentionally split across a neutral provider
 boundary and a Braidplane adapter:
 
-- `internal/hubspot/oauth` owns provider-owned consent, token exchange, refresh, and revocation. It receives the deployment-owned app client ID and secret, never a data-source credential record.
+- `pkg/hubspot/oauth` owns provider-owned consent, token exchange, refresh, and revocation. It receives the deployment-owned app client ID and secret, never a data-source credential record.
 - `service/credentialssvc/provider/hubspot` is a thin lifecycle bridge that maps those OAuth protocol results into Braidplane credential grants.
-- `internal/hubspot/crm` owns provider-facing CRM transport and primitives: bearer authentication, request construction, supported object metadata, account details fetches, per-object property fetches, paging, and provider error mapping. It receives only a portal access token.
+- `pkg/hubspot/crm` owns provider-facing CRM transport and primitives: bearer authentication, request construction, supported object metadata, account details fetches, per-object property fetches, paging, and provider error mapping. It receives only a portal access token.
 - `connector/hubspot` is the Braidplane adapter layer. It assembles Braidplane connection testing and schema introspection from CRM primitives, and keeps `HubSpotStatement` decoding, `{{param_name}}` substitution, execution-limit coordination, and normalization into the shared Braidplane object-row execution result.
 
 This keeps shared HubSpot protocol ownership reusable without leaking the OAuth
@@ -394,8 +396,9 @@ architecture debt.
 - `read_only` defaults to `true` when omitted. Set it explicitly to `false` for
   a writable HubSpot data source; writable OAuth installs request the matching
   optional CRM write scopes, while read-only installs omit them.
-- Upsert is the only write operation. Create-only, update-by-record-ID,
-  associations, merge, schema mutation, archive, and delete remain unsupported.
+- Beyond keyed upserts, only the contact-to-company link and company archive
+  are available. Core cannot merge records, delete them permanently or change
+  the schema.
 - The remaining staged behavior is documented in
   [Expansion contract](#expansion-contract).
 
