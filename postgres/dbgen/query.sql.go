@@ -3244,6 +3244,69 @@ func (q *Queries) ClaimHTTPOAuthRefresh(ctx context.Context, arg ClaimHTTPOAuthR
 	return exists, err
 }
 
+const claimPostgresCapture = `-- name: ClaimPostgresCapture :one
+WITH eligible AS MATERIALIZED (
+    SELECT b.id, p.slug
+    FROM data_source_bindings b
+    JOIN pipeline_specs p ON p.id = b.pipeline_spec_id AND p.deleted_at IS NULL
+    JOIN data_sources d ON d.id = b.data_source_id
+    JOIN project_environments pe ON pe.id = b.project_environment_id
+    JOIN environments e ON e.id = pe.environment_id
+    WHERE b.organization_id = $1
+      AND b.project_environment_id = $2
+      AND b.data_source_id = $4
+      AND b.data_source_ref_id = $5
+      AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+      AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+    FOR SHARE OF b, p, d, pe, e
+)
+UPDATE postgres_capture_owners AS o
+SET claim_token = gen_random_uuid()
+FROM eligible
+WHERE o.organization_id = $1
+  AND o.project_environment_id = $2
+  AND o.pipeline_version_id = $3::bigint
+  AND o.data_source_id = $4
+  AND o.data_source_ref_id = $5
+  AND o.source_step_slug = $6
+  AND o.system_id = $7 AND o.slot_name = $8
+  AND o.source_digest = $9
+  AND o.generation = $10 AND o.claim_token IS NULL
+  AND eligible.id = o.binding_id AND eligible.slug = o.pipeline_slug
+RETURNING o.claim_token
+`
+
+type ClaimPostgresCaptureParams struct {
+	OrganizationID       int32
+	ProjectEnvironmentID pgtype.Int8
+	PipelineVersionID    int64
+	DataSourceID         pgtype.Int8
+	DataSourceRefID      int64
+	SourceStepSlug       string
+	SystemID             string
+	SlotName             string
+	SourceDigest         []byte
+	Generation           pgtype.UUID
+}
+
+func (q *Queries) ClaimPostgresCapture(ctx context.Context, arg ClaimPostgresCaptureParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, claimPostgresCapture,
+		arg.OrganizationID,
+		arg.ProjectEnvironmentID,
+		arg.PipelineVersionID,
+		arg.DataSourceID,
+		arg.DataSourceRefID,
+		arg.SourceStepSlug,
+		arg.SystemID,
+		arg.SlotName,
+		arg.SourceDigest,
+		arg.Generation,
+	)
+	var claim_token pgtype.UUID
+	err := row.Scan(&claim_token)
+	return claim_token, err
+}
+
 const claimProjectRepositorySetup = `-- name: ClaimProjectRepositorySetup :one
 UPDATE project_repository_setups s
 SET lease_owner = $1, lease_until = clock_timestamp() + INTERVAL '3 minutes'
@@ -12155,6 +12218,62 @@ func (q *Queries) EnableProjectEnvironment(ctx context.Context, arg EnableProjec
 		&i.EnvironmentUpdatedAt,
 	)
 	return i, err
+}
+
+const enrollPostgresCapture = `-- name: EnrollPostgresCapture :one
+INSERT INTO postgres_capture_owners (
+    system_id, slot_name, organization_id, project_id, project_environment_id,
+    pipeline_slug, pipeline_version_id, data_source_id, data_source_ref_id, binding_id,
+    source_step_slug, source_digest
+)
+SELECT $1, $2, b.organization_id, b.project_id,
+       b.project_environment_id, p.slug, v.id, b.data_source_id, b.data_source_ref_id, b.id,
+       $3, $4
+FROM data_source_bindings b
+JOIN pipeline_specs p ON p.id = b.pipeline_spec_id AND p.deleted_at IS NULL
+JOIN pipeline_versions v ON v.project_id = b.project_id AND v.pipeline_slug = p.slug
+JOIN data_sources d ON d.id = b.data_source_id
+JOIN project_environments pe ON pe.id = b.project_environment_id
+JOIN environments e ON e.id = pe.environment_id
+WHERE b.organization_id = $5
+  AND b.project_environment_id = $6
+  AND b.data_source_id = $7
+  AND b.data_source_ref_id = $8
+  AND v.id = $9
+  AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+  AND pe.deleted_at IS NULL AND e.deleted_at IS NULL
+FOR SHARE OF b, p, v, d, pe, e
+ON CONFLICT (system_id, slot_name) DO NOTHING
+RETURNING generation
+`
+
+type EnrollPostgresCaptureParams struct {
+	SystemID             string
+	SlotName             string
+	SourceStepSlug       string
+	SourceDigest         []byte
+	OrganizationID       int32
+	ProjectEnvironmentID int64
+	DataSourceID         int64
+	DataSourceRefID      int64
+	PipelineVersionID    int
+}
+
+func (q *Queries) EnrollPostgresCapture(ctx context.Context, arg EnrollPostgresCaptureParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, enrollPostgresCapture,
+		arg.SystemID,
+		arg.SlotName,
+		arg.SourceStepSlug,
+		arg.SourceDigest,
+		arg.OrganizationID,
+		arg.ProjectEnvironmentID,
+		arg.DataSourceID,
+		arg.DataSourceRefID,
+		arg.PipelineVersionID,
+	)
+	var generation pgtype.UUID
+	err := row.Scan(&generation)
+	return generation, err
 }
 
 const ensureDefaultRole = `-- name: EnsureDefaultRole :one
@@ -36040,6 +36159,27 @@ type ReleaseHTTPOAuthRefreshParams struct {
 func (q *Queries) ReleaseHTTPOAuthRefresh(ctx context.Context, arg ReleaseHTTPOAuthRefreshParams) error {
 	_, err := q.db.Exec(ctx, releaseHTTPOAuthRefresh, arg.OrgSlug, arg.DataSourceSlug, arg.ClaimID)
 	return err
+}
+
+const releasePostgresCapture = `-- name: ReleasePostgresCapture :execrows
+UPDATE postgres_capture_owners SET claim_token = NULL
+WHERE organization_id = $1
+  AND generation = $2
+  AND claim_token = $3
+`
+
+type ReleasePostgresCaptureParams struct {
+	OrganizationID int32
+	Generation     pgtype.UUID
+	ClaimToken     pgtype.UUID
+}
+
+func (q *Queries) ReleasePostgresCapture(ctx context.Context, arg ReleasePostgresCaptureParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releasePostgresCapture, arg.OrganizationID, arg.Generation, arg.ClaimToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const releaseProjectRepositorySetup = `-- name: ReleaseProjectRepositorySetup :execrows
