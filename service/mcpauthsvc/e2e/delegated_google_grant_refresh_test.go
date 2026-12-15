@@ -168,7 +168,7 @@ CROSS JOIN(VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id
 	t.Cleanup(func() { http.DefaultTransport = previousTransport })
 
 	owner := credentialssvc.CredentialOwner{Kind: credentialssvc.CredentialOwnerKindDataSource, OrgSlug: "first", DataSourceSlug: source}
-	params := credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: provider, Intent: credentialssvc.OAuthInstallIntentRotate}
+	params := credentialssvc.StartOAuthInstallParams{Actor: model.UserEventActor("member"), Owner: owner, Provider: provider, Intent: credentialssvc.OAuthInstallIntentRotate}
 	if kind == model.DataSourceTypeGoogleWorkspace {
 		params.AccessMode = workspace.SelectedFiles
 	}
@@ -177,7 +177,7 @@ CROSS JOIN(VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id
 	consent := func(context.Context, credentialssvc.CredentialInstall, credentialssvc.OAuthTokenSet) error {
 		return nil
 	}
-	_, err = credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: provider, State: install.State, Code: "fixture-code", ValidateWorkspace: consent, FinalizeWorkspace: consent})
+	_, err = credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Actor: model.UserEventActor("member"), Provider: provider, State: install.State, Code: "fixture-code", ValidateWorkspace: consent, FinalizeWorkspace: consent})
 	require.NoError(t, err)
 	identityCalls.Store(0)
 

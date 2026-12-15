@@ -741,6 +741,9 @@ func (s *service) Refresh(ctx context.Context, params RefreshGrantParams) (Crede
 	if grant.Owner.Kind != params.Owner.Kind {
 		return CredentialMetadata{}, ErrInvalidInput.Detail("Manage the shared GitLab connection in organization settings.")
 	}
+	if personalGoogleGrant(grant.Provider) && grant.Status == CredentialStatusRevoked {
+		return CredentialMetadata{}, ErrProviderGrantRevoked
+	}
 	if authorization.DelegatedSource(ctx) != "" {
 		return s.refreshDelegatedGrant(ctx, grant, params)
 	}
@@ -1112,7 +1115,9 @@ func (s *service) finalizeOAuthCallback(
 			return CompleteOAuthCallbackResult{}, err
 		}
 	}
-	repoStored, err := s.repo.CreateOAuthGrant(ctx, tx, toRepoCredentialGrant(grant), install.Intent.String())
+	record := toRepoCredentialGrant(grant)
+	record.InstallStateHash = oauthflow.HashState(params.State)
+	repoStored, err := s.repo.CreateOAuthGrant(ctx, tx, record, install.Intent.String())
 	if err != nil {
 		return CompleteOAuthCallbackResult{}, xerror.Wrapf("create oauth grant: %w", err)
 	}
@@ -1161,11 +1166,18 @@ func validateOAuthGrantIntentState(
 	return ErrOAuthIntentConflict
 }
 
+func personalGoogleGrant(provider string) bool {
+	return provider == model.DataSourceTypeGoogleWorkspace.String() || provider == model.DataSourceTypeBigQuery.String()
+}
+
 func (s *service) startOAuthInstall(
 	ctx context.Context,
 	tx postgres.DBTX,
 	params StartOAuthInstallParams,
 ) (ProviderConnectorInstall, error) {
+	if personalGoogleGrant(params.Provider) && params.Actor.UserSlugValue() == "" {
+		return ProviderConnectorInstall{}, ErrInvalidInput.Detail("Google consent requires an organization member")
+	}
 	if (params.RepositorySetupSlug != "" || params.RepositorySetupProjectSlug != "") && (params.RepositorySetupSlug == "" || params.RepositorySetupProjectSlug == "" || params.Provider != "gitlab" || params.Owner.Kind != CredentialOwnerKindOrganizationGitLab || params.Actor.UserSlugValue() == "" || !params.IncludeWriteScopes) {
 		return ProviderConnectorInstall{}, ErrInvalidInput.Detail("Repository setup consent requires a GitLab organization connection, user actor and API write access.")
 	}
@@ -1314,7 +1326,7 @@ func (s *service) resolveGrant(
 	if err != nil {
 		return revision, err
 	}
-	if (grant.Provider == model.DataSourceTypeGoogleWorkspace.String() || grant.Provider == model.DataSourceTypeBigQuery.String()) && providercall.HasCheck(ctx) &&
+	if personalGoogleGrant(grant.Provider) &&
 		(grant.Account.ID == "" || tokenSet.Account.ID != grant.Account.ID) {
 		return revision, ErrOAuthIntentConflict.Detail("Google credential requires a bound account")
 	}
@@ -1396,6 +1408,9 @@ func (s *service) refreshGrantUnlocked(
 	tokenSet, err := s.decryptTokenSet(grant)
 	if err != nil {
 		return CredentialGrant{}, err
+	}
+	if personalGoogleGrant(grant.Provider) && (grant.Account.ID == "" || tokenSet.Account.ID != grant.Account.ID) {
+		return CredentialGrant{}, ErrGoogleGrantReconnectRequired
 	}
 	provider, err := s.providerForGrant(grant, tokenSet)
 	if err != nil {
@@ -1504,7 +1519,7 @@ func (s *service) refreshGrantUnlocked(
 		(refreshed.Account.ID != grant.Account.ID || !refreshed.ExpiresAt.After(s.now()) || !googleoauth.SameScopes(grant.Scopes, refreshed.Scopes)) {
 		return CredentialGrant{}, ErrGoogleGrantReconnectRequired
 	}
-	if (grant.Provider == model.DataSourceTypeGoogleWorkspace.String() || grant.Provider == model.DataSourceTypeBigQuery.String() && providercall.HasCheck(ctx)) &&
+	if personalGoogleGrant(grant.Provider) &&
 		(refreshed.Account.ID == "" || (grant.Account.ID != "" && refreshed.Account.ID != grant.Account.ID) || !refreshed.ExpiresAt.After(now)) {
 		return CredentialGrant{}, ErrOAuthIntentConflict.Detail("Google refresh returned a different account or an expired credential")
 	}
@@ -1617,6 +1632,9 @@ func (s *service) grantFromTokenSet(
 ) (CredentialGrant, error) {
 	if err := validateOAuthOwner(owner); err != nil {
 		return CredentialGrant{}, err
+	}
+	if personalGoogleGrant(provider) && strings.TrimSpace(tokenSet.Account.ID) == "" {
+		return CredentialGrant{}, ErrGoogleGrantReconnectRequired
 	}
 	if stripeOAuthMode(provider) != "" && (tokenSet.Account.ID == "" || tokenSet.AccessToken == "" || tokenSet.RefreshToken == "" || tokenSet.ExpiresAt.IsZero()) {
 		return CredentialGrant{}, ErrInvalidInput.Detail("Stripe returned an incomplete OAuth grant")

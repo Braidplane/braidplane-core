@@ -1,0 +1,178 @@
+package e2e
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/eventtest"
+	"github.com/Braidplane/braidplane-core/pkg/queue"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
+	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/accountclosures"
+	"github.com/Braidplane/braidplane-core/postgres/datasources"
+	"github.com/Braidplane/braidplane-core/postgres/events"
+	"github.com/Braidplane/braidplane-core/postgres/members"
+	"github.com/Braidplane/braidplane-core/postgres/organizations"
+	"github.com/Braidplane/braidplane-core/service/accountclosuresvc"
+	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/eventssvc"
+	"github.com/Braidplane/braidplane-core/service/memberssvc"
+	"github.com/stretchr/testify/require"
+)
+
+func TestGoogleMembershipLifecycle(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires PostgreSQL")
+	}
+	for _, provider := range []string{"google_workspace", "bigquery"} {
+		for _, departure := range []string{"remove", "close", "delete-source", "legacy"} {
+			t.Run(provider+"/"+departure, func(t *testing.T) {
+				ctx := t.Context()
+				pool := e2edb.OpenIsolatedPostgresPool(t, "Google consent lifecycle")
+				org, source := slug.Slug("team"), slug.Slug("primary")
+				placeholder := seedCredentialLifecycleDataSource(t, pool, org, source)
+				seedDataSourceUsingCredential(t, pool, org, "sibling", placeholder)
+				seedCredentialLifecycleDataSource(t, pool, "other", source)
+				seedDataSourceUsingCredential(t, pool, org, "service-account", placeholder)
+				alice := datasourcee2e.SeedConsentMember(t, pool, org)
+				bob := datasourcee2e.SeedConsentMember(t, pool, org)
+				other := datasourcee2e.SeedConsentMember(t, pool, "other")
+				_, err := pool.Exec(ctx, `UPDATE data_sources SET type=$1`, provider)
+				require.NoError(t, err)
+				_, err = pool.Exec(ctx, `UPDATE credentials SET credential_type='bigquery' WHERE slug=$1 AND organization_id=(SELECT id FROM organizations WHERE slug=$2)`, placeholder, org)
+				require.NoError(t, err)
+				_, err = pool.Exec(ctx, `UPDATE data_sources SET type='bigquery' WHERE slug='service-account'`)
+				require.NoError(t, err)
+				tokens := credentialssvc.OAuthTokenSet{AccessToken: "access", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour), Account: credentialssvc.ProviderAccount{ID: "subject"}}
+				stub := &fakeProviderAdapter{authURL: "https://fixture.test", exchange: tokens, refresh: tokens}
+				stack := datasourcee2e.NewStack(t, pool, credentialssvc.ProviderRegistry{provider: stub})
+				svc := stack.Credentials
+				owner := credentialOwner(org, source)
+				sibling := credentialOwner(org, "sibling")
+				separate := credentialOwner("other", source)
+				start := func(o credentialssvc.CredentialOwner, actor model.EventActor) credentialssvc.CompleteOAuthCallbackParams {
+					install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: o, Actor: actor, Provider: provider, Intent: credentialssvc.OAuthInstallIntentRotate})
+					require.NoError(t, err)
+					verify := func(context.Context, credentialssvc.CredentialInstall, credentialssvc.OAuthTokenSet) error {
+						return nil
+					}
+					return credentialssvc.CompleteOAuthCallbackParams{Actor: actor, State: install.State, Provider: provider, Code: "code", ValidateWorkspace: verify, FinalizeWorkspace: verify}
+				}
+				connect := func(o credentialssvc.CredentialOwner, actor model.EventActor) {
+					_, err := svc.CompleteOAuthCallback(ctx, start(o, actor))
+					require.NoError(t, err)
+				}
+				resolve := func(o credentialssvc.CredentialOwner) error {
+					_, err := svc.ResolveRuntimeCredential(ctx, credentialssvc.ResolveRuntimeCredentialParams{Owner: o})
+					return err
+				}
+				_, err = svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Actor: other, Provider: provider, Intent: credentialssvc.OAuthInstallIntentRotate})
+				require.Error(t, err)
+				connect(owner, alice)
+				connect(sibling, bob)
+				if departure == "remove" {
+					_, err = members.NewRepository().Create(ctx, pool, &members.CreateParams{OrganizationSlug: "other", UserSlug: alice.UserSlugValue(), RoleSlug: "admin"})
+					require.NoError(t, err)
+					connect(separate, alice)
+				} else {
+					connect(separate, other)
+				}
+				pending := start(owner, alice)
+				grant := storedDataSourceCredentialSlug(t, pool, org, source)
+				txm := postgres.NewTransactionManager(pool)
+				audit := eventtest.NewProducer(eventssvc.New(txm, events.New(), nil))
+				memberService := memberssvc.New(txm, members.NewRepository(), nil, organizations.NewRepository(), nil, nil, nil, audit, "", nil)
+				unrelated := datasourcee2e.SeedConsentMember(t, pool, org)
+				require.NoError(t, memberService.RemoveMember(ctx, org, unrelated.UserSlugValue(), bob))
+				before, err := svc.ResolveRuntimeCredential(ctx, credentialssvc.ResolveRuntimeCredentialParams{Owner: owner})
+				require.NoError(t, err)
+				if departure == "legacy" {
+					_, err = pool.Exec(ctx, `DELETE FROM google_grant_memberships WHERE member_id IN (SELECT id FROM organization_members WHERE user_id=(SELECT id FROM users WHERE slug=$1))`, alice.UserSlugValue())
+					require.NoError(t, err)
+				} else {
+					stub.firstRefreshStarted = make(chan struct{})
+					stub.releaseFirstRefresh = make(chan struct{})
+					done := make(chan error, 1)
+					go func() { _, err := svc.Refresh(ctx, credentialssvc.RefreshGrantParams{Owner: owner}); done <- err }()
+					select {
+					case <-stub.firstRefreshStarted:
+					case err := <-done:
+						t.Fatalf("unexpected refresh completion: %v", err)
+					case <-time.After(5 * time.Second):
+						t.Fatal("refresh did not start")
+					}
+					released := false
+					defer func() {
+						if !released {
+							close(stub.releaseFirstRefresh)
+						}
+					}()
+					switch departure {
+					case "remove":
+						require.NoError(t, memberService.RemoveMember(ctx, org, alice.UserSlugValue(), bob))
+						_, err = members.NewRepository().Create(ctx, pool, &members.CreateParams{OrganizationSlug: org, UserSlug: alice.UserSlugValue(), RoleSlug: "admin"})
+						require.NoError(t, err)
+					case "close":
+						client, err := queue.NewEnqueueOnly(pool)
+						require.NoError(t, err)
+						called := false
+						hook := func(ctx context.Context, tx postgres.DBTX, id int32) error {
+							called = true
+							var ready bool
+							err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1) AND NOT EXISTS(SELECT 1 FROM organization_members WHERE user_id=$1) AND EXISTS(SELECT 1 FROM credentials WHERE slug=$2 AND status='revoked')`, id, grant).Scan(&ready)
+							require.True(t, ready)
+							return err
+						}
+						closure, err := accountclosuresvc.New(txm, accountclosures.Repository{}, audit, client, accountclosuresvc.WithBeforeDelete(hook))
+						require.NoError(t, err)
+						result, err := closure.Request(ctx, alice.UserSlugValue())
+						require.NoError(t, err)
+						require.Equal(t, accountclosuresvc.StateCompleted, result.State)
+						require.True(t, called)
+						replacement := datasourcee2e.SeedConsentMember(t, pool, org)
+						_, err = pool.Exec(ctx, `UPDATE users SET email=$1 WHERE slug=$2`, alice.UserSlugValue().String()+"@example.test", replacement.UserSlugValue())
+						require.NoError(t, err)
+					case "delete-source":
+						repo := datasources.New()
+						require.NoError(t, repo.Delete(ctx, pool, org, source))
+						require.NoError(t, repo.Restore(ctx, pool, org, source))
+					}
+					close(stub.releaseFirstRefresh)
+					released = true
+					require.Error(t, <-done)
+					require.Zero(t, storedOAuthGrantTokenPayloadLenByCredentialSlug(t, pool, org, grant))
+				}
+				require.ErrorIs(t, resolve(owner), credentialssvc.ErrProviderGrantRevoked)
+				_, err = svc.Refresh(ctx, credentialssvc.RefreshGrantParams{Owner: owner})
+				require.ErrorIs(t, err, credentialssvc.ErrProviderGrantRevoked)
+				_, err = svc.CompleteOAuthCallback(ctx, pending)
+				require.Error(t, err)
+				require.Equal(t, 3, stub.exchangeCalls)
+				require.Empty(t, stub.revokedRefreshToken)
+				if departure == "legacy" {
+					require.Zero(t, stub.refreshCalls)
+				} else {
+					require.Equal(t, 1, stub.refreshCalls)
+				}
+				status, size := storedCredentialStatusAndPayloadLen(t, pool, org, placeholder)
+				require.Equal(t, "active", status)
+				require.Positive(t, size)
+				current := stack.FindDataSource(t, org, source)
+				require.Equal(t, "revoked", current.Credential.Status)
+				if departure != "legacy" {
+					require.False(t, current.IsActive)
+				}
+				require.NoError(t, resolve(sibling))
+				require.NoError(t, resolve(separate))
+				connect(owner, bob)
+				require.NoError(t, resolve(owner))
+				_, err = svc.ResolveRuntimeCredential(ctx, credentialssvc.ResolveRuntimeCredentialParams{Owner: owner, ExpectedVersion: before.Version})
+				require.ErrorIs(t, err, credentialssvc.ErrRuntimeCredentialChanged)
+			})
+		}
+	}
+}

@@ -117,6 +117,35 @@ func (_d RepositoryWithLogging) Create(ctx context.Context, tx postgres.DBTX, pa
 	return
 }
 
+// DisconnectGoogleGrants implements Repository.
+func (_d RepositoryWithLogging) DisconnectGoogleGrants(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, userSlug slug.Slug) (err error) {
+	_startedAt := time.Now()
+	_ctx := ctx
+	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
+		Layer:     "repository",
+		Package:   "postgres/members",
+		Interface: "Repository",
+		Method:    "DisconnectGoogleGrants",
+	})
+	defer _span.End()
+	defer func() {
+		if err != nil {
+			tracing.RecordError(_span, err)
+		}
+		logging.LogMethodCompletion(_ctx, _d._logger, logging.MethodCompletion{
+			Layer:       "repository",
+			Package:     "postgres/members",
+			Interface:   "Repository",
+			Method:      "DisconnectGoogleGrants",
+			StartedAt:   _startedAt,
+			CompletedAt: time.Now(),
+			Err:         err,
+		})
+	}()
+	err = _d._base.DisconnectGoogleGrants(_ctx, tx, orgSlug, userSlug)
+	return
+}
+
 // Find implements Repository.
 func (_d RepositoryWithLogging) Find(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, userSlug slug.Slug) (mp1 *Member, err error) {
 	_startedAt := time.Now()

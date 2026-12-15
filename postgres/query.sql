@@ -2694,6 +2694,27 @@ WHERE
             slug = sqlc.arg ('user_slug')
     );
 
+-- name: DisconnectMemberGoogleGrants :exec
+WITH revoked AS (
+    UPDATE credentials c
+    SET status = 'revoked', revoked_at = NOW(), updated_at = NOW(),
+        failure_code = 'GOOGLE_RECONNECT_REQUIRED',
+        failure_message = 'Disconnected locally. Reconnect with a current member. Review shared consent before revoking access in Google.'
+    FROM google_grant_memberships b
+    JOIN organization_members m ON m.id = b.member_id
+    JOIN users u ON u.id = m.user_id
+    JOIN organizations o ON o.id = m.organization_id
+    WHERE o.slug = sqlc.arg('org_slug') AND u.slug = sqlc.arg('user_slug')
+        AND c.organization_id = o.id AND c.id = b.credential_id AND c.status = 'active'
+    RETURNING c.id, c.organization_id, c.failure_message
+), cleared AS (
+    UPDATE credential_oauth_grants g SET encrypted_token_set = ''::bytea, updated_at = NOW()
+    FROM revoked r WHERE g.credential_id = r.id
+)
+UPDATE data_sources ds SET is_active = false, test_error = r.failure_message,
+    connection_test_revision = ds.connection_test_revision + 1, updated_at = NOW()
+FROM revoked r WHERE ds.organization_id = r.organization_id AND ds.credential_id = r.id;
+
 -- name: RemoveOrganizationMember :exec
 DELETE FROM organization_members
 WHERE
@@ -4202,7 +4223,10 @@ SELECT
     jsonb_build_object(
         'slug', c.slug,
         'kind', c.kind,
-        'status', c.status,
+        'status', CASE WHEN c.status = 'active' AND g.provider IN ('google_workspace', 'bigquery')
+            AND NOT EXISTS (
+                SELECT 1 FROM authorized_oauth_grant_metadata a WHERE a.credential_id = c.id
+            ) THEN 'revoked' ELSE c.status END,
         'provider', CASE
             WHEN c.kind = 'oauth2_grant' THEN COALESCE(g.provider, ds.type)
             ELSE ''
@@ -4311,7 +4335,10 @@ SELECT
     jsonb_build_object(
         'slug', c.slug,
         'kind', c.kind,
-        'status', c.status,
+        'status', CASE WHEN c.status = 'active' AND g.provider IN ('google_workspace', 'bigquery')
+            AND NOT EXISTS (
+                SELECT 1 FROM authorized_oauth_grant_metadata a WHERE a.credential_id = c.id
+            ) THEN 'revoked' ELSE c.status END,
         'provider', CASE
             WHEN c.kind = 'oauth2_grant' THEN COALESCE(g.provider, ds.type)
             ELSE ''
@@ -4532,8 +4559,13 @@ WHERE ds.slug = sqlc.arg('ds_slug') AND ds.deleted_at IS NULL
 FOR UPDATE OF ds;
 
 -- name: DeleteDataSource :execresult
+WITH deleted AS (
 UPDATE data_sources ds
 SET
+    is_active = CASE WHEN EXISTS (
+        SELECT 1 FROM credential_oauth_grants g WHERE g.credential_id = ds.credential_id
+            AND g.provider IN ('google_workspace', 'bigquery')
+    ) THEN false ELSE ds.is_active END,
     deleted_at = NOW(),
     delete_reason = sqlc.narg ('delete_reason'),
     updated_at = NOW()
@@ -4549,7 +4581,29 @@ WHERE
         WHERE
             p.organization_id = o.id
             AND p.pipeline_backend_data_source_id = ds.id
-    );
+    )
+RETURNING ds.id, ds.organization_id, ds.credential_id
+), invalidated AS (
+    DELETE FROM google_grant_memberships b
+    USING credential_oauth_installs i, deleted d
+    WHERE b.install_id = i.id AND i.organization_id = d.organization_id
+        AND i.data_source_id = d.id AND b.credential_id IS NULL
+), revoked AS (
+    UPDATE credentials c SET status = 'revoked', revoked_at = NOW(), updated_at = NOW(),
+        failure_code = 'GOOGLE_RECONNECT_REQUIRED',
+        failure_message = 'Disconnected locally. Review shared consent before revoking access in Google.'
+    FROM deleted d JOIN credential_oauth_grants g ON g.credential_id = d.credential_id
+    WHERE c.organization_id = d.organization_id AND c.id = d.credential_id
+        AND g.provider IN ('google_workspace', 'bigquery') AND c.status = 'active'
+        AND NOT EXISTS (SELECT 1 FROM data_sources sibling
+            WHERE sibling.organization_id = d.organization_id AND sibling.credential_id = d.credential_id
+                AND sibling.id <> d.id AND sibling.deleted_at IS NULL)
+    RETURNING c.id
+), cleared AS (
+    UPDATE credential_oauth_grants g SET encrypted_token_set = ''::bytea, updated_at = NOW()
+    FROM revoked r WHERE g.credential_id = r.id
+)
+SELECT id FROM deleted;
 
 -- name: RestoreDataSource :execresult
 UPDATE data_sources ds
@@ -4854,6 +4908,13 @@ WHERE
     AND ds.deleted_at IS NULL
     AND ds.organization_gitlab_connection_id IS NULL
 RETURNING *
+), bound AS (
+    INSERT INTO google_grant_memberships (install_id, member_id)
+    SELECT i.id, m.id FROM inserted i
+    JOIN users u ON u.slug = i.actor_slug AND u.deleted_at IS NULL
+    JOIN organization_members m ON m.organization_id = i.organization_id AND m.user_id = u.id
+    WHERE i.provider IN ('google_workspace', 'bigquery') AND i.actor_type = 'user'
+    RETURNING install_id
 )
 SELECT
     inserted.id,
@@ -4877,7 +4938,9 @@ SELECT
 FROM inserted
 JOIN credentials expected_credential
     ON expected_credential.organization_id = inserted.organization_id
-    AND expected_credential.id = inserted.expected_credential_id;
+    AND expected_credential.id = inserted.expected_credential_id
+WHERE inserted.provider NOT IN ('google_workspace', 'bigquery')
+    OR EXISTS (SELECT 1 FROM bound WHERE install_id = inserted.id);
 
 -- name: FindOAuthInstallByState :one
 SELECT
@@ -4925,6 +4988,9 @@ WHERE
     (ds.id IS NOT NULL OR connection.id IS NOT NULL OR nc.id IS NOT NULL)
     AND i.provider = sqlc.arg('provider')
     AND i.state_hash = sqlc.arg('state_hash')
+    AND (i.provider NOT IN ('google_workspace', 'bigquery') OR EXISTS (
+        SELECT 1 FROM google_grant_memberships b WHERE b.install_id = i.id
+    ))
 LIMIT 1;
 
 -- name: ConsumeOAuthInstall :one
@@ -4956,6 +5022,12 @@ JOIN credentials expected_credential
         (ds.id IS NOT NULL OR connection.id IS NOT NULL OR nc.id IS NOT NULL)
         AND i.provider = sqlc.arg('provider')
         AND i.state_hash = sqlc.arg('state_hash')
+        AND (i.provider NOT IN ('google_workspace', 'bigquery') OR EXISTS (
+            SELECT 1 FROM google_grant_memberships b
+            JOIN organizations locked_org ON locked_org.id = i.organization_id
+            WHERE b.install_id = i.id
+            FOR KEY SHARE OF locked_org
+        ))
     LIMIT 1
 ),
 updated AS (
@@ -5177,6 +5249,15 @@ upserted AS (
         last_refreshed_at = EXCLUDED.last_refreshed_at,
         updated_at = NOW()
     RETURNING *
+), bound AS (
+    UPDATE google_grant_memberships b
+    SET credential_id = g.credential_id, subject = g.account->>'ID'
+    FROM upserted g, credential_oauth_installs i, target t
+    WHERE b.install_id = i.id AND b.credential_id IS NULL
+        AND i.organization_id = t.organization_id AND i.data_source_id = t.id
+        AND i.state_hash = sqlc.arg('install_state_hash') AND i.provider = g.provider
+        AND i.consumed_at IS NOT NULL
+    RETURNING b.credential_id
 )
 SELECT
     active_credential.*,
@@ -5190,7 +5271,9 @@ SELECT
     upserted.created_at AS grant_created_at,
     upserted.updated_at AS grant_updated_at
 FROM active_credential
-JOIN upserted ON true;
+JOIN upserted ON true
+WHERE upserted.provider NOT IN ('google_workspace', 'bigquery')
+    OR EXISTS (SELECT 1 FROM bound WHERE bound.credential_id = upserted.credential_id);
 
 -- name: UpsertOAuthGrant :one
 WITH credential AS (
@@ -5203,6 +5286,12 @@ WITH credential AS (
         o.slug = sqlc.arg('org_slug')
         AND c.slug = sqlc.arg('expected_credential_slug')
         AND c.kind = 'oauth2_grant'
+        AND (sqlc.arg('provider')::text NOT IN ('google_workspace', 'bigquery') OR
+            (c.status = 'active' AND EXISTS (
+                SELECT 1 FROM google_grant_memberships b
+                JOIN organization_members m ON m.id = b.member_id AND m.organization_id = c.organization_id
+                WHERE b.credential_id = c.id AND b.subject = (sqlc.arg('account')::jsonb->>'ID')
+            )))
         AND (
             (sqlc.arg('owner_kind')::text = 'organization_gitlab' AND EXISTS (
                 SELECT 1 FROM organization_gitlab_connections connection
@@ -5285,6 +5374,7 @@ JOIN credential_updated c ON c.id = upserted.credential_id
 
 -- name: FindOAuthGrantByDataSource :one
 SELECT
+    EXISTS (SELECT 1 FROM authorized_oauth_grant_metadata a WHERE a.credential_id = c.id) AS authority_current,
     c.*,
     (ds.organization_gitlab_connection_id IS NOT NULL)::boolean AS organization_owned,
     g.id AS grant_id,
@@ -15367,7 +15457,7 @@ SELECT req.id, origin.job_id, run.id, source.id, sqlc.arg('config_digest')::text
 FROM execution_requests req
 JOIN data_sources source ON (source.id, source.organization_id) = (req.data_source_id, req.organization_id)
 JOIN credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, req.organization_id)
-LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
+LEFT JOIN authorized_oauth_grant_metadata oauth ON oauth.credential_id = credential.id
 CROSS JOIN pipeline_connector_origins_for_run(sqlc.arg('job_id')::bigint, NULL::bigint) origin
 JOIN pipeline_runs run ON run.id = origin.run_id
 JOIN projects project ON (project.id, project.organization_id) = (run.project_id, req.organization_id)
@@ -15431,7 +15521,7 @@ SELECT req.id, q.job_id, standing.job_id, c.updated_at, sqlc.narg('github_token_
 FROM execution_requests req
 JOIN data_sources ds ON ds.id = req.scope_data_source_id AND ds.organization_id = req.organization_id
 JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = req.organization_id
-LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = c.id
+LEFT JOIN authorized_oauth_grant_metadata oauth ON oauth.credential_id = c.id
 JOIN river_job job ON job.id = sqlc.arg('job_id')::bigint
 LEFT JOIN queued_delegated_authorizations q ON q.job_id = job.id AND NOT sqlc.arg('standing_preflight')::boolean
 LEFT JOIN owned_standing_preflight_schema_jobs standing ON standing.job_id = job.id AND sqlc.arg('standing_preflight')::boolean
@@ -15538,7 +15628,7 @@ FROM execution_requests req
 JOIN data_sources ds ON ds.id = req.data_source_id AND ds.organization_id = req.organization_id
 JOIN queries q ON q.data_source_id = ds.id AND q.slug = sqlc.arg('query_slug')::text
 JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = req.organization_id
-LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = c.id
+LEFT JOIN authorized_oauth_grant_metadata oauth ON oauth.credential_id = c.id
 WHERE req.id = sqlc.arg('request_id')::uuid AND req.state = 'pending'
     AND ((req.kind = 'delegated_saved_query' AND ds.type = 'http')
         OR (req.kind = 'delegated_mysql_saved_query' AND ds.type = 'mysql')

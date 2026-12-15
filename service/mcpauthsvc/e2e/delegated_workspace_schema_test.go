@@ -118,11 +118,11 @@ func newWorkspaceProviderFixture(t *testing.T, db *pgxpool.Pool, stack *datasour
 			}),
 		})
 	require.NoError(t, err)
-	install, err := service.StartProviderDataSourceInstall(ctx, "first", model.ExternalEventActor(), "google_workspace", &datasourcessvc.StartProviderDataSourceInstallParams{
+	install, err := service.StartProviderDataSourceInstall(ctx, "first", model.UserEventActor("member"), "google_workspace", &datasourcessvc.StartProviderDataSourceInstallParams{
 		Name: "Workspace Provider", Slug: source, Type: model.DataSourceTypeGoogleWorkspace, ConfigJSON: []byte(`{"access_mode":"selected_files"}`),
 	})
 	require.NoError(t, err)
-	_, err = service.CompleteProviderOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{
+	_, err = service.CompleteProviderOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Actor: model.UserEventActor("member"),
 		Provider: "google_workspace", State: install.Install.State, Code: "fixture-code",
 	})
 	require.NoError(t, err)
@@ -182,6 +182,11 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		{name: "incomplete_second_page", pages: 2},
 		{name: "revoked_during_renewal", exchanges: 1, lost: true, noHandoff: true},
 		{name: "allowed_after_renewal", pages: 2, exchanges: 1, identities: 1, ready: true},
+		// Isolate the membership handoff from actor revocation and credential version changes.
+		{
+			name: "consent_membership_lost_before_claim", lost: true, machine: true,
+			beforeClaim: `DELETE FROM google_grant_memberships WHERE credential_id=` + selected,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

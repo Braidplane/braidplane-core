@@ -1353,7 +1353,7 @@ SELECT req.id, origin.job_id, run.id, source.id, $1::text,
 FROM execution_requests req
 JOIN data_sources source ON (source.id, source.organization_id) = (req.data_source_id, req.organization_id)
 JOIN credentials credential ON (credential.id, credential.organization_id) = (source.credential_id, req.organization_id)
-LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = credential.id
+LEFT JOIN authorized_oauth_grant_metadata oauth ON oauth.credential_id = credential.id
 CROSS JOIN pipeline_connector_origins_for_run($9::bigint, NULL::bigint) origin
 JOIN pipeline_runs run ON run.id = origin.run_id
 JOIN projects project ON (project.id, project.organization_id) = (run.project_id, req.organization_id)
@@ -1814,7 +1814,7 @@ FROM execution_requests req
 JOIN data_sources ds ON ds.id = req.data_source_id AND ds.organization_id = req.organization_id
 JOIN queries q ON q.data_source_id = ds.id AND q.slug = $13::text
 JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = req.organization_id
-LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = c.id
+LEFT JOIN authorized_oauth_grant_metadata oauth ON oauth.credential_id = c.id
 WHERE req.id = $14::uuid AND req.state = 'pending'
     AND ((req.kind = 'delegated_saved_query' AND ds.type = 'http')
         OR (req.kind = 'delegated_mysql_saved_query' AND ds.type = 'mysql')
@@ -1938,7 +1938,7 @@ SELECT req.id, q.job_id, standing.job_id, c.updated_at, $1::timestamptz
 FROM execution_requests req
 JOIN data_sources ds ON ds.id = req.scope_data_source_id AND ds.organization_id = req.organization_id
 JOIN credentials c ON c.id = ds.credential_id AND c.organization_id = req.organization_id
-LEFT JOIN credential_oauth_grants oauth ON oauth.credential_id = c.id
+LEFT JOIN authorized_oauth_grant_metadata oauth ON oauth.credential_id = c.id
 JOIN river_job job ON job.id = $2::bigint
 LEFT JOIN queued_delegated_authorizations q ON q.job_id = job.id AND NOT $3::boolean
 LEFT JOIN owned_standing_preflight_schema_jobs standing ON standing.job_id = job.id AND $3::boolean
@@ -4744,6 +4744,12 @@ JOIN credentials expected_credential
         (ds.id IS NOT NULL OR connection.id IS NOT NULL OR nc.id IS NOT NULL)
         AND i.provider = $2
         AND i.state_hash = $3
+        AND (i.provider NOT IN ('google_workspace', 'bigquery') OR EXISTS (
+            SELECT 1 FROM google_grant_memberships b
+            JOIN organizations locked_org ON locked_org.id = i.organization_id
+            WHERE b.install_id = i.id
+            FOR KEY SHARE OF locked_org
+        ))
     LIMIT 1
 ),
 updated AS (
@@ -6549,6 +6555,15 @@ upserted AS (
         last_refreshed_at = EXCLUDED.last_refreshed_at,
         updated_at = NOW()
     RETURNING id, credential_id, provider, encrypted_token_set, access_token_expires_at, scopes, account, last_refreshed_at, created_at, updated_at, refresh_claim_id, refresh_claim_expires_at
+), bound AS (
+    UPDATE google_grant_memberships b
+    SET credential_id = g.credential_id, subject = g.account->>'ID'
+    FROM upserted g, credential_oauth_installs i, target t
+    WHERE b.install_id = i.id AND b.credential_id IS NULL
+        AND i.organization_id = t.organization_id AND i.data_source_id = t.id
+        AND i.state_hash = $12 AND i.provider = g.provider
+        AND i.consumed_at IS NOT NULL
+    RETURNING b.credential_id
 )
 SELECT
     active_credential.id, active_credential.organization_id, active_credential.slug, active_credential.kind, active_credential.credential_type, active_credential.status, active_credential.encrypted_payload, active_credential.rotated_at, active_credential.revoked_at, active_credential.failure_code, active_credential.failure_message, active_credential.created_at, active_credential.updated_at,
@@ -6563,6 +6578,8 @@ SELECT
     upserted.updated_at AS grant_updated_at
 FROM active_credential
 JOIN upserted ON true
+WHERE upserted.provider NOT IN ('google_workspace', 'bigquery')
+    OR EXISTS (SELECT 1 FROM bound WHERE bound.credential_id = upserted.credential_id)
 `
 
 type CreateOAuthGrantParams struct {
@@ -6577,6 +6594,7 @@ type CreateOAuthGrantParams struct {
 	Scopes               []string
 	Account              []byte
 	LastRefreshedAt      pgtype.Timestamptz
+	InstallStateHash     string
 }
 
 type CreateOAuthGrantRow struct {
@@ -6617,6 +6635,7 @@ func (q *Queries) CreateOAuthGrant(ctx context.Context, arg CreateOAuthGrantPara
 		arg.Scopes,
 		arg.Account,
 		arg.LastRefreshedAt,
+		arg.InstallStateHash,
 	)
 	var i CreateOAuthGrantRow
 	err := row.Scan(
@@ -6690,6 +6709,13 @@ WHERE
     AND ds.deleted_at IS NULL
     AND ds.organization_gitlab_connection_id IS NULL
 RETURNING id, organization_id, data_source_id, slug, provider, state_hash, intent, actor_type, actor_slug, requested_scopes, expires_at, consumed_at, created_at, updated_at, expected_credential_id, expected_credential_status, organization_gitlab_connection_id, expected_source_revision, encrypted_pkce_verifier, notification_connection_id, repository_setup_slug, repository_setup_project_slug
+), bound AS (
+    INSERT INTO google_grant_memberships (install_id, member_id)
+    SELECT i.id, m.id FROM inserted i
+    JOIN users u ON u.slug = i.actor_slug AND u.deleted_at IS NULL
+    JOIN organization_members m ON m.organization_id = i.organization_id AND m.user_id = u.id
+    WHERE i.provider IN ('google_workspace', 'bigquery') AND i.actor_type = 'user'
+    RETURNING install_id
 )
 SELECT
     inserted.id,
@@ -6714,6 +6740,8 @@ FROM inserted
 JOIN credentials expected_credential
     ON expected_credential.organization_id = inserted.organization_id
     AND expected_credential.id = inserted.expected_credential_id
+WHERE inserted.provider NOT IN ('google_workspace', 'bigquery')
+    OR EXISTS (SELECT 1 FROM bound WHERE install_id = inserted.id)
 `
 
 type CreateOAuthInstallParams struct {
@@ -10751,8 +10779,13 @@ func (q *Queries) DeleteAlertPolicy(ctx context.Context, arg DeleteAlertPolicyPa
 }
 
 const deleteDataSource = `-- name: DeleteDataSource :execresult
+WITH deleted AS (
 UPDATE data_sources ds
 SET
+    is_active = CASE WHEN EXISTS (
+        SELECT 1 FROM credential_oauth_grants g WHERE g.credential_id = ds.credential_id
+            AND g.provider IN ('google_workspace', 'bigquery')
+    ) THEN false ELSE ds.is_active END,
     deleted_at = NOW(),
     delete_reason = $1,
     updated_at = NOW()
@@ -10769,6 +10802,28 @@ WHERE
             p.organization_id = o.id
             AND p.pipeline_backend_data_source_id = ds.id
     )
+RETURNING ds.id, ds.organization_id, ds.credential_id
+), invalidated AS (
+    DELETE FROM google_grant_memberships b
+    USING credential_oauth_installs i, deleted d
+    WHERE b.install_id = i.id AND i.organization_id = d.organization_id
+        AND i.data_source_id = d.id AND b.credential_id IS NULL
+), revoked AS (
+    UPDATE credentials c SET status = 'revoked', revoked_at = NOW(), updated_at = NOW(),
+        failure_code = 'GOOGLE_RECONNECT_REQUIRED',
+        failure_message = 'Disconnected locally. Review shared consent before revoking access in Google.'
+    FROM deleted d JOIN credential_oauth_grants g ON g.credential_id = d.credential_id
+    WHERE c.organization_id = d.organization_id AND c.id = d.credential_id
+        AND g.provider IN ('google_workspace', 'bigquery') AND c.status = 'active'
+        AND NOT EXISTS (SELECT 1 FROM data_sources sibling
+            WHERE sibling.organization_id = d.organization_id AND sibling.credential_id = d.credential_id
+                AND sibling.id <> d.id AND sibling.deleted_at IS NULL)
+    RETURNING c.id
+), cleared AS (
+    UPDATE credential_oauth_grants g SET encrypted_token_set = ''::bytea, updated_at = NOW()
+    FROM revoked r WHERE g.credential_id = r.id
+)
+SELECT id FROM deleted
 `
 
 type DeleteDataSourceParams struct {
@@ -11927,6 +11982,38 @@ func (q *Queries) DisconnectMCPOAuthUserClient(ctx context.Context, arg Disconne
 		arg.OrganizationSlug,
 		arg.InstanceInventory,
 	)
+	return err
+}
+
+const disconnectMemberGoogleGrants = `-- name: DisconnectMemberGoogleGrants :exec
+WITH revoked AS (
+    UPDATE credentials c
+    SET status = 'revoked', revoked_at = NOW(), updated_at = NOW(),
+        failure_code = 'GOOGLE_RECONNECT_REQUIRED',
+        failure_message = 'Disconnected locally. Reconnect with a current member. Review shared consent before revoking access in Google.'
+    FROM google_grant_memberships b
+    JOIN organization_members m ON m.id = b.member_id
+    JOIN users u ON u.id = m.user_id
+    JOIN organizations o ON o.id = m.organization_id
+    WHERE o.slug = $1 AND u.slug = $2
+        AND c.organization_id = o.id AND c.id = b.credential_id AND c.status = 'active'
+    RETURNING c.id, c.organization_id, c.failure_message
+), cleared AS (
+    UPDATE credential_oauth_grants g SET encrypted_token_set = ''::bytea, updated_at = NOW()
+    FROM revoked r WHERE g.credential_id = r.id
+)
+UPDATE data_sources ds SET is_active = false, test_error = r.failure_message,
+    connection_test_revision = ds.connection_test_revision + 1, updated_at = NOW()
+FROM revoked r WHERE ds.organization_id = r.organization_id AND ds.credential_id = r.id
+`
+
+type DisconnectMemberGoogleGrantsParams struct {
+	OrgSlug  slug.Slug
+	UserSlug slug.Slug
+}
+
+func (q *Queries) DisconnectMemberGoogleGrants(ctx context.Context, arg DisconnectMemberGoogleGrantsParams) error {
+	_, err := q.db.Exec(ctx, disconnectMemberGoogleGrants, arg.OrgSlug, arg.UserSlug)
 	return err
 }
 
@@ -13659,7 +13746,10 @@ SELECT
     jsonb_build_object(
         'slug', c.slug,
         'kind', c.kind,
-        'status', c.status,
+        'status', CASE WHEN c.status = 'active' AND g.provider IN ('google_workspace', 'bigquery')
+            AND NOT EXISTS (
+                SELECT 1 FROM authorized_oauth_grant_metadata a WHERE a.credential_id = c.id
+            ) THEN 'revoked' ELSE c.status END,
         'provider', CASE
             WHEN c.kind = 'oauth2_grant' THEN COALESCE(g.provider, ds.type)
             ELSE ''
@@ -14695,6 +14785,7 @@ func (q *Queries) FindNotificationRecordBySlug(ctx context.Context, arg FindNoti
 
 const findOAuthGrantByDataSource = `-- name: FindOAuthGrantByDataSource :one
 SELECT
+    EXISTS (SELECT 1 FROM authorized_oauth_grant_metadata a WHERE a.credential_id = c.id) AS authority_current,
     c.id, c.organization_id, c.slug, c.kind, c.credential_type, c.status, c.encrypted_payload, c.rotated_at, c.revoked_at, c.failure_code, c.failure_message, c.created_at, c.updated_at,
     (ds.organization_gitlab_connection_id IS NOT NULL)::boolean AS organization_owned,
     g.id AS grant_id,
@@ -14726,6 +14817,7 @@ type FindOAuthGrantByDataSourceParams struct {
 }
 
 type FindOAuthGrantByDataSourceRow struct {
+	AuthorityCurrent     bool
 	ID                   int
 	OrganizationID       int32
 	Slug                 slug.Slug
@@ -14755,6 +14847,7 @@ func (q *Queries) FindOAuthGrantByDataSource(ctx context.Context, arg FindOAuthG
 	row := q.db.QueryRow(ctx, findOAuthGrantByDataSource, arg.OrgSlug, arg.DataSourceSlug)
 	var i FindOAuthGrantByDataSourceRow
 	err := row.Scan(
+		&i.AuthorityCurrent,
 		&i.ID,
 		&i.OrganizationID,
 		&i.Slug,
@@ -14828,6 +14921,9 @@ WHERE
     (ds.id IS NOT NULL OR connection.id IS NOT NULL OR nc.id IS NOT NULL)
     AND i.provider = $2
     AND i.state_hash = $3
+    AND (i.provider NOT IN ('google_workspace', 'bigquery') OR EXISTS (
+        SELECT 1 FROM google_grant_memberships b WHERE b.install_id = i.id
+    ))
 LIMIT 1
 `
 
@@ -22895,7 +22991,10 @@ SELECT
     jsonb_build_object(
         'slug', c.slug,
         'kind', c.kind,
-        'status', c.status,
+        'status', CASE WHEN c.status = 'active' AND g.provider IN ('google_workspace', 'bigquery')
+            AND NOT EXISTS (
+                SELECT 1 FROM authorized_oauth_grant_metadata a WHERE a.credential_id = c.id
+            ) THEN 'revoked' ELSE c.status END,
         'provider', CASE
             WHEN c.kind = 'oauth2_grant' THEN COALESCE(g.provider, ds.type)
             ELSE ''
@@ -41021,18 +41120,24 @@ WITH credential AS (
         o.slug = $1
         AND c.slug = $2
         AND c.kind = 'oauth2_grant'
+        AND ($3::text NOT IN ('google_workspace', 'bigquery') OR
+            (c.status = 'active' AND EXISTS (
+                SELECT 1 FROM google_grant_memberships b
+                JOIN organization_members m ON m.id = b.member_id AND m.organization_id = c.organization_id
+                WHERE b.credential_id = c.id AND b.subject = ($4::jsonb->>'ID')
+            )))
         AND (
-            ($3::text = 'organization_gitlab' AND EXISTS (
+            ($5::text = 'organization_gitlab' AND EXISTS (
                 SELECT 1 FROM organization_gitlab_connections connection
                 WHERE connection.organization_id = c.organization_id AND connection.credential_id = c.id
-            )) OR ($3::text = 'notification_connection' AND EXISTS (
+            )) OR ($5::text = 'notification_connection' AND EXISTS (
                 SELECT 1 FROM notification_connections connection
                 WHERE connection.organization_id = c.organization_id AND connection.credential_id = c.id
-                    AND connection.slug = $4
-            )) OR ($3::text = 'data_source' AND EXISTS (
+                    AND connection.slug = $6
+            )) OR ($5::text = 'data_source' AND EXISTS (
                 SELECT 1 FROM data_sources ds
                 WHERE ds.organization_id = c.organization_id AND ds.credential_id = c.id
-                    AND ds.slug = $5 AND ds.deleted_at IS NULL
+                    AND ds.slug = $7 AND ds.deleted_at IS NULL
                     AND ds.organization_gitlab_connection_id IS NULL
             ))
         )
@@ -41051,11 +41156,11 @@ INSERT INTO
 )
 SELECT
     credential.id,
-    $6,
-    $7,
+    $3,
     $8,
-    $9::text[],
-    $10::jsonb,
+    $9,
+    $10::text[],
+    $4::jsonb,
     $11
 FROM credential
 ON CONFLICT (credential_id)
@@ -41104,14 +41209,14 @@ JOIN credential_updated c ON c.id = upserted.credential_id
 type UpsertOAuthGrantParams struct {
 	OrgSlug                    slug.Slug
 	ExpectedCredentialSlug     slug.Slug
+	Provider                   string
+	Account                    []byte
 	OwnerKind                  string
 	NotificationConnectionSlug slug.Slug
 	DataSourceSlug             slug.Slug
-	Provider                   string
 	EncryptedTokenSet          []byte
 	AccessTokenExpiresAt       pgtype.Timestamptz
 	Scopes                     []string
-	Account                    []byte
 	LastRefreshedAt            pgtype.Timestamptz
 	ExpectedGrantUpdatedAt     pgtype.Timestamptz
 }
@@ -41145,14 +41250,14 @@ func (q *Queries) UpsertOAuthGrant(ctx context.Context, arg UpsertOAuthGrantPara
 	row := q.db.QueryRow(ctx, upsertOAuthGrant,
 		arg.OrgSlug,
 		arg.ExpectedCredentialSlug,
+		arg.Provider,
+		arg.Account,
 		arg.OwnerKind,
 		arg.NotificationConnectionSlug,
 		arg.DataSourceSlug,
-		arg.Provider,
 		arg.EncryptedTokenSet,
 		arg.AccessTokenExpiresAt,
 		arg.Scopes,
-		arg.Account,
 		arg.LastRefreshedAt,
 		arg.ExpectedGrantUpdatedAt,
 	)

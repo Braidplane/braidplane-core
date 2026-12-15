@@ -61,6 +61,7 @@ type CredentialInstall struct {
 }
 
 type CredentialGrant struct {
+	InstallStateHash           string
 	Slug                       slug.Slug
 	OrgSlug                    slug.Slug
 	OwnerKind                  string

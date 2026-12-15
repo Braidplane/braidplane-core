@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -105,14 +106,15 @@ WHERE organization_id = (SELECT id FROM organizations WHERE slug = $1) AND slug 
 			defer func() { http.DefaultTransport = oldTransport }()
 
 			owner := credentialOwner(org, source)
-			install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
+			actor := datasourcee2e.SeedConsentMember(t, pool, org)
+			install, err := svc.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Actor: actor,
 				Owner: owner, Provider: provider, Intent: credentialssvc.OAuthInstallIntentRotate, AccessMode: workspace.SelectedFiles,
 			})
 			require.NoError(t, err)
 			consent := func(context.Context, credentialssvc.CredentialInstall, credentialssvc.OAuthTokenSet) error {
 				return nil
 			}
-			completed, err := svc.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{
+			completed, err := svc.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Actor: actor,
 				Provider: provider, State: install.State, Code: "fixture-code", ValidateWorkspace: consent, FinalizeWorkspace: consent,
 			})
 			require.NoError(t, err)

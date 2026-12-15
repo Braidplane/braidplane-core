@@ -186,3 +186,26 @@ func storedCredentialState(t testing.TB, pool *pgxpool.Pool, org, credential slu
 	require.NoError(t, err)
 	return status, length
 }
+
+// SeedConsentMember creates a distinct user with an independent membership.
+func SeedConsentMember(t testing.TB, pool *pgxpool.Pool, org slug.Slug) model.EventActor {
+	t.Helper()
+	user := UniqueSlug(t, "consent-user")
+	_, err := pool.Exec(t.Context(), `INSERT INTO users (slug, email, full_name, role)
+		VALUES ($1, $2, $1, 'user')`, user, user.String()+"@example.test")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := pool.Exec(context.Background(), `DELETE FROM organization_members WHERE user_id = (SELECT id FROM users WHERE slug=$1)`, user)
+		require.NoError(t, err)
+		_, err = pool.Exec(context.Background(), `DELETE FROM users WHERE slug=$1`, user)
+		require.NoError(t, err)
+	})
+	_, err = pool.Exec(t.Context(), `INSERT INTO roles (organization_id, slug, name)
+		SELECT id, 'admin', 'Admin' FROM organizations WHERE slug=$1 ON CONFLICT DO NOTHING`, org)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), `INSERT INTO organization_members (organization_id, user_id, role_id)
+		SELECT o.id, u.id, r.id FROM organizations o JOIN roles r ON r.organization_id=o.id
+		JOIN users u ON u.slug=$2 WHERE o.slug=$1 AND r.slug='admin'`, org, user)
+	require.NoError(t, err)
+	return model.UserEventActor(user)
+}

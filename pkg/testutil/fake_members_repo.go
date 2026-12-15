@@ -14,14 +14,15 @@ var errFakeMembersRepoFnNotSet = xerror.Unexpected().Detail("fake members repo f
 
 // FakeMembersRepo is a test double for members.Repository.
 type FakeMembersRepo struct {
-	CreateFn              func(ctx context.Context, tx postgres.DBTX, p *members.CreateParams) (*members.Member, error)
-	FindFn                func(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug slug.Slug) (*members.Member, error)
-	FindByEmailFn         func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, email string) (*members.Member, error)
-	CountByOrganizationFn func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug) (int64, error)
-	CountByRoleFn         func(ctx context.Context, tx postgres.DBTX, orgSlug, roleSlug slug.Slug) (int64, error)
-	ListByOrganizationFn  func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, req model.ListRequest) ([]*members.Member, error)
-	UpdateFn              func(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug, roleSlug slug.Slug) error
-	RemoveFn              func(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug slug.Slug) error
+	DisconnectGoogleGrantsFn func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) error
+	CreateFn                 func(ctx context.Context, tx postgres.DBTX, p *members.CreateParams) (*members.Member, error)
+	FindFn                   func(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug slug.Slug) (*members.Member, error)
+	FindByEmailFn            func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, email string) (*members.Member, error)
+	CountByOrganizationFn    func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug) (int64, error)
+	CountByRoleFn            func(ctx context.Context, tx postgres.DBTX, orgSlug, roleSlug slug.Slug) (int64, error)
+	ListByOrganizationFn     func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, req model.ListRequest) ([]*members.Member, error)
+	UpdateFn                 func(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug, roleSlug slug.Slug) error
+	RemoveFn                 func(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug slug.Slug) error
 }
 
 func (f *FakeMembersRepo) Create(
@@ -110,6 +111,13 @@ func (f *FakeMembersRepo) Remove(
 ) error {
 	if f.RemoveFn != nil {
 		return f.RemoveFn(ctx, tx, orgSlug, userSlug)
+	}
+	return nil
+}
+
+func (f *FakeMembersRepo) DisconnectGoogleGrants(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug slug.Slug) error {
+	if f.DisconnectGoogleGrantsFn != nil {
+		return f.DisconnectGoogleGrantsFn(ctx, tx, orgSlug, userSlug)
 	}
 	return nil
 }

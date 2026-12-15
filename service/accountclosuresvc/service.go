@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/accountclosures"
+	"github.com/Braidplane/braidplane-core/postgres/members"
 	"github.com/Braidplane/braidplane-core/service/eventrecorder"
 	"github.com/Braidplane/braidplane-core/service/worker/jobs"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
@@ -127,6 +128,9 @@ func (s *Service) Request(ctx context.Context, user slug.Slug) (Result, error) {
 			return Result{}, err
 		}
 		for _, membership := range memberships {
+			if err := members.NewRepository().DisconnectGoogleGrants(ctx, tx, membership.OrganizationSlug, user); err != nil {
+				return Result{}, err
+			}
 			_, err := s.events.EnqueueRequired(ctx, tx, membership.OrganizationSlug, model.UserEventActor(user), memberRemoved{user: user, role: membership.RoleSlug})
 			if err != nil {
 				return Result{}, err

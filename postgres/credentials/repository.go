@@ -390,6 +390,7 @@ func (repository) CreateOAuthGrant(
 		return CredentialGrant{Slug: row.Slug, OrgSlug: grant.OrgSlug, OwnerKind: OwnerKindOrganizationGitLab, Kind: row.Kind, Provider: row.Provider, Status: row.Status, EncryptedTokenSet: row.EncryptedTokenSet, AccessTokenExpires: timestamptzValue(row.AccessTokenExpiresAt), Scopes: row.Scopes, Account: row.Account, LastRefreshedAt: timePtr(row.LastRefreshedAt), RevokedAt: timePtr(row.RevokedAt), RotatedAt: timePtr(row.RotatedAt), FailureCode: textValue(row.FailureCode), FailureMessage: textValue(row.FailureMessage), CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time, GrantUpdatedAt: row.GrantUpdatedAt.Time}, nil
 	}
 	row, err := dbint.New(tx).CreateOAuthGrant(ctx, dbint.CreateOAuthGrantParams{
+		InstallStateHash:     grant.InstallStateHash,
 		CredentialSlug:       grant.Slug,
 		Status:               grant.Status,
 		OrgSlug:              grant.OrgSlug,
@@ -476,6 +477,11 @@ func (repository) FindOAuthGrant(
 		return CredentialGrant{}, mapRepositoryError(err)
 	}
 	grant := toCredentialGrant(row, params.OrgSlug, params.DataSourceSlug)
+	if !row.AuthorityCurrent {
+		// Keep metadata for authorized rotation, never return an unbound token.
+		grant.Status = "revoked"
+		grant.EncryptedTokenSet = nil
+	}
 	if row.OrganizationOwned {
 		grant.OwnerKind = OwnerKindOrganizationGitLab
 		grant.DataSourceSlug = ""

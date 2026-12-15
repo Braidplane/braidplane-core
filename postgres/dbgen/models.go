@@ -281,6 +281,14 @@ type AuthorizationTargetLocator struct {
 	DataSourceSlug  string
 }
 
+type AuthorizedOauthGrantMetadatum struct {
+	CredentialID         int64
+	Provider             string
+	Account              []byte
+	Scopes               []string
+	AccessTokenExpiresAt pgtype.Timestamptz
+}
+
 type BraidplaneAdminFtpArtifactQualification struct {
 	ProjectEnvironmentID int64
 	DataSourceID         int64
@@ -740,6 +748,13 @@ type GitlabProposalConnectionBinding struct {
 	ProviderRepositoryID interface{}
 	ProviderAccountID    interface{}
 	ProviderCredentialID string
+}
+
+type GoogleGrantMembership struct {
+	InstallID    int64
+	MemberID     int32
+	CredentialID pgtype.Int8
+	Subject      pgtype.Text
 }
 
 type InstanceAdminAudit struct {

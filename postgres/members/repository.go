@@ -26,5 +26,6 @@ type Repository interface {
 		req model.ListRequest,
 	) ([]*Member, error)
 	Update(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug, roleSlug slug.Slug) error
+	DisconnectGoogleGrants(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug slug.Slug) error
 	Remove(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug slug.Slug) error
 }

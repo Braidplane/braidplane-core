@@ -529,6 +529,7 @@ func TestServiceStartOAuthInstallPassesWriteIntentAndFileAccessModeToProviderSco
 	_, err := svc.StartOAuthInstall(context.Background(), StartOAuthInstallParams{
 		Owner:              testOwner(),
 		Provider:           "google_workspace",
+		Actor:              model.UserEventActor("alice"),
 		IncludeWriteScopes: true,
 		AccessMode:         "selected_files",
 		Intent:             OAuthInstallIntentCreate,
@@ -1702,7 +1703,7 @@ func TestWorkspaceRotationUsesSelectedFiles(t *testing.T) {
 			repo.grant = repocredentials.CredentialGrant{Slug: must.Slug("grant-1"), OrgSlug: testOwner().OrgSlug, DataSourceSlug: testOwner().DataSourceSlug, Provider: "google_workspace", Kind: "oauth2_grant", Status: "active", Scopes: []string{"openid", "email", "https://www.googleapis.com/auth/drive.file"}}
 			provider := &contextualPlannedProviderAdapter{plannedProviderAdapter: &plannedProviderAdapter{fakeProviderAdapter: &fakeProviderAdapter{authURL: "https://provider.test/oauth"}}}
 			svc := newTestService(t, repo, ProviderRegistry{"google_workspace": provider})
-			_, err := svc.Rotate(t.Context(), RotateParams{Owner: testOwner(), AccessMode: mode})
+			_, err := svc.Rotate(t.Context(), RotateParams{Owner: testOwner(), Actor: model.UserEventActor("alice"), AccessMode: mode})
 			require.NoError(t, err)
 			assert.Equal(t, mode, provider.params.AccessMode)
 			require.Len(t, repo.installs, 1)
@@ -1738,4 +1739,26 @@ func (r *credentialRepo) ClaimHTTPOAuthRefresh(context.Context, postgres.DBTX, r
 func (r *credentialRepo) ReleaseHTTPOAuthRefresh(context.Context, postgres.DBTX, repocredentials.ResolveRuntimeCredentialParams, string) error {
 	r.httpRefreshClaimed = false
 	return nil
+}
+
+func TestPersonalGoogleConsentRequiresUserAndSubject(t *testing.T) {
+	t.Parallel()
+	for _, provider := range []string{"google_workspace", "bigquery"} {
+		t.Run(provider, func(t *testing.T) {
+			repo := newCredentialRepo()
+			adapter := &fakeProviderAdapter{authURL: "https://provider.test/oauth", exchange: OAuthTokenSet{
+				AccessToken: "fixture-access", RefreshToken: "fixture-refresh", Account: ProviderAccount{Email: "alice@example.test"},
+			}}
+			svc := newTestService(t, repo, ProviderRegistry{provider: adapter})
+			params := StartOAuthInstallParams{Owner: testOwner(), Provider: provider, Intent: OAuthInstallIntentCreate, Actor: model.SystemEventActor()}
+			_, err := svc.StartOAuthInstall(t.Context(), params)
+			require.ErrorIs(t, err, ErrInvalidInput)
+			require.Empty(t, repo.installs)
+			params.Actor = model.UserEventActor("alice")
+			install, err := svc.StartOAuthInstall(t.Context(), params)
+			require.NoError(t, err)
+			_, err = svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Provider: provider, Actor: params.Actor, State: install.State, Code: "fixture-code"})
+			require.ErrorIs(t, err, ErrGoogleGrantReconnectRequired)
+		})
+	}
 }
