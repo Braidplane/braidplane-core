@@ -17,16 +17,17 @@ var errRelation = xerror.New(xerror.KindInvalidInput, "PGOUTPUT_RELATION", "expe
 // descriptor to the same table. Persist the key offsets as well as Message.
 // With FULL replica identity a change of primary key can leave Message intact.
 type Relation struct {
-	Publication Publication
-	Snapshot    SnapshotTable
-	Layout      Layout
-	Message     []byte
+	publicationName string
+	Publication     Publication
+	Snapshot        SnapshotTable
+	Layout          Layout
+	Message         []byte
 }
 
 // Check compares a fresh inspection with an enrolled table. An identical
 // descriptor cannot establish that the slot has retained its history.
 func (r Relation) Check(saved Relation) error {
-	if r.Publication.TableOID == 0 || r.Publication != saved.Publication ||
+	if r.Publication.TableOID == 0 || r.Publication != saved.Publication || r.publicationName != saved.publicationName ||
 		!bytes.Equal(r.Message, saved.Message) || !slices.Equal(r.Layout.Key, saved.Layout.Key) {
 		return errRelation
 	}
@@ -53,7 +54,7 @@ func InspectRelation(ctx context.Context, tx pgx.Tx, publication, schema, table 
 		return Relation{}, errRelation.With(err)
 	}
 	defer rows.Close()
-	r := Relation{Publication: pub, Snapshot: SnapshotTable{Schema: schema, Table: table}, Layout: Layout{TableOID: pub.TableOID}}
+	r := Relation{publicationName: publication, Publication: pub, Snapshot: SnapshotTable{Schema: schema, Table: table}, Layout: Layout{TableOID: pub.TableOID}}
 	msg := binary.BigEndian.AppendUint32([]byte{'R'}, pub.TableOID)
 	msg = append(msg, schema...)
 	msg = append(msg, 0)

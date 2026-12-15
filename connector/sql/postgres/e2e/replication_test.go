@@ -117,6 +117,8 @@ func TestPGOutputHandoff(t *testing.T) {
 	baseline, err := pgoutput.InspectSlot(ctx, first, slot)
 	require.NoError(t, err)
 	require.Equal(t, start, baseline.Confirmed)
+	enrolled, err := relation.Identity(baseline.Primary)
+	require.NoError(t, err)
 
 	read := func(saved uint64, count int, feedback bool) pgoutput.Commit {
 		c := connect(ctx, streamConfig)
@@ -133,6 +135,9 @@ func TestPGOutputHandoff(t *testing.T) {
 		require.NoError(t, pgoutput.CheckCaptureAccess(ctx, c, "handoff", "items"))
 		state, err := pgoutput.InspectSlot(ctx, c, slot)
 		require.NoError(t, err)
+		identity, err := current.Identity(state.Primary)
+		require.NoError(t, err)
+		require.Equal(t, enrolled, identity)
 		require.NoError(t, state.Resume(baseline.Primary, saved))
 		require.Equal(t, start, state.Confirmed)
 		pc := c.PgConn()
