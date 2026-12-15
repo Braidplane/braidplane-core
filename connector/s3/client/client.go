@@ -273,12 +273,20 @@ func (c *Client) GetObject(ctx context.Context, req GetObjectRequest) (*ObjectCo
 }
 
 func (c *Client) getObject(ctx context.Context, bucket, key string) (*s3.GetObjectOutput, error) {
+	return c.getObjectVersion(ctx, bucket, key, nil)
+}
+
+func (c *Client) getObjectVersion(ctx context.Context, bucket, key string, version *string) (*s3.GetObjectOutput, error) {
 	ctx, opts := c.guardedOptions(ctx)
-	resp, err := c.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}, opts...)
+	resp, err := c.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), VersionId: version}, opts...)
 	if err != nil {
 		return nil, mapProviderError(err)
 	}
-	if providercall.HasCheck(ctx) {
+	if version != nil && (aws.ToString(resp.VersionId) != *version || aws.ToBool(resp.DeleteMarker)) {
+		_ = resp.Body.Close()
+		return nil, xerror.ExecutionFailed().Detail("S3 did not return the listed object version")
+	}
+	if version != nil || providercall.HasCheck(ctx) {
 		raw, ok := awsmiddleware.GetRawResponse(resp.ResultMetadata).(*smithyhttp.Response)
 		if !ok || raw.StatusCode != http.StatusOK || resp.ContentRange != nil {
 			_ = resp.Body.Close()
