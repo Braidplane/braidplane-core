@@ -36,7 +36,7 @@ func (c *Connector) invoiceChanges(ctx context.Context, s statement, r resource,
 	for _, field := range fields {
 		out.ColumnNames = append(out.ColumnNames, field.Name)
 	}
-	out.ColumnNames = append(out.ColumnNames, "deleted")
+	out.ColumnNames = append(out.ColumnNames, "deleted", "event_created")
 	for _, change := range changes {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -64,6 +64,7 @@ func (c *Connector) invoiceChanges(ctx context.Context, s statement, r resource,
 			}
 		}
 		row["deleted"] = change.Deleted
+		row["event_created"] = time.Unix(change.EventCreated, 0).UTC().Format(time.RFC3339)
 		out.Rows = append(out.Rows, row)
 	}
 	out.RowCount = len(out.Rows)

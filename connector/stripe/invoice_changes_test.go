@@ -22,7 +22,7 @@ func TestInvoiceChanges(t *testing.T) {
 	statement := json.RawMessage(fmt.Sprintf(`{"type":"stripe","operation":"invoice_changes","object_type":"invoices","events":{"from":"%s","before":"%s"},"max_pages":2}`, from.Format(time.RFC3339), before.Format(time.RFC3339)))
 	require.True(t, IsReadStatement(statement))
 	require.Error(t, ValidateInvoiceBackfillStatement(statement, nil, from.Format(time.RFC3339), before.Format(time.RFC3339)))
-	page := eventList(false, syntheticInvoiceEvent("evt_1", "deleted", "in_draft", from), syntheticInvoiceEvent("evt_2", "paid", "in_old", from), syntheticInvoiceEvent("evt_3", "updated", "in_old", from))
+	page := eventList(false, syntheticInvoiceEvent("evt_1", "deleted", "in_draft", from), syntheticInvoiceEvent("evt_2", "paid", "in_old", from.Add(time.Second)), syntheticInvoiceEvent("evt_3", "updated", "in_old", from))
 	for _, tc := range []struct {
 		name   string
 		status int
@@ -69,6 +69,8 @@ func TestInvoiceChanges(t *testing.T) {
 			require.Equal(t, true, rows.Rows[0]["deleted"])
 			require.Nil(t, rows.Rows[0]["amount_paid"])
 			require.Equal(t, "in_old", rows.Rows[1]["id"])
+			require.Equal(t, from.Format(time.RFC3339), rows.Rows[0]["event_created"])
+			require.Equal(t, from.Add(time.Second).Format(time.RFC3339), rows.Rows[1]["event_created"])
 			require.Equal(t, int64(1250), rows.Rows[1]["amount_paid"])
 			require.Equal(t, false, rows.Rows[1]["deleted"])
 			require.False(t, rows.HasMore)

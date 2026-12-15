@@ -55,7 +55,7 @@ func TestInvoiceEvents(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 2, calls)
 		require.Equal(t, int64(len(first)+len(second)), used)
-		require.Equal(t, []InvoiceChange{{ID: "in_draft", Deleted: true}, {ID: "in_old"}}, changes)
+		require.Equal(t, []InvoiceChange{{ID: "in_draft", Deleted: true, EventCreated: from.Unix()}, {ID: "in_old", EventCreated: from.Unix()}}, changes)
 	}
 }
 

@@ -92,11 +92,13 @@ for an external payment attempt and upcoming previews without an invoice ID.
 See [Stripe’s event definitions](https://docs.stripe.com/api/events/types).
 
 Each changed invoice produces one row. Match it to PostgreSQL by `id`.
+The `event_created` timestamp is the latest matching event time in the window.
+The invoice’s own `created` field still gives its original creation time.
 
 - With `deleted: false`, upsert the invoice fields listed above. Core fetches
   the current invoice once, so the row can include changes after the cutoff.
 - With `deleted: true`, mark the matching draft as deleted. Only
-  `invoice.deleted` produces this row. It carries the ID and mode. The other
+  `invoice.deleted` produces this row. It carries the ID, mode and event time. The other
   invoice fields are null.
 
 For example, this PostgreSQL sink keeps one row per invoice. The table needs

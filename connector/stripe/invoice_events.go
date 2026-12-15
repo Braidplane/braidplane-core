@@ -44,8 +44,9 @@ type invoiceEvent struct {
 // InvoiceChange identifies one invoice to refresh or a confirmed draft deletion.
 // Never project a historical event payload as the current invoice.
 type InvoiceChange struct {
-	ID      string
-	Deleted bool
+	ID           string
+	EventCreated int64
+	Deleted      bool
 }
 
 // InvoiceEvents collects unique invoice IDs in [from,before) in first-seen order.
@@ -101,6 +102,7 @@ func (c *Connector) InvoiceEvents(ctx context.Context, from, before time.Time, m
 				positions[invoice.ID] = i
 				changes = append(changes, InvoiceChange{ID: invoice.ID})
 			}
+			changes[i].EventCreated = max(changes[i].EventCreated, event.Created)
 			// A deleted draft cannot be restored. An older update on a later
 			// page must not turn a deletion into a retrieval.
 			if event.Type == "invoice.deleted" {
