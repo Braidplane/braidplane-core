@@ -83,3 +83,15 @@ func TestHTTPCheckpointBoundDiagnostic(t *testing.T) {
 	require.Contains(t, xerror.PublicDetail(err), "nine fractional second digits")
 	require.NotContains(t, err.Error()+xerror.PublicDetail(err), "private-invalid-date")
 }
+
+func TestCompanyCheckpointBounds(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{`{"value":100}`, `{"value":"2026-01-01T00:00:00.0001Z"}`, `{"value":"2026-01-01T00:00:00+24:00"}`} {
+		_, err := checkpointBoundValue(json.RawMessage(raw), "watermark", "hubspot")
+		require.Error(t, err)
+	}
+	_, err := checkpointBoundValue(json.RawMessage(`{"value":"2026-01-01T00:00:00.123Z"}`), "watermark", "hubspot")
+	require.NoError(t, err)
+	_, err = checkpointBoundValue(json.RawMessage(`{"cursor":"10"}`), "cursor", "hubspot")
+	require.NoError(t, err)
+}

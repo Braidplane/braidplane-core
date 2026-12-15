@@ -379,7 +379,7 @@ var descriptors = []Descriptor{
 				{Representation: model.ContractRepresentationJSON, Mode: model.ConnectorPayloadModeRowNormalized, Limitation: "Only objects/arrays that normalize to mapped rows."},
 				{Representation: model.ContractRepresentationCSV, Mode: model.ConnectorPayloadModeRowNormalized, Limitation: "Only CSV that normalizes to mapped rows."},
 			},
-			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"cursor"}, Scope: "list, list_archived and search after cursor. Inline company_changes reads all pages in [modified_from, modified_before), up to 100 pages and 10,000 active companies.", Limitation: "Provider search windows and execution bounds apply; a cursor does not guarantee late-update completeness or CDC.", Throttling: "Bounded read retries and keyed-upsert retry policy; long retry windows fail within the deadline."},
+			Pagination:     model.ConnectorPaginationSupport{Methods: []string{"cursor"}, Scope: "list, list_archived and search after cursor. Inline company_changes reads all pages in [modified_from, modified_before), up to 100 pages and 10,000 active companies.", Limitation: "Only inline company_changes supports a modification watermark. Overlap can catch late indexing within the lookback. No CDC or archived rows in search.", Throttling: "Bounded read retries and keyed-upsert retry policy; long retry windows fail within the deadline."},
 			Authentication: model.ConnectorAuthenticationSupport{Modes: []string{"oauth2", "private_app_token"}, Renewal: "Managed OAuth refresh; static private-app tokens require customer rotation. Refresh does not add scopes.", Recovery: "Reconnect/reinstall revoked grants or request new scopes explicitly; no fallback from failed OAuth to a static token."},
 			Limitations:    []string{"API 2026-03; contacts, companies, deals and discovered custom objects only. Custom objects need account entitlement/scopes. No generic create/delete sink."},
 		},
@@ -400,7 +400,7 @@ var descriptors = []Descriptor{
 		},
 		ForcedReadOnly: false,
 		IncrementalSourceCheckpointKinds: []model.IncrementalCheckpointKind{
-			model.IncrementalCheckpointKindCursor,
+			model.IncrementalCheckpointKindCursor, model.IncrementalCheckpointKindWatermark,
 		},
 	},
 	{

@@ -990,7 +990,9 @@ On the first run there is no lower bound. Do not put an initial checkpoint in
 the specification; checkpoint seeds and backfill ranges are runtime settings.
 Only add `incremental` to a query step when its connector guide documents the
 checkpoint kind. PostgreSQL, MySQL, BigQuery, Snowflake, and MongoDB support
-watermarks. HTTP and HubSpot support cursors. Stripe accepts a creation-time
+watermarks. HTTP and HubSpot support cursors. [HubSpot company changes](../connectors/hubspot.md#resume-after-a-successful-run)
+use a modification watermark with an explicit start time for the first read.
+Stripe accepts a creation-time
 watermark for an explicit [bounded invoice backfill](../connectors/stripe.md#run-a-bounded-invoice-backfill).
 FTP, Git, and S3 currently perform full reads.
 

@@ -1154,3 +1154,23 @@ func (s *incrementalCheckpointTestRunStore) PreviousSuccess(context.Context, slu
 func (s *incrementalCheckpointTestRunStore) ObserveWorker(context.Context, slug.Slug, slug.Slug, slug.Slug, string, time.Time) error {
 	return nil
 }
+
+func TestWatermarkWindowShowsOverlapSeparatelyFromCommittedCutoff(t *testing.T) {
+	t.Parallel()
+	previous := json.RawMessage(`{"value":"2026-01-02T11:00:00Z"}`)
+	input := &pipelinerun.IncrementalCheckpointInput{
+		Lookup:            pipelinerun.IncrementalCheckpointLookup{CheckpointKind: "watermark", OperationType: pipelinespec.OperationTypeHubSpot, IncrementalLookback: "5m"},
+		LowerBound:        previous,
+		CurrentCheckpoint: &pipelinerun.IncrementalCheckpoint{ObservedUpperBound: previous},
+	}
+	observed := &pipelinerun.IncrementalCheckpointObservation{
+		CheckpointKind:     "watermark",
+		ObservedLowerBound: json.RawMessage(`{"value":"2026-01-02T10:55:00Z"}`),
+		ObservedUpperBound: json.RawMessage(`{"value":"2026-01-02T12:00:00Z"}`),
+	}
+	d := incrementalSourceDiagnostic("companies", input, observed, pipelinerun.IncrementalCheckpointTransition{}, false, pipelinerun.IncrementalRunOptions{})
+	require.Equal(t, "2026-01-02T11:00:00Z", d.PreviousCheckpoint.Summary)
+	require.Equal(t, "2026-01-02T10:55:00Z", d.Window.LowerBound)
+	require.Equal(t, "2026-01-02T12:00:00Z", d.Window.UpperBound)
+	require.Equal(t, "2026-01-02T11:00:00Z", checkpointWindowSummary(input, nil).LowerBound)
+}

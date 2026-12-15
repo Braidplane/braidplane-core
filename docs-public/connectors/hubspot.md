@@ -116,6 +116,30 @@ catch late arrivals within the overlap. Search shows the latest indexed state
 of each active company. It can miss intermediate changes and records that
 leave the window during a read. Check archives separately.
 
+### Resume after a successful run
+
+Include `hs_lastmodifieddate` in the output contract as a datetime and
+`hs_object_id` as a string. To keep a PostgreSQL table current, remove `modified_before` from the inline
+query above. Add this block alongside `operation_inline` in the same query step.
+
+```yaml
+incremental:
+  checkpoint_kind: watermark
+  field: hs_lastmodifieddate
+  lookback_window: 5m
+```
+
+The first run starts at `modified_from`. Each run stops just before its start
+time, rounded down to the millisecond. Once the dependent sinks succeed,
+Core saves that cutoff even if the search returned no companies. A failed
+read or sink leaves the previous checkpoint in place.
+
+For example, after a successful run that started at 11:00 UTC, the next run
+reads from 10:55 UTC or `modified_from`, whichever is later. Use a positive
+overlap in whole milliseconds. Upsert by `hs_object_id` so repeated rows update
+the same company. An explicit backfill uses its exact bounds without adding
+another overlap.
+
 ## List archived companies
 
 Use `list_archived` to check which companies HubSpot currently reports as
@@ -200,7 +224,7 @@ properties across two executions. Live HubSpot qualification is pending.
 | `type` | `hubspot` |
 | `object_type` | `contacts`, `companies`, `deals`, or a discovered custom object ID |
 | `operation` | `list`, `search`, `upsert`, or the company reads `list_archived` and inline `company_changes` |
-| `modified_from`, `modified_before` | Inclusive start and exclusive end for `company_changes`. |
+| `modified_from`, `modified_before` | Inclusive start and exclusive end for `company_changes`. Omit the end when using a watermark. |
 | `properties` | Read projection |
 | `query`, `filter_groups`, `sorts` | Search terms, filter groups, and sort expressions |
 | `limit` | Page size, 1–200 |
@@ -222,8 +246,8 @@ Reads return rows with `hs_object_id` and projected properties, plus
 `operation_type: hubspot`. A cursor contract can bind
 `after: "{{runtime.incremental.lower_bound.cursor}}"` and observe `next_cursor`.
 
-For `company_changes`, supply a modification window on each run. Core reads
-all pages and returns no continuation cursor.
+For `company_changes`, supply a fixed window or use the modification watermark.
+Core reads all pages and returns no continuation cursor.
 
 Keyed writes use a saved upsert operation and `idempotent_with_key`. Keys must
 come from stable row values, not row order or run IDs. Contacts can use email

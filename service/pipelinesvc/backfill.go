@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector/hubspot"
 	"github.com/Braidplane/braidplane-core/connector/stripe"
 	"github.com/Braidplane/braidplane-core/pkg/decimal"
 
@@ -83,6 +84,13 @@ func checkpointBoundValue(raw json.RawMessage, kind, operationType string) (any,
 		return invalid()
 	}
 	value := envelope[key]
+	if operationType == pipelinespec.OperationTypeHubSpot && kind == "watermark" {
+		text, _ := value.(string)
+		if _, ok := hubspot.CompanyTime(text); !ok {
+			return nil, xerror.InvalidInput(xerror.PipelineRun).WithPublicDetail("Use an RFC 3339 timestamp with at most three fractional digits for a HubSpot modification bound.")
+		}
+		return text, nil
+	}
 	if operationType == pipelinespec.OperationTypeStripe {
 		text, _ := value.(string)
 		if _, ok := stripe.InvoiceCreationTime(text); kind != "watermark" || !ok {

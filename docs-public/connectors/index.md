@@ -55,7 +55,7 @@ available.
 
 Some sources support **incremental checkpoints**: SQL databases, BigQuery,
 Snowflake, and MongoDB use watermarks; HTTP supports timestamp watermarks and
-cursors, and HubSpot supports cursors. The operation
+cursors. HubSpot supports cursors and a [company modification watermark](hubspot.md#resume-after-a-successful-run). The operation
 must apply the corresponding filter or cursor. FTP, Git, and S3 use full reads
 for now, as does Google Workspace. Checkpoints are not change-data-capture
 or automatic synchronization.

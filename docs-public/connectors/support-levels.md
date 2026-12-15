@@ -71,7 +71,7 @@ shows the gaps still open for existing Preview scopes.
 | [Google Workspace](google-workspace.md) | Preview, provider-limited | Selected-file Sheets ranges → rows; Drive JSON/CSV/file; native Docs/Slides structured reads/PDF | Exact-range RAW Sheets update; Drive create/update; blank native document creation and text replacement | Full read only; Drive discovery pages; no CDC | Managed selected-file `drive.file` OAuth and Picker. Folder selection does not grant existing children. Testing-mode grants expire after seven days. Docs and Slides passed synthetic checks on stable Core. Live selected-file verification is pending. |
 
 The Beta [HubSpot company search](hubspot.md#read-company-changes) returns
-active companies modified in a fixed time window. Check archives separately.
+active companies modified in a fixed window or since a committed cutoff with overlap. Check archives separately.
 Search can miss changes that HubSpot has yet to index.
 
 No listed connector implements general CDC. A watermark/cursor must be applied

@@ -33,6 +33,10 @@ func (s *service) ExecuteSnapshot(ctx context.Context, org, source slug.Slug, co
 	}
 	if checkpoint != nil {
 		ctx = pipelineruntime.WithIncrementalExecution(ctx)
+		checkpoint, err = bindCompanyWindow(ctx, prepared, checkpoint)
+		if err != nil {
+			return nil, nil, err
+		}
 		values, err = withIncrementalParamValues(values, checkpoint)
 		if err != nil {
 			return nil, nil, err

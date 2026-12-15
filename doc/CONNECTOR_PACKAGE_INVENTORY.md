@@ -31,7 +31,7 @@ operations, connection failures and limit violations. Callers check both the
 returned error and `ExecutionResult.Error()` according to the existing contract.
 
 HubSpot's [inline company search](../docs-public/connectors/hubspot.md#read-company-changes)
-uses one row and byte budget across pages. A failed page discards the whole
+uses one row and byte budget across pages. Its watermark records the run cutoff after sink success. A failed page discards the whole
 window. The separate archive scan still returns one page per request.
 
 Core supplies [execution limits](../connector/types/param.go)
