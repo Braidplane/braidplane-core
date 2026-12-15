@@ -875,7 +875,7 @@ retry could otherwise write the same records twice.
 | `naturally_idempotent` | Repeating the exact write has the same visible result. A deterministic file overwrite or an upsert by a stable business key can qualify; a plain insert does not. |
 | `idempotent_with_key` | Braidplane sends the same stable idempotency key again, and the provider guarantees that the repeated key does not create another effect. |
 | `deduplicated_by_ledger` | Braidplane records the attempt before calling the provider. It skips a recorded success, but refuses to guess when an attempt is still in progress because the remote outcome is unknown. |
-| `unsafe` | There is no repeat-safety guarantee. After an attempt starts, Braidplane refuses automatic retry and operator replay. |
+| `unsafe` | There is no repeat-safety guarantee. After an attempt starts, Braidplane refuses automatic retry and operator replay. If the ledger confirms the original write, delivery stays `confirmed` even when a duplicate attempt fails. |
 
 The declaration does not make an operation safe by itself. Choose a class the
 connector supports and that the specific operation actually satisfies. For

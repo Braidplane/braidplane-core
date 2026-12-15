@@ -4543,10 +4543,12 @@ func fullRunReplaySafety(timeline pipelinerun.RunTimeline, g *pipelinegraph.Grap
 			if snapshot.Step != sink {
 				continue
 			}
-			if snapshot.Input.SinkReplayDecision == sinkReplayDecisionUnresolvedEffect || snapshot.Input.SinkEffectState == pipelinerun.SinkEffectStateInProgress {
+			if snapshot.Input.SinkReplayDecision == sinkReplayDecisionUnresolvedEffect ||
+				snapshot.Input.SinkReplayDecision == sinkReplayDecisionUnsafe ||
+				snapshot.Input.SinkEffectState == pipelinerun.SinkEffectStateInProgress {
 				reason = "The destination write is still unconfirmed. Verify the destination before retrying."
 				if snapshot.Input.SinkEffectState == pipelinerun.SinkEffectStateSucceeded {
-					reason = "The destination write was confirmed and has no safe replay strategy."
+					reason = confirmedUnsafeReason
 				}
 			}
 			break

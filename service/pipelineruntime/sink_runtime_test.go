@@ -1869,3 +1869,30 @@ func TestQuietMongoCaptureSkipsDatabaseDispatch(t *testing.T) {
 		require.ErrorContains(t, sink.Execute(t.Context(), input), "empty_input_policy")
 	}
 }
+
+func TestConfirmedUnsafeWriteStaysBlocked(t *testing.T) {
+	t.Parallel()
+	req := progressTestRequest(t)
+	req.Pipeline.Steps[1].Sink.IdempotencyClass = pipelinespec.SinkIdempotencyClassUnsafe
+	ledger := &fakeSinkEffectLedger{effect: pipelinerun.SinkEffect{State: pipelinerun.SinkEffectStateSucceeded}}
+	var calls int
+	executor := &fakeSinkQueryExecutor{executeFn: func(context.Context, slug.Slug, slug.Slug, slug.Slug, model.EventActor, map[string]any, ...queriessvc.ExecuteOption) (*result.ExecutionResult, error) {
+		calls++
+		return successfulSQLResult(1), nil
+	}}
+	runner := progressTestRunner(t, &fakeRunStore{}, NewSinkRuntime(executor, ledger))
+	run, err := runner.Run(t.Context(), req)
+	require.ErrorIs(t, err, errSinkReplayBlocked)
+	require.Zero(t, calls)
+	require.Equal(t, 1, ledger.beginCalls)
+	require.Zero(t, ledger.markCalls)
+	require.NotNil(t, run)
+	require.Equal(t, "failed", run.Metadata.Status)
+	require.Equal(t, "blocked", run.Metadata.Incremental.ReplaySafetyStatus)
+	require.Contains(t, run.Metadata.Incremental.ReplayBlockedReason, "was confirmed")
+	last := run.Timeline.Snapshots[len(run.Timeline.Snapshots)-1].Input
+	require.Equal(t, pipelinerun.SinkEffectStateSucceeded, last.SinkEffectState)
+	require.Equal(t, "confirmed", last.SinkDeliveryOutcome)
+	require.Equal(t, "blocked_unsafe_replay", last.SinkReplayDecision)
+	require.Contains(t, xerror.PublicDetail(err), "was confirmed")
+}

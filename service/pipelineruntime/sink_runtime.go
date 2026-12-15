@@ -38,6 +38,8 @@ var errSinkReadOnly = xerror.DataSourceReadOnly()
 var errSinkReplayBlocked = xerror.ReplayUnsafe()
 
 const (
+	sinkReplayDecisionUnsafe           = "blocked_unsafe_replay"
+	confirmedUnsafeReason              = "The destination write was confirmed and has no safe replay strategy."
 	sinkReplayDecisionDiagnosticCode   = "SINK_REPLAY_DECISION"
 	sinkReplayDecisionUnresolvedEffect = "blocked_active_or_unknown_effect"
 	sinkReplayDecisionUndispatched     = "write_not_dispatched"
@@ -296,6 +298,11 @@ func (s *sinkRuntime) beginEffect(ctx context.Context, input *SinkRuntimeInput) 
 	input.EffectStartedAt = effect.StartedAt
 	if !effect.Claimed {
 		input.DeliveryOutcome = "unknown"
+		if effect.State == pipelinerun.SinkEffectStateSucceeded && input.IdempotencyClass == pipelinespec.SinkIdempotencyClassUnsafe {
+			input.DeliveryOutcome = "confirmed"
+			input.ReplayDecision = sinkReplayDecisionUnsafe
+			return false, errSinkReplayBlocked.Detailf("sink step %q replay is blocked because a prior effect attempt is %s", input.SinkStepSlug, effect.State).WithPublicDetail(confirmedUnsafeReason)
+		}
 		if effect.State == pipelinerun.SinkEffectStateSucceeded && input.IdempotencyClass.IsReplaySafe() {
 			reuseConfirmedSinkEffect(input, effect.StartedAt)
 			return true, nil
@@ -328,7 +335,7 @@ func (s *sinkRuntime) beginEffect(ctx context.Context, input *SinkRuntimeInput) 
 		}
 		input.ReplayDecision = "blocked_ledger_outcome_unknown"
 	case pipelinespec.SinkIdempotencyClassUnsafe:
-		input.ReplayDecision = "blocked_unsafe_replay"
+		input.ReplayDecision = sinkReplayDecisionUnsafe
 	default:
 		input.ReplayDecision = "blocked_unknown_replay_strategy"
 	}
