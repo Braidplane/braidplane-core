@@ -33,7 +33,7 @@ func TestRiverDeliveryDistinguishesCompletedAndLiveLeaseRequests(t *testing.T) {
 		t.Skip("skipping real-Postgres River delivery test in short mode")
 	}
 
-	ctx := context.Background()
+	ctx := t.Context()
 	pool := e2edb.OpenPostgresPool(t, "River execution delivery dispositions")
 	org := slug.Slug(fmt.Sprintf("execution-river-delivery-%d", time.Now().UnixNano()))
 	var organizationID int
@@ -128,7 +128,7 @@ func TestRiverDeliveryDistinguishesCompletedAndLiveLeaseRequests(t *testing.T) {
 		_, err = pool.Exec(ctx, `UPDATE execution_requests SET started_at=now(), expires_at=clock_timestamp()
 			WHERE id IN ($1,$2,$3)`, id, ambiguous, cancelled)
 		require.NoError(t, err)
-		sweep, stop := context.WithCancel(t.Context())
+		sweep, stop := context.WithCancel(ctx)
 		defer stop()
 		broker.StartMaintenance(sweep)
 		require.Eventually(t, func() bool {
