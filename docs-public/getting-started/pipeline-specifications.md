@@ -536,13 +536,17 @@ not promise general exactly-once delivery.
 A failed sink with an unresolved claim shows blocked replay in the run summary,
 including for a full run without an incremental checkpoint.
 
-After worker loss, monitor the run until native rescue records a terminal
-worker-ownership failure. Use the existing recovery action below; no stopped-worker
-confirmation is required. Recovery uses the retained version and source/transform
-outputs, even if source data has changed. Repeating recovery skips confirmed
-writes. If recovery is refused, inspect provider effects and the retained-input
-explanation before starting a new evaluation, which reads sources again. Configure
-long-running jobs through the deployment's `worker.job_timeout` and
+After worker loss, wait for the queue to mark the run as failed. Check the
+replay status and the reason for any block. If a sink uses `runtime.run.slug`,
+recovery would give it a different value. Check the original destination
+before starting a new run. Changing the pipeline affects future runs only.
+
+If recovery is available, use the action below. You don't need to confirm
+that the worker stopped. Recovery uses the retained version and saved outputs,
+even if the source has changed. It skips confirmed writes. A new evaluation
+reads the sources again.
+
+Configure long-running jobs through the deployment's `worker.job_timeout` and
 `worker.rescue_stuck_jobs_after` settings, keeping at least a minute between them.
 
 The UI recovery action, API and `pipeline run recover` CLI share these checks;

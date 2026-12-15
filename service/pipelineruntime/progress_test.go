@@ -12,7 +12,9 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 
+	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	pipelineruntimevars "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	pipelinespec "github.com/Braidplane/braidplane-core/pkg/pipeline/spec"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -252,18 +254,21 @@ func TestWorkerLossBlockerSavedBeforeSinkDispatch(t *testing.T) {
 		name      string
 		class     pipelinespec.SinkIdempotencyClass
 		overwrite bool
+		key       string
 		reason    string
 	}{
-		{"unsafe", pipelinespec.SinkIdempotencyClassUnsafe, true, "repeat-safe strategy"},
-		{"create only", pipelinespec.SinkIdempotencyClassNaturallyIdempotent, false, "overwrite: true"},
-		{"deterministic overwrite", pipelinespec.SinkIdempotencyClassNaturallyIdempotent, true, ""},
+		{"unsafe", pipelinespec.SinkIdempotencyClassUnsafe, true, "catalog.json", "repeat-safe strategy"},
+		{"create only", pipelinespec.SinkIdempotencyClassNaturallyIdempotent, false, "catalog.json", "overwrite: true"},
+		{"deterministic overwrite", pipelinespec.SinkIdempotencyClassNaturallyIdempotent, true, "catalog.json", ""},
+		{"new key per attempt", pipelinespec.SinkIdempotencyClassNaturallyIdempotent, true, "{{runtime.run.slug}}.json", "runtime.sink.replay_identity"},
+		{"stable key", pipelinespec.SinkIdempotencyClassNaturallyIdempotent, true, "{{runtime.sink.replay_identity}}.json", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := progressTestRequest(t)
 			sink := req.Pipeline.Steps[1].Sink
 			sink.OperationType = "s3"
 			sink.IdempotencyClass = tc.class
-			sink.Config = map[string]any{"key": "catalog.json", "format": "json", "overwrite": tc.overwrite}
+			sink.Config = map[string]any{"key": tc.key, "format": "json", "overwrite": tc.overwrite}
 			store, saved := durableCheckStore(t, nil)
 			called := false
 			runner := progressTestRunner(t, store, &fakeSinkRuntime{executeFn: func(context.Context, *SinkRuntimeInput) error {
@@ -285,4 +290,24 @@ func TestWorkerLossBlockerSavedBeforeSinkDispatch(t *testing.T) {
 			require.Equal(t, "safe", run.Metadata.Incremental.ReplaySafetyStatus)
 		})
 	}
+}
+
+func TestWorkerLossChecksInlineAndSavedSinkContent(t *testing.T) {
+	snapshot := pipelineruntimevars.ExecutionContext{RunSlug: "pricing", At: time.Now()}
+	req := progressTestRequest(t)
+	step := req.Pipeline.Steps[1]
+	step.Sink.IdempotencyClass = pipelinespec.SinkIdempotencyClassNaturallyIdempotent
+	step.Sink.OperationInline = map[string]any{"payload": []any{"private-{{ runtime.run.slug }}"}}
+	blocker := workerLossBlocker(req.Pipeline, nil, snapshot)
+	require.NotNil(t, blocker)
+	require.Equal(t, unstableSinkReason, blocker.BlockedReason)
+	require.Equal(t, "deliver", blocker.BlockedSink)
+
+	step.Sink.OperationInline = nil
+	ops := map[slug.Slug]contractplan.Operation{
+		step.Slug: {Role: "sink", Content: json.RawMessage(`{"data":{"key":"{{runtime.run.slug}}.json"}}`)},
+	}
+	require.Equal(t, blocker, workerLossBlocker(req.Pipeline, ops, snapshot))
+	ops[step.Slug] = contractplan.Operation{Role: "sink", Content: json.RawMessage(`{"data":{"key":"{{runtime.run.date}}/{{runtime.sink.replay_identity}}.json"}}`)}
+	require.Nil(t, workerLossBlocker(req.Pipeline, ops, snapshot))
 }

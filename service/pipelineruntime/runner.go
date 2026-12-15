@@ -1177,20 +1177,7 @@ func (r *Runner) Replay(
 	{
 		recoveryContext := *timeline.ExecutionContext
 		recoveryContext.RunSlug = replayRunSlug
-		stableExecutionValue := func(value any) error {
-			original, err := pipelineruntimevars.ResolveExecutionValue(value, *timeline.ExecutionContext)
-			if err != nil {
-				return err
-			}
-			recovered, err := pipelineruntimevars.ResolveExecutionValue(value, recoveryContext)
-			if err != nil {
-				return err
-			}
-			if !reflect.DeepEqual(original, recovered) {
-				return ErrReplayUnsafe.WithPublicDetail("Recovery cannot change sink targets or inputs derived from runtime.run.slug. Use runtime.sink.replay_identity for repeat-safe effect identity.")
-			}
-			return nil
-		}
+
 		for _, step := range checkpoint.Pipeline.Steps {
 			if step.Sink == nil {
 				continue
@@ -1201,7 +1188,7 @@ func (r *Runner) Replay(
 				}
 			}
 			for _, value := range []any{step.Sink.Config, step.Sink.OperationInline} {
-				if err := stableExecutionValue(value); err != nil {
+				if err := checkStableSinkValue(value, *timeline.ExecutionContext, recoveryContext); err != nil {
 					return nil, err
 				}
 			}
@@ -1219,7 +1206,7 @@ func (r *Runner) Replay(
 				if err := json.Unmarshal(operation.Content, &value); err != nil {
 					return nil, contractplan.ErrInvalid.With(err)
 				}
-				if err := stableExecutionValue(value); err != nil {
+				if err := checkStableSinkValue(value, *timeline.ExecutionContext, recoveryContext); err != nil {
 					return nil, err
 				}
 			}
@@ -1472,7 +1459,7 @@ func (r *Runner) Run(
 
 	workerObservedAt := runStartedAt.UTC()
 	timeline := pipelinerun.RunTimeline{
-		WorkerLossBlocker:  workerLossBlocker(checkpointPipeline),
+		WorkerLossBlocker:  workerLossBlocker(checkpointPipeline, operations, *snapshot),
 		SinkReplayIdentity: sinkReplayIdentity(runSlugValue, req.ReplayOfRunSlug, req.Source),
 		CompiledPlanDigest: req.CompiledPlanDigest, WorkerObservedAt: &workerObservedAt,
 		ExecutionContext:           snapshot,
@@ -4806,13 +4793,51 @@ func workerLossSinkRefusal(step pipelinespec.Step) string {
 	return ""
 }
 
-func workerLossBlocker(pipeline *pipelinespec.Pipeline) *pipelinerun.IncrementalReplaySafety {
+const unstableSinkReason = "Recovery cannot change sink targets or inputs derived from runtime.run.slug. Use runtime.sink.replay_identity for repeat-safe effect identity."
+
+func checkStableSinkValue(value any, before, after pipelineruntimevars.ExecutionContext) error {
+	original, err := pipelineruntimevars.ResolveExecutionValue(value, before)
+	if err != nil {
+		return err
+	}
+	recovered, err := pipelineruntimevars.ResolveExecutionValue(value, after)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(original, recovered) {
+		return ErrReplayUnsafe.WithPublicDetail(unstableSinkReason)
+	}
+	return nil
+}
+
+func workerLossBlocker(pipeline *pipelinespec.Pipeline, operations map[slug.Slug]contractplan.Operation, snapshot pipelineruntimevars.ExecutionContext) *pipelinerun.IncrementalReplaySafety {
+	// Recovery pins the execution metadata except for the new attempt's slug.
+	// Compare authored values before resolving runtime inputs or secrets.
+	next := snapshot
+	next.RunSlug += "-recovery"
 	for _, step := range pipeline.Steps {
 		if step.Sink == nil {
 			continue
 		}
-		if reason := workerLossSinkRefusal(step); reason != "" {
+		blocked := func(reason string) *pipelinerun.IncrementalReplaySafety {
 			return &pipelinerun.IncrementalReplaySafety{Status: checkpointStatusBlocked, BlockedSink: step.Slug.String(), BlockedReason: reason}
+		}
+		if reason := workerLossSinkRefusal(step); reason != "" {
+			return blocked(reason)
+		}
+		var saved any
+		if op, ok := operations[step.Slug]; ok && op.Role == "sink" {
+			if err := json.Unmarshal(op.Content, &saved); err != nil {
+				return blocked("Recovery cannot verify the saved sink operation.")
+			}
+		}
+		for _, value := range []any{step.Sink.Config, step.Sink.OperationInline, saved} {
+			if err := checkStableSinkValue(value, snapshot, next); err != nil {
+				if xerror.Is(err, ErrReplayUnsafe) {
+					return blocked(unstableSinkReason)
+				}
+				return blocked("Recovery cannot resolve the sink's execution metadata.")
+			}
 		}
 	}
 	return nil
