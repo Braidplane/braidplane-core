@@ -30,7 +30,11 @@ func versionListingClient(t *testing.T, first, second string) (*Client, *atomic.
 		assert.Equal(t, "orders/", q.Get("prefix"))
 		page := first
 		if calls.Add(1) > 1 {
-			assert.Equal(t, "orders/a", q.Get("key-marker"))
+			key := "orders/a"
+			if strings.Contains(first, "[minio_cache:v2,return:]") {
+				key += "[minio_cache:v2,return:]"
+			}
+			assert.Equal(t, key, q.Get("key-marker"))
 			assert.Equal(t, "v+2=", q.Get("version-id-marker"))
 			page = second
 		}
@@ -118,4 +122,23 @@ func TestVersionInventoryLimitsAndEmptyPrefix(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, versions)
 	require.Equal(t, int32(1), calls.Load())
+}
+
+func TestMinIOContinuationPreservesOpaqueKeyAndChecksVersion(t *testing.T) {
+	t.Parallel()
+	ctx := transportsecurity.WithPlaintext(t.Context())
+	req := ListObjectsRequest{Bucket: "fixture-bucket", Prefix: "orders/"}
+	start := strings.Replace(versionStart, "orders/a</NextKeyMarker>", "orders/a[minio_cache:v2,return:]</NextKeyMarker>", 1)
+	c, calls := versionListingClient(t, start, versionEnd+oldObject)
+	got, err := c.ListCurrentVersions(ctx, req, 3)
+	require.NoError(t, err)
+	require.Equal(t, []CurrentVersion{{Key: "orders/a", VersionID: "v+2="}}, got)
+	require.Equal(t, int32(2), calls.Load())
+	for _, invalid := range []string{strings.Replace(start, "v+2=", "missing", 1), strings.Replace(start, "orders/a[", "orders/b[", 1), strings.Replace(start, "return:]", "return:]extra", 1)} {
+		c, calls = versionListingClient(t, invalid, versionEnd)
+		got, err = c.ListCurrentVersions(ctx, req, 3)
+		require.Error(t, err)
+		require.Nil(t, got)
+		require.Equal(t, int32(1), calls.Load())
+	}
 }
