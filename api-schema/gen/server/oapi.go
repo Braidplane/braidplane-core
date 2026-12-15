@@ -6780,6 +6780,33 @@ func (e UpdateODCSContractStatus) Valid() bool {
 	}
 }
 
+// Defines values for WorkflowUseRequestDecision.
+const (
+	WorkflowUseRequestDecisionApprove          WorkflowUseRequestDecision = "approve"
+	WorkflowUseRequestDecisionDecline          WorkflowUseRequestDecision = "decline"
+	WorkflowUseRequestDecisionReview           WorkflowUseRequestDecision = "review"
+	WorkflowUseRequestDecisionReviewWithdrawal WorkflowUseRequestDecision = "review_withdrawal"
+	WorkflowUseRequestDecisionWithdraw         WorkflowUseRequestDecision = "withdraw"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowUseRequestDecision enum.
+func (e WorkflowUseRequestDecision) Valid() bool {
+	switch e {
+	case WorkflowUseRequestDecisionApprove:
+		return true
+	case WorkflowUseRequestDecisionDecline:
+		return true
+	case WorkflowUseRequestDecisionReview:
+		return true
+	case WorkflowUseRequestDecisionReviewWithdrawal:
+		return true
+	case WorkflowUseRequestDecisionWithdraw:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkspaceFileExecutionResultPayloadFormat.
 const (
 	WorkspaceFileExecutionResultPayloadFormatCsv  WorkspaceFileExecutionResultPayloadFormat = "csv"
@@ -10690,24 +10717,24 @@ type EnvironmentSecretReview struct {
 	ReviewUrl string `json:"review_url"`
 }
 
-// Error Structured error information with i18n support
+// Error Localizable error
 type Error struct {
-	// Code Machine-readable error code for i18n translation
+	// Code Translation key
 	//
 	// Example: ENTITY_NAME_INVALID
 	Code string `json:"code"`
 
-	// DetailedError Optional sanitized supplemental detail included only when explicitly marked safe to disclose
+	// DetailedError Sanitized detail explicitly marked safe to disclose
 	//
 	// Example: Invalid credentials format. Provide either a bearer token or both username and password.
 	DetailedError *string `json:"detailed_error,omitempty"`
 
-	// Message Human-readable error message (fallback for untranslated codes)
+	// Message Fallback message for untranslated codes
 	//
 	// Example: Entity name must be between 1 and 100 characters
 	Message string `json:"message"`
 
-	// RequestId Opaque request ID for debugging and log correlation
+	// RequestId Opaque ID for log correlation
 	//
 	// Example: 550e8400-e29b-41d4-a716-446655440000
 	RequestId *string `json:"request_id,omitempty"`
@@ -10716,9 +10743,9 @@ type Error struct {
 	ValidationErrors *[]ValidationError `json:"validation_errors,omitempty"`
 }
 
-// ErrorResponse Standard error response wrapper
+// ErrorResponse Error response
 type ErrorResponse struct {
-	// Error Structured error information with i18n support
+	// Error Localizable error
 	Error Error `json:"error"`
 }
 
@@ -14855,7 +14882,7 @@ type PipelineDraftConflictResponse struct {
 	// Example: true
 	DraftPreserved bool `json:"draft_preserved"`
 
-	// Error Structured error information with i18n support
+	// Error Localizable error
 	Error Error `json:"error"`
 
 	// ExpectedSpecHash Version hash provided by the caller.
@@ -20977,6 +21004,34 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
+// WorkflowUseRequest defines model for WorkflowUseRequest.
+type WorkflowUseRequest struct {
+	Decision WorkflowUseRequestDecision `json:"decision"`
+
+	// DestinationOperator Name the team or organization responsible for deleting delivered copies. Required for a sink.
+	DestinationOperator *string    `json:"destination_operator,omitempty"`
+	Environment         string     `json:"environment"`
+	ExpiresAt           *time.Time `json:"expires_at,omitempty"`
+	Purpose             *string    `json:"purpose,omitempty"`
+
+	// Readers Fixed member or API key recipients, one member/name or api-key/name per entry.
+	Readers     *[]string `json:"readers,omitempty"`
+	ReviewToken *string   `json:"review_token,omitempty"`
+
+	// Trigger Enabled UTC schedule slug. Omit for manual runs.
+	Trigger *string `json:"trigger,omitempty"`
+}
+
+// WorkflowUseRequestDecision defines model for WorkflowUseRequest.Decision.
+type WorkflowUseRequestDecision string
+
+// WorkflowUseReview defines model for WorkflowUseReview.
+type WorkflowUseReview struct {
+	ReviewToken string `json:"review_token"`
+	Status      string `json:"status"`
+	Summary     string `json:"summary"`
+}
+
 // WorkspaceFileExecutionResult Result of Workspace file object operation execution
 type WorkspaceFileExecutionResult struct {
 	// DurationMs Execution duration in milliseconds
@@ -22422,6 +22477,17 @@ type CompilePipelineVersionParams struct {
 	EnvironmentSlug *Slug `form:"environment_slug,omitempty" json:"environment_slug,omitempty"`
 }
 
+// ListWorkflowResultsParams defines parameters for ListWorkflowResults.
+type ListWorkflowResultsParams struct {
+	Environment string `form:"environment" json:"environment"`
+
+	// Limit Maximum number of items to return (default 20, max 100)
+	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
+	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // CreateProjectRepositoryParams defines parameters for CreateProjectRepository.
 type CreateProjectRepositoryParams struct {
 	// MoreTime Allow 100 minutes for the Core callback instead of 10 if provider authorization is required. May change when retrying the same saved setup.
@@ -22825,6 +22891,9 @@ type UpsertDataSourceBindingJSONRequestBody = UpsertDataSourceBinding
 
 // CompilePipelineVersionJSONRequestBody defines body for CompilePipelineVersion for application/json ContentType.
 type CompilePipelineVersionJSONRequestBody = PipelineCompilationRequest
+
+// DecideWorkflowUseJSONRequestBody defines body for DecideWorkflowUse for application/json ContentType.
+type DecideWorkflowUseJSONRequestBody = WorkflowUseRequest
 
 // ReconcilePipelinesJSONRequestBody defines body for ReconcilePipelines for application/json ContentType.
 type ReconcilePipelinesJSONRequestBody = PipelineReconcileRequest
@@ -31794,6 +31863,12 @@ type ServerInterface interface {
 	// CompilePipelineVersion Compile an exact retained pipeline version
 	// (POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans)
 	CompilePipelineVersion(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, specHash string, params CompilePipelineVersionParams) error
+	// ListWorkflowResults Read retained results covered by the current workflow decision
+	// (GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-results)
+	ListWorkflowResults(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params ListWorkflowResultsParams) error
+	// DecideWorkflowUse Review or decide how a pipeline may use Google data
+	// (POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-use)
+	DecideWorkflowUse(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam) error
 	// ReconcilePipelines Reconcile Git-authored pipelines
 	// (POST /organizations/{slug}/projects/{project_slug}/pipelines:reconcile)
 	ReconcilePipelines(c fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam) error
@@ -43300,6 +43375,126 @@ func (siw *ServerInterfaceWrapper) CompilePipelineVersion(c fiber.Ctx) error {
 	return handler(c)
 }
 
+// ListWorkflowResults operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkflowResults(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "project_slug" -------------
+	var projectSlug ProjectSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_slug", c.Params("project_slug"), &projectSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter project_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "pipeline_slug" -------------
+	var pipelineSlug PipelineSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pipeline_slug", c.Params("pipeline_slug"), &pipelineSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter pipeline_slug: %w", err).Error())
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkflowResultsParams
+
+	var query url.Values
+	query, err = url.ParseQuery(string(c.Request().URI().QueryString()))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for query string: %w", err).Error())
+	}
+
+	// ------------- Required query parameter "environment" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "environment", query, &params.Environment, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter environment: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", query, &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter limit: %w", err).Error())
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", query, &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter cursor: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.ListWorkflowResults(c, slug, projectSlug, pipelineSlug, params)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
+// DecideWorkflowUse operation middleware
+func (siw *ServerInterfaceWrapper) DecideWorkflowUse(c fiber.Ctx) error {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "slug" -------------
+	var slug SlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", c.Params("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "project_slug" -------------
+	var projectSlug ProjectSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_slug", c.Params("project_slug"), &projectSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter project_slug: %w", err).Error())
+	}
+
+	// ------------- Path parameter "pipeline_slug" -------------
+	var pipelineSlug PipelineSlugParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pipeline_slug", c.Params("pipeline_slug"), &pipelineSlug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: ""})
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Errorf("Invalid format for parameter pipeline_slug: %w", err).Error())
+	}
+
+	handler := func(c fiber.Ctx) error {
+		return siw.Handler.DecideWorkflowUse(c, slug, projectSlug, pipelineSlug)
+	}
+
+	for i := len(siw.HandlerMiddlewares) - 1; i >= 0; i-- {
+		m := siw.HandlerMiddlewares[i]
+		next := handler
+		handler = func(c fiber.Ctx) error {
+			return m(c, next)
+		}
+	}
+
+	return handler(c)
+}
+
 // ReconcilePipelines operation middleware
 func (siw *ServerInterfaceWrapper) ReconcilePipelines(c fiber.Ctx) error {
 
@@ -45561,6 +45756,10 @@ func RegisterHandlersWithOptions(router fiber.Router, si ServerInterface, option
 	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/versions/:spec_hash", wrapper.GetPipelineVersion)
 
 	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/versions/:spec_hash/compiled-plans", wrapper.CompilePipelineVersion)
+
+	router.Get(options.BaseURL+"/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/workflow-results", wrapper.ListWorkflowResults)
+
+	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/workflow-use", wrapper.DecideWorkflowUse)
 
 	router.Post(options.BaseURL+"/organizations/:slug/projects/:project_slug/pipelines\\:reconcile", wrapper.ReconcilePipelines)
 
@@ -57416,6 +57615,78 @@ func (response CompilePipelineVersion404JSONResponse) VisitCompilePipelineVersio
 	return ctx.JSON(&response)
 }
 
+type ListWorkflowResultsRequestObject struct {
+	Slug         SlugParam         `json:"slug"`
+	ProjectSlug  ProjectSlugParam  `json:"project_slug"`
+	PipelineSlug PipelineSlugParam `json:"pipeline_slug"`
+	Params       ListWorkflowResultsParams
+}
+
+type ListWorkflowResultsResponseObject interface {
+	VisitListWorkflowResultsResponse(ctx fiber.Ctx) error
+}
+
+type ListWorkflowResults200JSONResponse QueryExecutionListResponse
+
+func (response ListWorkflowResults200JSONResponse) VisitListWorkflowResultsResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type ListWorkflowResults403Response struct {
+}
+
+func (response ListWorkflowResults403Response) VisitListWorkflowResultsResponse(ctx fiber.Ctx) error {
+	ctx.Status(403)
+	return nil
+}
+
+type DecideWorkflowUseRequestObject struct {
+	Slug         SlugParam         `json:"slug"`
+	ProjectSlug  ProjectSlugParam  `json:"project_slug"`
+	PipelineSlug PipelineSlugParam `json:"pipeline_slug"`
+	Body         *DecideWorkflowUseJSONRequestBody
+}
+
+type DecideWorkflowUseResponseObject interface {
+	VisitDecideWorkflowUseResponse(ctx fiber.Ctx) error
+}
+
+type DecideWorkflowUse200JSONResponse WorkflowUseReview
+
+func (response DecideWorkflowUse200JSONResponse) VisitDecideWorkflowUseResponse(ctx fiber.Ctx) error {
+	ctx.Response().Header.Set("Content-Type", "application/json")
+	ctx.Status(200)
+
+	return ctx.JSON(&response)
+}
+
+type DecideWorkflowUse400Response struct {
+}
+
+func (response DecideWorkflowUse400Response) VisitDecideWorkflowUseResponse(ctx fiber.Ctx) error {
+	ctx.Status(400)
+	return nil
+}
+
+type DecideWorkflowUse403Response struct {
+}
+
+func (response DecideWorkflowUse403Response) VisitDecideWorkflowUseResponse(ctx fiber.Ctx) error {
+	ctx.Status(403)
+	return nil
+}
+
+type DecideWorkflowUse404Response struct {
+}
+
+func (response DecideWorkflowUse404Response) VisitDecideWorkflowUseResponse(ctx fiber.Ctx) error {
+	ctx.Status(404)
+	return nil
+}
+
 type ReconcilePipelinesRequestObject struct {
 	Slug        SlugParam        `json:"slug"`
 	ProjectSlug ProjectSlugParam `json:"project_slug"`
@@ -60078,6 +60349,12 @@ type StrictServerInterface interface {
 	// CompilePipelineVersion Compile an exact retained pipeline version
 	// (POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans)
 	CompilePipelineVersion(ctx context.Context, request CompilePipelineVersionRequestObject) (CompilePipelineVersionResponseObject, error)
+	// ListWorkflowResults Read retained results covered by the current workflow decision
+	// (GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-results)
+	ListWorkflowResults(ctx context.Context, request ListWorkflowResultsRequestObject) (ListWorkflowResultsResponseObject, error)
+	// DecideWorkflowUse Review or decide how a pipeline may use Google data
+	// (POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-use)
+	DecideWorkflowUse(ctx context.Context, request DecideWorkflowUseRequestObject) (DecideWorkflowUseResponseObject, error)
 	// ReconcilePipelines Reconcile Git-authored pipelines
 	// (POST /organizations/{slug}/projects/{project_slug}/pipelines:reconcile)
 	ReconcilePipelines(ctx context.Context, request ReconcilePipelinesRequestObject) (ReconcilePipelinesResponseObject, error)
@@ -67954,6 +68231,79 @@ func (sh *strictHandler) CompilePipelineVersion(ctx fiber.Ctx, slug SlugParam, p
 		return err
 	} else if validResponse, ok := response.(CompilePipelineVersionResponseObject); ok {
 		if err := validResponse.VisitCompilePipelineVersionResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListWorkflowResults operation middleware
+func (sh *strictHandler) ListWorkflowResults(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params ListWorkflowResultsParams) error {
+	var request ListWorkflowResultsRequestObject
+
+	request.Slug = slug
+	request.ProjectSlug = projectSlug
+	request.PipelineSlug = pipelineSlug
+	request.Params = params
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.ListWorkflowResults(ctx.Context(), request.(ListWorkflowResultsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkflowResults")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListWorkflowResultsResponseObject); ok {
+		if err := validResponse.VisitListWorkflowResultsResponse(ctx); err != nil {
+			return err
+		}
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// DecideWorkflowUse operation middleware
+func (sh *strictHandler) DecideWorkflowUse(ctx fiber.Ctx, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam) error {
+	var request DecideWorkflowUseRequestObject
+
+	request.Slug = slug
+	request.ProjectSlug = projectSlug
+	request.PipelineSlug = pipelineSlug
+
+	var body DecideWorkflowUseJSONRequestBody
+	var err error
+	// The validation middleware stores the value a kin-openapi validator
+	// validated in the Fiber context. Bind that value, matching member
+	// names exactly, so the handler receives what was validated instead
+	// of a second, case-insensitive decode.
+	if v := ctx.Locals(validatedBodyLocalsKey); v == nil || runtime.BindJSONValue(v, &body) != nil {
+		err = ctx.Bind().Body(&body)
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+	}
+	request.Body = &body
+
+	handler := func(ctx fiber.Ctx, request interface{}) (interface{}, error) {
+		return sh.ssi.DecideWorkflowUse(ctx.Context(), request.(DecideWorkflowUseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DecideWorkflowUse")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(DecideWorkflowUseResponseObject); ok {
+		if err := validResponse.VisitDecideWorkflowUseResponse(ctx); err != nil {
 			return err
 		}
 	} else if response != nil {

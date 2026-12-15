@@ -48,6 +48,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 	"github.com/Braidplane/braidplane-core/service/rolessvc"
 	"github.com/Braidplane/braidplane-core/service/userssvc"
+	"github.com/Braidplane/braidplane-core/service/workflowapproval"
 )
 
 type compiledPlanService interface {
@@ -170,6 +171,7 @@ func NewServer(
 }
 
 type server struct {
+	workflowPlans                  workflowapproval.Factory
 	connectorRegistry              *connector.Registry
 	projectGitCleanupConfigured    bool
 	snowflakeWIFConfigured         bool

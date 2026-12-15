@@ -136,6 +136,7 @@ import (
 	workerconsumer "github.com/Braidplane/braidplane-core/service/worker/consumer"
 	workerjobs "github.com/Braidplane/braidplane-core/service/worker/jobs"
 	workerproducer "github.com/Braidplane/braidplane-core/service/worker/producer"
+	"github.com/Braidplane/braidplane-core/service/workflowapproval"
 	"github.com/Braidplane/braidplane-core/transport/http"
 )
 
@@ -1458,7 +1459,7 @@ func Run(cfg *backendconfig.Config, mode Mode, createDistribution DistributionFa
 				cfg.Auth.SelfServiceRegistrationEnabled,
 				accountPolicy.RegistrationEnabled,
 				extension,
-			).WithInventoryService(inventorysvc.New(txm)).WithConnectorRegistry(connectorRegistry).
+			).WithWorkflowUse(workflowapproval.NewFactory(txm)).WithInventoryService(inventorysvc.New(txm)).WithConnectorRegistry(connectorRegistry).
 				WithSnowflakeWorkloadIdentity(datasourceConfig.SnowflakeWIFIssuer != "").
 				WithGitHubProofActivation(githubProofActivationConfigured).
 				WithGitLabProofActivation(providerRegistry["gitlab"] != nil).

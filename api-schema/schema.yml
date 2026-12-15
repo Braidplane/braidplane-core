@@ -8447,6 +8447,63 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-use:
+    post:
+      operationId: decideWorkflowUse
+      security:
+        - SessionAuth: []
+      summary: Review or decide how a pipeline may use Google data
+      tags: [pipelines]
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/ProjectSlugParam'
+        - $ref: '#/components/parameters/PipelineSlugParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkflowUseRequest'
+      responses:
+        '200':
+          description: Current review or recorded decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowUseReview'
+        '400':
+          description: Invalid or unsupported workflow
+        '403':
+          description: Permission denied or review changed
+        '404':
+          description: Workflow unavailable
+
+  /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-results:
+    get:
+      operationId: listWorkflowResults
+      summary: Read retained results covered by the current workflow decision
+      tags: [pipelines]
+      parameters:
+        - $ref: '#/components/parameters/SlugParam'
+        - $ref: '#/components/parameters/ProjectSlugParam'
+        - $ref: '#/components/parameters/PipelineSlugParam'
+        - name: environment
+          in: query
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/CursorParam'
+      responses:
+        '200':
+          description: Approved saved results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueryExecutionListResponse'
+        '403':
+          description: Permission denied or no applicable decision
+
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/readiness:
     get:
       summary: Get pipeline environment readiness
@@ -13165,6 +13222,31 @@ components:
         example: 6d7b6f5f6c8d9b77f7a4a6c8d8b9f2a1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8
 
   schemas:
+    WorkflowUseRequest:
+      type: object
+      required: [environment, decision]
+      properties:
+        environment: {type: string}
+        decision:
+          type: string
+          enum: [review, approve, decline, review_withdrawal, withdraw]
+        destination_operator: {type: string, description: Name the team or organization responsible for deleting delivered copies. Required for a sink.}
+        trigger: {type: string, description: Enabled UTC schedule slug. Omit for manual runs.}
+        purpose: {type: string, maxLength: 100}
+        readers:
+          description: Fixed member or API key recipients, one member/name or api-key/name per entry.
+          type: array
+          maxItems: 50
+          items: {type: string}
+        expires_at: {type: string, format: date-time}
+        review_token: {type: string}
+    WorkflowUseReview:
+      type: object
+      required: [summary, review_token, status]
+      properties:
+        summary: {type: string}
+        review_token: {type: string}
+        status: {type: string}
     InventoryProject:
       type: object
       required: [slug, name, created_at]
@@ -28930,7 +29012,7 @@ components:
     # Error Response Schemas
     ErrorResponse:
       type: object
-      description: Standard error response wrapper
+      description: Error response
       properties:
         error:
           $ref: '#/components/schemas/Error'
@@ -28939,19 +29021,19 @@ components:
 
     Error:
       type: object
-      description: Structured error information with i18n support
+      description: Localizable error
       properties:
         code:
           type: string
-          description: Machine-readable error code for i18n translation
+          description: Translation key
           example: "ENTITY_NAME_INVALID"
         message:
           type: string
-          description: Human-readable error message (fallback for untranslated codes)
+          description: Fallback message for untranslated codes
           example: "Entity name must be between 1 and 100 characters"
         detailed_error:
           type: string
-          description: Optional sanitized supplemental detail included only when explicitly marked safe to disclose
+          description: Sanitized detail explicitly marked safe to disclose
           example: "Invalid credentials format. Provide either a bearer token or both username and password."
         validation_errors:
           type: array
@@ -28960,7 +29042,7 @@ components:
             $ref: '#/components/schemas/ValidationError'
         request_id:
           type: string
-          description: Opaque request ID for debugging and log correlation
+          description: Opaque ID for log correlation
           example: "550e8400-e29b-41d4-a716-446655440000"
       required:
         - code

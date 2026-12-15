@@ -1888,6 +1888,35 @@
       }
     },
     {
+      "id": "decideWorkflowUse",
+      "status": "workflow_stage",
+      "workflow": "Workflow approval",
+      "effects": "records an explicit data use decision",
+      "sensitiveChannel": "First-party browser",
+      "acceptance": "Check exact scope and current authority",
+      "policy": {
+        "method": "POST",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-use",
+        "scope": "tenant",
+        "principals": [
+          "session"
+        ],
+        "permissions": [
+          "pipelines:update",
+          "organizations:read",
+          "datasources:read",
+          "queries:execute"
+        ],
+        "selectors": [
+          "pipelines:update=pipelines",
+          "organizations:read=organization",
+          "datasources:read=datasources",
+          "queries:execute=queries"
+        ],
+        "conditions": "Withdrawal requires original approver or organization administrator"
+      }
+    },
+    {
       "id": "declineMemberInvitation",
       "status": "credential_boundary",
       "workflow": "Invitation response",
@@ -5774,6 +5803,30 @@
           "events:read=organization"
         ],
         "conditions": "Delegated reads expose typed audit fields"
+      }
+    },
+    {
+      "id": "listWorkflowResults",
+      "status": "workflow_stage",
+      "workflow": "Workflow approval",
+      "effects": "reads approved history",
+      "sensitiveChannel": "Session or API key",
+      "acceptance": "Check approved recipient and decision revision",
+      "policy": {
+        "method": "GET",
+        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-results",
+        "scope": "tenant",
+        "principals": [
+          "session",
+          "API key"
+        ],
+        "permissions": [
+          "queries:read"
+        ],
+        "selectors": [
+          "queries:read=queries"
+        ],
+        "conditions": "Exact approved saved operation and recipient"
       }
     },
     {
