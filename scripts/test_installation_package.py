@@ -50,6 +50,10 @@ class InstallationPackageTest(unittest.TestCase):
             shutil.copytree(current / "scripts/installation", candidate / "scripts/installation")
             for name in ("LICENSE", "NOTICE", "scripts/self-hosted-runtime-grants.sql"):
                 shutil.copyfile(current / name, candidate / name)
+            for ext in ("js", "css"):
+                asset = Path(f"frontend/assets/{ext}/settlement-review.{ext}")
+                (candidate / asset).parent.mkdir(parents=True)
+                shutil.copyfile(current / asset, candidate / asset)
             (candidate / "scripts/installation/INSTALL.md").write_bytes(b"Candidate instructions")
             release = candidate / "release.json"
             release.write_text(json.dumps(manifest()))
