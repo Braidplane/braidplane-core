@@ -2621,6 +2621,16 @@ func TestQueuedGitLabProposalRequiresEnabledConnector(t *testing.T) {
 	}
 }
 
+func TestGitHookRejectionSurvivesWorkerBoundary(t *testing.T) {
+	t.Parallel()
+	original := xerror.Unavailable(xerror.RepoFile).With(xerror.GitPreReceiveRejected()).Detail("private hook output").WithPublicDetail("Push declined.")
+	response := encryptedResponse{ErrorCode: safeQueryErrorCode(original), PublicDetail: xerror.PublicDetail(original)}
+	restored := responseError(response)
+	require.ErrorIs(t, restored, xerror.GitPreReceiveRejected())
+	require.Equal(t, "Push declined.", xerror.PublicDetail(restored))
+	require.NotContains(t, restored.Error(), "private hook output")
+}
+
 func TestSearchPageFailureSurvivesWorkerBoundary(t *testing.T) {
 	t.Parallel()
 	for _, cause := range []*xerror.Error{xerror.HTTPPageIncomplete(), xerror.HTTPPageUnavailable()} {
