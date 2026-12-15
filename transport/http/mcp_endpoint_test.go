@@ -452,6 +452,36 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		require.False(t, decision.Allowed)
 		require.NoError(t, chargeMCPOrganizationAbuseControl(ctx, "second", "credential.mutation"))
 	})
+	t.Run("failed bearer attempts block further lookups before authentication", func(t *testing.T) {
+		local := cfg
+		local.limiter, local.requestLimit = httpsecurity.NewMemoryAbuseLimiter(), 2
+		lookups := 0
+		local.authenticate = func(ctx context.Context, token, resource string) (context.Context, authorization.DelegatedPrincipal, error) {
+			lookups++
+			return cfg.authenticate(ctx, token, resource)
+		}
+		limited := fiber.New()
+		limited.All(httpsecurity.MCPResourcePath, newMCPEndpoint(local, catalog))
+		request := func(token string, status int) {
+			t.Helper()
+			req := httptest.NewRequestWithContext(t.Context(), fiber.MethodPost, httpsecurity.MCPResourcePath, strings.NewReader(initialize))
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+token)
+			res, err := limited.Test(req)
+			require.NoError(t, err)
+			require.NoError(t, res.Body.Close())
+			require.Equal(t, status, res.StatusCode)
+			if status == fiber.StatusTooManyRequests {
+				require.NotEmpty(t, res.Header.Get("Retry-After"))
+			}
+		}
+		request("invalid", 401)
+		request("fixture", 200)
+		request("another", 401)
+		request("blocked", 429)
+		require.Equal(t, 3, lookups)
+	})
 	t.Run("discovery is free and operation budgets are shared with REST", func(t *testing.T) {
 		limiter := httpsecurity.NewMemoryAbuseLimiter()
 		limited := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})

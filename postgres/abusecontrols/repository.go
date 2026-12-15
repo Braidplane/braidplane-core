@@ -17,6 +17,7 @@ import (
 // Repository records fixed-window attempts in shared Postgres state.
 type Repository interface {
 	Attempt(context.Context, postgres.DBTX, httpsecurity.AbuseLimit) (httpsecurity.AbuseDecision, error)
+	Release(context.Context, postgres.DBTX, httpsecurity.AbuseLimit, time.Time) error
 }
 
 type repository struct{}
@@ -56,4 +57,21 @@ func (r *repository) Attempt(
 		return httpsecurity.AbuseDecision{}, xerror.Unexpected().Detail("abuse-control reset time is required")
 	}
 	return httpsecurity.AbuseDecision{Allowed: row.Allowed, ResetAt: row.ResetAt.Time}, nil
+}
+
+// Release returns one successful authentication attempt to its original window.
+func (r *repository) Release(ctx context.Context, db postgres.DBTX, budget httpsecurity.AbuseLimit, resetAt time.Time) error {
+	keyHash := sha256.Sum256([]byte(budget.Key))
+	window := budget.Window
+	if window <= 0 {
+		window = time.Minute
+	}
+	err := internalpg.New(db).ReleaseAbuseControlAttempt(ctx, internalpg.ReleaseAbuseControlAttemptParams{
+		Scope: budget.Scope, SubjectHash: keyHash[:], AttemptLimit: int64(max(1, budget.Limit)),
+		WindowSeconds: window.Seconds(), ResetAt: pgtype.Timestamptz{Time: resetAt, Valid: true},
+	})
+	if err != nil {
+		return xerror.Unexpected().With(err)
+	}
+	return nil
 }

@@ -637,6 +637,8 @@ tenant budgets. Credential mutations use the narrower budget in both dimensions.
 When you enable MCP, each tool shares the client IP budget of its REST operation.
 For example, starting a pipeline through either interface counts toward the same
 pipeline run limit. Initialization and tool discovery do not use that budget.
+Failed and in-flight bearer checks share a separate per-IP allowance set by
+`expensive_client_attempts`. A successful check returns its slot immediately.
 OAuth and organization limits still apply.
 
 | Variable | TOML | Environment | Flag | Default | Type | Description |

@@ -31,10 +31,11 @@ func TestRegisterMCPOAuth(t *testing.T) {
 	txm := testutil.FakeTransactionManager{}
 	policy, err := authorization.New(nil, nil)
 	require.NoError(t, err)
+	limiter := httpsecurity.NewMemoryAbuseLimiter()
 	admin := corehttp.MCPMachineAdministrationConfig{
 		Audit: unusedMCPAudit{}, Policy: policy, Admission: admissionsvc.New(txm, organizations.NewRepository()),
 		Sessions:      session.NewStore(backendSessionConfig(nil, cfg.Session)),
-		AbuseLimiter:  httpsecurity.NewMemoryAbuseLimiter(),
+		AbuseLimiter:  limiter,
 		RequestLimit:  10,
 		RequestWindow: time.Minute,
 	}
@@ -46,7 +47,7 @@ func TestRegisterMCPOAuth(t *testing.T) {
 		require.NoError(t, err)
 		if enabled {
 			require.NotNil(t, tokens)
-			require.NoError(t, (&corehttp.Server{}).RegisterMCPEndpoint(app, "core.example.test", tokens, admin.AbuseLimiter, 10, time.Minute, nil))
+			require.NoError(t, (&corehttp.Server{}).RegisterMCPEndpoint(app, "core.example.test", tokens, limiter, 10, time.Minute, nil))
 		} else {
 			require.Nil(t, tokens)
 		}

@@ -35,7 +35,7 @@ var mcpProtocolVersions = []string{mcpModern, mcpLegacy}
 type mcpEndpointConfig struct {
 	authenticate        func(context.Context, string, string) (context.Context, authorization.DelegatedPrincipal, error)
 	resource, discovery string
-	limiter             httpsecurity.AbuseLimiter
+	limiter             httpsecurity.ReleasableAbuseLimiter
 	requestLimit        int
 	requestWindow       time.Duration
 }
@@ -72,7 +72,7 @@ type mcpWireRequest struct {
 }
 
 func (s *server) RegisterMCPEndpoint(app *fiber.App, authority string, tokens *mcpauthsvc.TokenService,
-	limiter httpsecurity.AbuseLimiter, requestLimit int, requestWindow time.Duration, extra []MCPToolRegistration,
+	limiter httpsecurity.ReleasableAbuseLimiter, requestLimit int, requestWindow time.Duration, extra []MCPToolRegistration,
 ) error {
 	if app == nil || authority == "" || tokens == nil || tokens.Deployment() == nil || limiter == nil || requestLimit <= 0 || requestWindow <= 0 {
 		return xerror.Unexpected().Detail("MCP endpoint requires HTTPS ingress, token service and abuse controls")
@@ -135,6 +135,18 @@ func newMCPEndpoint(cfg mcpEndpointConfig, catalog *mcpCatalog) fiber.Handler {
 		if !ok {
 			return unauthorized()
 		}
+		// Reserve before the token lookup so concurrent failures cannot bypass the limit.
+		authBudget := httpsecurity.AbuseLimit{
+			Scope: "auth.mcp_bearer", Key: "ip:" + c.IP(), Limit: cfg.requestLimit, Window: cfg.requestWindow,
+		}
+		reservation, err := cfg.limiter.Attempt(inbound, authBudget)
+		if err != nil {
+			return c.SendStatus(fiber.StatusServiceUnavailable)
+		}
+		if !reservation.Allowed {
+			setAbuseRetryAfter(c, reservation.ResetAt)
+			return c.SendStatus(fiber.StatusTooManyRequests)
+		}
 		ctx, principal, err := cfg.authenticate(inbound, token, cfg.resource)
 		if xerror.Is(err, mcpauthsvc.ErrInvalidAccessToken) {
 			return unauthorized()
@@ -146,6 +158,9 @@ func newMCPEndpoint(cfg mcpEndpointConfig, catalog *mcpCatalog) fiber.Handler {
 		if source == "" || principal.PrincipalID == "" || principal.Organization == "" &&
 			source != authorization.SourceDelegatedAccount && source != authorization.SourceDelegatedInstance {
 			return unauthorized()
+		}
+		if err := cfg.limiter.Release(inbound, authBudget, reservation.ResetAt); err != nil {
+			return c.SendStatus(fiber.StatusServiceUnavailable)
 		}
 		ctx = context.WithValue(ctx, mcpInboundContextKey{}, inbound)
 		control, _ := c.Locals(authorizedAbuseControlLocalKey).(*authorizedAbuseControl)

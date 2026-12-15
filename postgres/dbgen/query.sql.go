@@ -35929,6 +35929,36 @@ func (q *Queries) RejectPipelineWebhookDelivery(ctx context.Context, arg RejectP
 	return i, err
 }
 
+const releaseAbuseControlAttempt = `-- name: ReleaseAbuseControlAttempt :exec
+UPDATE abuse_control_buckets
+SET attempt_count = LEAST(attempt_count, $1::bigint) - 1
+WHERE scope = $2 AND subject_hash = $3
+    AND attempt_count > 0
+    AND window_started_at + make_interval(secs => $4::double precision)
+        = $5::timestamptz
+`
+
+type ReleaseAbuseControlAttemptParams struct {
+	AttemptLimit  int64
+	Scope         string
+	SubjectHash   []byte
+	WindowSeconds float64
+	ResetAt       pgtype.Timestamptz
+}
+
+// A denied attempt saturates the counter at limit + 1. Only the first
+// limit slots are reservations. Never return a slot to a later window.
+func (q *Queries) ReleaseAbuseControlAttempt(ctx context.Context, arg ReleaseAbuseControlAttemptParams) error {
+	_, err := q.db.Exec(ctx, releaseAbuseControlAttempt,
+		arg.AttemptLimit,
+		arg.Scope,
+		arg.SubjectHash,
+		arg.WindowSeconds,
+		arg.ResetAt,
+	)
+	return err
+}
+
 const releaseHTTPOAuthRefresh = `-- name: ReleaseHTTPOAuthRefresh :exec
 WITH source_released AS (
     UPDATE credential_oauth_grants g
