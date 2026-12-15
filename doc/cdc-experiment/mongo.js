@@ -97,6 +97,76 @@ trace("fresh reader after acknowledging insert", resumedUpdate);
 trace("fresh reader after acknowledging insert", resumedDelete);
 restarted.close();
 
+// Take a second snapshot without a writer-supplied timestamp. Interrupt the
+// scan after one batch and change documents the reader has not visited yet.
+sample.items.insertMany([{_id: 2}, {_id: 3}, {_id: 4}], {writeConcern: majority});
+const initial = capture.runCommand({
+    find: "items", sort: {_id: 1}, batchSize: 1, readConcern: {level: "snapshot"}
+}).cursor;
+equal([0], initial.firstBatch.map(row => row._id));
+const handoff = initial.atClusterTime;
+assert(handoff, "The snapshot must supply its own atClusterTime");
+show("reader snapshot", {atClusterTime: handoff, first: initial.firstBatch});
+capture.runCommand({killCursors: "items", cursors: [initial.id]});
+
+sample.items.insertOne({_id: 5}, {writeConcern: majority});
+sample.items.updateOne({_id: 2}, {$set: {value: "later"}}, {writeConcern: majority});
+sample.items.deleteOne({_id: 3}, {writeConcern: majority});
+
+const fresh = reader();
+const scan = fresh.runCommand({
+    find: "items", sort: {_id: 1}, batchSize: 1,
+    readConcern: {level: "snapshot", atClusterTime: handoff}
+}).cursor;
+const rows = [...scan.firstBatch];
+let cursor = scan.id;
+for (let page = 0; page < 5 && !cursor.isZero(); page++) {
+    const next = fresh.runCommand({getMore: cursor, collection: "items", batchSize: 1}).cursor;
+    rows.push(...next.nextBatch);
+    cursor = next.id;
+}
+equal(true, cursor.isZero());
+equal([{_id: 0, value: "seed"}, {_id: 2}, {_id: 3}, {_id: 4}], rows);
+show("resumed snapshot", rows);
+
+// A snapshot includes all writes through its timestamp, even when several
+// events share it. Drain that boundary before accepting later events.
+const delta = reader().items.watch([], {startAtOperationTime: handoff, maxAwaitTimeMS: 500});
+function afterSnapshot() {
+    for (let i = 0; i < 10; i++) {
+        const event = take(delta);
+        if (event.clusterTime.compare(handoff) > 0) return event;
+    }
+    throw new Error("Too many events at the snapshot boundary");
+}
+const change = afterSnapshot();
+equal("insert", change.operationType);
+equal(5, change.documentKey._id);
+const nextUpdate = afterSnapshot();
+equal("update", nextUpdate.operationType);
+equal("later", nextUpdate.updateDescription.updatedFields.value);
+equal(2, nextUpdate.documentKey._id);
+delta.close();
+
+const fromUpdate = {resumeAfter: nextUpdate._id, maxAwaitTimeMS: 500};
+const continued = reader().items.watch([], fromUpdate);
+const removal = take(continued);
+equal("delete", removal.operationType);
+equal(3, removal.documentKey._id);
+trace("reader restart", removal);
+continued.close();
+
+// Do not let a replacement collection under the same name join the old stream.
+sample.items.drop({writeConcern: majority});
+sample.createCollection("items");
+sample.items.insertOne({_id: 3, value: "replacement"}, {writeConcern: majority});
+const old = reader().items.watch([], {resumeAfter: removal._id, maxAwaitTimeMS: 500});
+equal("drop", take(old).operationType);
+const invalidation = take(old);
+equal("invalidate", invalidation.operationType);
+show("collection replacement", invalidation.operationType);
+old.close();
+
 // Force the oplog past the saved token using unobserved writes.
 const oplog = db.getSiblingDB("local").getCollection("oplog.rs");
 const data = "x".repeat(512 * 1024);
@@ -121,3 +191,13 @@ try {
 }
 equal(286, failure?.code);
 show("expired resume token", {code: failure.code, message: failure.message});
+
+// Simulate an explicit operator decision to start over after history loss.
+// A new snapshot is a replacement baseline, never a continuation of old rows.
+const baseline = reader().runCommand({
+    find: "items", sort: {_id: 1}, readConcern: {level: "snapshot"}
+}).cursor;
+equal([{_id: 3, value: "replacement"}], baseline.firstBatch);
+equal(true, baseline.id.isZero());
+assert(baseline.atClusterTime.compare(handoff) > 0);
+show("replacement baseline", baseline.firstBatch);
