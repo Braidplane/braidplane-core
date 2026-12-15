@@ -119,7 +119,10 @@ guarantee exactly-once writes.
 
 Use `operation_type: bigquery`. Query results return rows; provider pages are
 fetched internally until completion or a configured limit. Watermark sources
-must apply checkpoint filters and return the watermark field.
+must apply checkpoint filters and return the watermark field. Bind
+`{{runtime.incremental.lower_bound.value}}` and
+`{{runtime.incremental.upper_bound.value}}` as query parameters. Cast the
+text bounds to the type you compare in SQL.
 
 | BigQuery value | Result value |
 |---|---|
@@ -133,6 +136,22 @@ must apply checkpoint filters and return the watermark field.
 Sinks accept rows natively; JSON and CSV require normalization into row objects.
 File and multipart payloads are unsupported. Required fields are non-nullable;
 nested schema flattening is not available.
+
+### Retry a watermark window
+
+An ordinary run has no upper bound. The first run can also have no lower
+bound. Handle both cases in SQL. If the query returns no rows, Core keeps
+the previous watermark. A quiet run does not prove that you have read
+every change through the current time.
+
+For a backfill, supply both bounds and filter on them in SQL. For example,
+to copy an hour of orders, include 10:00 UTC and exclude 11:00 UTC. Start
+the next window at 11:00 UTC. Core records the supplied end even if the
+query returns no rows. The backfill leaves the regular watermark alone.
+
+After an interruption, check which keys reached the destination before
+repeating the same bounds. The source rows can change between attempts.
+An append can duplicate earlier writes.
 
 ## Limits and troubleshooting
 
