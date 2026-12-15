@@ -10726,35 +10726,35 @@ type EnvironmentSecretReview struct {
 	ReviewUrl string `json:"review_url"`
 }
 
-// Error Structured error information with i18n support
+// Error Localizable error
 type Error struct {
-	// Code Machine-readable error code for i18n translation
+	// Code Translation key
 	//
 	// Example: ENTITY_NAME_INVALID
 	Code string `json:"code"`
 
-	// DetailedError Optional sanitized supplemental detail included only when explicitly marked safe to disclose
+	// DetailedError Sanitized detail explicitly approved for disclosure
 	//
 	// Example: Invalid credentials format. Provide either a bearer token or both username and password.
 	DetailedError *string `json:"detailed_error,omitempty"`
 
-	// Message Human-readable error message (fallback for untranslated codes)
+	// Message Fallback message for untranslated codes
 	//
 	// Example: Entity name must be between 1 and 100 characters
 	Message string `json:"message"`
 
-	// RequestId Opaque request ID for debugging and log correlation
+	// RequestId Opaque ID for log correlation
 	//
 	// Example: 550e8400-e29b-41d4-a716-446655440000
 	RequestId *string `json:"request_id,omitempty"`
 
-	// ValidationErrors Field-level validation errors for forms
+	// ValidationErrors Field validation errors
 	ValidationErrors *[]ValidationError `json:"validation_errors,omitempty"`
 }
 
-// ErrorResponse Standard error response wrapper
+// ErrorResponse Error response
 type ErrorResponse struct {
-	// Error Structured error information with i18n support
+	// Error Localizable error
 	Error Error `json:"error"`
 }
 
@@ -14891,7 +14891,7 @@ type PipelineDraftConflictResponse struct {
 	// Example: true
 	DraftPreserved bool `json:"draft_preserved"`
 
-	// Error Structured error information with i18n support
+	// Error Localizable error
 	Error Error `json:"error"`
 
 	// ExpectedSpecHash Version hash provided by the caller.

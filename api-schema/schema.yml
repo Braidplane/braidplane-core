@@ -29014,7 +29014,7 @@ components:
     # Error Response Schemas
     ErrorResponse:
       type: object
-      description: Standard error response wrapper
+      description: Error response
       properties:
         error:
           $ref: '#/components/schemas/Error'
@@ -29023,28 +29023,28 @@ components:
 
     Error:
       type: object
-      description: Structured error information with i18n support
+      description: Localizable error
       properties:
         code:
           type: string
-          description: Machine-readable error code for i18n translation
+          description: Translation key
           example: "ENTITY_NAME_INVALID"
         message:
           type: string
-          description: Human-readable error message (fallback for untranslated codes)
+          description: Fallback message for untranslated codes
           example: "Entity name must be between 1 and 100 characters"
         detailed_error:
           type: string
-          description: Optional sanitized supplemental detail included only when explicitly marked safe to disclose
+          description: Sanitized detail explicitly approved for disclosure
           example: "Invalid credentials format. Provide either a bearer token or both username and password."
         validation_errors:
           type: array
-          description: Field-level validation errors for forms
+          description: Field validation errors
           items:
             $ref: '#/components/schemas/ValidationError'
         request_id:
           type: string
-          description: Opaque request ID for debugging and log correlation
+          description: Opaque ID for log correlation
           example: "550e8400-e29b-41d4-a716-446655440000"
       required:
         - code
