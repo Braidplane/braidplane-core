@@ -63,7 +63,13 @@ func TestGoogleSourceDisconnection(t *testing.T) {
 				calls := 0
 				stub.revoke = func() error {
 					calls++
-					require.Zero(t, storedGrantTokenPayloadLen(t, pool, org, source))
+					var size int
+					err := pool.QueryRow(ctx, `SELECT octet_length(g.encrypted_token_set)
+                        FROM credential_oauth_grants g JOIN credentials c ON c.id=g.credential_id
+                        JOIN organizations o ON o.id=c.organization_id WHERE o.slug=$1 AND c.slug=$2`,
+						org, grant.Credential.Slug).Scan(&size)
+					require.NoError(t, err)
+					require.Zero(t, size)
 					interim, err := svc.Revoke(ctx, credentialssvc.RevokeParams{Owner: owner})
 					require.ErrorIs(t, err, credentialssvc.ErrGoogleRevokeUnconfirmed)
 					require.Equal(t, "unconfirmed", interim.OAuth.GoogleRevocationOutcome())

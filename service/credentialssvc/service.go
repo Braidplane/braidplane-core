@@ -848,11 +848,15 @@ func (s *service) findStaticSecret(
 }
 
 // The stored marker distinguishes confirmed revokes from older local-only revokes.
-const hubspotRevokeConfirmed = "hubspot_revoke_confirmed"
-const googleRevokeConfirmed = "google_revoke_confirmed"
+const (
+	hubspotRevokeConfirmed = "hubspot_revoke_confirmed"
+	googleRevokeConfirmed  = "google_revoke_confirmed"
+)
 
-var ErrGoogleRevokeUnconfirmed = xerror.New(xerror.KindUnavailable, "GOOGLE_REVOKE_UNCONFIRMED", "Disconnected locally. Google revocation is unconfirmed. Review third-party connections in your Google Account at https://myaccount.google.com/connections.")
-var ErrGoogleReviewRequired = xerror.New(xerror.KindInvalidInput, "GOOGLE_REVIEW_REQUIRED", "Review the grant first and supply its ETag in If-Match. Revocation may disconnect other connections for the same Google user and OAuth project.")
+var (
+	ErrGoogleRevokeUnconfirmed = xerror.New(xerror.KindUnavailable, "GOOGLE_REVOKE_UNCONFIRMED", "Disconnected locally. Google revocation is unconfirmed. Review third-party connections in your Google Account at https://myaccount.google.com/connections.")
+	ErrGoogleReviewRequired    = xerror.New(xerror.KindInvalidInput, "GOOGLE_REVIEW_REQUIRED", "Review the grant first and supply its ETag in If-Match. Revocation may disconnect other connections for the same Google user and OAuth project.")
+)
 
 func (m CredentialOAuthMetadata) GoogleRevocationOutcome() string {
 	if !googleGrant(m.Provider) || m.RevokedAt == nil {
