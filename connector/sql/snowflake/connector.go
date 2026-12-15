@@ -238,9 +238,20 @@ func prepareStatement(queryData json.RawMessage, params map[string]any) (string,
 			if !rowsOK {
 				return "", nil, xerror.InvalidInput(xerror.Query).Detail("snowflake input rows are invalid")
 			}
-			columns := make([]string, 0)
-			if columnValue, ok := params[sinkbinding.InternalInputColumns].([]string); ok {
-				columns = append(columns, columnValue...)
+			key := mergeKey(statement.SQL)
+			rawColumns, present := params[sinkbinding.InternalInputColumns]
+			columns, _ := rawColumns.([]string)
+			if key != "" && present {
+				// The broker decodes JSON column lists as []any.
+				if values, ok := rawColumns.([]any); ok {
+					for _, value := range values {
+						name, _ := value.(string)
+						columns = append(columns, name)
+					}
+				}
+				if len(columns) == 0 {
+					return "", nil, xerror.InvalidInput(xerror.Query).Detail("Snowflake MERGE columns are missing or invalid")
+				}
 			}
 			if len(columns) == 0 {
 				columnSet := make(map[string]struct{})
@@ -259,7 +270,7 @@ func prepareStatement(queryData json.RawMessage, params map[string]any) (string,
 					"snowflake input rows require at least one column",
 				)
 			}
-			if key := mergeKey(statement.SQL); key != "" {
+			if key != "" {
 				if err := validateMergeRows(key, columns, rows); err != nil {
 					return "", nil, err
 				}

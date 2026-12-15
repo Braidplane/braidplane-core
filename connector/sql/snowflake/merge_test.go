@@ -40,9 +40,12 @@ func TestMergeValidatesInputBeforeDispatch(t *testing.T) {
 	raw, err := json.Marshal(map[string]string{"type": "snowflake", "sql": mergeExample})
 	require.NoError(t, err)
 	for _, tc := range []struct {
-		columns []string
+		columns any
 		rows    []map[string]any
 	}{
+		{[]any{"ID", "NAME"}, []map[string]any{{"ID": "a"}}},
+		{[]any{"ID", "ID"}, []map[string]any{{"ID": "a"}}},
+		{[]any{"ID", false}, []map[string]any{{"ID": "a"}}},
 		{[]string{"ID"}, []map[string]any{{"ID": "same"}, {"ID": "same"}}},
 		{[]string{"ID"}, []map[string]any{{"ID": " "}}},
 		{[]string{"ID"}, []map[string]any{{"ID": nil}}},
@@ -80,7 +83,7 @@ func TestKeyedMergeRequiresWritableSink(t *testing.T) {
 	require.NoError(t, err)
 	params := map[string]types.TypedParam{
 		sinkbinding.InternalInputRows:    {Value: []map[string]any{{"ID": "a", "NAME": "O'Reilly"}}},
-		sinkbinding.InternalInputColumns: {Value: []string{"NAME", "ID"}},
+		sinkbinding.InternalInputColumns: {Value: []any{"NAME", "ID"}},
 	}
 	client := &mergeRecorder{}
 	c := newTestConnector(client)

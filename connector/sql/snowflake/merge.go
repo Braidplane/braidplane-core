@@ -17,6 +17,9 @@ var (
 	mergeShape  = regexp.MustCompile(`(?i)^MERGE\s+INTO\s+` + identifier + `(?:\.` + identifier + `){0,2}\s+AS\s+dst\s+USING\s*\(\s*SELECT\s+\*\s+FROM\s+input\s*\)\s+AS\s+src\s+ON\s+dst\."(` + identifier + `)"\s*=\s*src\."(` + identifier + `)"\s+WHEN\s+MATCHED\s+THEN\s+UPDATE\s+ALL\s+BY\s+NAME\s+WHEN\s+NOT\s+MATCHED\s+THEN\s+INSERT\s+ALL\s+BY\s+NAME\s*;?$`)
 )
 
+// IsPipelineMerge identifies a statement that requires upstream input.
+func IsPipelineMerge(stmt string) bool { return mergeKey(stmt) != "" }
+
 func mergeKey(stmt string) string {
 	match := mergeShape.FindStringSubmatch(strings.TrimSpace(stmt))
 	if match == nil || match[1] != match[2] {
