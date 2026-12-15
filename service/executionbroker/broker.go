@@ -13,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	"github.com/Braidplane/braidplane-core/connector/git"
 	"github.com/Braidplane/braidplane-core/connector/googleworkspace"
+	"github.com/Braidplane/braidplane-core/connector/mongo"
 	"github.com/Braidplane/braidplane-core/connector/s3"
 	connectortypes "github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
@@ -269,6 +270,7 @@ func (b *Broker) ExecuteConnector(
 	}
 	request.GitBranchCursor = git.BranchCursor(ctx)
 	request.S3VersionCheckpoint = s3.VersionCheckpoint(ctx)
+	request.MongoCapture = mongo.CaptureWindowFromContext(ctx)
 	request.WorkspaceVersion = googleworkspace.FileVersion(ctx)
 	if err := b.checkConnectorExecution(request); err != nil {
 		return nil, executiondelivery.MarkNotExecuted(err)
@@ -378,6 +380,7 @@ type connectorExecutionRequestEnvelope struct {
 // JSON shape intentionally excludes them from durable query and run records and
 // from API responses.
 type executionResultRuntimePayload struct {
+	MongoCursor      string                 `json:"mongo_cursor,omitempty"`
 	WorkspaceVersion string                 `json:"workspace_version,omitempty"`
 	GitBranchCursor  string                 `json:"git_branch_cursor,omitempty"`
 	S3VersionCursor  string                 `json:"s3_version_cursor,omitempty"`
@@ -588,6 +591,9 @@ func (response *encryptedResponse) captureResultRuntimePayload() error {
 	}
 
 	runtimePayload := &executionResultRuntimePayload{WorkspaceVersion: response.Result.SourceCursor}
+	if data, ok := response.Result.MongoDB(); ok && data != nil {
+		runtimePayload.MongoCursor = data.ChangeCursor
+	}
 	if sqlResult, ok := response.Result.SQL(); ok && sqlResult != nil {
 		runtimePayload.FileReference = filepayload.CloneReference(sqlResult.Reference)
 	}
@@ -601,7 +607,7 @@ func (response *encryptedResponse) captureResultRuntimePayload() error {
 		runtimePayload.FileContent = fileResult.Content
 		runtimePayload.FileReference = filepayload.CloneReference(fileResult.Reference)
 	}
-	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.GitBranchCursor == "" && runtimePayload.S3VersionCursor == "" && runtimePayload.WorkspaceVersion == "" {
+	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.GitBranchCursor == "" && runtimePayload.S3VersionCursor == "" && runtimePayload.WorkspaceVersion == "" && runtimePayload.MongoCursor == "" {
 		return nil
 	}
 	if err := validateResultRuntimePayloadSize(
@@ -614,6 +620,7 @@ func (response *encryptedResponse) captureResultRuntimePayload() error {
 		return err
 	}
 	response.ResultRuntime = &executionResultRuntimePayload{
+		MongoCursor:      runtimePayload.MongoCursor,
 		WorkspaceVersion: runtimePayload.WorkspaceVersion,
 		GitBranchCursor:  runtimePayload.GitBranchCursor,
 		S3VersionCursor:  runtimePayload.S3VersionCursor,
@@ -637,6 +644,9 @@ func validateResultRuntimePayloadSize(
 	}
 	if payload.FileReference != nil && (len(payload.HTTPRawBody) != 0 || len(payload.FileContent) != 0) {
 		return filestream.ErrUnavailable
+	}
+	if payload.MongoCursor != "" && (len(payload.MongoCursor) > 16384 || int64(len(payload.MongoCursor)) > maxBytes || payload.WorkspaceVersion != "" || payload.S3VersionCursor != "" || payload.FileReference != nil || len(payload.FileContent) > 0 || len(payload.HTTPRawBody) > 0) {
+		return xerror.ExecutionResponseSizeExceeded()
 	}
 	if payload.WorkspaceVersion != "" && (len(payload.WorkspaceVersion) > 84 || int64(len(payload.WorkspaceVersion)) > maxBytes || payload.S3VersionCursor != "" || payload.FileReference != nil || len(payload.FileContent) > 0 || len(payload.HTTPRawBody) > 0) {
 		return xerror.ExecutionResponseSizeExceeded()
@@ -668,10 +678,17 @@ func (response *encryptedResponse) restoreResultRuntimePayload() error {
 	}
 
 	runtimePayload := response.ResultRuntime
-	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.GitBranchCursor == "" && runtimePayload.S3VersionCursor == "" && runtimePayload.WorkspaceVersion == "" {
+	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.GitBranchCursor == "" && runtimePayload.S3VersionCursor == "" && runtimePayload.WorkspaceVersion == "" && runtimePayload.MongoCursor == "" {
 		return xerror.Unexpected().Detail("execution runtime payload has no bytes to restore")
 	}
 
+	if runtimePayload.MongoCursor != "" {
+		data, ok := response.Result.MongoDB()
+		if !ok || data == nil || data.OperationType != mongo.CollectionChangesOperation {
+			return xerror.Unexpected().Detail("MongoDB cursor requires a collection change result")
+		}
+		data.ChangeCursor = runtimePayload.MongoCursor
+	}
 	if runtimePayload.WorkspaceVersion != "" {
 		if response.Result.VendorType() != "google_workspace" || (response.Result.Type() != result.ExecutionResultTypeWorkspaceFile && response.Result.Type() != result.ExecutionResultTypeObjectRows) {
 			return xerror.Unexpected().Detail("Workspace version does not match the execution result")
@@ -2667,10 +2684,17 @@ func bindS3Checkpoint(ctx context.Context, payload queriessvc.ConnectorExecution
 func bindSourceCheckpoint(ctx context.Context, payload queriessvc.ConnectorExecutionRequest) (context.Context, error) {
 	if cursor := payload.GitBranchCursor; cursor != nil {
 		supported := payload.DataSourceType == model.DataSourceTypeGit || payload.DataSourceType == model.DataSourceTypeGithub || payload.DataSourceType == model.DataSourceTypeGitlab
-		if !supported || payload.WorkspaceVersion != nil || payload.S3VersionCheckpoint != nil || payload.SinkExecution || payload.DelegatedQuery != nil || len(*cursor) > 129 || !git.SupportsBranchCursor(payload.StatementJSON) {
+		if !supported || payload.MongoCapture != nil || payload.WorkspaceVersion != nil || payload.S3VersionCheckpoint != nil || payload.SinkExecution || payload.DelegatedQuery != nil || len(*cursor) > 129 || !git.SupportsBranchCursor(payload.StatementJSON) {
 			return nil, xerror.SourceQueryInvalid().Detail("A Git branch checkpoint requires a fixed CSV or JSON read")
 		}
 		return git.WithBranchCursor(ctx, *cursor), nil
+	}
+	if w := payload.MongoCapture; w != nil {
+		_, ok := mongo.CaptureCollection(payload.StatementJSON)
+		if !ok || payload.GitBranchCursor != nil || payload.WorkspaceVersion != nil || payload.S3VersionCheckpoint != nil || payload.DataSourceType != model.DataSourceTypeMongoDB || payload.SinkExecution || payload.QueuedSource != nil || payload.DelegatedQuery != nil || len(w.Lower) > 16384 || len(w.Upper) > 16384 {
+			return nil, xerror.SourceQueryInvalid().Detail("A MongoDB capture window requires an ordinary collection_changes read")
+		}
+		return mongo.WithCaptureWindow(ctx, *w), nil
 	}
 	lower := payload.WorkspaceVersion
 	if lower == nil {

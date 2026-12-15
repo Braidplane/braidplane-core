@@ -387,3 +387,22 @@ func TestRetainedFileReferenceRemainsRuntimeOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestMongoQuietCapturePreservesEmptyArray(t *testing.T) {
+	t.Parallel()
+	input := &result.MongoDBResult{OperationType: "collection_changes", Documents: []map[string]any{}}
+	payload := runtimePayloadFromExecutionResult(result.NewMongoDBResult(input, 0, nil))
+	require.NotNil(t, payload)
+	require.Equal(t, model.ContractRepresentationJSON, payload.Representation)
+	require.Equal(t, model.ContractRootShapeArray, payload.RootShape)
+	require.JSONEq(t, "[]", string(payload.Document))
+	require.Zero(t, payload.RowCount)
+	input.Documents = nil
+	require.Nil(t, runtimePayloadFromExecutionResult(result.NewMongoDBResult(input, 0, nil)))
+	input.DocumentCount = new(int)
+	payload = runtimePayloadFromExecutionResult(result.NewMongoDBResult(input, 0, nil))
+	require.NotNil(t, payload)
+	require.JSONEq(t, "[]", string(payload.Document))
+	*input.DocumentCount = 1
+	require.Nil(t, runtimePayloadFromExecutionResult(result.NewMongoDBResult(input, 0, nil)))
+}

@@ -38,6 +38,8 @@ func TestValidateBackfillWindows(t *testing.T) {
 		{name: "reversed numeric strings", kind: "watermark", lower: `{"value":"10"}`, upper: `{"value":"9"}`, wantError: true},
 		{name: "numeric watermark", kind: "watermark", lower: `{"value":1}`, upper: `{"value":5}`},
 		{name: "timestamp offsets", kind: "watermark", lower: `{"value":"2026-01-01T00:00:00+02:00"}`, upper: `{"value":"2026-01-01T00:00:00Z"}`},
+		{name: "MongoDB managed cursor", operation: "mongodb", kind: "cursor", lower: `{"cursor":"start"}`, upper: `{"cursor":"end"}`, wantError: true},
+		{name: "MongoDB watermark", operation: "mongodb", kind: "watermark", lower: `{"value":1}`, upper: `{"value":2}`},
 		{name: "opaque cursors", kind: "cursor", lower: `{"cursor":"z"}`, upper: `{"cursor":"a"}`},
 		{name: "reversed", kind: "watermark", lower: `{"value":5}`, upper: `{"value":1}`, wantError: true},
 		{name: "equal", kind: "watermark", lower: `{"value":1}`, upper: `{"value":1}`, wantError: true},
@@ -113,4 +115,12 @@ func TestStripeBootstrapValidatesFirstEventWindow(t *testing.T) {
 	lookup.IncrementalField = "created"
 	lookup.IncrementalLookback = ""
 	require.NoError(t, validateBootstrapSeed(seed(-90*24*time.Hour), lookup, at))
+}
+
+func TestMongoBootstrapRejectsCallerCursor(t *testing.T) {
+	t.Parallel()
+	lookup := pipelinerun.IncrementalCheckpointLookup{OperationType: pipelinespec.OperationTypeMongoDB, CheckpointKind: "cursor"}
+	require.Error(t, validateBootstrapSeed(json.RawMessage(`{"cursor":"start"}`), lookup, time.Time{}))
+	lookup.CheckpointKind = "watermark"
+	require.NoError(t, validateBootstrapSeed(json.RawMessage(`{"value":1}`), lookup, time.Time{}))
 }
