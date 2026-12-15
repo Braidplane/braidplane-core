@@ -18,18 +18,31 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
-// MergeRequestRow identifies a merge request within its target project.
+// ProjectReportRow identifies an issue or merge request in one project report.
 // No branch contents, author details or description leave the client.
-type MergeRequestRow struct {
+type ProjectReportRow struct {
 	ProjectID int64     `json:"project_id"`
 	IID       int64     `json:"iid"`
 	State     string    `json:"state"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// MergeRequestRow is the row type for merge request reports.
+type MergeRequestRow = ProjectReportRow
+
+// ReadIssues reads non-confidential issue states for the same inclusive window
+// as ReadMergeRequests. A missing confidentiality flag invalidates the report.
+func ReadIssues(ctx context.Context, config gitprovider.Config, creds gitprovider.Credentials, projectID int64, start, end time.Time, limit int) ([]ProjectReportRow, error) {
+	return readReport(ctx, config, creds, projectID, start, end, limit, "issues")
+}
+
 // ReadMergeRequests reads current states within inclusive, whole-second bounds.
 // Offset pages can shift during edits. This report is not a change feed.
-func ReadMergeRequests(ctx context.Context, config gitprovider.Config, creds gitprovider.Credentials, projectID int64, start, end time.Time, limit int) ([]MergeRequestRow, error) {
+func ReadMergeRequests(ctx context.Context, config gitprovider.Config, creds gitprovider.Credentials, projectID int64, start, end time.Time, limit int) ([]ProjectReportRow, error) {
+	return readReport(ctx, config, creds, projectID, start, end, limit, "merge_requests")
+}
+
+func readReport(ctx context.Context, config gitprovider.Config, creds gitprovider.Credentials, projectID int64, start, end time.Time, limit int, resource string) ([]ProjectReportRow, error) {
 	if !providercall.HasCheck(ctx) {
 		return nil, xerror.Forbidden(xerror.DataSource).Detail("GitLab reporting requires a project access check")
 	}
@@ -45,29 +58,32 @@ func ReadMergeRequests(ctx context.Context, config gitprovider.Config, creds git
 		defer client.client.HTTPClient().CloseIdleConnections()
 	}
 	start, end = start.UTC(), end.UTC()
-	order, sort := "updated_at", "asc"
-	opts := &gogitlab.ListProjectMergeRequestsOptions{UpdatedAfter: &start, UpdatedBefore: &end, OrderBy: &order, Sort: &sort}
+	order, sort, scope := "updated_at", "asc", "all"
+	opts := &reportOptions{Scope: scope, UpdatedAfter: &start, UpdatedBefore: &end, OrderBy: order, Sort: sort}
 	opts.PerPage = 100
-	rows := make([]MergeRequestRow, 0, limit)
+	if resource == "issues" {
+		opts.Confidential = "false"
+	}
+	rows := make([]ProjectReportRow, 0, limit)
 	seen := make(map[int64]bool)
 	for opts.Page = 1; ; opts.Page++ {
-		batch, next, err := client.reportPage(ctx, opts)
+		batch, next, err := client.reportPage(ctx, resource, opts)
 		if err != nil {
 			return nil, err
 		}
 		for _, item := range batch {
-			if item.ProjectID != projectID || item.TargetProjectID != projectID {
-				return nil, xerror.Forbidden(xerror.DataSource).Detail("GitLab merge request is outside the selected project")
+			if item.ProjectID != projectID || (resource == "merge_requests" && item.TargetProjectID != projectID) || (resource == "issues" && (item.Confidential == nil || *item.Confidential)) {
+				return nil, xerror.Forbidden(xerror.DataSource).Detail("GitLab item is outside the selected report")
 			}
 			if item.IID <= 0 || seen[item.IID] || item.State == "" || item.UpdatedAt.Before(start) || item.UpdatedAt.After(end) ||
 				(len(rows) > 0 && item.UpdatedAt.Before(rows[len(rows)-1].UpdatedAt)) {
-				return nil, xerror.Unavailable(xerror.DataSource).Detail("GitLab returned inconsistent merge requests")
+				return nil, xerror.Unavailable(xerror.DataSource).Detail("GitLab returned inconsistent report rows")
 			}
 			if len(rows) == limit {
 				return nil, xerror.ExecutionRowLimitExceeded()
 			}
 			seen[item.IID] = true
-			rows = append(rows, item.MergeRequestRow)
+			rows = append(rows, item.ProjectReportRow)
 		}
 		if !next {
 			return rows, nil
@@ -78,14 +94,25 @@ func ReadMergeRequests(ctx context.Context, config gitprovider.Config, creds git
 	}
 }
 
+type reportOptions struct {
+	gogitlab.ListOptions
+	Scope         string     `url:"scope"`
+	UpdatedAfter  *time.Time `url:"updated_after"`
+	UpdatedBefore *time.Time `url:"updated_before"`
+	OrderBy       string     `url:"order_by"`
+	Sort          string     `url:"sort"`
+	Confidential  string     `url:"confidential,omitempty"`
+}
+
 type reportItem struct {
-	MergeRequestRow
+	Confidential *bool `json:"confidential"`
+	ProjectReportRow
 	TargetProjectID int64 `json:"target_project_id"`
 }
 
-func (c *Client) reportPage(ctx context.Context, opts *gogitlab.ListProjectMergeRequestsOptions) ([]reportItem, bool, error) {
-	failure := xerror.Unavailable(xerror.DataSource).Detail("GitLab merge request page could not be read")
-	req, err := c.client.NewRequest(http.MethodGet, "projects/"+c.repo.ProjectPath+"/merge_requests", opts, []gogitlab.RequestOptionFunc{gogitlab.WithContext(ctx)})
+func (c *Client) reportPage(ctx context.Context, resource string, opts *reportOptions) ([]reportItem, bool, error) {
+	failure := xerror.Unavailable(xerror.DataSource).Detail("GitLab report page could not be read")
+	req, err := c.client.NewRequest(http.MethodGet, "projects/"+c.repo.ProjectPath+"/"+resource, opts, []gogitlab.RequestOptionFunc{gogitlab.WithContext(ctx)})
 	if err != nil {
 		return nil, false, failure
 	}
