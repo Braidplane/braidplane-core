@@ -999,7 +999,7 @@ use a modification watermark with an explicit start time for the first read.
 Stripe accepts a creation-time
 watermark for an explicit [bounded invoice backfill](../connectors/stripe.md#run-a-bounded-invoice-backfill).
 S3 supports a [version cursor for one prefix](../connectors/s3.md#read-changes-under-a-versioned-prefix).
-FTP and Git read files in full.
+Git, GitHub and GitLab can [skip unchanged branches](../connectors/git.md#skip-a-read-when-the-branch-is-unchanged). FTP reads the whole file.
 
 ### Keep an invoice table current
 

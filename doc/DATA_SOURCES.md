@@ -253,15 +253,14 @@ that differs from the supported connector set.
 | Pipeline source | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | Pipeline sink | yes | yes | yes | yes | yes | yes (`idempotent_with_key`) | yes | yes | yes | yes | no |
 | Pagination | no | no | yes | no | [GET cursor, page number or next link](data-sources/HTTP.md#next-link-pagination), [POST search cursor](data-sources/HTTP.md#cursor-pagination) | yes | no | no | schema and version inventory | Drive discovery only | starting_after |
-| Incremental source checkpoints | watermark | watermark | watermark | watermark | timestamp watermark, cursor | cursor | no | no | versions cursor | file_version cursor | no |
+| Incremental source checkpoints | watermark | watermark | watermark | watermark | timestamp watermark, cursor | cursor | no | branch_tip cursor | versions cursor | file_version cursor | no |
 
 Incremental source checkpoint support is static connector capability metadata
 used by pipeline spec validation. Validation does not call live connectors.
 `watermark` means the operation can accept a previous comparable source field
 value, optionally apply a positive duration `lookback_window`, and report the
 next observed value. `cursor` means the operation can accept and report an
-opaque connector-native cursor token. File-backed FTP and Git source steps are
-full-read only in the first incremental slice.
+opaque connector-native cursor token. FTP reads files in full. Git can skip a CSV or JSON read if the branch tip is unchanged.
 
 During incremental source execution, Braidplane injects reserved runtime parameters
 for both saved and inline operations:

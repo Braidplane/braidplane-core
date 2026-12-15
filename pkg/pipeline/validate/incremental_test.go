@@ -229,7 +229,7 @@ steps:
         checkpoint_kind: cursor
         cursor: next_page_token
 `,
-			wantErrContains: `incremental mode is not supported for operation_type "git"`,
+			wantErrContains: `Use branch_tip`,
 		},
 		{
 			name: "IncrementalBlockWithoutCheckpointKind",
@@ -625,5 +625,37 @@ steps:
 	require.Error(t, validateQueryOperationContract(q))
 	q.OperationInline = nil
 	q.OperationRef = "orders"
+	require.Error(t, validateQueryOperationContract(q))
+}
+
+func TestGitBranchTipContract(t *testing.T) {
+	t.Parallel()
+	pipeline, err := Load("orders.pipeline.yaml", []byte(`metadata:
+  slug: orders
+  name: Order files
+steps:
+  - kind: query
+    slug: changed-orders
+    query:
+      data_source_ref: selected-orders
+      operation_type: git
+      operation_inline:
+        type: git
+        operation: read
+        path: orders.csv
+        format: csv
+      incremental:
+        checkpoint_kind: cursor
+        cursor: branch_tip
+`))
+	require.NoError(t, err)
+	q := pipeline.Steps[0].Query
+	q.Incremental.Cursor = "row"
+	require.Error(t, validateQueryOperationContract(q))
+	q.Incremental.Cursor = "branch_tip"
+	q.OperationInline["branch"] = "other"
+	require.Error(t, validateQueryOperationContract(q))
+	delete(q.OperationInline, "branch")
+	q.OperationInline["format"] = "file"
 	require.Error(t, validateQueryOperationContract(q))
 }

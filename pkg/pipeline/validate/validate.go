@@ -401,6 +401,15 @@ func validateQueryOperationContract(query *pipelinespec.QueryRef) error {
 		}
 	}
 
+	if query.OperationType == pipelinespec.OperationTypeGit && query.Incremental != nil && query.Incremental.CheckpointKind != nil && *query.Incremental.CheckpointKind == model.IncrementalCheckpointKindCursor {
+		op, _ := query.OperationInline["operation"].(string)
+		path, _ := query.OperationInline["path"].(string)
+		format, _ := query.OperationInline["format"].(string)
+		shape := len(query.OperationInline) == 3 || len(query.OperationInline) == 4 && query.OperationInline["type"] == "git"
+		if !hasInline || op != "read" || strings.TrimSpace(path) == "" || strings.ContainsAny(path, "{}") || format != "csv" && format != "json" || !shape || query.Incremental.Cursor != "branch_tip" || len(query.Parameters) > 0 || query.OutputContract != nil && query.OutputContract.Representation != model.ContractRepresentationRows {
+			return xerror.InvalidInput(xerror.Pipeline).Detail("Use branch_tip for one fixed inline Git CSV or JSON read on the saved branch")
+		}
+	}
 	if query.OperationType == pipelinespec.OperationTypeGoogleWorkspace && query.Incremental != nil {
 		if !hasInline || query.Incremental.Cursor != "file_version" || len(query.Parameters) > 0 || query.OutputContract != nil && query.OutputContract.Representation != model.ContractRepresentationRows {
 			return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Use file_version with an inline Workspace row read and no parameters.")

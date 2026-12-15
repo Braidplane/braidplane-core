@@ -14,6 +14,9 @@ import (
 
 func bindVersionCursor(ctx context.Context, cp *pipelinerun.IncrementalCheckpointInput, statement json.RawMessage) (context.Context, error) {
 	if cp == nil || cp.Lookup.OperationType != pipelinespec.OperationTypeGoogleWorkspace {
+		if cp != nil && cp.Lookup.OperationType == pipelinespec.OperationTypeGit {
+			return bindGitBranch(ctx, cp, statement)
+		}
 		return s3Inventory(ctx, cp, statement)
 	}
 	s, err := workspace.DecodeStatement(statement)

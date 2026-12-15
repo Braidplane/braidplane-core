@@ -165,6 +165,7 @@ func TestDescriptorForDefinesConnectorDomainContract(t *testing.T) {
 		{
 			name:         "git",
 			dsType:       model.DataSourceTypeGit,
+			incremental:  []model.IncrementalCheckpointKind{model.IncrementalCheckpointKindCursor},
 			schemaFamily: SchemaFamilyFile,
 			queryOpType:  OperationTypeGit,
 			sinkBackend:  model.SinkBackendGit,
@@ -179,6 +180,7 @@ func TestDescriptorForDefinesConnectorDomainContract(t *testing.T) {
 		{
 			name:         "github",
 			dsType:       model.DataSourceTypeGithub,
+			incremental:  []model.IncrementalCheckpointKind{model.IncrementalCheckpointKindCursor},
 			schemaFamily: SchemaFamilyFile,
 			queryOpType:  OperationTypeGit,
 			sinkBackend:  model.SinkBackendGit,
@@ -192,6 +194,7 @@ func TestDescriptorForDefinesConnectorDomainContract(t *testing.T) {
 		{
 			name:         "gitlab",
 			dsType:       model.DataSourceTypeGitlab,
+			incremental:  []model.IncrementalCheckpointKind{model.IncrementalCheckpointKindCursor},
 			schemaFamily: SchemaFamilyFile,
 			queryOpType:  OperationTypeGit,
 			sinkBackend:  model.SinkBackendGit,
@@ -367,10 +370,10 @@ func TestSupportsIncrementalSourceCheckpointKind(t *testing.T) {
 			want:          false,
 		},
 		{
-			name:          "GitSupportsNoCursor",
+			name:          "GitSupportsBranchCursor",
 			operationType: OperationTypeGit,
 			kind:          model.IncrementalCheckpointKindCursor,
-			want:          false,
+			want:          true,
 		},
 		{
 			name:          "S3SupportsNoWatermark",

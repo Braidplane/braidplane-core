@@ -6,7 +6,7 @@
 
 - **Available.** Read repository data files and commit file writes over manually configured HTTPS or SSH connections.
 - **Limits.** Reads cover the selected file in full. The write credential needs push access to the target branch.
-- **Not integrated.** Native issue and pull-request extraction, and incremental file checkpoints.
+- **Not integrated.** Native issue and pull-request extraction.
 
 Read or write data files in a repository using an HTTPS or SSH connection.
 Use Generic Git for public HTTPS repositories and manually authenticated
@@ -149,10 +149,49 @@ If the branch advances before Core pushes, the push can fail. Check the branch
 and choose a new path if another writer created the file.
 
 Structured reads load the whole file within the configured limits.
-`format: file` uses retained streaming. Neither mode supports watermark or
-cursor checkpoints. Run history shows row counts and fields for structured
+`format: file` uses retained streaming. For a fixed CSV or JSON path, you can [skip unchanged branches](#skip-a-read-when-the-branch-is-unchanged). Run history shows row counts and fields for structured
 reads, write counts where available, and file metadata. You cannot download
 the original bytes from run history.
+
+### Skip a read when the branch is unchanged
+
+Use the Beta `branch_tip` cursor for one CSV or JSON file in a read-only
+Git, GitHub or GitLab source. Choose a default branch on the connection.
+The example uses a source build that includes this cursor.
+
+```yaml
+- kind: query
+  slug: changed-orders
+  query:
+    data_source_ref: selected-orders
+    operation_type: git
+    operation_inline:
+      type: git
+      operation: read
+      path: orders.csv
+      format: csv
+    incremental:
+      checkpoint_kind: cursor
+      cursor: branch_tip
+```
+
+Add your sink before the first run. A successful source-only run can
+advance the checkpoint. The first run reads the file in full. Later runs
+check the branch before downloading content. An unchanged branch returns
+zero rows. Any new commit can repeat the entire file, even if it changed
+another path. For example, a change to `.gitattributes` can alter the line
+endings Core reads without changing the file's stored bytes.
+
+If a sink overwrites a file or object, set `empty_input_policy: skip` on
+the sink step. Otherwise an unchanged branch can replace the destination
+with an empty result. This setting also skips a file that has no data rows.
+
+Use a key that makes repeated rows safe to write. Each read sees one
+snapshot. It can miss intermediate edits between runs. A missing file or
+branch stops the read. Core never treats missing access or a missing path
+as a deletion. If the branch moves during checkout, retry from the last
+committed checkpoint. If it moves after Core records a window, start a
+new run after checking the destination for any partial writes.
 
 ### Check a failed push
 
@@ -213,7 +252,7 @@ project import flow does not create a new repository.
 
 ## Limits and troubleshooting
 
-- No result pagination or incremental checkpoints.
+- No result pagination or watermark filtering.
 - Repository operations use shallow clones, which adds overhead to frequent reads.
 - Paths must be repository-relative; absolute paths and traversal are rejected.
 - Missing repository/branch: check the selected identity, provider access, and

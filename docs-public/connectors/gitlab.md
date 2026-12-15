@@ -135,9 +135,9 @@ Sink operations receive upstream `input`; it takes precedence over saved inline
 content. CSV input stays raw for CSV output. JSON and spreadsheet output require
 structured input, so CSV-to-JSON or CSV-to-spreadsheet needs an explicit transform.
 
-Structured reads are bounded full-file/full-object operations; `format: file`
-uses retained streaming. There is no watermark or cursor
-checkpoints. Results expose row counts and fields for structured reads, write
+Use the Beta [branch tip cursor](git.md#skip-a-read-when-the-branch-is-unchanged)
+to skip unchanged branches for a fixed CSV or JSON path. Other structured
+reads load the full file. `format: file` uses retained streaming. Results expose row counts and fields for structured reads, write
 counts where available, and safe file metadata. Raw bytes are not retained in
 historical run diagnostics for later download.
 
@@ -179,7 +179,7 @@ project import flow does not create a new repository.
 
 ## Limits and troubleshooting
 
-- No result pagination or incremental checkpoints.
+- No result pagination or watermark filtering.
 - Repository operations use shallow clones, which adds overhead to frequent reads.
 - Paths must be repository-relative; absolute paths and traversal are rejected.
 - Missing repository/branch: check the selected identity, provider access, and

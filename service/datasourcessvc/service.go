@@ -1,6 +1,7 @@
 package datasourcessvc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/url"
@@ -3403,7 +3404,11 @@ func (s *service) resolveManagedProviderGitConfig(
 		if err != nil {
 			return nil, nil, xerror.Wrapf("mint GitHub repository token: %w", err)
 		}
-		runtimeConfig, credentialsJSON, err := managedGitHubPayload(managed.BasePath, repository.FullName, token.Token)
+		branch := ""
+		if gitconnector.BranchCursor(ctx) != nil {
+			branch = cmp.Or(strings.TrimSpace(managed.Repository.DefaultBranch), strings.TrimSpace(token.RepositoryDefaultBranch))
+		}
+		runtimeConfig, credentialsJSON, err := managedGitHubPayload(managed.BasePath, repository.FullName, token.Token, branch)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -3436,9 +3441,13 @@ func (s *service) resolveManagedProviderGitConfig(
 		repository.WebURL != managed.Repository.WebURL || repostore.NormalizeRemoteURL(repository.CloneURL) != repostore.NormalizeRemoteURL(managed.Repository.WebURL)) {
 		return nil, nil, authorization.ErrQueuedAuthorityLost
 	}
+	branch := repository.DefaultBranch
+	if gitconnector.BranchCursor(ctx) != nil {
+		branch = cmp.Or(strings.TrimSpace(managed.Repository.DefaultBranch), strings.TrimSpace(branch))
+	}
 	runtimeConfig, err := json.Marshal(gitconnector.Config{
 		RepoURL:       repository.CloneURL,
-		DefaultBranch: repository.DefaultBranch,
+		DefaultBranch: branch,
 		BasePath:      managed.BasePath,
 	})
 	if err != nil {
