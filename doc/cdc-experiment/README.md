@@ -25,11 +25,9 @@ tables, TRUNCATE, and broad publication discovery outside the first adapter.
 
 Defer MySQL because the tested snapshot handoff needs a global read lock and
 instance-wide binlog grants. A future adapter also needs to prove rotation
-continuity and row-payload decoding. Defer MongoDB until a reader can obtain its own
-snapshot timestamp, finish a multi-batch scan within the snapshot and oplog windows,
-and handle collection incarnation changes. Its collection-scoped grants are the
-narrowest of the three. The fixture used a known majority-write time to test the
-handoff.
+continuity and row-payload decoding. The [MongoDB follow-up](#mongodb-snapshot-and-restart)
+tested a reader-selected snapshot and a collection replacement. The connector
+still uses ordinary queries.
 
 ## dlt comparison
 
@@ -149,6 +147,38 @@ lost checkpoint would skip the missing interval.
   through that position are durable. An invalidation such as a collection drop
   ends the stream. Treat opening a replacement collection as an explicit new
   handoff. [MongoDB resume behavior](https://www.mongodb.com/docs/manual/changestreams/#resume-a-change-stream)
+
+## MongoDB snapshot and restart
+
+On 15 December 2026 UTC, the [#544](https://github.com/Braidplane/braidplane-core/issues/544)
+fixture ran against MongoDB 8.2.12 on a single-node replica set. The reader
+had only `find` and `changeStream` on `sample.items`. A separate writer
+made majority-acknowledged changes.
+
+1. The reader asked for a snapshot without supplying a time. It kept the
+   server's `atClusterTime` and stopped after one row. The writer inserted
+   key 5, updated key 2 and deleted key 3.
+2. A fresh reader restarted the scan at that timestamp. Four one-row batches
+   returned keys 0, 2, 3 and 4 with their original values. The reader discarded
+   the interrupted scan. It never combined pages from different snapshots.
+3. The reader opened a stream at the snapshot time and skipped events through
+   that instant. It saw the insert and update. Reopening with the update's
+   full token returned the delete with `documentKey._id` 3.
+4. The writer dropped the collection and recreated it under the same name.
+   Resuming from the delete returned `drop` and `invalidate`. After oplog
+   rollover, the old token failed with `ChangeStreamHistoryLost` (286).
+   A separate fresh snapshot contained only the replacement row.
+
+Stop on invalidation or history loss. Reconcile the destination before starting
+a new baseline. A replacement collection can reuse a deleted key. Advance
+a token only after the destination accepts all changes through it.
+
+This experiment tests a short snapshot with a shell reader. A Core adapter
+still needs to bound each read, preserve BSON tokens across worker restarts
+and handle a snapshot that expires mid-scan. The probe doesn't establish
+failover or sharded-cluster behavior.
+
+## Remaining checks
 
 These probes cover a reader restart with three one-change commits and a forced
 history-loss case on each engine. Remaining adapter qualification includes
