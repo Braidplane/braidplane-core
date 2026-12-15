@@ -308,6 +308,10 @@ dispatch, even with `idempotent_with_key`. Check each unresolved key in
 HubSpot and compare the stored properties with the intended changes before
 starting a new run. If two keys point to one record, check the mapping.
 
+Recovery uses the original write claim. A new run can send the write
+again under a new claim. Start one only after you confirm which changes
+are still needed and rule out a late response from the original request.
+
 Company actions use `unsafe`. Check the association or archive state in
 HubSpot before deciding whether to submit the action again.
 
@@ -333,8 +337,9 @@ the expansion includes:
   identifiers;
 - organization-scoped data-source, schema, operation, and execution access.
 
-Capability metadata declares HubSpot as both a source and an HTTP-family sink,
-allows only `idempotent_with_key`, and does not force data sources read-only.
+The catalog lists HubSpot as a source and an HTTP-family sink. Upserts
+require `idempotent_with_key`. Inline company actions require `unsafe`.
+Writes need a writable connection.
 
 ## Testing approach
 

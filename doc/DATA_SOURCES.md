@@ -22,12 +22,13 @@ and [evidence maintenance](CONNECTOR_SUPPORT_EVIDENCE.md) for contributor guidan
 | [HubSpot](data-sources/HUBSPOT.md) | HubSpot CRM APIs over HTTPS | CRM reads and keyed upserts, contact-to-company links and company archives |
 | [FTP](data-sources/FTP.md) | FTP over TCP | File-based data, CSV/JSON/Excel workbook ingestion/export, and opaque file pass-through |
 | [Git](data-sources/GIT.md) | Git over SSH/HTTPS | Versioned file data, CSV/JSON/Excel workbook reads, raw file reads, and file writes in repositories |
-| [GitHub](../docs-public/connectors/github.md) | HTTPS with a GitHub App | Repository files in the selected repository |
-| [GitLab](../docs-public/connectors/gitlab.md) | HTTPS with GitLab OAuth | Repository files and bounded project reports |
+| [GitHub](data-sources/GIT.md) | HTTPS with a GitHub App | Repository files in the selected repository |
+| [GitLab](data-sources/GIT.md) | HTTPS with GitLab OAuth | Repository files and bounded project reports |
 | [S3](data-sources/S3.md) | S3-compatible object-store APIs over HTTP/HTTPS | Durable object routing, CSV/JSON/Excel workbook ingestion/export, and opaque file/blob pass-through |
 
-Managed GitHub and GitLab sources select a verified repository using the
-organization's shared GitHub App or GitLab OAuth connection. Generic Git owns
+For a managed source, select a verified repository through the
+[GitHub App](../docs-public/connectors/github.md) or a
+[GitLab OAuth connection](../docs-public/connectors/gitlab.md). Generic Git owns
 manual HTTPS/SSH credentials and customer-supplied repository URLs. Existing
 manual provider sources migrate in place to Generic Git without changing source
 identity, references, credentials, or read-only restrictions. Proof is optional
