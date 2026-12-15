@@ -23,9 +23,9 @@ tables, TRUNCATE, and broad publication discovery outside the first adapter.
 [PostgreSQL replication security](https://www.postgresql.org/docs/18/logical-replication-security.html) ·
 [Replication slots](https://www.postgresql.org/docs/18/view-pg-replication-slots.html)
 
-Defer MySQL because the tested snapshot handoff needs a global read lock and
-instance-wide binlog grants. A future adapter also needs to prove rotation
-continuity and row-payload decoding. The [MongoDB follow-up](#mongodb-snapshot-and-restart)
+The [MySQL follow-up](#mysql-single-table-handoff) replaces the global read
+lock with a table lock. Instance-wide log access and safe recovery after
+a log reset remain concerns. The [MongoDB follow-up](#mongodb-snapshot-and-restart)
 tested a reader-selected snapshot and a collection replacement. The connector
 still uses ordinary queries.
 
@@ -101,6 +101,43 @@ single-node replica set and new change-stream cursors on reconnect.
 [MySQL binlog event inspection](https://dev.mysql.com/doc/refman/8.4/en/show-binlog-events.html) ·
 [MongoDB change streams](https://www.mongodb.com/docs/manual/changestreams/) ·
 [MongoDB snapshot reads](https://www.mongodb.com/docs/manual/reference/read-concern-snapshot/)
+
+## MySQL single-table handoff
+
+For [#545](https://github.com/Braidplane/braidplane-core/issues/545), I tested
+one InnoDB table with an integer primary key and full row images. The fixture
+uses MySQL 26.7.0. Run it separately with Python 3.12, local Docker and
+`mysqlbinlog` 26.10.0 on the host.
+
+```sh
+python3.12 doc/cdc-experiment/mysql_table.py
+```
+
+A second session took a [read lock](https://dev.mysql.com/doc/refman/8.4/en/lock-tables.html)
+on `sample.items` with autocommit off. It had `LOCK TABLES` on the sample
+database and `SELECT` on that table. The reader opened a repeatable-read
+[consistent snapshot](https://dev.mysql.com/doc/refman/8.4/en/commit.html)
+and recorded the binary log file and position. A write to the selected table
+timed out while a write to another table succeeded. The lock holder committed
+and unlocked. An insert then committed before the scan finished. The snapshot
+still contained only the seed row.
+
+A fresh reader started at the end of the insert transaction. It saw the
+update, a rotation and the delete in the next log. After the fixture admin
+purged the original log, the saved position failed. The fixture also copied
+the two closed logs to a temporary directory. The offline decoder recovered
+the update's old and new values and the delete key. A rolled-back update
+never appeared.
+
+**Deployment limit.** The capture user could not select from `sample.other`,
+yet its table map appeared in the log. The reader still needed global
+replication grants. A table filter cannot restrict the log at the source.
+Consider this approach only for an operator who can authorize instance-wide
+log access and briefly block writes to the selected table.
+
+Core still needs a bounded reader that decodes rows under the capture
+identity and rejects a reset log generation. The offline decoder ran on
+admin copies. This probe does not qualify a pipeline source.
 
 ## Grants used
 

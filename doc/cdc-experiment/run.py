@@ -13,6 +13,7 @@ from pathlib import Path
 IMAGES = {
     "postgres": "postgres@sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6",
     "mysql": "mysql@sha256:135bc87cce147c3d28cecb9ad270b814cb52805af7ddeea83bfcaf157d05a6b2",
+    "mysql-table": "mysql@sha256:66aec17cd21a956029b83f083b813073859e8355dc1a00e55df6ba02f0e32345",
     "mongo": "mongo@sha256:e0ce8c35124d4a9f9785532d1f268f39e9728ffa1cb38f46fa482436424c4bd3",
 }
 PG = ["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-h127.0.0.1", "-dcdc"]
