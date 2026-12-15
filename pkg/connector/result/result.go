@@ -30,8 +30,10 @@ const (
 // ExecutionResult is a discriminated union containing execution results from connector types.
 // Only one typed payload field will be non-nil.
 type ExecutionResult struct {
-	resultType ExecutionResultType
-	vendorType string // e.g., "postgres", "mysql", "mongodb", "http"
+	// SourceCursor is a candidate for checkpoint commit after successful delivery.
+	SourceCursor string `json:"-"`
+	resultType   ExecutionResultType
+	vendorType   string // e.g., "postgres", "mysql", "mongodb", "http"
 
 	// Exactly one of these is populated based on resultType
 	sql        *SQLResult

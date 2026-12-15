@@ -15,6 +15,18 @@ func TestExecutionResult_Clone_Nil(t *testing.T) {
 	require.Nil(t, input.Clone())
 }
 
+func TestExecutionResult_Clone_SourceCursor(t *testing.T) {
+	t.Parallel()
+
+	input := NewObjectRowsResult("google_workspace", &ObjectRowsResult{}, 1, nil)
+	input.SourceCursor = "synthetic-file-version"
+	cloned := input.Clone()
+	require.Equal(t, input.SourceCursor, cloned.SourceCursor)
+	encoded, err := json.Marshal(cloned)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), input.SourceCursor)
+}
+
 func TestExecutionResult_Clone_SQLDeepCopy(t *testing.T) {
 	t.Parallel()
 
