@@ -24,8 +24,8 @@ source your instance can reach. If you need an instance, [run Community Core
 locally](#run-locally) and create a local account.
 
 You can [explore the settlement example below](#settlement-example) without an
-account or data source. The screenshots show the pipeline and its completed run
-with sample data.
+account or data source. Follow the SQL from the pipeline definition to the
+rows Core writes in PostgreSQL.
 
 **Community Core is in Public Beta.** If you self-host, you manage availability,
 backups and recovery. Minor v0 releases can break compatibility without a
@@ -43,6 +43,22 @@ is still under review.
 [Connector capabilities](docs-public/connectors/index.md)
 
 ## Settlement example
+
+Settlement Review is an example pipeline that compares a payment processor’s
+report with your ledger. The processor reports a €15 refund. Your ledger
+shows €20. The pipeline records the €5 difference in PostgreSQL.
+
+What if the next refund arrives without a currency? Follow the SQL and the
+YAML contract, then check both report tables before and after the failed run.
+
+[![The currency check fails in compare-lines. A diff shows both PostgreSQL reports are unchanged.](docs-public/getting-started/images/settlement-technical.jpg)](https://docs.braidplane.com/getting-started/settlement-review/)
+
+[Watch the walkthrough (1:05)](https://docs.braidplane.com/getting-started/settlement-review/) ·
+[Reproduce the run](https://docs.braidplane.com/getting-started/settlement-review/#reproduce-the-run) ·
+[Try the local reconciliation demo](scripts/installation/INSTALL.md#try-settlement-review-locally)
+
+The video follows a three-step pipeline in Core. The screenshots below show
+the full seven-step settlement example.
 
 [![Seven steps on the builder canvas. Two paths meet at compare-settlement, then split toward write-comparisons and write-totals.](docs-public/getting-started/images/product-pipeline-builder.png)](docs-public/getting-started/images/product-pipeline-builder.png)
 

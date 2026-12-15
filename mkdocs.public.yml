@@ -53,6 +53,7 @@ nav:
   - Upgrade to v0.6.0: upgrade-v0.6.md
   - Core stability: core-stability.md
   - Getting started:
+      - Settlement Review demo: getting-started/settlement-review/index.md
       - How Braidplane works: getting-started/overview.md
       - Review changes with Proof: getting-started/proof.md
       - UI tutorial: getting-started/first-result.md
