@@ -200,6 +200,10 @@ func (c *Client) ListObjects(ctx context.Context, req ListObjectsRequest) ([]Obj
 		if err != nil {
 			return nil, mapProviderError(err)
 		}
+		// No delimiter was requested, so every counted key must have an entry.
+		if len(page.CommonPrefixes) > 0 || (page.KeyCount != nil && int64(*page.KeyCount) != int64(len(page.Contents))) {
+			return nil, invalid
+		}
 		token := aws.ToString(page.NextContinuationToken)
 		if page.IsTruncated == nil || aws.ToBool(page.IsTruncated) != (token != "") {
 			return nil, invalid

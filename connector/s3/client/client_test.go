@@ -554,6 +554,8 @@ func TestListObjectsRejectsIncompleteInventory(t *testing.T) {
 	const end = `<IsTruncated>false</IsTruncated>`
 	for _, tc := range []struct{ name, second string }{
 		{"missing status", `<Contents><Key>orders/other.csv</Key></Contents>`},
+		{"mismatched count", end + `<KeyCount>2</KeyCount><Contents><Key>orders/other.csv</Key></Contents>`},
+		{"grouped keys", end + `<CommonPrefixes><Prefix>orders/more/</Prefix></CommonPrefixes>`},
 		{"missing token", `<IsTruncated>true</IsTruncated>`},
 		{"repeated token", more},
 		{"unexpected token", end + `<NextContinuationToken>another</NextContinuationToken>`},
