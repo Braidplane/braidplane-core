@@ -153,7 +153,7 @@ func checkCheckpointRetentionPolicy(t *testing.T, ctx context.Context, pool *pgx
 	// Claim the synthetic reader before the broker pollers can see it.
 	var reader requestrepo.Request
 	require.NoError(t, txm.RunInTx(ctx, func(ctx context.Context, db postgres.DBTX) error {
-		if err := requests.Create(ctx, db, requestrepo.Request{ID: id, OrganizationSlug: org.String(), Kind: "prepare_s3_write", RequestCiphertext: []byte("synthetic policy reader"), DeadlineAt: time.Now().Add(time.Minute)}, time.Now().Add(time.Hour)); err != nil {
+		if err := requests.Create(ctx, db, requestrepo.Request{ID: id, OrganizationSlug: org.String(), Kind: "prepare_s3_write", RequestCiphertext: []byte("synthetic policy reader"), DeadlineAt: time.Now().Add(30 * time.Minute)}, time.Now().Add(time.Hour)); err != nil {
 			return err
 		}
 		var claimed bool
@@ -180,10 +180,30 @@ func checkCheckpointRetentionPolicy(t *testing.T, ctx context.Context, pool *pgx
 	require.NoError(t, err)
 	stream, err := store.Open(ctx, *content.FileReference, manifest.SizeBytes)
 	require.NoError(t, err)
-	n, readErr := io.Copy(io.Discard, stream)
-	require.NoError(t, stream.Close())
-	require.NoError(t, readErr)
-	require.Equal(t, manifest.SizeBytes, n)
+	// Large qualification files can take longer to read than a single lease.
+	func() {
+		defer func() { require.NoError(t, stream.Close()) }()
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		buf := make([]byte, 32*1024)
+		var total int64
+		for {
+			select {
+			case <-ticker.C:
+				cancelled, err := requests.Heartbeat(ctx, pool, id, reader.ClaimToken)
+				require.NoError(t, err)
+				require.False(t, cancelled)
+			default:
+			}
+			n, err := stream.Read(buf)
+			total += int64(n)
+			if err == io.EOF {
+				break
+			}
+			require.NoError(t, err)
+		}
+		require.Equal(t, manifest.SizeBytes, total)
+	}()
 	_, err = pool.Exec(ctx, `UPDATE organizations SET settings=jsonb_set(settings,'{retention}',jsonb_build_object('replay_checkpoint_retention_days',3)) WHERE slug=$1`, org)
 	require.NoError(t, err)
 	_, err = files.Read(ctx, pool, claim, sourceID)

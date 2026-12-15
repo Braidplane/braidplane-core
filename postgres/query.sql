@@ -206,13 +206,15 @@ WHERE request.id = sqlc.arg('request_id')::text::uuid
     AND request.initiating_user_id IS NULL;
 
 -- name: PollExecutionResponse :one
+WITH observation AS MATERIALIZED (SELECT clock_timestamp() AS at)
 SELECT r.state, r.kind, r.cancel_requested_at, r.queue_deadline_at,
-       (CASE WHEN r.expires_at > clock_timestamp() AND r.state IN ('succeeded', 'failed') AND r.kind IN ('query', 'delegated_saved_query', 'delegated_pipeline_connector', 'delegated_pipeline_github_read', 'delegated_pipeline_gitlab_read', 'delegated_pipeline_bigquery')
+       (CASE WHEN r.expires_at > observation.at AND r.state IN ('succeeded', 'failed') AND r.kind IN ('query', 'delegated_saved_query', 'delegated_pipeline_connector', 'delegated_pipeline_github_read', 'delegated_pipeline_gitlab_read', 'delegated_pipeline_bigquery')
              THEN r.request_ciphertext END)::bytea AS request_ciphertext,
-       (CASE WHEN r.expires_at > clock_timestamp() AND r.state IN ('succeeded', 'failed')
+       (CASE WHEN r.expires_at > observation.at AND r.state IN ('succeeded', 'failed')
              THEN r.result_ciphertext END)::bytea AS result_ciphertext
 FROM execution_requests r
 JOIN organizations o ON o.id = r.organization_id
+CROSS JOIN observation
 WHERE r.id = sqlc.arg('request_id')::uuid AND o.slug = sqlc.arg('org_slug');
 
 -- name: LockExecutionInitiatingAccount :one

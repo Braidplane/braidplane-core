@@ -1687,6 +1687,8 @@ func TestReadResponseMapsDurableTerminalStates(t *testing.T) {
 		},
 		{name: "ambiguous", request: requestrepo.Request{State: requestrepo.StateAmbiguous}, done: true, wantErr: ErrAmbiguousExecution},
 		{name: "ambiguous sink", request: requestrepo.Request{State: requestrepo.StateAmbiguous}, delegatedSink: true, done: true, wantErr: writegate.ErrAcknowledgementUncertain},
+		{name: "expired query", request: requestrepo.Request{Kind: "query", State: requestrepo.StateSucceeded}, done: true, wantErr: xerror.ExecutionUnavailable()},
+		{name: "expired sink", request: requestrepo.Request{State: requestrepo.StateSucceeded}, delegatedSink: true, done: true, wantErr: writegate.ErrAcknowledgementUncertain},
 		{name: "reported sink failure", request: requestrepo.Request{State: requestrepo.StateFailed, ResultCiphertext: failed}, delegatedSink: true, done: true, wantErr: xerror.ExecutionUnavailable()},
 		{name: "succeeded", request: requestrepo.Request{State: requestrepo.StateSucceeded, ResultCiphertext: succeeded}, done: true},
 		{name: "invalid", request: requestrepo.Request{State: "unknown"}, done: true},
