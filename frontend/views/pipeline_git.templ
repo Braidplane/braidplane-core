@@ -318,7 +318,40 @@ templ pipelineDeployContent(data PipelineDeployView) {
 					<div id="deployment-review" class="overflow-hidden rounded-xl border border-base-300 bg-base-100">
 						@deploymentTargetPreview(data.Preview)
 						if data.CanDeploy {
-							<form method="post" action={ templ.URL(PipelineDeployHref(data.Org, data.Project, data.Environment, data.Pipeline, data.Version.SpecHash)) } hx-post={ PipelineDeployHref(data.Org, data.Project, data.Environment, data.Pipeline, data.Version.SpecHash) } hx-target="#pipeline-git-workflow" hx-select="#pipeline-git-workflow" hx-swap="outerHTML" hx-disabled-elt="find button" class="space-y-3 border-t border-base-300 bg-base-200/50 px-4 py-4 sm:px-5">
+							{{ transfer := transfersGoogleData(data.Preview.CandidateTargets) }}
+							if transfer {
+								<button type="button" class="btn btn-primary btn-sm m-4" popovertarget="google-transfer" popovertargetaction="show" aria-haspopup="dialog">Review Google data transfer</button>
+							}
+							<form method="post" action={ templ.URL(PipelineDeployHref(data.Org, data.Project, data.Environment, data.Pipeline, data.Version.SpecHash)) } hx-post={ PipelineDeployHref(data.Org, data.Project, data.Environment, data.Pipeline, data.Version.SpecHash) } hx-target="#pipeline-git-workflow" hx-select="#pipeline-git-workflow" hx-swap="outerHTML" hx-disabled-elt="find button"
+								if transfer {
+									id="google-transfer" popover="manual" role="dialog" aria-labelledby="google-transfer-title"
+									class="m-auto max-h-[90dvh] w-11/12 max-w-lg space-y-3 overflow-y-auto rounded-xl border border-base-300 bg-base-100 p-5 text-base-content shadow-xl"
+								} else {
+									class="space-y-3 border-t border-base-300 bg-base-200/50 px-4 py-4 sm:px-5"
+								}
+							>
+								if transfer {
+									<h3 id="google-transfer-title" class="font-semibold">Share Google data through { data.Pipeline }?</h3>
+									<div class="space-y-2 text-sm">
+										<p>Braidplane can read selected Workspace files, spreadsheet ranges or BigQuery results and send data or derived results to the destinations below, including on scheduled runs.</p>
+										<ul class="list-disc space-y-1 pl-5">
+											for _, target := range data.Preview.CandidateTargets {
+												<li class="break-words">
+													if target.Role == api.PipelineDeploymentTargetRoleWrite {
+														Send to
+													} else {
+														Read from
+													}
+													<strong>{ target.DataSourceSlug }</strong> ({ target.DataSourceType })
+													if target.OperationSlug != nil {
+														· { *target.OperationSlug }
+													}
+												</li>
+											}
+										</ul>
+										<p>Authorized members can view saved results under your organization’s access and retention settings. Disconnecting Google leaves saved and delivered copies in place. Each destination controls its own copies.</p>
+									</div>
+								}
 								<input type="hidden" name="spec_hash" value={ data.Version.SpecHash }/>
 								<input type="hidden" name="environment_slug" value={ data.Environment }/>
 								<input type="hidden" name="expected_revision" value={ fmt.Sprint(data.ExpectedRevision) }/>
@@ -336,12 +369,11 @@ templ pipelineDeployContent(data PipelineDeployView) {
 										<span class="label-text-alt mt-1">Type { data.Environment } to confirm deployment.</span>
 									</label>
 								}
-								if transfersGoogleData(data.Preview.CandidateTargets) {
-									<div class="space-y-2 text-sm">
-										<p>Future runs, including scheduled runs, can send Google data or derived results to the write targets above. Your organization’s retention settings apply to saved results in Braidplane. Each destination controls its own copies.</p>
+								if transfer {
+									<div class="text-sm">
 										<label class="flex items-start gap-2">
 											<input type="checkbox" class="checkbox checkbox-sm" required autocomplete="off"/>
-											<span>I confirm the Google user has agreed to share this data with these destinations.</span>
+											<span>I agree to this use of my Google data or have the account holder’s permission for this transfer.</span>
 										</label>
 									</div>
 								}
@@ -353,6 +385,9 @@ templ pipelineDeployContent(data PipelineDeployView) {
 											Deploy to { data.Environment }
 										}
 									</button>
+									if transfer {
+										<a class="btn btn-ghost btn-sm" href={ templ.URL(pipelineDeploySelectionHref(data.Org, data.Project, data.Environment, data.Pipeline, data.Version.SpecHash, data.CompiledDigest, data.ResolutionDigest)) }>Cancel</a>
+									}
 									<span class="htmx-indicator text-sm" role="status">Deploying…</span>
 								</div>
 								<p data-request-error role="alert" hidden></p>

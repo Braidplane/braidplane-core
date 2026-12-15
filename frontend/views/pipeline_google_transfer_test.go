@@ -33,11 +33,14 @@ func TestGoogleTransferConfirmation(t *testing.T) {
 			html := out.String()
 			require.Contains(t, html, `name="preview_digest" value="reviewed"`)
 			if tc.confirm {
-				require.Contains(t, html, "I confirm the Google user")
+				require.Contains(t, html, "I agree to this use")
+				require.Contains(t, html, `popover="manual" role="dialog"`)
+				require.Contains(t, html, `>Cancel</a>`)
 				require.Contains(t, html, `type="checkbox" class="checkbox checkbox-sm" required`)
 				require.NotContains(t, html, `type="checkbox" checked`)
 			} else {
-				require.NotContains(t, html, "I confirm the Google user")
+				require.NotContains(t, html, "I agree to this use")
+				require.NotContains(t, html, `id="google-transfer"`)
 			}
 		})
 	}
