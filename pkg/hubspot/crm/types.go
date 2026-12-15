@@ -37,6 +37,7 @@ type Property struct {
 }
 
 type ListRequest struct {
+	Archived         bool
 	ObjectType       string
 	Properties       []string
 	After            string
@@ -157,13 +158,14 @@ type objectSchemaLabels struct {
 type objectsResponse struct {
 	Results []objectRecord `json:"results"`
 	Paging  struct {
-		Next struct {
+		Next *struct {
 			After string `json:"after"`
 		} `json:"next"`
 	} `json:"paging"`
 }
 
 type objectRecord struct {
+	Archived   bool           `json:"archived"`
 	ID         string         `json:"id"`
 	Properties map[string]any `json:"properties"`
 }

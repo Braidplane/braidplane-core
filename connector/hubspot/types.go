@@ -15,8 +15,9 @@ type Credentials struct {
 }
 
 const (
-	operationList   = "list"
-	operationSearch = "search"
+	operationList     = "list"
+	operationArchived = "list_archived"
+	operationSearch   = "search"
 
 	// OperationUpsert is the saved-query operation that consumes row-object sink input.
 	OperationUpsert = "upsert"

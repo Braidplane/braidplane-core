@@ -298,6 +298,7 @@ templ QueriesPageContent(dataSources []api.DataSource, selectedDataSource string
 									<select class="select select-bordered input-sm w-full" name="hubspot_operation">
 										<option selected?={ createFormData.HubSpotOperation == "search" } value="search">search</option>
 										<option selected?={ createFormData.HubSpotOperation == "list" } value="list">list</option>
+										<option selected?={ createFormData.HubSpotOperation == "list_archived" } value="list_archived">list archived companies</option>
 										if !QuerySourceIsReadOnly(dataSources, selectedDataSource) {
 											<option selected?={ createFormData.HubSpotOperation == "upsert" } value="upsert">upsert</option>
 										}
