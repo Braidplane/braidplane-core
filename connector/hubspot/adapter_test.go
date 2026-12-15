@@ -12,6 +12,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/connector/schemaquota"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 	hubspotclient "github.com/Braidplane/braidplane-core/pkg/hubspot/crm"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
@@ -487,6 +488,61 @@ func TestConnector_Execute_UpsertBatchesInputsAndReportsLaterFailure(t *testing.
 	require.ErrorIs(t, execResult.Error(), xerror.Unavailable(xerror.DataSource))
 	require.ErrorContains(t, execResult.Error(), "100 inputs confirmed in prior batches, 1 in the unresolved batch (outcomes unknown), 0 never dispatched")
 	assert.Equal(t, 2, call)
+}
+
+func TestUpsertRequiresDistinctReceiptsAcrossBatches(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"distinct", "within batch", "across batches"} {
+		t.Run(mode, func(t *testing.T) {
+			calls := 0
+			client := &stubClient{
+				listPropertiesFunc: func(context.Context, string) ([]hubspotclient.Property, error) {
+					return []hubspotclient.Property{{Name: "external_customer_id", HasUniqueValue: true}}, nil
+				},
+				upsertFunc: func(_ context.Context, req hubspotclient.UpsertRequest) (*hubspotclient.UpsertResult, error) {
+					calls++
+					records := make([]hubspotclient.UpsertRecord, len(req.Inputs))
+					for i, input := range req.Inputs {
+						records[i].ID = "record-" + input.ID
+					}
+					if calls == 2 {
+						switch mode {
+						case "within batch":
+							records[1].ID = records[0].ID
+						case "across batches":
+							records[1].ID = " record-private-0 "
+						}
+					}
+					return &hubspotclient.UpsertResult{Records: records}, nil
+				},
+			}
+			rows := make([]any, 2*hubspotclient.MaxBatchUpsertInputs+1)
+			for i := range rows {
+				rows[i] = map[string]any{"key": fmt.Sprintf("private-%d", i)}
+			}
+			conn := newWithClientAndScopes(client, []string{"crm.objects.contacts.read", "crm.objects.contacts.write"})
+			res, err := conn.Execute(t.Context(), json.RawMessage(`{
+				"type":"hubspot","object_type":"contacts","operation":"upsert",
+				"id_property":"external_customer_id",
+				"property_mapping":{"key":"external_customer_id"},
+				"rows":"{{input}}"
+			}`), map[string]types.TypedParam{"input": {Value: rows}})
+			require.NoError(t, err)
+			if mode == "distinct" {
+				require.NoError(t, res.Error())
+				require.Equal(t, 3, calls)
+				return
+			}
+			require.Equal(t, 2, calls)
+			require.ErrorIs(t, res.Error(), writegate.ErrAcknowledgementUncertain)
+			var progress *hubspotclient.UpsertBatchError
+			require.ErrorAs(t, res.Error(), &progress)
+			require.Equal(t, hubspotclient.MaxBatchUpsertInputs, progress.Confirmed)
+			require.Equal(t, hubspotclient.MaxBatchUpsertInputs, progress.Unresolved)
+			require.Equal(t, 1, progress.Undispatched)
+			require.NotContains(t, progress.PublicDetail(), "private-")
+		})
+	}
 }
 
 func TestConnector_Execute_CustomObjectUpsertReusesDiscoveredSchema(t *testing.T) {

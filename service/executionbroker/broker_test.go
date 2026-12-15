@@ -568,6 +568,7 @@ func TestProcessQueryPreservesOnlyPublicDetail(t *testing.T) {
 		code         string
 	}{
 		{name: "mixed upsert batch", batchFailure: true, outcome: xerror.Unavailable(xerror.DataSource), code: errorCodeHubSpotUpsertUnavailable},
+		{name: "incomplete upsert receipt", batchFailure: true, outcome: writegate.ErrAcknowledgementUncertain.With(xerror.Unavailable(xerror.DataSource)), code: errorCodeSinkAcknowledgementUncertain},
 		{name: "unacknowledged upsert batch", batchFailure: true, outcome: xerror.ConnectionFailed(xerror.DataSource), code: errorCodeDataSourceConnection},
 		{name: "rejected upsert batch", batchFailure: true, outcome: xerror.InvalidInput(xerror.Query), code: errorCodeHubSpotUpsertInvalid},
 		{name: "missing column or relation", outcome: xerror.SourceSchemaReferenceInvalid(), code: errorCodeSchemaReferenceInvalid},

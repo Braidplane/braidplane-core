@@ -1965,8 +1965,8 @@ func (b *Broker) processClaimed(ctx context.Context, request requestrepo.Request
 				response.UndispatchedWrite = acceptsUndispatchedProof(payload) && writegate.IsUndispatched(err)
 				if xerror.As(err, &response.HubSpotUpsertProgress) {
 					switch {
-					case response.ErrorCode == delegatedProviderAuthorityLost:
-						// Keep the refusal code even when the provider acknowledged earlier batches.
+					case response.ErrorCode == delegatedProviderAuthorityLost || response.ErrorCode == errorCodeSinkAcknowledgementUncertain:
+						// Preserve the refusal or uncertain receipt alongside the batch counts.
 					case xerror.Is(err, xerror.Unavailable(xerror.DataSource)):
 						response.ErrorCode = errorCodeHubSpotUpsertUnavailable
 					case xerror.Is(err, xerror.InvalidInput(xerror.Query)):

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
+	"github.com/Braidplane/braidplane-core/pkg/connector/writegate"
 
 	"github.com/Braidplane/braidplane-core/pkg/hostguard"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
@@ -421,7 +422,7 @@ func (c *Client) Upsert(ctx context.Context, req UpsertRequest) (*UpsertResult, 
 		len(response.Results) != len(req.Inputs) {
 		return nil, xerror.Unavailable(xerror.DataSource).Detail(
 			"hubspot batch upsert did not complete for every input",
-		)
+		).With(writegate.ErrAcknowledgementUncertain)
 	}
 
 	records := make([]UpsertRecord, 0, len(response.Results))
@@ -430,7 +431,7 @@ func (c *Client) Upsert(ctx context.Context, req UpsertRequest) (*UpsertResult, 
 		if id == "" {
 			return nil, xerror.Unavailable(xerror.DataSource).Detail(
 				"hubspot batch upsert returned an incomplete result",
-			)
+			).With(writegate.ErrAcknowledgementUncertain)
 		}
 		records = append(records, UpsertRecord{ID: id, Created: record.Created})
 	}
