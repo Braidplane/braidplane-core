@@ -473,3 +473,52 @@ func TestExecuteChecksAndRedactsIterationAndCloseErrors(t *testing.T) {
 		require.True(t, recorder.closed)
 	}
 }
+
+func TestPipelineAppendRequiresOneInsertedRowCount(t *testing.T) {
+	const prefix = `{"success":true,"data":{"statementTypeId":12288,"rowtype":[{"name":"number of rows inserted","type":"fixed","scale":0,"precision":38}],`
+	for _, tc := range []struct {
+		name, response string
+		want           int
+	}{
+		{"inserted", prefix + `"rowset":[["2"]],"total":1}}`, 2},
+		{"filtered", prefix + `"rowset":[["0"]],"total":1}}`, 0},
+		{"missing statement", `{"success":true,"data":{}}`, -1},
+		{"missing count", prefix + `"total":0}}`, -1},
+		{"wrong column", strings.Replace(prefix, "number of rows inserted", "unrelated", 1) + `"rowset":[["1"]],"total":1}}`, -1},
+		{"multiple counts", prefix + `"rowset":[["1"],["2"]],"total":2}}`, -1},
+		{"negative", prefix + `"rowset":[["-1"]],"total":1}}`, -1},
+		{"invalid", prefix + `"rowset":[["private-value"]],"total":1}}`, -1},
+		{"null", prefix + `"rowset":[[null]],"total":1}}`, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := newDriverConfig(Config{Account: "test-account", Warehouse: "WH", Database: "DB", Schema: "PUBLIC"},
+				Credentials{AuthType: AuthTypePassword, Username: "fixture", Password: "synthetic"})
+			require.NoError(t, err)
+			calls := 0
+			cfg.Transporter = snowflakeRoundTripper(func(req *http.Request) (*http.Response, error) {
+				response := `{"success":true,"data":{}}`
+				switch req.URL.Path {
+				case "/session/v1/login-request":
+					response = `{"success":true,"data":{"token":"test-session","masterToken":"test-master","validityInSeconds":3600,"masterValidityInSeconds":3600}}`
+				case "/queries/v1/query-request":
+					calls++
+					response = tc.response
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(response))}, nil
+			})
+			db := stdsql.OpenDB(gosnowflake.NewConnector(gosnowflake.SnowflakeDriver{}, *cfg))
+			t.Cleanup(func() { require.NoError(t, db.Close()) })
+			client := &Client{db: db}
+			got, err := client.Execute(sinkbinding.WithSinkExecution(t.Context()), "INSERT INTO ORDERS SELECT 1", nil, false, nil)
+			require.Equal(t, 1, calls)
+			if tc.want < 0 {
+				require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+				require.Contains(t, xerror.PublicDetail(err), "Compare the destination")
+				require.NotContains(t, err.Error(), "private-value")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got.RowCount)
+		})
+	}
+}
