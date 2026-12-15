@@ -460,6 +460,9 @@ func TestDirectOperationIsReadOnly(t *testing.T) {
 			want:      false,
 		},
 		{
+			name: "StripeInvoiceChanges", dsType: model.DataSourceTypeStripe, statement: json.RawMessage(`{"type":"stripe","operation":"invoice_changes","object_type":"invoices","events":{"from":"{{from}}","before":"{{before}}"},"max_pages":3}`), want: true,
+		},
+		{
 			name:      "HubSpotSearch",
 			dsType:    model.DataSourceTypeHubSpot,
 			statement: json.RawMessage(`{"type":"hubspot","object_type":"contacts","operation":"search"}`),

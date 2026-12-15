@@ -87,7 +87,7 @@ func directOperationReadOnlyRejection(
 		if stripe.IsReadStatement(statementJSON) {
 			return ""
 		}
-		return "Stripe operation must list a supported revenue object"
+		return "Use a supported Stripe list or invoice_changes read"
 	case model.DataSourceTypeHubSpot:
 		if hubSpotDirectOperationIsReadOnly(statementJSON) {
 			return ""

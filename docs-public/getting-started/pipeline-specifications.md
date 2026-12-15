@@ -1004,8 +1004,9 @@ confirmed draft deletions. This example reads
 **Beta.** The pipeline can read one page or finish a fixed invoice window in
 test or live mode. Upsert the fetched rows by invoice ID. Use `max_pages` with
 both creation bounds to send the window's rows to the sink after every page
-succeeds. Scheduled reads can miss new invoices, updates to earlier invoices
-and draft deletions. Re-read the relevant rows and reconcile the destination.
+succeeds. Scheduled creation windows can miss payments on older invoices and
+draft deletions. Use a separate [invoice event window](../connectors/stripe.md#read-invoice-changes)
+to reconcile these changes by ID.
 
 - **Preview** requires a resumable backfill and checkpointed changes, including
   confirmed draft deletions. On a tagged candidate, use synthetic invoices to
