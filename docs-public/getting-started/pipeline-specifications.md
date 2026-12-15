@@ -59,6 +59,49 @@ reference with `POST .../pipelines/{pipeline_slug}/data-source-refs`. Use the
 binding setup page to select a concrete source for the environment. Then open
 the preview again.
 
+## Approve Google data use
+
+Connecting Google gives Braidplane access to a source. Before running a
+pipeline that reads Google Workspace or BigQuery, review how the deployed
+pipeline will use the data. You need permission to update the pipeline, read
+the source and execute its saved operation.
+
+1. Select the project and environment. Open the pipeline's **Readiness**
+   tab and find **Google data use**.
+2. Enter a short purpose such as `monthly-sales-report`. List each saved
+   result reader on a separate line, for example `member/alice` or
+   `api-key/reporting`. Include yourself if you need to read saved results.
+   Readers also need permission to read the query. A new team member or a
+   replacement API key needs a new decision.
+3. For a sink, name the team responsible for deleting delivered copies,
+   for example `finance-team`. Leave the schedule blank for manual runs by the approver. For scheduled
+   runs, enter the slug of an enabled UTC schedule that uses the latest
+   deployment. You need permission to read the trigger. Choose an expiry
+   date. Access ends at the start of that date in UTC.
+4. Choose **Review use**. Check the source, readers, schedule, retention
+   periods and any destination. Inspect the saved destination operation and
+   confirm who controls that account before approving. Choose **Approve
+   this use** only if the destination can receive the derived output.
+
+Use one saved Google read, optional transforms and at most one saved sink.
+Inline operations, runtime inputs, incremental reads, artifact handoffs and
+group recipients are unsupported. Shared drive managers control membership
+in Google. Drive membership alone gives no access to Braidplane history.
+
+For saved results, use the pipeline's `workflow-results` API with the
+`environment` query parameter. Ordinary query history hides Google results.
+A replacement decision cannot unlock older results or authorize an earlier
+queued delivery. If a run fails after a deployment, schedule, permission or
+retention change, review the current configuration before starting a new run.
+Check the destination for earlier writes before retrying.
+
+The approver or an organization administrator can choose **Review withdrawal**
+and then **Withdraw approval** to stop future use. Disconnecting the source
+also blocks access through that connection. Neither action deletes existing
+copies. Braidplane cleans up saved results, checkpoints and run history under
+the organization's retention settings. Ask the destination operator to delete
+copies already delivered, including exports.
+
 ## Top-level shape
 
 ```yaml

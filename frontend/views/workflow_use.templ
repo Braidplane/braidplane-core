@@ -1,0 +1,70 @@
+package views
+
+import api "github.com/Braidplane/braidplane-core/api-schema/gen/client"
+
+templ WorkflowUse(action string, environment string, manage bool, result *api.WorkflowUseReview, purpose, readers, expires, trigger, operator, message string) {
+	<section id="workflow-use" class="space-y-3 rounded-xl border border-base-300 p-4" aria-labelledby="workflow-use-title">
+		<h3 id="workflow-use-title" class="font-semibold">Google data use</h3>
+		<p class="text-sm">Review saved results and delivery for runs in <strong>{ environment }</strong>. Connection permissions stay unchanged.</p>
+		if message!="" {
+			<p class="alert alert-error" role="alert">{ message }</p>
+		}
+		if result!=nil {
+			<div aria-live="polite">
+				switch result.Status {
+					case "approve":
+						<p class="alert alert-success">Workflow use approved.</p>
+					case "decline":
+						<p class="alert">Workflow use declined.</p>
+					case "withdraw":
+						<p class="alert">Approval withdrawn. Existing copies remain subject to retention.</p>
+					default:
+						<p class="whitespace-pre-wrap break-words text-sm">{ result.Summary }</p>
+				}
+			</div>
+		}
+		<form class="space-y-3" method="post" action={ templ.URL(action) } hx-post={ action } hx-target="#workflow-use" hx-swap="outerHTML">
+			<input type="hidden" name="environment" value={ environment }/>
+			if result!=nil && result.ReviewToken!="" {
+				<input type="hidden" name="token" value={ result.ReviewToken }/>
+				<input type="hidden" name="purpose" value={ purpose }/>
+				<input type="hidden" name="readers" value={ readers }/>
+				<input type="hidden" name="operator" value={ operator }/>
+				<input type="hidden" name="trigger" value={ trigger }/>
+				<input type="hidden" name="expires" value={ expires }/>
+				if result.Status=="review_withdrawal" {
+					<button type="submit" class="btn btn-error btn-sm" name="decision" value="withdraw">Withdraw approval</button>
+				} else {
+					<button type="submit" class="btn btn-primary btn-sm" name="decision" value="approve">Approve this use</button>
+					<button type="submit" class="btn btn-outline btn-sm" name="decision" value="decline">Decline</button>
+				}
+				<button type="submit" class="btn btn-ghost btn-sm" name="decision" value="edit">Back</button>
+			} else {
+				if manage {
+					<label class="block text-sm">
+						Purpose
+						<input class="input input-sm w-full" name="purpose" required maxlength="100" placeholder="monthly-sales-report" value={ purpose }/>
+					</label>
+					<label class="block text-sm">
+						Saved result readers · one per line
+						<textarea class="textarea w-full" name="readers" placeholder="member/alice&#10;api-key/reporting">{ readers }</textarea>
+					</label>
+					<label class="block text-sm">
+						Destination operator (required for a sink)
+						<input class="input input-sm w-full" name="operator" placeholder="finance-team" value={ operator }/>
+					</label>
+					<label class="block text-sm">
+						UTC schedule slug (leave blank for manual runs)
+						<input class="input input-sm w-full" name="trigger" value={ trigger }/>
+					</label>
+					<label class="block text-sm">
+						Expires at midnight UTC on
+						<input class="input input-sm" type="date" name="expires" required value={ expires }/>
+					</label>
+					<button type="submit" class="btn btn-primary btn-sm" name="decision" value="review">Review use</button>
+				}
+				<button type="submit" class="btn btn-outline btn-sm" name="decision" value="review_withdrawal" formnovalidate>Review withdrawal</button>
+			}
+		</form>
+	</section>
+}

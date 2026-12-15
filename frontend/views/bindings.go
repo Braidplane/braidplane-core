@@ -806,3 +806,25 @@ func (context PipelineBindingContext) canUpdateBindings(page OrganizationPermiss
 	}
 	return false
 }
+
+func hasGoogleInput(pipeline *api.Pipeline, bindings PipelineBindingContext, environment string) bool {
+	if pipeline == nil {
+		return false
+	}
+	for _, step := range pipeline.Spec.Steps {
+		kind, err := step.Discriminator()
+		if err != nil || kind != string(api.PipelineStepKindQuery) {
+			continue
+		}
+		query, err := step.AsPipelineQueryStep()
+		if err != nil {
+			continue
+		}
+		for _, b := range bindings.Bindings[environment] {
+			if b.PipelineSlug == pipeline.Slug && b.DataSourceRefSlug == query.Query.DataSourceRef && (b.DataSourceType == "google_workspace" || b.DataSourceType == "bigquery") {
+				return true
+			}
+		}
+	}
+	return false
+}

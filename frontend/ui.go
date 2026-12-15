@@ -305,6 +305,7 @@ func (r *Router) RegisterRoutes(app *fiber.App, presentation RoutePresentation) 
 		"/orgs/:slug/projects/:projectSlug/pipelines/:pipelineSlug/execute",
 		r.handleExecutePipelineSubmit,
 	)
+	protected.Post("/orgs/:slug/projects/:projectSlug/pipelines/:pipelineSlug/workflow-use", r.handleWorkflowUse)
 	protected.Post(
 		"/orgs/:slug/projects/:projectSlug/pipelines/:pipelineSlug/validation/revalidate",
 		r.handleRevalidatePipelineSubmit,

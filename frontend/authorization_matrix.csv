@@ -246,3 +246,4 @@ POST,/organizations/:slug/security/api-keys/:apiKeySlug/revoke,"session, workspa
 POST,/organizations/:slug/security/api-keys/:apiKeySlug/delete,"session, workspace","deleteRevokedAPIKey, getOrganization, listAPIKeys, listEvents, listProjectEnvironments, listProjects, listRoles"
 POST,/organizations,"session, workspace","createOrganization, listEvents"
 GET,/organizations/:slug/datasources/new,"session, workspace",local: render data source form
+POST,/orgs/:slug/projects/:projectSlug/pipelines/:pipelineSlug/workflow-use,"session, workspace",decideWorkflowUse
