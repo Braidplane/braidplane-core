@@ -271,6 +271,10 @@ func mapProviderError(err error, fallback *xerror.Error, safeDetail string) erro
 	return fallback.Detail(safeDetail)
 }
 
+func unconfirmedAppend() error {
+	return writegate.ErrAcknowledgementUncertain.WithPublicDetail("Snowflake did not confirm the append. Compare the destination with the input before retrying.")
+}
+
 func mapAppendError(ctx context.Context, err error) error {
 	if sinkbinding.IsSinkExecution(ctx) {
 		var networkErr net.Error
@@ -278,7 +282,7 @@ func mapAppendError(ctx context.Context, err error) error {
 		if xerror.Is(err, context.Canceled) || xerror.Is(err, context.DeadlineExceeded) ||
 			xerror.Is(err, io.EOF) || xerror.Is(err, io.ErrUnexpectedEOF) || xerror.As(err, &networkErr) ||
 			(xerror.As(err, &providerErr) && providerErr.Number == gosnowflake.ErrFailedToPostQuery) {
-			return writegate.ErrAcknowledgementUncertain.WithPublicDetail("Snowflake did not confirm the append. Compare the destination with the input before retrying.")
+			return unconfirmedAppend()
 		}
 	}
 	return mapProviderError(err, xerror.Unexpected(), "Snowflake query failed")
@@ -359,6 +363,9 @@ func (c *Client) Execute(
 		queryRows, statement, args = conn.QueryContext, read.Referencing, append([]any{reference}, args...)
 	}
 	if !query {
+		if sinkbinding.IsSinkExecution(ctx) {
+			return c.appendRows(ctx, statement, args)
+		}
 		execResult, err := c.db.ExecContext(ctx, statement, args...)
 		if err != nil {
 			return Result{}, mapAppendError(ctx, err)
@@ -453,4 +460,24 @@ func (c *Client) providerError(err error) error {
 		}
 	}
 	return err
+}
+
+// appendRows reads the INSERT result directly. RowsAffected can return zero
+// both for a missing row set and for a SELECT that matched no rows.
+func (c *Client) appendRows(ctx context.Context, statement string, args []any) (Result, error) {
+	rows, err := c.db.QueryContext(ctx, statement, args...)
+	if err != nil {
+		return Result{}, mapAppendError(ctx, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	columns, err := rows.Columns()
+	if err != nil || len(columns) != 1 || !strings.EqualFold(columns[0], "number of rows inserted") {
+		return Result{}, unconfirmedAppend()
+	}
+	var count int
+	if !rows.Next() || rows.Scan(&count) != nil || count < 0 || rows.Next() || rows.NextResultSet() || rows.Err() != nil {
+		return Result{}, unconfirmedAppend()
+	}
+	return Result{Rows: []map[string]any{}, ColumnNames: []string{}, RowCount: count}, nil
 }

@@ -123,6 +123,11 @@ The statement fields are `type: snowflake` and `sql`. Pipeline steps use
 identifiers cannot be parameterized. An INSERT sink reads upstream rows through
 `input`, which Braidplane supplies between the INSERT target and SELECT.
 
+Core checks the inserted-row count that Snowflake returns. Zero is valid
+when the SELECT filters out every row. If the count is missing or invalid,
+Core cannot confirm the append. Check the destination against the input
+before starting another run. Repeating an append can create duplicate rows.
+
 Watermark source contracts can bind
 `{{runtime.incremental.lower_bound.value}}` and
 `{{runtime.incremental.upper_bound.value}}`. The SQL must filter on those bounds
