@@ -1,5 +1,11 @@
 # Core stability
 
+Community Core is in **Public Beta**. See the [v0.6.0 upgrade guide](upgrade-v0.6.md)
+for compatibility, backup and recovery steps. Check the [connector evidence](connectors/support-levels.md)
+for the version and operation you use.
+
+## Historical release record
+
 **v0.2.0 is an Alpha release.** GitHub published it on 20 November 2026 by
 promoting the tested v0.2.0-rc.25 artifacts with their original signatures and
 digests. Both versions have Git tags. A tag ending in `-rc.N` identifies a

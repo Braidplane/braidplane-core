@@ -711,7 +711,7 @@ func OrganizationGitHubPageContent(organization api.Organization, connection *ap
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "<section class=\"rounded-xl border border-base-300 bg-base-100 p-4 sm:p-5\"><div class=\"flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between\"><div><h2 class=\"text-xl font-semibold text-base-content\">GitHub App</h2><p class=\"mt-1 text-sm text-base-content/70\">Alpha supports one GitHub organization or personal account per Braidplane organization. Multiple data sources share this installation and can select different repositories. Proof is optional.</p></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "<section class=\"rounded-xl border border-base-300 bg-base-100 p-4 sm:p-5\"><div class=\"flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between\"><div><h2 class=\"text-xl font-semibold text-base-content\">GitHub App</h2><p class=\"mt-1 text-sm text-base-content/70\">You can connect one GitHub organization or personal account per Braidplane organization. Multiple data sources share this installation and can select different repositories. Proof is optional.</p></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

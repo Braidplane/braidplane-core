@@ -1,6 +1,6 @@
 # Connector maturity and evidence
 
-Braidplane is in Alpha. Each connector's maturity applies to its advertised
+Community Core is in Public Beta. Each connector's maturity applies to its advertised
 workflows. Check the operations, credential modes and limits for the workflow
 you plan to run. No connector is currently classified as Supported.
 
@@ -102,6 +102,23 @@ remote state before repeating ambiguous writes. Provider rate-limit retries
 must remain within the execution deadline; they never imply unlimited retry.
 
 ## Evidence record
+
+### What the v0.6.0 candidates verified
+
+The [tagged connector checks](https://github.com/Braidplane/braidplane-core/issues/556)
+record the provider, credentials and limits of each run. These Linux ARM64 checks
+used synthetic data over TLS. Each result applies to the named candidate.
+
+| Candidate | What the operator verified |
+|---|---|
+| [RC 41](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7720132923) | PostgreSQL password and MinIO static-key recovery avoided repeat writes. MongoDB password tests covered keyed upserts and unsafe retries. HTTP API-key POST searches kept the checkpoint on failure. Keyed upserts and POST search pagination remain Beta. |
+| [RC 42](https://github.com/Braidplane/braidplane-core/issues/556#issuecomment-7722609307) | Generic Git with a pinned SSH host key distinguished rejected pushes from lost replies. Recovery sent no second push. GitHub App and GitLab OAuth need separate tests. |
+| [RC 43](https://github.com/Braidplane/braidplane-core/issues/763#issuecomment-7725972594) | A HubSpot private app token fixture returned inconsistent contact IDs. Core held the watermark and recovery sent no second upsert. |
+| [RC 44](https://github.com/Braidplane/braidplane-core/issues/765#issuecomment-7728935205) | A Snowflake password fixture returned malformed append results or lost replies. Core blocked replay in all six uncertain cases. |
+
+MinIO tests do not establish AWS behavior. Live HubSpot and Snowflake checks
+remain open. Check the records below for BigQuery, Google Workspace and other
+provider or credential limits before relying on a Preview workflow.
 
 ### When a write fails
 

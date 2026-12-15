@@ -1,6 +1,6 @@
 # Incremental Operator Controls
 
-Braidplane Alpha supports initial checkpoint bootstrap and one bounded historical
+Community Core supports initial checkpoint bootstrap and one bounded historical
 backfill per request. The pipeline specification describes
 [incremental sources](../docs-public/getting-started/pipeline-specifications.md#incremental-query-sources)
 and [sink replay safety](../docs-public/getting-started/pipeline-specifications.md#sink-replay-safety).
@@ -31,7 +31,7 @@ state and never enter the Git-authored spec.
 
 ## Bounded backfill
 
-Alpha exposes one explicitly bounded backfill run per request through the normal
+Core exposes one explicitly bounded backfill run per request through the normal
 run-start endpoint's `backfill.source_windows`, CLI `pipeline run start
 --backfill-json`, and Builder **Incremental controls**. The map must name every
 incremental source exactly once and supply both `lower_bound` and `upper_bound`

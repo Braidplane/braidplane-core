@@ -4,6 +4,11 @@ Braidplane is a declarative, contract-based data integration platform. Define
 ETL pipelines in Git, connect databases, APIs and file stores, and inspect each
 run's version and results.
 
+**Community Core is in Public Beta.** Before you update a self-hosted instance,
+[check the v0.6.0 upgrade steps](upgrade-v0.6.md). For a specific workflow, check
+[connector maturity](connectors/support-levels.md) and
+[MCP client compatibility](api/index.md#mcp-client-compatibility).
+
 ## Explore the platform
 
 Start with the question your team needs to answer: which system holds the

@@ -29,7 +29,7 @@ templ ProviderConnectionsContent(org string, gitlab *api.CredentialMetadata, con
 		if connectionError == "" || permissions.Can("organizations", "read") {
 			<section class="rounded-xl border border-base-300 bg-base-100 p-4 sm:p-5">
 				<h2 class="text-lg font-semibold">GitHub App</h2>
-				<p class="mt-1 text-sm text-base-content/70">Alpha supports one GitHub organization or personal account per Braidplane organization. Multiple data sources can use repositories from that account through the shared App installation.</p>
+				<p class="mt-1 text-sm text-base-content/70">You can connect one GitHub organization or personal account per Braidplane organization. Multiple data sources can use repositories from that account through the shared App installation.</p>
 				<a class="btn btn-outline btn-sm mt-4" href={ templ.URL("/organizations/" + org + "/github") }>Manage GitHub connection</a>
 			</section>
 		}

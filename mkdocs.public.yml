@@ -1,4 +1,4 @@
-site_name: Braidplane Docs · Alpha
+site_name: Braidplane Docs · Public Beta
 site_description: Public documentation for Braidplane's ETL-first operational data workflows
 
 docs_dir: docs-public
@@ -50,6 +50,7 @@ markdown_extensions:
 
 nav:
   - Home: index.md
+  - Upgrade to v0.6.0: upgrade-v0.6.md
   - Core stability: core-stability.md
   - Getting started:
       - How Braidplane works: getting-started/overview.md
@@ -89,7 +90,7 @@ nav:
       - PostgreSQL to S3 walkthrough: getting-started/first-pipeline.md
   - API:
       - Reference: api/index.md
-      - Alpha API contract: api/alpha.md
+      - Public Beta API contract: api/alpha.md
       - MCP tools: api/mcp-tools.md
       - Authorization matrix: api/authorization-matrix.md
       - Scoped role grants: api/authorization-migration.md

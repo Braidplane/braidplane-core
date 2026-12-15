@@ -8,15 +8,36 @@ This page explains the common conventions. The
 [OpenAPI specification]({{ public_openapi_url }}) is the complete reference for
 paths, request bodies, response schemas, and validation rules.
 
-See the [Alpha API contract](alpha.md) for
+See the [Public Beta API contract](alpha.md) for
 version matching, authentication exceptions, upgrades and execution retries.
 Use the policy and OpenAPI document from the same release as your application.
 
 See the [authorization matrix](authorization-matrix.md) for route permissions, accepted principals and target selection.
-For Streamable HTTP clients, see the [MCP tools and coverage catalog](mcp-tools.md).
 
 For catalog admission, pipeline mappings and the meaning of contract evidence,
 see [ODCS support and enforcement](../getting-started/odcs-support.md).
+
+## MCP client compatibility
+
+MCP is off by default. The [Streamable HTTP tool catalog](mcp-tools.md)
+describes both protocol revisions. The table shows published client results
+through [v0.6.0-rc.44](https://github.com/Braidplane/braidplane-core/releases/tag/v0.6.0-rc.44).
+
+| Client | 2026-07-28 | 2025-11-25 |
+|---|---|---|
+| Codex CLI | Unverified | Unverified |
+| Claude Code | Unverified | Unverified |
+| Claude Desktop | Unverified | Unverified |
+| Cursor | Unverified | Unverified |
+| GitHub Copilot in VS Code | Unverified | Unverified |
+
+No client version has a published pass for installation, OAuth connection,
+inspection, an authorized change, browser handoff and disconnect on this candidate.
+Treat these combinations as unsupported until the
+[client tests](https://github.com/Braidplane/braidplane-core/issues/17)
+record the exact client, Core build and protocol. A successful handshake alone
+cannot verify permissions or recovery. The [named pipeline workflow](https://github.com/Braidplane/braidplane-core/issues/561)
+also needs a run link that opens the same resource in a fresh authorized session.
 
 ## Base URL
 
