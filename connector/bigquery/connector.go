@@ -398,34 +398,33 @@ func bindQueryParameters(
 }
 
 func queryParameterFromTyped(name string, typed types.TypedParam) (QueryParameter, error) {
+	parameter := QueryParameter{Name: name, Type: "STRING"}
 	switch typed.DataType {
 	case "integer":
-		value, err := types.CoerceIntegerParam(typed.Value)
-		if err != nil {
-			return QueryParameter{}, xerror.InvalidInput(xerror.Query).Detailf(
-				"invalid BigQuery integer parameter %q: %w",
-				name,
-				err,
-			)
-		}
-		return QueryParameter{Name: name, Type: "INT64", Value: value}, nil
+		parameter.Type = "INT64"
 	case "boolean":
-		value, err := coerceBoolParam(typed.Value)
-		if err != nil {
-			return QueryParameter{}, xerror.InvalidInput(xerror.Query).Detailf(
-				"invalid BigQuery boolean parameter %q: %w",
-				name,
-				err,
-			)
-		}
-		return QueryParameter{Name: name, Type: "BOOL", Value: value}, nil
+		parameter.Type = "BOOL"
 	case "date":
-		return QueryParameter{Name: name, Type: "DATE", Value: fmt.Sprintf("%v", typed.Value)}, nil
-	case "uuid", "text", "":
-		return QueryParameter{Name: name, Type: "STRING", Value: fmt.Sprintf("%v", typed.Value)}, nil
-	default:
-		return QueryParameter{Name: name, Type: "STRING", Value: fmt.Sprintf("%v", typed.Value)}, nil
+		parameter.Type = "DATE"
 	}
+	// The first incremental run supplies the bounds explicitly as SQL NULL.
+	if typed.Value == nil {
+		return parameter, nil
+	}
+
+	var err error
+	switch parameter.Type {
+	case "INT64":
+		parameter.Value, err = types.CoerceIntegerParam(typed.Value)
+	case "BOOL":
+		parameter.Value, err = coerceBoolParam(typed.Value)
+	default:
+		parameter.Value = fmt.Sprint(typed.Value)
+	}
+	if err != nil {
+		return QueryParameter{}, xerror.InvalidInput(xerror.Query).Detailf("invalid BigQuery %s parameter %q: %w", typed.DataType, name, err)
+	}
+	return parameter, nil
 }
 
 func coerceBoolParam(value any) (bool, error) {
