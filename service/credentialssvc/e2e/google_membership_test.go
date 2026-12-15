@@ -265,3 +265,83 @@ func TestGoogleCallbackWaitingForDepartureCannotExchange(t *testing.T) {
 	require.ErrorIs(t, <-done, credentialssvc.ErrOAuthStateInvalid)
 	require.Zero(t, stub.exchangeCalls)
 }
+
+func TestWorkspaceDepartureDuringExchangeStopsVerification(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	pool := e2edb.OpenPostgresPool(t, "Workspace departure during exchange")
+	org := uniqueCredentialE2ESlug("workspace-exchange")
+	seedCredentialLifecycleDataSource(t, pool, org, "source")
+	_, err := pool.Exec(ctx, `UPDATE data_sources SET type='google_workspace' WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1)`, org)
+	require.NoError(t, err)
+	alice := datasourcee2e.SeedConsentMember(t, pool, org)
+	bob := datasourcee2e.SeedConsentMember(t, pool, org)
+	stub := &fakeProviderAdapter{authURL: "https://fixture.test", firstExchangeStarted: make(chan struct{}), releaseFirstExchange: make(chan struct{}),
+		exchange: credentialssvc.OAuthTokenSet{AccessToken: "fixture", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour), Account: credentialssvc.ProviderAccount{ID: "subject"}}}
+	stack := datasourcee2e.NewStack(t, pool, credentialssvc.ProviderRegistry{"google_workspace": stub})
+	install, err := stack.Credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
+		Owner: credentialOwner(org, "source"), Actor: alice, Provider: "google_workspace", Intent: credentialssvc.OAuthInstallIntentRotate,
+	})
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	verify := func(context.Context, credentialssvc.CredentialInstall, credentialssvc.OAuthTokenSet) error {
+		t.Error("workspace verification after membership removal")
+		return nil
+	}
+	go func() {
+		_, err := stack.Credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{
+			Actor: alice, State: install.State, Provider: "google_workspace", Code: "code", ValidateWorkspace: verify, FinalizeWorkspace: verify,
+		})
+		done <- err
+	}()
+	select {
+	case <-stub.firstExchangeStarted:
+	case <-ctx.Done():
+		close(stub.releaseFirstExchange)
+		t.Fatal(ctx.Err())
+	}
+	audit := eventtest.NewProducer(eventssvc.New(stack.Txm, events.New(), nil))
+	memberService := memberssvc.New(stack.Txm, members.NewRepository(), nil, organizations.NewRepository(), nil, nil, nil, audit, "", nil)
+	err = memberService.RemoveMember(ctx, org, alice.UserSlugValue(), bob)
+	close(stub.releaseFirstExchange)
+	require.NoError(t, err)
+	require.ErrorIs(t, <-done, credentialssvc.ErrOAuthStateInvalid)
+}
+
+func TestSourceDeletionWaitsForPendingGoogleConsent(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	pool := e2edb.OpenPostgresPool(t, "pending consent during deletion")
+	org := uniqueCredentialE2ESlug("google-delete")
+	seedCredentialLifecycleDataSource(t, pool, org, "source")
+	_, err := pool.Exec(ctx, `UPDATE data_sources SET type='bigquery' WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1)`, org)
+	require.NoError(t, err)
+	actor := datasourcee2e.SeedConsentMember(t, pool, org)
+	stack := datasourcee2e.NewStack(t, pool, credentialssvc.ProviderRegistry{"bigquery": &fakeProviderAdapter{authURL: "https://fixture.test"}})
+	deleting := datasourcee2e.NewStack(t, openNamedCredentialE2EPool(t, org.String())).Service(t, nil)
+	done := make(chan error, 1)
+	var install credentialssvc.ProviderConnectorInstall
+	err = stack.Txm.RunInTx(ctx, func(starting context.Context, _ postgres.DBTX) error {
+		var startErr error
+		install, startErr = stack.Credentials.StartOAuthInstall(starting, credentialssvc.StartOAuthInstallParams{
+			Owner: credentialOwner(org, "source"), Actor: actor, Provider: "bigquery", Intent: credentialssvc.OAuthInstallIntentRotate,
+		})
+		if startErr != nil {
+			return startErr
+		}
+		go func() { done <- deleting.Delete(ctx, org, "source", actor) }()
+		waitForCredentialSQLLock(t, ctx, pool, org.String(), "LockDataSourceForUpdate")
+		return nil
+	})
+	require.NoError(t, err)
+	require.NoError(t, <-done)
+	require.NoError(t, stack.Repo.Restore(ctx, pool, org, "source"))
+	_, err = stack.Credentials.FindOAuthInstall(ctx, credentialssvc.FindOAuthInstallParams{Provider: "bigquery", State: install.State})
+	require.ErrorIs(t, err, credentialssvc.ErrOAuthStateInvalid)
+}

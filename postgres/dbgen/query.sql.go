@@ -31405,6 +31405,16 @@ func (q *Queries) LockGitHubAppRepositoryBinding(ctx context.Context, arg LockGi
 	return id, err
 }
 
+const lockGoogleConsentStart = `-- name: LockGoogleConsentStart :exec
+SELECT o.id FROM organizations o WHERE o.slug = $1 FOR SHARE
+`
+
+// Serialize the install insert with the deletion transaction's source snapshot.
+func (q *Queries) LockGoogleConsentStart(ctx context.Context, orgSlug slug.Slug) error {
+	_, err := q.db.Exec(ctx, lockGoogleConsentStart, orgSlug)
+	return err
+}
+
 const lockGoogleInstallOrganization = `-- name: LockGoogleInstallOrganization :exec
 SELECT o.id FROM organizations o
 JOIN credential_oauth_installs i ON i.organization_id = o.id

@@ -550,3 +550,7 @@ func (repository) LockGoogleInstallOrganization(ctx context.Context, tx postgres
 		Provider: provider, StateHash: stateHash,
 	}))
 }
+
+func (repository) LockGoogleConsentStart(ctx context.Context, tx postgres.DBTX, org slug.Slug) error {
+	return mapRepositoryError(dbint.New(tx).LockGoogleConsentStart(ctx, org))
+}

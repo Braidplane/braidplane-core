@@ -4952,6 +4952,10 @@ JOIN credentials expected_credential
 WHERE inserted.provider NOT IN ('google_workspace', 'bigquery')
     OR EXISTS (SELECT 1 FROM bound WHERE install_id = inserted.id);
 
+-- name: LockGoogleConsentStart :exec
+-- Serialize the install insert with the deletion transaction's source snapshot.
+SELECT o.id FROM organizations o WHERE o.slug = sqlc.arg('org_slug') FOR SHARE;
+
 -- name: LockGoogleInstallOrganization :exec
 -- After waiting for departure or deletion, read the binding in a fresh statement.
 SELECT o.id FROM organizations o

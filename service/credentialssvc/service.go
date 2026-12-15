@@ -567,8 +567,26 @@ func (s *service) CompleteOAuthCallback(
 	if err != nil {
 		return CompleteOAuthCallbackResult{}, err
 	}
+	providerCtx := postgres.WithoutTransaction(ctx)
+	if personalGoogleGrant(params.Provider) {
+		// Code exchange and identity lookup are separate provider requests.
+		parent := providerCtx
+		providerCtx = providercall.WithCheck(parent, func(callCtx context.Context) error {
+			if err := providercall.Check(parent); err != nil {
+				return err
+			}
+			current, err := s.FindOAuthInstall(callCtx, FindOAuthInstallParams{Provider: params.Provider, State: params.State})
+			if err != nil {
+				return err
+			}
+			if current.Slug != prepared.Slug || !current.AllowsCallbackActor(params.Actor) {
+				return ErrOAuthStateInvalid
+			}
+			return nil
+		})
+	}
 	tokenSet, err := provider.ExchangeCode(
-		postgres.WithoutTransaction(ctx),
+		providerCtx,
 		ExchangeCodeParams{Code: params.Code, PKCEVerifier: verifier, Issuer: params.Issuer, RequestedScopes: append([]string(nil), prepared.RequestedScopes...)},
 	)
 	if err != nil {
@@ -588,7 +606,10 @@ func (s *service) CompleteOAuthCallback(
 		if params.ValidateWorkspace == nil {
 			return CompleteOAuthCallbackResult{}, ErrInvalidInput.Detail("Workspace callback requires source verification")
 		}
-		if err := params.ValidateWorkspace(postgres.WithoutTransaction(ctx), prepared, tokenSet); err != nil {
+		if err := providercall.Check(providerCtx); err != nil {
+			return CompleteOAuthCallbackResult{}, err
+		}
+		if err := params.ValidateWorkspace(providerCtx, prepared, tokenSet); err != nil {
 			return CompleteOAuthCallbackResult{}, err
 		}
 	}
@@ -1287,6 +1308,11 @@ func (s *service) startOAuthInstall(
 		return ProviderConnectorInstall{}, ErrProviderUnavailable.With(err)
 	}
 
+	if personalGoogleGrant(params.Provider) {
+		if err := s.repo.LockGoogleConsentStart(ctx, tx, params.Owner.OrgSlug); err != nil {
+			return ProviderConnectorInstall{}, err
+		}
+	}
 	repoStored, err := s.repo.CreateOAuthInstall(ctx, tx, toRepoCredentialInstall(install))
 	if err != nil {
 		return ProviderConnectorInstall{}, xerror.Wrapf("create oauth install: %w", err)
