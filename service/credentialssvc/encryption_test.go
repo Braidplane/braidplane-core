@@ -3,6 +3,7 @@ package credentialssvc
 import (
 	"bytes"
 	"context"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"net/http"
 	"testing"
 	"time"
@@ -136,17 +137,17 @@ func TestEncryptionHTTPOAuthSwapsFailBeforeProviderUse(t *testing.T) {
 	other := owner
 	other.DataSourceSlug = "other-source"
 	repo.httpApps[toRepoResolveParams(ResolveRuntimeCredentialParams{Owner: other})] = repo.httpApps[toRepoResolveParams(ResolveRuntimeCredentialParams{Owner: owner})]
-	_, err := svc.ConnectHTTPOAuth(t.Context(), StartOAuthInstallParams{Owner: other, Provider: "http"})
+	_, err := svc.ConnectHTTPOAuth(t.Context(), StartOAuthInstallParams{Owner: other, Actor: model.UserEventActor("alice"), Provider: "http"})
 	require.ErrorIs(t, err, crypto.ErrCredentialCiphertext)
 	require.Zero(t, calls)
 
-	first, err := svc.StartOAuthInstall(t.Context(), StartOAuthInstallParams{Owner: owner, Provider: "http"})
+	first, err := svc.StartOAuthInstall(t.Context(), StartOAuthInstallParams{Owner: owner, Actor: model.UserEventActor("alice"), Provider: "http"})
 	require.NoError(t, err)
-	_, err = svc.StartOAuthInstall(t.Context(), StartOAuthInstallParams{Owner: owner, Provider: "http"})
+	_, err = svc.StartOAuthInstall(t.Context(), StartOAuthInstallParams{Owner: owner, Actor: model.UserEventActor("alice"), Provider: "http"})
 	require.NoError(t, err)
 	require.Len(t, repo.installs, 2)
 	repo.installs[0].EncryptedPKCEVerifier = repo.installs[1].EncryptedPKCEVerifier
-	_, err = svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Provider: "http", State: first.State, Code: "synthetic-code", Issuer: app.Config.Issuer})
+	_, err = svc.CompleteOAuthCallback(t.Context(), CompleteOAuthCallbackParams{Actor: model.UserEventActor("alice"), Provider: "http", State: first.State, Code: "synthetic-code", Issuer: app.Config.Issuer})
 	require.ErrorIs(t, err, crypto.ErrCredentialCiphertext)
 	require.Zero(t, calls)
 	require.Empty(t, repo.grants)

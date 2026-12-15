@@ -18,6 +18,7 @@ import (
 	repocredentials "github.com/Braidplane/braidplane-core/postgres/credentials"
 	repods "github.com/Braidplane/braidplane-core/postgres/datasources"
 	driftimpactrepo "github.com/Braidplane/braidplane-core/postgres/driftimpact"
+	"github.com/Braidplane/braidplane-core/postgres/members"
 	"github.com/Braidplane/braidplane-core/postgres/organizations"
 	"github.com/Braidplane/braidplane-core/service/admissionsvc"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -195,6 +196,7 @@ func SeedConsentMember(t testing.TB, pool *pgxpool.Pool, org slug.Slug) model.Ev
 		VALUES ($1, $2, $1, 'user')`, user, user.String()+"@example.test")
 	require.NoError(t, err)
 	t.Cleanup(func() {
+		require.NoError(t, members.NewRepository().DisconnectMemberGrants(context.Background(), pool, org, user))
 		_, err := pool.Exec(context.Background(), `DELETE FROM organization_members WHERE user_id = (SELECT id FROM users WHERE slug=$1)`, user)
 		require.NoError(t, err)
 		_, err = pool.Exec(context.Background(), `DELETE FROM users WHERE slug=$1`, user)

@@ -141,9 +141,9 @@ CROSS JOIN(VALUES(19,NULL::bigint),(NULL,15::bigint)) actor(member_id,api_key_id
 	if grantType == "client_credentials" {
 		_, err = credentials.ConnectHTTPOAuthClientCredentials(ctx, credentialssvc.ResolveRuntimeCredentialParams{Owner: owner})
 	} else {
-		install, installErr := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Provider: "http", Intent: credentialssvc.OAuthInstallIntentRotate})
+		install, installErr := credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{Owner: owner, Actor: model.UserEventActor("member"), Provider: "http", Intent: credentialssvc.OAuthInstallIntentRotate})
 		require.NoError(t, installErr)
-		_, err = credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Provider: "http", State: install.State, Code: "fixture-code", Issuer: providerURL})
+		_, err = credentials.CompleteOAuthCallback(ctx, credentialssvc.CompleteOAuthCallbackParams{Actor: model.UserEventActor("member"), Provider: "http", State: install.State, Code: "fixture-code", Issuer: providerURL})
 	}
 	require.NoError(t, err)
 	require.EqualValues(t, 1, calls.Load())

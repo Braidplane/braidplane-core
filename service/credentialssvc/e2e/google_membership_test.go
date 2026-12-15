@@ -29,7 +29,7 @@ func TestGoogleMembershipLifecycle(t *testing.T) {
 		t.Skip("requires PostgreSQL")
 	}
 	for _, provider := range []string{"google_workspace", "bigquery"} {
-		for _, departure := range []string{"remove", "close", "delete-source", "legacy"} {
+		for _, departure := range []string{"remove", "close", "delete-source"} {
 			t.Run(provider+"/"+departure, func(t *testing.T) {
 				ctx := t.Context()
 				pool := e2edb.OpenIsolatedPostgresPool(t, "Google consent lifecycle")
@@ -77,6 +77,9 @@ func TestGoogleMembershipLifecycle(t *testing.T) {
 				if departure == "remove" {
 					_, err = members.NewRepository().Create(ctx, pool, &members.CreateParams{OrganizationSlug: "other", UserSlug: alice.UserSlugValue(), RoleSlug: "admin"})
 					require.NoError(t, err)
+					t.Cleanup(func() {
+						require.NoError(t, members.NewRepository().DisconnectMemberGrants(context.Background(), pool, "other", alice.UserSlugValue()))
+					})
 					connect(separate, alice)
 				} else {
 					connect(separate, other)
@@ -90,62 +93,59 @@ func TestGoogleMembershipLifecycle(t *testing.T) {
 				require.NoError(t, memberService.RemoveMember(ctx, org, unrelated.UserSlugValue(), bob))
 				before, err := svc.ResolveRuntimeCredential(ctx, credentialssvc.ResolveRuntimeCredentialParams{Owner: owner})
 				require.NoError(t, err)
-				if departure == "legacy" {
-					_, err = pool.Exec(ctx, `DELETE FROM google_grant_memberships WHERE member_id IN (SELECT id FROM organization_members WHERE user_id=(SELECT id FROM users WHERE slug=$1))`, alice.UserSlugValue())
-					require.NoError(t, err)
-				} else {
-					stub.firstRefreshStarted = make(chan struct{})
-					stub.releaseFirstRefresh = make(chan struct{})
-					done := make(chan error, 1)
-					go func() { _, err := svc.Refresh(ctx, credentialssvc.RefreshGrantParams{Owner: owner}); done <- err }()
-					select {
-					case <-stub.firstRefreshStarted:
-					case err := <-done:
-						t.Fatalf("unexpected refresh completion: %v", err)
-					case <-time.After(5 * time.Second):
-						t.Fatal("refresh did not start")
-					}
-					released := false
-					defer func() {
-						if !released {
-							close(stub.releaseFirstRefresh)
-						}
-					}()
-					switch departure {
-					case "remove":
-						require.NoError(t, memberService.RemoveMember(ctx, org, alice.UserSlugValue(), bob))
-						_, err = members.NewRepository().Create(ctx, pool, &members.CreateParams{OrganizationSlug: org, UserSlug: alice.UserSlugValue(), RoleSlug: "admin"})
-						require.NoError(t, err)
-					case "close":
-						client, err := queue.NewEnqueueOnly(pool)
-						require.NoError(t, err)
-						called := false
-						hook := func(ctx context.Context, tx postgres.DBTX, id int32) error {
-							called = true
-							var ready bool
-							err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1) AND NOT EXISTS(SELECT 1 FROM organization_members WHERE user_id=$1) AND EXISTS(SELECT 1 FROM credentials WHERE slug=$2 AND status='revoked')`, id, grant).Scan(&ready)
-							require.True(t, ready)
-							return err
-						}
-						closure, err := accountclosuresvc.New(txm, accountclosures.Repository{}, audit, client, accountclosuresvc.WithBeforeDelete(hook))
-						require.NoError(t, err)
-						result, err := closure.Request(ctx, alice.UserSlugValue())
-						require.NoError(t, err)
-						require.Equal(t, accountclosuresvc.StateCompleted, result.State)
-						require.True(t, called)
-						replacement := datasourcee2e.SeedConsentMember(t, pool, org)
-						_, err = pool.Exec(ctx, `UPDATE users SET email=$1 WHERE slug=$2`, alice.UserSlugValue().String()+"@example.test", replacement.UserSlugValue())
-						require.NoError(t, err)
-					case "delete-source":
-						repo := datasources.New()
-						require.NoError(t, repo.Delete(ctx, pool, org, source))
-						require.NoError(t, repo.Restore(ctx, pool, org, source))
-					}
-					close(stub.releaseFirstRefresh)
-					released = true
-					require.Error(t, <-done)
-					require.Zero(t, storedOAuthGrantTokenPayloadLenByCredentialSlug(t, pool, org, grant))
+				_, err = pool.Exec(ctx, `DELETE FROM organization_members WHERE id=(SELECT member_id FROM credentials WHERE slug=$1)`, grant)
+				require.ErrorContains(t, err, "credentials_organization_id_member_id_fkey")
+				stub.firstRefreshStarted = make(chan struct{})
+				stub.releaseFirstRefresh = make(chan struct{})
+				done := make(chan error, 1)
+				go func() { _, err := svc.Refresh(ctx, credentialssvc.RefreshGrantParams{Owner: owner}); done <- err }()
+				select {
+				case <-stub.firstRefreshStarted:
+				case err := <-done:
+					t.Fatalf("unexpected refresh completion: %v", err)
+				case <-time.After(5 * time.Second):
+					t.Fatal("refresh did not start")
 				}
+				released := false
+				defer func() {
+					if !released {
+						close(stub.releaseFirstRefresh)
+					}
+				}()
+				switch departure {
+				case "remove":
+					require.NoError(t, memberService.RemoveMember(ctx, org, alice.UserSlugValue(), bob))
+					_, err = members.NewRepository().Create(ctx, pool, &members.CreateParams{OrganizationSlug: org, UserSlug: alice.UserSlugValue(), RoleSlug: "admin"})
+					require.NoError(t, err)
+				case "close":
+					client, err := queue.NewEnqueueOnly(pool)
+					require.NoError(t, err)
+					called := false
+					hook := func(ctx context.Context, tx postgres.DBTX, id int32) error {
+						called = true
+						var ready bool
+						err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1) AND NOT EXISTS(SELECT 1 FROM organization_members WHERE user_id=$1) AND EXISTS(SELECT 1 FROM credentials WHERE slug=$2 AND status='revoked')`, id, grant).Scan(&ready)
+						require.True(t, ready)
+						return err
+					}
+					closure, err := accountclosuresvc.New(txm, accountclosures.Repository{}, audit, client, accountclosuresvc.WithBeforeDelete(hook))
+					require.NoError(t, err)
+					result, err := closure.Request(ctx, alice.UserSlugValue())
+					require.NoError(t, err)
+					require.Equal(t, accountclosuresvc.StateCompleted, result.State)
+					require.True(t, called)
+					replacement := datasourcee2e.SeedConsentMember(t, pool, org)
+					_, err = pool.Exec(ctx, `UPDATE users SET email=$1 WHERE slug=$2`, alice.UserSlugValue().String()+"@example.test", replacement.UserSlugValue())
+					require.NoError(t, err)
+				case "delete-source":
+					repo := datasources.New()
+					require.NoError(t, repo.Delete(ctx, pool, org, source))
+					require.NoError(t, repo.Restore(ctx, pool, org, source))
+				}
+				close(stub.releaseFirstRefresh)
+				released = true
+				require.Error(t, <-done)
+				require.Zero(t, storedOAuthGrantTokenPayloadLenByCredentialSlug(t, pool, org, grant))
 				require.ErrorIs(t, resolve(owner), credentialssvc.ErrProviderGrantRevoked)
 				_, err = svc.Refresh(ctx, credentialssvc.RefreshGrantParams{Owner: owner})
 				require.ErrorIs(t, err, credentialssvc.ErrProviderGrantRevoked)
@@ -153,19 +153,13 @@ func TestGoogleMembershipLifecycle(t *testing.T) {
 				require.Error(t, err)
 				require.Equal(t, 3, stub.exchangeCalls)
 				require.Empty(t, stub.revokedRefreshToken)
-				if departure == "legacy" {
-					require.Zero(t, stub.refreshCalls)
-				} else {
-					require.Equal(t, 1, stub.refreshCalls)
-				}
+				require.Equal(t, 1, stub.refreshCalls)
 				status, size := storedCredentialStatusAndPayloadLen(t, pool, org, placeholder)
 				require.Equal(t, "active", status)
 				require.Positive(t, size)
 				current := stack.FindDataSource(t, org, source)
 				require.Equal(t, "revoked", current.Credential.Status)
-				if departure != "legacy" {
-					require.False(t, current.IsActive)
-				}
+				require.False(t, current.IsActive)
 				require.NoError(t, resolve(sibling))
 				require.NoError(t, resolve(separate))
 				connect(owner, bob)
@@ -258,7 +252,7 @@ func TestGoogleCallbackWaitingForDepartureCannotExchange(t *testing.T) {
 			})
 			done <- err
 		}()
-		waitForCredentialSQLLock(t, ctx, pool, org.String(), "LockGoogleInstallOrganization")
+		waitForCredentialSQLLock(t, ctx, pool, org.String(), "LockMemberInstallOrganization")
 		return nil
 	})
 	require.NoError(t, err)

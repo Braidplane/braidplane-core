@@ -117,15 +117,15 @@ func (_d RepositoryWithLogging) Create(ctx context.Context, tx postgres.DBTX, pa
 	return
 }
 
-// DisconnectGoogleGrants implements Repository.
-func (_d RepositoryWithLogging) DisconnectGoogleGrants(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, userSlug slug.Slug) (err error) {
+// DisconnectMemberGrants implements Repository.
+func (_d RepositoryWithLogging) DisconnectMemberGrants(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, userSlug slug.Slug) (err error) {
 	_startedAt := time.Now()
 	_ctx := ctx
 	_ctx, _span := tracing.StartMethodSpan(_ctx, tracing.MethodSpan{
 		Layer:     "repository",
 		Package:   "postgres/members",
 		Interface: "Repository",
-		Method:    "DisconnectGoogleGrants",
+		Method:    "DisconnectMemberGrants",
 	})
 	defer _span.End()
 	defer func() {
@@ -136,13 +136,13 @@ func (_d RepositoryWithLogging) DisconnectGoogleGrants(ctx context.Context, tx p
 			Layer:       "repository",
 			Package:     "postgres/members",
 			Interface:   "Repository",
-			Method:      "DisconnectGoogleGrants",
+			Method:      "DisconnectMemberGrants",
 			StartedAt:   _startedAt,
 			CompletedAt: time.Now(),
 			Err:         err,
 		})
 	}()
-	err = _d._base.DisconnectGoogleGrants(_ctx, tx, orgSlug, userSlug)
+	err = _d._base.DisconnectMemberGrants(_ctx, tx, orgSlug, userSlug)
 	return
 }
 

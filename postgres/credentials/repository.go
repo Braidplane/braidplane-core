@@ -251,6 +251,7 @@ func (repository) CreateOAuthInstall(
 		return CredentialInstall{RepositorySetupSlug: slug.Slug(row.RepositorySetupSlug.String), RepositorySetupProjectSlug: slug.Slug(row.RepositorySetupProjectSlug.String), Slug: row.Slug, OrgSlug: install.OrgSlug, OwnerKind: OwnerKindOrganizationGitLab, Provider: row.Provider, StateHash: row.StateHash, Intent: row.Intent, ActorType: row.ActorType, ActorSlug: slugPtr(row.ActorSlug), RequestedScopes: row.RequestedScopes, ExpiresAt: row.ExpiresAt.Time, ConsumedAt: timePtr(row.ConsumedAt), CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time}, nil
 	}
 	row, err := dbint.New(tx).CreateOAuthInstall(ctx, dbint.CreateOAuthInstallParams{
+		MemberBound:           install.MemberBound,
 		OrgSlug:               install.OrgSlug,
 		DataSourceSlug:        install.DataSourceSlug,
 		InstallSlug:           install.Slug,
@@ -477,11 +478,6 @@ func (repository) FindOAuthGrant(
 		return CredentialGrant{}, mapRepositoryError(err)
 	}
 	grant := toCredentialGrant(row, params.OrgSlug, params.DataSourceSlug)
-	if !row.AuthorityCurrent {
-		// Keep metadata for authorized rotation, never return an unbound token.
-		grant.Status = "revoked"
-		grant.EncryptedTokenSet = nil
-	}
 	if row.OrganizationOwned {
 		grant.OwnerKind = OwnerKindOrganizationGitLab
 		grant.DataSourceSlug = ""
@@ -545,12 +541,12 @@ func (repository) ReleaseHTTPOAuthRefresh(ctx context.Context, db postgres.DBTX,
 	return mapRepositoryError(dbint.New(db).ReleaseHTTPOAuthRefresh(ctx, dbint.ReleaseHTTPOAuthRefreshParams{OrgSlug: owner.OrgSlug, DataSourceSlug: owner.DataSourceSlug, ClaimID: claimID}))
 }
 
-func (repository) LockGoogleInstallOrganization(ctx context.Context, tx postgres.DBTX, provider, stateHash string) error {
-	return mapRepositoryError(dbint.New(tx).LockGoogleInstallOrganization(ctx, dbint.LockGoogleInstallOrganizationParams{
+func (repository) LockMemberInstallOrganization(ctx context.Context, tx postgres.DBTX, provider, stateHash string) error {
+	return mapRepositoryError(dbint.New(tx).LockMemberInstallOrganization(ctx, dbint.LockMemberInstallOrganizationParams{
 		Provider: provider, StateHash: stateHash,
 	}))
 }
 
-func (repository) LockGoogleConsentStart(ctx context.Context, tx postgres.DBTX, org slug.Slug) error {
-	return mapRepositoryError(dbint.New(tx).LockGoogleConsentStart(ctx, org))
+func (repository) LockMemberConsentStart(ctx context.Context, tx postgres.DBTX, org slug.Slug) error {
+	return mapRepositoryError(dbint.New(tx).LockMemberConsentStart(ctx, org))
 }

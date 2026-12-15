@@ -14,7 +14,7 @@ var errFakeMembersRepoFnNotSet = xerror.Unexpected().Detail("fake members repo f
 
 // FakeMembersRepo is a test double for members.Repository.
 type FakeMembersRepo struct {
-	DisconnectGoogleGrantsFn func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) error
+	DisconnectMemberGrantsFn func(context.Context, postgres.DBTX, slug.Slug, slug.Slug) error
 	CreateFn                 func(ctx context.Context, tx postgres.DBTX, p *members.CreateParams) (*members.Member, error)
 	FindFn                   func(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug slug.Slug) (*members.Member, error)
 	FindByEmailFn            func(ctx context.Context, tx postgres.DBTX, orgSlug slug.Slug, email string) (*members.Member, error)
@@ -115,9 +115,9 @@ func (f *FakeMembersRepo) Remove(
 	return nil
 }
 
-func (f *FakeMembersRepo) DisconnectGoogleGrants(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug slug.Slug) error {
-	if f.DisconnectGoogleGrantsFn != nil {
-		return f.DisconnectGoogleGrantsFn(ctx, tx, orgSlug, userSlug)
+func (f *FakeMembersRepo) DisconnectMemberGrants(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug slug.Slug) error {
+	if f.DisconnectMemberGrantsFn != nil {
+		return f.DisconnectMemberGrantsFn(ctx, tx, orgSlug, userSlug)
 	}
 	return nil
 }

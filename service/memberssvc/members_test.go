@@ -902,7 +902,7 @@ func TestRemoveMemberStopsOnDisconnectFailure(t *testing.T) {
 		CountByOrganizationFn: func(context.Context, postgres.DBTX, slug.Slug) (int64, error) {
 			return 2, nil
 		},
-		DisconnectGoogleGrantsFn: func(_ context.Context, _ postgres.DBTX, org, user slug.Slug) error {
+		DisconnectMemberGrantsFn: func(_ context.Context, _ postgres.DBTX, org, user slug.Slug) error {
 			require.Equal(t, slug.Slug("team"), org)
 			require.Equal(t, slug.Slug("alice"), user)
 			return failure

@@ -458,8 +458,8 @@ func (s *service) StartOAuthInstall(
 // A separate statement after the organization lock sees any departure that
 // committed while the callback was waiting. Never hold the lock over provider I/O.
 func (s *service) findInstall(ctx context.Context, tx postgres.DBTX, provider, stateHash string) (repocredentials.CredentialInstall, error) {
-	if personalGoogleGrant(provider) {
-		if err := s.repo.LockGoogleInstallOrganization(ctx, tx, provider, stateHash); err != nil {
+	if memberBoundConsent(provider) {
+		if err := s.repo.LockMemberInstallOrganization(ctx, tx, provider, stateHash); err != nil {
 			return repocredentials.CredentialInstall{}, err
 		}
 	}
@@ -568,7 +568,7 @@ func (s *service) CompleteOAuthCallback(
 		return CompleteOAuthCallbackResult{}, err
 	}
 	providerCtx := postgres.WithoutTransaction(ctx)
-	if personalGoogleGrant(params.Provider) {
+	if memberBoundConsent(params.Provider) {
 		// Code exchange and identity lookup are separate provider requests.
 		parent := providerCtx
 		providerCtx = providercall.WithCheck(parent, func(callCtx context.Context) error {
@@ -759,7 +759,7 @@ func (s *service) Refresh(ctx context.Context, params RefreshGrantParams) (Crede
 	if grant.Owner.Kind != params.Owner.Kind {
 		return CredentialMetadata{}, ErrInvalidInput.Detail("Manage the shared GitLab connection in organization settings.")
 	}
-	if personalGoogleGrant(grant.Provider) && grant.Status == CredentialStatusRevoked {
+	if memberBoundConsent(grant.Provider) && grant.Status == CredentialStatusRevoked {
 		return CredentialMetadata{}, ErrProviderGrantRevoked
 	}
 	if authorization.DelegatedSource(ctx) != "" {
@@ -1095,8 +1095,8 @@ func (s *service) finalizeOAuthCallback(
 	now time.Time,
 ) (CompleteOAuthCallbackResult, error) {
 	stateHash := oauthflow.HashState(params.State)
-	if personalGoogleGrant(params.Provider) {
-		if err := s.repo.LockGoogleInstallOrganization(ctx, tx, params.Provider, stateHash); err != nil {
+	if memberBoundConsent(params.Provider) {
+		if err := s.repo.LockMemberInstallOrganization(ctx, tx, params.Provider, stateHash); err != nil {
 			return CompleteOAuthCallbackResult{}, err
 		}
 		now = s.now()
@@ -1135,7 +1135,9 @@ func (s *service) finalizeOAuthCallback(
 		}
 	}
 	record := toRepoCredentialGrant(grant)
-	record.InstallStateHash = stateHash
+	if memberBoundConsent(params.Provider) {
+		record.InstallStateHash = stateHash
+	}
 	repoStored, err := s.repo.CreateOAuthGrant(ctx, tx, record, install.Intent.String())
 	if err != nil {
 		return CompleteOAuthCallbackResult{}, xerror.Wrapf("create oauth grant: %w", err)
@@ -1185,7 +1187,12 @@ func validateOAuthGrantIntentState(
 	return ErrOAuthIntentConflict
 }
 
-func personalGoogleGrant(provider string) bool {
+// HTTP client credentials bypass interactive consent and belong to the organization.
+func memberBoundConsent(provider string) bool {
+	return googleGrant(provider) || provider == "http"
+}
+
+func googleGrant(provider string) bool {
 	return provider == model.DataSourceTypeGoogleWorkspace.String() || provider == model.DataSourceTypeBigQuery.String()
 }
 
@@ -1194,8 +1201,8 @@ func (s *service) startOAuthInstall(
 	tx postgres.DBTX,
 	params StartOAuthInstallParams,
 ) (ProviderConnectorInstall, error) {
-	if personalGoogleGrant(params.Provider) && params.Actor.UserSlugValue() == "" {
-		return ProviderConnectorInstall{}, ErrInvalidInput.Detail("Google consent requires an organization member")
+	if memberBoundConsent(params.Provider) && params.Actor.UserSlugValue() == "" {
+		return ProviderConnectorInstall{}, ErrInvalidInput.Detail("Personal consent requires an organization member")
 	}
 	if (params.RepositorySetupSlug != "" || params.RepositorySetupProjectSlug != "") && (params.RepositorySetupSlug == "" || params.RepositorySetupProjectSlug == "" || params.Provider != "gitlab" || params.Owner.Kind != CredentialOwnerKindOrganizationGitLab || params.Actor.UserSlugValue() == "" || !params.IncludeWriteScopes) {
 		return ProviderConnectorInstall{}, ErrInvalidInput.Detail("Repository setup consent requires a GitLab organization connection, user actor and API write access.")
@@ -1308,8 +1315,8 @@ func (s *service) startOAuthInstall(
 		return ProviderConnectorInstall{}, ErrProviderUnavailable.With(err)
 	}
 
-	if personalGoogleGrant(params.Provider) {
-		if err := s.repo.LockGoogleConsentStart(ctx, tx, params.Owner.OrgSlug); err != nil {
+	if memberBoundConsent(params.Provider) {
+		if err := s.repo.LockMemberConsentStart(ctx, tx, params.Owner.OrgSlug); err != nil {
 			return ProviderConnectorInstall{}, err
 		}
 	}
@@ -1350,7 +1357,7 @@ func (s *service) resolveGrant(
 	if err != nil {
 		return revision, err
 	}
-	if personalGoogleGrant(grant.Provider) &&
+	if googleGrant(grant.Provider) &&
 		(grant.Account.ID == "" || tokenSet.Account.ID != grant.Account.ID) {
 		return revision, ErrOAuthIntentConflict.Detail("Google credential requires a bound account")
 	}
@@ -1433,7 +1440,7 @@ func (s *service) refreshGrantUnlocked(
 	if err != nil {
 		return CredentialGrant{}, err
 	}
-	if personalGoogleGrant(grant.Provider) && (grant.Account.ID == "" || tokenSet.Account.ID != grant.Account.ID) {
+	if googleGrant(grant.Provider) && (grant.Account.ID == "" || tokenSet.Account.ID != grant.Account.ID) {
 		return CredentialGrant{}, ErrGoogleGrantReconnectRequired
 	}
 	provider, err := s.providerForGrant(grant, tokenSet)
@@ -1543,7 +1550,7 @@ func (s *service) refreshGrantUnlocked(
 		(refreshed.Account.ID != grant.Account.ID || !refreshed.ExpiresAt.After(s.now()) || !googleoauth.SameScopes(grant.Scopes, refreshed.Scopes)) {
 		return CredentialGrant{}, ErrGoogleGrantReconnectRequired
 	}
-	if personalGoogleGrant(grant.Provider) &&
+	if googleGrant(grant.Provider) &&
 		(refreshed.Account.ID != grant.Account.ID || !refreshed.ExpiresAt.After(s.now())) {
 		return CredentialGrant{}, ErrOAuthIntentConflict.Detail("Google refresh returned a different account or an expired credential")
 	}
@@ -1657,7 +1664,7 @@ func (s *service) grantFromTokenSet(
 	if err := validateOAuthOwner(owner); err != nil {
 		return CredentialGrant{}, err
 	}
-	if personalGoogleGrant(provider) && strings.TrimSpace(tokenSet.Account.ID) == "" {
+	if googleGrant(provider) && strings.TrimSpace(tokenSet.Account.ID) == "" {
 		return CredentialGrant{}, ErrGoogleGrantReconnectRequired
 	}
 	if stripeOAuthMode(provider) != "" && (tokenSet.Account.ID == "" || tokenSet.AccessToken == "" || tokenSet.RefreshToken == "" || tokenSet.ExpiresAt.IsZero()) {
@@ -1964,6 +1971,7 @@ func fromRepoCredentialRecord(record repocredentials.CredentialRecord) Credentia
 
 func toRepoCredentialInstall(install CredentialInstall) repocredentials.CredentialInstall {
 	return repocredentials.CredentialInstall{
+		MemberBound:                memberBoundConsent(install.Provider),
 		RepositorySetupSlug:        install.RepositorySetupSlug,
 		RepositorySetupProjectSlug: install.RepositorySetupProjectSlug,
 		Slug:                       install.Slug,

@@ -235,9 +235,9 @@ func (r *repository) Remove(
 	return nil
 }
 
-// DisconnectGoogleGrants runs under the organization's departure lock.
-func (r *repository) DisconnectGoogleGrants(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug slug.Slug) error {
-	if err := dbgen.New(tx).DisconnectMemberGoogleGrants(ctx, dbgen.DisconnectMemberGoogleGrantsParams{OrgSlug: orgSlug, UserSlug: userSlug}); err != nil {
+// DisconnectMemberGrants runs under the organization's departure lock.
+func (r *repository) DisconnectMemberGrants(ctx context.Context, tx postgres.DBTX, orgSlug, userSlug slug.Slug) error {
+	if err := dbgen.New(tx).DisconnectMemberGrants(ctx, dbgen.DisconnectMemberGrantsParams{OrgSlug: orgSlug, UserSlug: userSlug}); err != nil {
 		return xerror.Unexpected().With(err)
 	}
 	return nil

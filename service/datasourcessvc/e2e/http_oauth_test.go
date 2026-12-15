@@ -62,6 +62,7 @@ func TestHTTPOAuthPublicSetupConnectReplaceAndStaticFallback(t *testing.T) {
 	other := datasourcee2e.UniqueSlug(t, "http-oauth-other-org")
 	datasourcee2e.SeedOrganization(t, pool, org)
 	datasourcee2e.SeedOrganization(t, pool, other)
+	actor := datasourcee2e.SeedConsentMember(t, pool, org)
 	stack := datasourcee2e.NewStack(t, pool)
 	cipher, err := crypto.NewCredentialKeyring("initial", map[string][]byte{"initial": []byte("0123456789abcdef0123456789abcdef")}, []byte("0123456789abcdef0123456789abcdef"))
 	require.NoError(t, err)
@@ -87,7 +88,7 @@ func TestHTTPOAuthPublicSetupConnectReplaceAndStaticFallback(t *testing.T) {
 			_, err = svc.ConnectHTTPOAuth(t.Context(), other, source, model.ExternalEventActor(), false)
 			require.Error(t, err)
 			connect := func() {
-				result, err := svc.ConnectHTTPOAuth(t.Context(), org, source, model.ExternalEventActor(), false)
+				result, err := svc.ConnectHTTPOAuth(t.Context(), org, source, actor, false)
 				require.NoError(t, err)
 				if grant == "authorization_code" {
 					require.NotNil(t, result.Install)
@@ -95,7 +96,7 @@ func TestHTTPOAuthPublicSetupConnectReplaceAndStaticFallback(t *testing.T) {
 					require.NoError(t, err)
 					require.NotEmpty(t, authURL.Query().Get("code_challenge"))
 					require.Equal(t, "S256", authURL.Query().Get("code_challenge_method"))
-					_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Provider: "http", State: authURL.Query().Get("state"), Code: "provider-code", Issuer: provider.URL, Actor: model.ExternalEventActor()})
+					_, err = svc.CompleteProviderOAuthCallback(t.Context(), credentialssvc.CompleteOAuthCallbackParams{Provider: "http", State: authURL.Query().Get("state"), Code: "provider-code", Issuer: provider.URL, Actor: actor})
 					require.NoError(t, err)
 				} else {
 					require.Nil(t, result.Install)
@@ -132,7 +133,7 @@ func TestHTTPOAuthPublicSetupConnectReplaceAndStaticFallback(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, static.IsActive)
 			require.Equal(t, credentialssvc.CredentialKindStaticSecret, static.Credential.Kind)
-			_, err = svc.ConnectHTTPOAuth(t.Context(), org, source, model.ExternalEventActor(), false)
+			_, err = svc.ConnectHTTPOAuth(t.Context(), org, source, actor, false)
 			require.Error(t, err)
 		})
 	}

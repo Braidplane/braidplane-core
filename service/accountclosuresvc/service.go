@@ -128,7 +128,7 @@ func (s *Service) Request(ctx context.Context, user slug.Slug) (Result, error) {
 			return Result{}, err
 		}
 		for _, membership := range memberships {
-			if err := members.NewRepository().DisconnectGoogleGrants(ctx, tx, membership.OrganizationSlug, user); err != nil {
+			if err := members.NewRepository().DisconnectMemberGrants(ctx, tx, membership.OrganizationSlug, user); err != nil {
 				return Result{}, err
 			}
 			_, err := s.events.EnqueueRequired(ctx, tx, membership.OrganizationSlug, model.UserEventActor(user), memberRemoved{user: user, role: membership.RoleSlug})

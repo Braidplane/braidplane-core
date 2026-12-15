@@ -182,10 +182,10 @@ INSERT INTO authorization_scoped_grants (organization_id,member_id,api_key_id,ro
 		{name: "incomplete_second_page", pages: 2},
 		{name: "revoked_during_renewal", exchanges: 1, lost: true, noHandoff: true},
 		{name: "allowed_after_renewal", pages: 2, exchanges: 1, identities: 1, ready: true},
-		// Isolate the membership handoff from actor revocation and credential version changes.
+		// Keep the machine actor authorized while revoking the member's credential.
 		{
 			name: "consent_membership_lost_before_claim", lost: true, machine: true,
-			beforeClaim: `DELETE FROM google_grant_memberships WHERE credential_id=` + selected,
+			beforeClaim: `UPDATE credentials SET member_id=NULL, status='revoked', revoked_at=NOW(), updated_at=NOW() WHERE member_id IS NOT NULL AND id=` + selected,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
