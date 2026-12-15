@@ -338,6 +338,7 @@ type SQLResult struct {
 
 // MongoDBResult contains data from MongoDB operation execution.
 type MongoDBResult struct {
+	ChangeCursor  string `json:"-"`              // Pending pipeline checkpoint, never part of stored results.
 	OperationType string `json:"operation_type"` // "find", "insert_one", etc.
 
 	// Result fields - populated based on operation type

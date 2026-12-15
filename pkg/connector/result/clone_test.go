@@ -79,6 +79,7 @@ func TestExecutionResult_Clone_MongoDBDeepCopy(t *testing.T) {
 	deletedCount := int64(5)
 	upsertedCount := int64(6)
 	input := NewMongoDBResult(&MongoDBResult{
+		ChangeCursor:  "private-position",
 		OperationType: "aggregate",
 		Documents: []map[string]any{
 			{"_id": "one", "total": float64(12)},
@@ -105,6 +106,9 @@ func TestExecutionResult_Clone_MongoDBDeepCopy(t *testing.T) {
 	clonedMongo, ok := cloned.MongoDB()
 	require.True(t, ok)
 	require.Equal(t, srcMongo, clonedMongo)
+	body, err := json.Marshal(cloned)
+	require.NoError(t, err)
+	require.NotContains(t, string(body), "private-position")
 
 	clonedMongo.Documents[0]["total"] = float64(99)
 	clonedMongo.InsertedIDs[0] = "changed"
