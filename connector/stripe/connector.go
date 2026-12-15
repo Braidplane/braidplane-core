@@ -363,9 +363,9 @@ type fetchedPage struct {
 	bytes int64
 }
 
-func (c *Connector) list(ctx context.Context, r resource, cursor string, limit int, budget int64, created *sdk.RangeQueryParams) (*fetchedPage, error) {
+func (c *Connector) get(ctx context.Context, path string, args sdk.ParamsContainer, out sdk.LastResponseSetter, budget int64) error {
 	if providercall.HasCheck(ctx) && c.apiURL != nil {
-		return nil, xerror.Forbidden(xerror.DataSource).Detail("guarded Stripe reads require the official Stripe API origin")
+		return xerror.Forbidden(xerror.DataSource).Detail("guarded Stripe reads require the official Stripe API origin")
 	}
 	client := &http.Client{
 		Transport:     providercall.HTTPTransport{Base: boundedTransport{c.transport, budget}},
@@ -379,6 +379,28 @@ func (c *Connector) list(ctx context.Context, r resource, cursor string, limit i
 		EnableTelemetry:   sdk.Bool(false), // Workers serve multiple organizations.
 		LeveledLogger:     &sdk.LeveledLogger{Level: sdk.LevelNull},
 	})
+	if err := backend.Call(http.MethodGet, path, c.key, args, out); err != nil {
+		var denied providercall.DispatchDeniedError
+		if xerror.As(err, &denied) {
+			return denied
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var oversized *http.MaxBytesError
+		if xerror.As(err, &oversized) {
+			return xerror.ExecutionResponseSizeExceeded()
+		}
+		var safe *xerror.Error
+		if xerror.As(err, &safe) {
+			return safe
+		}
+		return xerror.ConnectionFailed(xerror.DataSource).Detail("Stripe list request failed")
+	}
+	return nil
+}
+
+func (c *Connector) list(ctx context.Context, r resource, cursor string, limit int, budget int64, created *sdk.RangeQueryParams) (*fetchedPage, error) {
 	p := &sdk.ListParams{Context: ctx, Limit: sdk.Int64(int64(limit))}
 	if cursor != "" {
 		p.StartingAfter = sdk.String(cursor)
@@ -395,23 +417,8 @@ func (c *Connector) list(ctx context.Context, r resource, cursor string, limit i
 		args = &sdk.InvoiceListParams{ListParams: *p, CreatedRange: created}
 	}
 	var page listPage
-	if err := backend.Call(http.MethodGet, r.path, c.key, args, &page); err != nil {
-		var denied providercall.DispatchDeniedError
-		if xerror.As(err, &denied) {
-			return nil, denied
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		var oversized *http.MaxBytesError
-		if xerror.As(err, &oversized) {
-			return nil, xerror.ExecutionResponseSizeExceeded()
-		}
-		var safe *xerror.Error
-		if xerror.As(err, &safe) {
-			return nil, safe
-		}
-		return nil, xerror.ConnectionFailed(xerror.DataSource).Detail("Stripe list request failed")
+	if err := c.get(ctx, r.path, args, &page, budget); err != nil {
+		return nil, err
 	}
 	invalidPage := xerror.ConnectionFailed(xerror.DataSource).Detail("Stripe returned an invalid list page")
 	if page.LastResponse == nil || page.Object != "list" || page.Data == nil || page.HasMore == nil || (*page.HasMore && len(page.Data) == 0) {
