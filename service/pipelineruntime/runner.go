@@ -4355,15 +4355,17 @@ func checkpointWindowSummary(
 			display = input.Window.DisplayMetadata
 		}
 	}
+	checkpointKind := checkpointKindForSummary(input, observation)
 	if observation != nil {
-		if len(lower) == 0 {
+		// A normal watermark read may start before its predecessor to catch late changes.
+		observedWindow := input != nil && input.Window == nil && checkpointKind == model.IncrementalCheckpointKindWatermark.String() && len(observation.ObservedLowerBound) > 0
+		if len(lower) == 0 || observedWindow {
 			lower = observation.ObservedLowerBound
 		}
 		if len(upper) == 0 {
 			upper = observation.ObservedUpperBound
 		}
 	}
-	checkpointKind := checkpointKindForSummary(input, observation)
 	lowerSummary := CheckpointValueSummary(checkpointKind, lower)
 	upperSummary := CheckpointValueSummary(checkpointKind, upper)
 	summary := "full source"
