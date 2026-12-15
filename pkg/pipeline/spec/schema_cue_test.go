@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,7 +15,15 @@ import (
 
 // CUE vet subprocesses are intentionally serialized to avoid CI runner CPU contention.
 func TestPipelineSpecCUESchemaValidationBoundaries(t *testing.T) {
+	const hubSpotSink = `{
+  "metadata":{"slug":"sync-companies","name":"Sync companies"},
+  "steps":[
+    {"kind":"query","slug":"fetch","query":{"data_source_ref":"db","operation_type":"sql","operation_ref":"companies","output_contract":{"representation":"rows","fields":[{"name":"id","type":"string"},{"name":"label","type":"string"}]}}},
+    {"kind":"sink","slug":"write","sink":{"input":"fetch","data_source_ref":"crm","operation_type":"hubspot","operation_ref":"upsert-companies","idempotency_class":"idempotent_with_key"}}
+  ]
+}`
 	validSpecs := map[string]string{
+		"AcceptsSavedHubSpotSink": hubSpotSink,
 		"AcceptsCSVRecordOrdinal": `{
   "metadata":{"slug":"catalog","name":"Catalog"},
   "steps":[
@@ -210,6 +219,7 @@ func TestPipelineSpecCUESchemaValidationBoundaries(t *testing.T) {
 	}
 
 	invalidSpecs := map[string]string{
+		"RejectsStripeSink": strings.Replace(hubSpotSink, `"hubspot"`, `"stripe"`, 1),
 		"RejectsLatestOrInlineODCSContractReference": `{
   "metadata": {"slug": "odcs-contract-refs", "name": "ODCS contract refs"},
   "steps": [{
