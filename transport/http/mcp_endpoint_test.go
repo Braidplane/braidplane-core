@@ -60,6 +60,14 @@ func (s *mcpFixtureProjects) GetProject(ctx context.Context, org, project slug.S
 	return &model.Project{Slug: project, Name: "Visible project", Timestamps: model.Timestamps{CreatedAt: at, UpdatedAt: at}}, nil
 }
 
+func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
+	contracts, err := PublicMCPToolContracts()
+	if err != nil {
+		return nil, err
+	}
+	return s.bindCoreMCPTools(contracts), nil
+}
+
 func TestMCPInvalidExtensionToolHeaderReturnsError(t *testing.T) {
 	s := &server{}
 	_, err := s.newMCPCatalog([]MCPToolRegistration{{
@@ -279,10 +287,11 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		limiter: httpsecurity.NewMemoryAbuseLimiter(), requestLimit: 100, requestWindow: time.Minute,
 	}
 	app := fiber.New(fiber.Config{TrustProxy: true, TrustProxyConfig: fiber.TrustProxyConfig{Proxies: []string{"0.0.0.0"}}})
-	app.Use(func(c fiber.Ctx) error {
+	withAudit := func(c fiber.Ctx) error {
 		c.SetContext(reqctx.WithAuditOperation(c.Context(), "mcp-fixture"))
 		return c.Next()
-	})
+	}
+	app.Use(withAudit)
 	app.All(httpsecurity.MCPResourcePath, httpsecurity.MCPOAuthIngress("core.example.test"), newMCPEndpoint(cfg, catalog))
 
 	call := func(method, name, project string, modern bool) string {
@@ -402,7 +411,7 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		mcpConfig := cfg
 		mcpConfig.limiter = limiter
 		limited.Use(httpsecurity.MCPResourcePath, NewMCPOrganizationAbuseMiddleware(nil, limiter, 1, 1, time.Minute))
-		limited.All(httpsecurity.MCPResourcePath, newMCPEndpoint(mcpConfig, tools))
+		limited.All(httpsecurity.MCPResourcePath, newMCPEndpoint(mcpConfig, &mcpCatalog{server: tools}))
 		callMCP := func(want string) {
 			t.Helper()
 			payload := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"fixture_charge","arguments":{},` + mcpFixtureMeta + `}}`
@@ -443,16 +452,32 @@ func TestMCPStreamableHTTP(t *testing.T) {
 		require.False(t, decision.Allowed)
 		require.NoError(t, chargeMCPOrganizationAbuseControl(ctx, "second", "credential.mutation"))
 	})
-	t.Run("request budget reports when to retry", func(t *testing.T) {
-		cfg.limiter = httpsecurity.NewMemoryAbuseLimiter()
-		cfg.requestLimit = 1
-		limited := fiber.New()
-		limited.All(httpsecurity.MCPResourcePath, newMCPEndpoint(cfg, catalog))
-		for _, status := range []int{fiber.StatusOK, fiber.StatusTooManyRequests} {
-			req := httptest.NewRequestWithContext(t.Context(), fiber.MethodPost, "http://backend.test/api/mcp", strings.NewReader(initialize))
+	t.Run("discovery is free and operation budgets are shared with REST", func(t *testing.T) {
+		limiter := httpsecurity.NewMemoryAbuseLimiter()
+		limited := fiber.New(fiber.Config{ErrorHandler: apierror.Middleware()})
+		limited.Use(newBackendSecurityMiddleware(backendSecurityConfig{
+			abuseLimiter: limiter, expensiveClientMax: 2, credentialMax: 1, expensiveWindow: time.Minute,
+		}))
+		limited.Use(withAudit)
+		limited.Post("/organizations/first/projects/visible/environments/dev/pipelines/demo\\:execute", func(c fiber.Ctx) error {
+			return c.SendStatus(fiber.StatusNoContent)
+		})
+		local := cfg
+		local.limiter, local.requestLimit = limiter, 2
+		limited.All(httpsecurity.MCPResourcePath, newMCPEndpoint(local, catalog))
+		request := func(path, body string, status int) {
+			t.Helper()
+			req := httptest.NewRequestWithContext(t.Context(), fiber.MethodPost, path, strings.NewReader(body))
 			req.Header.Set("Accept", "application/json, text/event-stream")
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Authorization", "Bearer fixture")
+			if strings.Contains(body, mcpModern) {
+				req.Header.Set(mcpVersionHeader, mcpModern)
+				req.Header.Set("Mcp-Method", "tools/call")
+				req.Header.Set("Mcp-Name", "refresh_data_source_provider_grant")
+			} else {
+				req.Header.Set(mcpVersionHeader, mcpLegacy)
+			}
 			res, err := limited.Test(req)
 			require.NoError(t, err)
 			require.NoError(t, res.Body.Close())
@@ -461,6 +486,22 @@ func TestMCPStreamableHTTP(t *testing.T) {
 				require.NotEmpty(t, res.Header.Get("Retry-After"))
 			}
 		}
+		const run = "/organizations/first/projects/visible/environments/dev/pipelines/demo:execute"
+		const page = `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`
+		for range 26 {
+			request(httpsecurity.MCPResourcePath, page, 200)
+		}
+		request(run, "", 204)
+		// Invalid arguments still cost a client attempt, as they do on REST.
+		execute := call("tools/call", "execute_pipeline", "visible", false)
+		request(httpsecurity.MCPResourcePath, execute, 200)
+		request(run, "", 429)
+		request(httpsecurity.MCPResourcePath, execute, 429)
+		refresh := call("tools/call", "refresh_data_source_provider_grant", "visible", true)
+		request(httpsecurity.MCPResourcePath, refresh, 200)
+		request(httpsecurity.MCPResourcePath, refresh, 429)
+		request(httpsecurity.MCPResourcePath, page, 200)
+		request(httpsecurity.MCPResourcePath, call("tools/call", "get_project", "visible", false), 200)
 	})
 }
 

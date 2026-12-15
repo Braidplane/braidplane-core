@@ -536,7 +536,7 @@ var mcpCoreToolDefinitions = []mcpCoreTool{
 	{"upsert_runtime_variable_definition", "upsertRuntimeVariableDefinition", "200", "sets an organization definition and optional non-secret default", "definition scope and confirmation of protected environments", nil},
 }
 
-func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
+func (s *server) bindCoreMCPTools(contracts []MCPPublicToolContract) []MCPToolRegistration {
 	orgsAvailable := func() bool { return s.orgService != nil }
 	notificationsAvailable := func() bool { return s.notificationsService != nil }
 	notificationsWritable := func() bool { return notificationsAvailable() && s.admissionService != nil }
@@ -840,10 +840,6 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 			return triggersAvailable() && ok
 		}},
 	}
-	contracts, err := PublicMCPToolContracts()
-	if err != nil {
-		return nil, err
-	}
 	tools := make([]MCPToolRegistration, 0, len(contracts))
 	for _, tool := range contracts {
 		adapter := adapters[tool.Operation]
@@ -853,7 +849,7 @@ func (s *server) coreMCPTools() ([]MCPToolRegistration, error) {
 			Available: adapter.available, Prepare: adapter.prepare,
 		})
 	}
-	return tools, nil
+	return tools
 }
 
 func (s *server) prepareMCPGetProject(raw json.RawMessage) (MCPInvocation, error) {

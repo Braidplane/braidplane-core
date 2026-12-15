@@ -66,6 +66,7 @@ func mcpBudgetForTool(name string) mcpWireBudget {
 }
 
 type mcpWireRequest struct {
+	tool          string
 	id            json.RawMessage
 	responseLimit int
 }
@@ -90,8 +91,8 @@ func (s *server) RegisterMCPEndpoint(app *fiber.App, authority string, tokens *m
 	return nil
 }
 
-func newMCPEndpoint(cfg mcpEndpointConfig, server *mcp.Server) fiber.Handler {
-	streamable := mcp.NewStreamableHTTPHandler(func(*nethttp.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
+func newMCPEndpoint(cfg mcpEndpointConfig, catalog *mcpCatalog) fiber.Handler {
+	streamable := mcp.NewStreamableHTTPHandler(func(*nethttp.Request) *mcp.Server { return catalog.server }, &mcp.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: httpsecurity.MCPMaxEnvelopeBytes,
 		DisableLocalhostProtection:   true, // The fixed HTTPS ingress guard already validates Host and Origin.
 		PropagateRequestCancellation: true,
@@ -126,16 +127,6 @@ func newMCPEndpoint(cfg mcpEndpointConfig, server *mcp.Server) fiber.Handler {
 		}
 		inbound, cancel := context.WithTimeout(c.Context(), mcpRequestTimeout)
 		defer cancel()
-		decision, err := cfg.limiter.Attempt(inbound, httpsecurity.AbuseLimit{
-			Scope: "auth.mcp_resource", Key: "ip:" + c.IP(), Limit: cfg.requestLimit, Window: cfg.requestWindow,
-		})
-		if err != nil {
-			return c.SendStatus(fiber.StatusServiceUnavailable)
-		}
-		if !decision.Allowed {
-			setAbuseRetryAfter(c, decision.ResetAt)
-			return c.SendStatus(fiber.StatusTooManyRequests)
-		}
 		unauthorized := func() error {
 			c.Set(fiber.HeaderWWWAuthenticate, `Bearer resource_metadata="`+cfg.discovery+`"`)
 			return c.SendStatus(fiber.StatusUnauthorized)
@@ -157,13 +148,29 @@ func newMCPEndpoint(cfg mcpEndpointConfig, server *mcp.Server) fiber.Handler {
 			return unauthorized()
 		}
 		ctx = context.WithValue(ctx, mcpInboundContextKey{}, inbound)
-		if control, ok := c.Locals(authorizedAbuseControlLocalKey).(*authorizedAbuseControl); ok {
+		control, _ := c.Locals(authorizedAbuseControlLocalKey).(*authorizedAbuseControl)
+		if control != nil {
 			ctx = context.WithValue(ctx, mcpAuthorizedAbuseControlKey{}, control)
 		}
 		c.SetContext(context.WithValue(ctx, mcpPrincipalKey{}, principal))
 		wire, proceed, err := validateMCPWireRequest(c)
 		if !proceed {
 			return err
+		}
+		if budget, ok := catalog.clientBudgets[wire.tool]; ok {
+			credentialMax := 0
+			if control != nil {
+				credentialMax = control.credentialMax
+			}
+			decision, err := cfg.limiter.Attempt(inbound, operationClientBudget(c.IP(), budget.scope, budget.credential,
+				cfg.requestLimit, credentialMax, cfg.requestWindow))
+			if err != nil {
+				return c.SendStatus(fiber.StatusServiceUnavailable)
+			}
+			if !decision.Allowed {
+				setAbuseRetryAfter(c, decision.ResetAt)
+				return c.SendStatus(fiber.StatusTooManyRequests)
+			}
 		}
 		if err := handle(c); err != nil {
 			return err
@@ -261,7 +268,7 @@ func validateMCPWireRequest(c fiber.Ctx) (mcpWireRequest, bool, error) {
 	}
 	switch method {
 	case "initialize", "notifications/initialized", "notifications/cancelled", "server/discover", "ping", "tools/list", "tools/call":
-		return mcpWireRequest{id, budget.response}, true, nil
+		return mcpWireRequest{tool: name, id: id, responseLimit: budget.response}, true, nil
 	default:
 		if id == nil {
 			return mcpWireRequest{}, false, c.Status(fiber.StatusAccepted).Send(nil)

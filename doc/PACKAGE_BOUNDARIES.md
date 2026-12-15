@@ -64,8 +64,11 @@ deployment's configured issuer and MCP resource. Authorization validates a
 pre-registered public client or fetches its Client ID Metadata Document. The
 code binding records the issuer, resource, client ID, exact redirect URI and
 S256 challenge. Registered HTTP redirects on literal loopback IP addresses
-allow the requested port to vary. The code exchange checks the actual
-redirect URI from the binding before issuance.
+allow the requested port to vary. A client that registers
+`http://localhost/callback` can also choose a port when it starts.
+An explicit `localhost` port stays fixed. The host, path and query must
+match exactly. The code exchange checks the full redirect URI, including
+the port chosen at authorization.
 
 Client metadata retrieval uses a dedicated, bounded HTTPS client. The dialer
 resolves and checks every address before dialing a vetted literal address.
