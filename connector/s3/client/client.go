@@ -192,32 +192,41 @@ func (c *Client) ListObjects(ctx context.Context, req ListObjectsRequest) ([]Obj
 	})
 
 	objects := make([]Object, 0)
-	guarded := providercall.HasCheck(ctx)
-	var seen map[string]bool
-	if guarded {
-		seen = make(map[string]bool)
-	}
+	seenTokens := make(map[string]bool)
+	seenKeys := make(map[string]bool)
+	invalid := xerror.ConnectionFailed(xerror.DataSource).WithPublicDetail("S3 returned an incomplete or inconsistent object listing. Retry schema discovery.")
 	for paginator.HasMorePages() {
 		page, err := paginator.NextPage(ctx, opts...)
 		if err != nil {
 			return nil, mapProviderError(err)
 		}
-		if guarded {
-			token := aws.ToString(page.NextContinuationToken)
-			if page.IsTruncated == nil || (aws.ToBool(page.IsTruncated) && (strings.TrimSpace(token) == "" || seen[token])) {
-				return nil, xerror.ConnectionFailed(xerror.DataSource).Detail("S3 returned an incomplete object listing")
+		// No delimiter was requested, so every counted key must have an entry.
+		if len(page.CommonPrefixes) > 0 || (page.KeyCount != nil && int64(*page.KeyCount) != int64(len(page.Contents))) {
+			return nil, invalid
+		}
+		token := aws.ToString(page.NextContinuationToken)
+		if page.IsTruncated == nil || aws.ToBool(page.IsTruncated) != (token != "") {
+			return nil, invalid
+		}
+		if token != "" {
+			if strings.TrimSpace(token) == "" || seenTokens[token] {
+				return nil, invalid
 			}
-			seen[token] = true
+			if err := schemaquota.Charge(ctx, 0, len(token)); err != nil {
+				return nil, err
+			}
+			seenTokens[token] = true
 		}
 		for _, item := range page.Contents {
-			if item.Key == nil {
-				continue
-			}
 			key := aws.ToString(item.Key)
+			if key == "" || !strings.HasPrefix(key, req.Prefix) || seenKeys[key] {
+				return nil, invalid
+			}
 			if err := schemaquota.Charge(ctx, 1, len(key)); err != nil {
 				return nil, err
 			}
 
+			seenKeys[key] = true
 			var lastModified *time.Time
 			if item.LastModified != nil {
 				copied := *item.LastModified

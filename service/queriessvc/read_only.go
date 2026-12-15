@@ -181,7 +181,7 @@ func mongoDirectOperationIsReadOnly(statementJSON json.RawMessage) bool {
 	}
 }
 
-// hubSpotDirectOperationIsReadOnly allows HubSpot's v1 list and search operations.
+// hubSpotDirectOperationIsReadOnly allows HubSpot list, archive listing and search operations.
 func hubSpotDirectOperationIsReadOnly(statementJSON json.RawMessage) bool {
 	fields, ok := decodeStatementFields(statementJSON)
 	if !ok {
@@ -190,7 +190,7 @@ func hubSpotDirectOperationIsReadOnly(statementJSON json.RawMessage) bool {
 
 	operation, _ := statementStringField(fields, "operation")
 	switch strings.ToLower(strings.TrimSpace(operation)) {
-	case "", "list", "search":
+	case "", "list", "search", "list_archived":
 		return true
 	default:
 		return false

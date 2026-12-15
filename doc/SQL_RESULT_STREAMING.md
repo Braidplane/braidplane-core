@@ -52,7 +52,8 @@ a resumable snapshot. Uncertain sink writes require destination inspection.
 | File serializer and encrypted retained storage | `max_file_bytes` bounds the whole JSON object. Storage uses at most 1 MiB plaintext chunks. Format maximum is `(2^31-1) * 1 MiB` bytes, independent of available disk. |
 | Broker | `execution.request_timeout` is an additional finite deadline. Envelopes carry metadata and private references, not full file bytes; `max_response_bytes` bounds these envelopes. Claims remain organization-scoped. |
 | S3 sink | Opens the complete retained reference under `max_file_bytes`, uploads sequential 8 MiB parts, at most 10,000 (78.125 GiB), and checks exact length/SHA-256 before completion. No materialized row cap is reapplied. |
-| Cleanup | Retained files expire 15 minutes after their source request deadline; maintenance runs every minute. Cancellation releases execution slots but can leave unreadable chunks until expiry. |
+| Cleanup | The broker stops returning encrypted requests and results 15 minutes after the SQL request deadline. Maintenance runs at startup and every minute. It clears expired payloads and keeps processing records for unresolved writes. |
+| File retention | Maintenance removes file chunks once the file expires and no valid checkpoint references it. A checkpoint extends only the sealed file’s lifetime. The current organization policy applies to existing checkpoints. Cancellation can leave unreadable chunks until expiry. |
 
 Other native destinations have their own concrete provider/platform bounds; see
 [native-file streaming](NATIVE_FILE_STREAMING.md). Startup logs expose loaded

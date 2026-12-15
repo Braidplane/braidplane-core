@@ -823,7 +823,8 @@ that the source does not need.
 
 Direct execution intent is connector-aware and fail-closed for read-only data sources. File-backed connectors such as FTP, Git, GitHub, GitLab, and S3 allow `read` operations and block `write` or unknown operations. HTTP allows `GET`, `HEAD`, and `OPTIONS`, and blocks other methods such as `POST`, `PUT`, `PATCH`, `DELETE`, and `TRACE`. MongoDB allows read operations such as `find`, `aggregate`, and `count_documents`, and blocks insert, update, delete, and unknown operations. BigQuery allows classified GoogleSQL reads and blocks `insert_rows` plus unsupported SQL forms, while the service account's IAM grants provide the provider-enforced read boundary. PostgreSQL and MySQL use statement classification before their native read-only transaction boundary.
 
-Read-only HubSpot connections allow `list` and `search`. They block upserts,
+Read-only HubSpot connections allow `list`, `list_archived` for companies and
+`search`. They block upserts,
 company links and archives. Company actions require a writable connection
 and an explicit inline pipeline sink.
 

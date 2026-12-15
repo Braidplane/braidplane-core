@@ -244,6 +244,9 @@ func (c *Connector) Execute(
 		return c.executeCompanyAction(ctx, start, queryData, statement.Rows, statement.Operation, normalizedParams, execLimits.ReadOnly, maxResponseBytes), nil
 	}
 	objectType := strings.TrimSpace(statement.ObjectType)
+	if normalizeOperation(statement) == operationArchived && (objectType != "companies" || statement.Query != nil || len(statement.FilterGroups) > 0 || len(statement.Sorts) > 0 || len(statement.Rows) > 0 || len(statement.PropertyMapping) > 0 || statement.IDProperty != "") {
+		return hubSpotFailureResult(start, objectType, operationArchived, nil, xerror.InvalidInput(xerror.Query).Detail("list_archived requires companies and accepts only properties, after and limit")), nil
+	}
 	customObjects, err := c.validateObjectType(ctx, objectType, maxResponseBytes)
 	if err != nil {
 		return hubSpotFailureResult(start, objectType, "", nil, err), nil
@@ -260,7 +263,7 @@ func (c *Connector) Execute(
 			objectType,
 			"",
 			nil,
-			xerror.InvalidInput(xerror.Query).Detail("hubspot operation must be list, search, or upsert"),
+			xerror.InvalidInput(xerror.Query).Detail("hubspot operation must be list, list_archived, search, or upsert"),
 		), nil
 	}
 	if operation == OperationUpsert {
@@ -303,7 +306,7 @@ func (c *Connector) Execute(
 
 	var page *hubspotclient.Page
 	switch operation {
-	case operationList:
+	case operationList, operationArchived:
 		page, err = c.executeList(
 			ctx,
 			objectType,
@@ -529,6 +532,9 @@ func (c *Connector) supportedOperationsSchema(objectType string) []OperationSche
 	if c.hasObjectScope(requiredWriteScope(objectType)) {
 		operations = append(operations, OperationSchema{Name: OperationUpsert, Label: "Upsert"})
 	}
+	if objectType == "companies" {
+		operations = append(operations, OperationSchema{Name: operationArchived, Label: "List archived companies"})
+	}
 	return operations
 }
 
@@ -542,6 +548,7 @@ func (c *Connector) executeList(
 	maxResponseBytes int64,
 ) (*hubspotclient.Page, error) {
 	request := hubspotclient.ListRequest{
+		Archived:         normalizeOperation(statement) == operationArchived,
 		ObjectType:       objectType,
 		Properties:       append([]string(nil), properties...),
 		Limit:            pageLimit,
@@ -960,6 +967,8 @@ func normalizeOperation(statement statement) string {
 	}
 
 	switch strings.ToLower(strings.TrimSpace(statement.Operation)) {
+	case operationArchived:
+		return operationArchived
 	case operationList:
 		return operationList
 	case operationSearch:
@@ -1055,7 +1064,11 @@ func buildColumnNames(requestedProperties []string, records []hubspotclient.Reco
 	if len(requestedProperties) > 0 {
 		columnNames := make([]string, 0, len(requestedProperties)+1)
 		columnNames = append(columnNames, RecordIDFieldName)
-		columnNames = append(columnNames, requestedProperties...)
+		for _, name := range requestedProperties {
+			if name != RecordIDFieldName {
+				columnNames = append(columnNames, name)
+			}
+		}
 		return columnNames
 	}
 
@@ -1066,6 +1079,7 @@ func buildColumnNames(requestedProperties []string, records []hubspotclient.Reco
 		}
 	}
 
+	delete(columnSet, RecordIDFieldName)
 	columnNames := make([]string, 0, len(columnSet)+1)
 	columnNames = append(columnNames, RecordIDFieldName)
 	for key := range columnSet {

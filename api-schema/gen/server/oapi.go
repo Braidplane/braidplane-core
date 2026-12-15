@@ -1847,15 +1847,18 @@ func (e HubSpotFilterOperator) Valid() bool {
 
 // Defines values for HubSpotStatementOperation.
 const (
-	HubSpotStatementOperationList   HubSpotStatementOperation = "list"
-	HubSpotStatementOperationSearch HubSpotStatementOperation = "search"
-	HubSpotStatementOperationUpsert HubSpotStatementOperation = "upsert"
+	HubSpotStatementOperationList         HubSpotStatementOperation = "list"
+	HubSpotStatementOperationListArchived HubSpotStatementOperation = "list_archived"
+	HubSpotStatementOperationSearch       HubSpotStatementOperation = "search"
+	HubSpotStatementOperationUpsert       HubSpotStatementOperation = "upsert"
 )
 
 // Valid indicates whether the value is a known member of the HubSpotStatementOperation enum.
 func (e HubSpotStatementOperation) Valid() bool {
 	switch e {
 	case HubSpotStatementOperationList:
+		return true
+	case HubSpotStatementOperationListArchived:
 		return true
 	case HubSpotStatementOperationSearch:
 		return true
@@ -1883,14 +1886,17 @@ func (e HubSpotStatementType) Valid() bool {
 
 // Defines values for HubSpotStatement0Operation.
 const (
-	HubSpotStatement0OperationList   HubSpotStatement0Operation = "list"
-	HubSpotStatement0OperationSearch HubSpotStatement0Operation = "search"
+	HubSpotStatement0OperationList         HubSpotStatement0Operation = "list"
+	HubSpotStatement0OperationListArchived HubSpotStatement0Operation = "list_archived"
+	HubSpotStatement0OperationSearch       HubSpotStatement0Operation = "search"
 )
 
 // Valid indicates whether the value is a known member of the HubSpotStatement0Operation enum.
 func (e HubSpotStatement0Operation) Valid() bool {
 	switch e {
 	case HubSpotStatement0OperationList:
+		return true
+	case HubSpotStatement0OperationListArchived:
 		return true
 	case HubSpotStatement0OperationSearch:
 		return true
@@ -12044,7 +12050,7 @@ type HubSpotStatement struct {
 	// Example: contacts
 	ObjectType string `json:"object_type"`
 
-	// Operation HubSpot CRM operation
+	// Operation HubSpot CRM operation. Use list_archived with companies to read the current archive.
 	//
 	// Example: search
 	Operation *HubSpotStatementOperation `json:"operation,omitempty"`
@@ -12079,7 +12085,7 @@ type HubSpotStatement struct {
 	union json.RawMessage
 }
 
-// HubSpotStatementOperation HubSpot CRM operation
+// HubSpotStatementOperation HubSpot CRM operation. Use list_archived with companies to read the current archive.
 //
 // Example: search
 type HubSpotStatementOperation string

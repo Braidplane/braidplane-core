@@ -1501,6 +1501,12 @@ func (b *Broker) readResponse(
 		return encryptedResponse{}, true, uncertainExecution(request.Kind, requiresSinkAcknowledgement)
 	case requestrepo.StateSucceeded, requestrepo.StateFailed:
 		writeMayHaveSucceeded := requiresSinkAcknowledgement || isGuardedProposalWrite(request.Kind) || isDelegatedProjectGitCleanup(request.Kind)
+		if len(request.ResultCiphertext) == 0 {
+			if writeMayHaveSucceeded {
+				return encryptedResponse{}, true, uncertainExecution(request.Kind, requiresSinkAcknowledgement)
+			}
+			return encryptedResponse{}, true, xerror.ExecutionUnavailable().Detail("execution result is no longer available")
+		}
 		plaintext, err := b.cipher.Decrypt(request.ResultCiphertext)
 		defer clear(plaintext)
 		if err != nil {

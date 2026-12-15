@@ -319,8 +319,11 @@ func TestNativeFileStreaming(t *testing.T) {
 		t.Run("concurrent checkpoint pin and expiry", func(t *testing.T) {
 			checkCheckpointExpiryRace(t, ctx, pool, txm, runs, org, project, environment)
 		})
+		t.Run("maintenance separates file and request expiry", func(t *testing.T) {
+			checkFileMaintenance(t, ctx, pool, txm, broker, org, otherOrg)
+		})
 		t.Run("checkpoint retention follows current policy", func(t *testing.T) {
-			checkCheckpointRetentionPolicy(t, ctx, pool, txm, runs, org, project, environment)
+			checkCheckpointRetentionPolicy(t, ctx, pool, txm, encryption, runs, org, project, environment)
 		})
 		if qualificationOutput != "" {
 			t.Run("large SQL failure boundaries", func(t *testing.T) {

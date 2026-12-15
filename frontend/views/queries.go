@@ -954,7 +954,7 @@ func QueryOperationBehavior(query api.Query) string {
 	case "stripe":
 		return "Lists Stripe " + form.StripeObjectType
 	case queryStatementTypeHubSpot:
-		if form.HubSpotOperation == "list" || form.HubSpotOperation == "search" {
+		if form.HubSpotOperation == "list" || form.HubSpotOperation == "list_archived" || form.HubSpotOperation == "search" {
 			return "Read operation (" + form.HubSpotOperation + ")"
 		}
 		return "Writes CRM data (" + form.HubSpotOperation + ")"
