@@ -4,15 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/Braidplane/braidplane-core/pkg/eventtest"
-	"github.com/Braidplane/braidplane-core/pkg/slug"
-	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
-	"github.com/Braidplane/braidplane-core/postgres/events"
-	"github.com/Braidplane/braidplane-core/postgres/members"
-	"github.com/Braidplane/braidplane-core/postgres/organizations"
-	"github.com/Braidplane/braidplane-core/service/eventssvc"
-	"github.com/Braidplane/braidplane-core/service/memberssvc"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -20,12 +11,21 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	"github.com/Braidplane/braidplane-core/pkg/eventtest"
 	"github.com/Braidplane/braidplane-core/pkg/httpoauth"
+	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
+	"github.com/Braidplane/braidplane-core/pkg/testutil/datasourcee2e"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/postgres"
 	repocredentials "github.com/Braidplane/braidplane-core/postgres/credentials"
+	"github.com/Braidplane/braidplane-core/postgres/events"
+	"github.com/Braidplane/braidplane-core/postgres/members"
+	"github.com/Braidplane/braidplane-core/postgres/organizations"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
+	"github.com/Braidplane/braidplane-core/service/eventssvc"
+	"github.com/Braidplane/braidplane-core/service/memberssvc"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -300,7 +300,7 @@ func TestHTTPConsentWaitsForOrganizationBeforeLockingSource(t *testing.T) {
 	starting := datasourcee2e.NewStack(t, openNamedCredentialE2EPool(t, org.String())).Credentials
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
-	defer tx.Rollback(context.Background())
+	defer func() { assert.NoError(t, tx.Rollback(context.Background())) }()
 	_, err = tx.Exec(ctx, `SELECT id FROM organizations WHERE slug=$1 FOR UPDATE`, org)
 	require.NoError(t, err)
 	done := make(chan error, 1)

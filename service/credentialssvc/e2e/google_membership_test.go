@@ -201,7 +201,7 @@ func TestConcurrentGoogleSourceDeletesWaitForRefreshAndDisconnectLastAttachment(
 	// Hold the same first lock as refresh finalization, then overlap both deletions.
 	refresh, err := pool.Begin(ctx)
 	require.NoError(t, err)
-	defer refresh.Rollback(context.Background())
+	defer func() { _ = refresh.Rollback(context.Background()) }()
 	_, err = refresh.Exec(ctx, `SELECT id FROM credentials WHERE organization_id=(SELECT id FROM organizations WHERE slug=$1) AND slug=$2 FOR UPDATE`, org, grant)
 	require.NoError(t, err)
 	done := make(chan error, 2)
@@ -275,8 +275,10 @@ func TestWorkspaceDepartureDuringExchangeStopsVerification(t *testing.T) {
 	require.NoError(t, err)
 	alice := datasourcee2e.SeedConsentMember(t, pool, org)
 	bob := datasourcee2e.SeedConsentMember(t, pool, org)
-	stub := &fakeProviderAdapter{authURL: "https://fixture.test", firstExchangeStarted: make(chan struct{}), releaseFirstExchange: make(chan struct{}),
-		exchange: credentialssvc.OAuthTokenSet{AccessToken: "fixture", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour), Account: credentialssvc.ProviderAccount{ID: "subject"}}}
+	stub := &fakeProviderAdapter{
+		authURL: "https://fixture.test", firstExchangeStarted: make(chan struct{}), releaseFirstExchange: make(chan struct{}),
+		exchange: credentialssvc.OAuthTokenSet{AccessToken: "fixture", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour), Account: credentialssvc.ProviderAccount{ID: "subject"}},
+	}
 	stack := datasourcee2e.NewStack(t, pool, credentialssvc.ProviderRegistry{"google_workspace": stub})
 	install, err := stack.Credentials.StartOAuthInstall(ctx, credentialssvc.StartOAuthInstallParams{
 		Owner: credentialOwner(org, "source"), Actor: alice, Provider: "google_workspace", Intent: credentialssvc.OAuthInstallIntentRotate,

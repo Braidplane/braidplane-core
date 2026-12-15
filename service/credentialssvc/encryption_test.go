@@ -3,12 +3,12 @@ package credentialssvc
 import (
 	"bytes"
 	"context"
-	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/crypto"
+	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/postgres"
