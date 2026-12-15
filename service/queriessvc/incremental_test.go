@@ -245,3 +245,41 @@ func TestCompanyWatermarkRefusesIncompleteResults(t *testing.T) {
 		require.Nil(t, obs)
 	}
 }
+
+func TestWarehouseWatermarkWindows(t *testing.T) {
+	t.Parallel()
+	for _, warehouse := range []model.DataSourceType{model.DataSourceTypeBigQuery, model.DataSourceTypeSnowflake} {
+		t.Run(warehouse.String(), func(t *testing.T) {
+			t.Parallel()
+			cp := incrementalObservationTestCheckpoint("watermark")
+			cp.Lookup.OperationType = warehouse.String()
+			cp.Lookup.IncrementalField = "window_end"
+			cp.LowerBound = json.RawMessage(`{"value":"2026-01-01T10:00:00Z"}`)
+			end := json.RawMessage(`{"value":"2026-01-01T11:00:00Z"}`)
+			empty := result.NewSQLResult(warehouse.String(), &result.SQLResult{Rows: []map[string]any{}}, 0, nil)
+			checkEmpty := func(upper any, want json.RawMessage) {
+				t.Helper()
+				values, err := withIncrementalParamValues(nil, cp)
+				require.NoError(t, err)
+				params, err := buildTypedParams(nil, values, warehouse)
+				require.NoError(t, err)
+				require.Equal(t, "2026-01-01T10:00:00Z", params["runtime.incremental.lower_bound.value"].Value)
+				require.Contains(t, params, "runtime.incremental.upper_bound.value")
+				require.Equal(t, upper, params["runtime.incremental.upper_bound.value"].Value)
+				observed, err := incrementalObservationFromResult(empty, cp, time.Now())
+				require.NoError(t, err)
+				require.JSONEq(t, string(want), string(observed.ObservedUpperBound))
+				require.JSONEq(t, `{"record_count":0}`, string(observed.DisplayMetadata))
+			}
+			checkEmpty(nil, cp.LowerBound)
+			cp.Window = &pipelinerun.IncrementalSourceWindow{LowerBound: cp.LowerBound, UpperBound: end}
+			cp.UpperBound = end
+			checkEmpty("2026-01-01T11:00:00Z", end)
+
+			failed := result.NewSQLResult(warehouse.String(), nil, 0, ErrInvalidInput)
+			observed, err := incrementalObservationFromResult(failed, cp, time.Now())
+			require.ErrorIs(t, err, ErrInvalidInput)
+			require.Nil(t, observed)
+		})
+	}
+}

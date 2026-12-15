@@ -168,6 +168,16 @@ Watermark source contracts can bind
 `{{runtime.incremental.upper_bound.value}}`. The SQL must filter on those bounds
 and return the configured field, including handling an empty first checkpoint.
 
+An ordinary run has no upper bound. If no rows match, the watermark stays
+where it was. For a backfill, use both bounds in your SQL. Core records
+the supplied end for that run even when Snowflake returns no rows. The
+backfill leaves the regular watermark alone.
+
+Before you retry a backfill, check the destination for rows from the
+failed attempt. Reusing the bounds repeats the time range. It cannot
+freeze the source table. An append can duplicate earlier writes, and a
+merge can replace newer values with older ones.
+
 ## Limits and troubleshooting
 
 - No staged loads, `COPY INTO`, Snowpipe, DDL/schema management,
