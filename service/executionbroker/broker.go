@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/connector"
+	"github.com/Braidplane/braidplane-core/connector/s3"
 	connectortypes "github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/filestream"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
@@ -263,6 +264,7 @@ func (b *Broker) ExecuteConnector(
 			return nil, err
 		}
 	}
+	request.S3VersionCheckpoint = s3.VersionCheckpoint(ctx)
 	if err := b.checkConnectorExecution(request); err != nil {
 		return nil, executiondelivery.MarkNotExecuted(err)
 	}
@@ -371,9 +373,10 @@ type connectorExecutionRequestEnvelope struct {
 // JSON shape intentionally excludes them from durable query and run records and
 // from API responses.
 type executionResultRuntimePayload struct {
-	HTTPRawBody   []byte                 `json:"http_raw_body,omitempty"`
-	FileContent   []byte                 `json:"file_content,omitempty"`
-	FileReference *filepayload.Reference `json:"file_reference,omitempty"`
+	S3VersionCursor string                 `json:"s3_version_cursor,omitempty"`
+	HTTPRawBody     []byte                 `json:"http_raw_body,omitempty"`
+	FileContent     []byte                 `json:"file_content,omitempty"`
+	FileReference   *filepayload.Reference `json:"file_reference,omitempty"`
 }
 
 func marshalRequestPlaintext(kind string, payload any) ([]byte, error) {
@@ -586,10 +589,11 @@ func (response *encryptedResponse) captureResultRuntimePayload() error {
 		runtimePayload.FileReference = filepayload.CloneReference(httpResult.Reference)
 	}
 	if fileResult, ok := response.Result.File(); ok && fileResult != nil {
+		runtimePayload.S3VersionCursor = fileResult.VersionCursor
 		runtimePayload.FileContent = fileResult.Content
 		runtimePayload.FileReference = filepayload.CloneReference(fileResult.Reference)
 	}
-	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil {
+	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.S3VersionCursor == "" {
 		return nil
 	}
 	if err := validateResultRuntimePayloadSize(
@@ -602,9 +606,10 @@ func (response *encryptedResponse) captureResultRuntimePayload() error {
 		return err
 	}
 	response.ResultRuntime = &executionResultRuntimePayload{
-		HTTPRawBody:   append([]byte(nil), runtimePayload.HTTPRawBody...),
-		FileContent:   append([]byte(nil), runtimePayload.FileContent...),
-		FileReference: filepayload.CloneReference(runtimePayload.FileReference),
+		S3VersionCursor: runtimePayload.S3VersionCursor,
+		HTTPRawBody:     append([]byte(nil), runtimePayload.HTTPRawBody...),
+		FileContent:     append([]byte(nil), runtimePayload.FileContent...),
+		FileReference:   filepayload.CloneReference(runtimePayload.FileReference),
 	}
 	return nil
 }
@@ -622,6 +627,9 @@ func validateResultRuntimePayloadSize(
 	}
 	if payload.FileReference != nil && (len(payload.HTTPRawBody) != 0 || len(payload.FileContent) != 0) {
 		return filestream.ErrUnavailable
+	}
+	if payload.S3VersionCursor != "" && (len(payload.S3VersionCursor) > 16384 || int64(len(payload.S3VersionCursor)) > maxBytes || payload.FileReference != nil || len(payload.FileContent) > 0 || len(payload.HTTPRawBody) > 0) {
+		return xerror.ExecutionResponseSizeExceeded()
 	}
 	httpBytes := int64(len(payload.HTTPRawBody))
 	fileBytes := int64(len(payload.FileContent))
@@ -644,10 +652,17 @@ func (response *encryptedResponse) restoreResultRuntimePayload() error {
 	}
 
 	runtimePayload := response.ResultRuntime
-	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil {
+	if len(runtimePayload.HTTPRawBody) == 0 && len(runtimePayload.FileContent) == 0 && runtimePayload.FileReference == nil && runtimePayload.S3VersionCursor == "" {
 		return xerror.Unexpected().Detail("execution runtime payload has no bytes to restore")
 	}
 
+	if runtimePayload.S3VersionCursor != "" {
+		file, ok := response.Result.S3()
+		if !ok || file == nil || file.Operation != s3.VersionChanges {
+			return xerror.Unexpected().Detail("S3 checkpoint does not match the execution result")
+		}
+		file.VersionCursor = runtimePayload.S3VersionCursor
+	}
 	var httpResult *result.HTTPResult
 	if len(runtimePayload.HTTPRawBody) > 0 {
 		var ok bool
@@ -2365,6 +2380,10 @@ func (b *Broker) executeConnector(
 	requestID, claimToken uuid.UUID,
 	payload queriessvc.ConnectorExecutionRequest,
 ) (*result.ExecutionResult, error) {
+	ctx, bindErr := bindS3Checkpoint(ctx, payload)
+	if bindErr != nil {
+		return nil, bindErr
+	}
 	if payload.Limits.MaxFileBytes < 0 || payload.Limits.MaxFileBytes > filestream.MaxRetainedBytes {
 		return nil, filestream.ErrUnavailable
 	}
@@ -2603,4 +2622,15 @@ func (b *Broker) finish(ctx context.Context, id, claimToken uuid.UUID, response 
 	return b.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
 		return b.repo.Complete(ctx, db, id, claimToken, ciphertext, succeeded)
 	})
+}
+
+func bindS3Checkpoint(ctx context.Context, payload queriessvc.ConnectorExecutionRequest) (context.Context, error) {
+	lower := payload.S3VersionCheckpoint
+	if lower == nil {
+		return ctx, nil
+	}
+	if payload.DataSourceType != model.DataSourceTypeS3 || payload.SinkExecution || payload.QueuedSource != nil || payload.DelegatedQuery != nil || len(*lower) > 16384 || !s3.IsVersionChanges(payload.StatementJSON) {
+		return nil, xerror.SourceQueryInvalid().Detail("S3 checkpoint requires a standard version_changes source")
+	}
+	return s3.WithVersionCheckpoint(ctx, json.RawMessage(*lower)), nil
 }

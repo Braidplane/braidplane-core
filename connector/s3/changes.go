@@ -30,6 +30,17 @@ func WithVersionCheckpoint(ctx context.Context, lower json.RawMessage) context.C
 	return context.WithValue(ctx, versionInput{}, json.RawMessage(append([]byte(nil), lower...)))
 }
 
+// VersionCheckpoint returns a copy for the encrypted worker request.
+// A non-nil pointer to an empty string represents the initial inventory.
+func VersionCheckpoint(ctx context.Context) *string {
+	lower, ok := ctx.Value(versionInput{}).(json.RawMessage)
+	if !ok {
+		return nil
+	}
+	bound := string(lower)
+	return &bound
+}
+
 func previousManifest(raw json.RawMessage) (*s3client.VersionManifest, error) {
 	invalid := xerror.SourceQueryInvalid().Detail("Expected an S3 version manifest cursor")
 	var envelope map[string]string
