@@ -101,3 +101,17 @@ func (c *Connector) currentInvoice(raw []byte, id string, fields []PropertySchem
 	}
 	return nil
 }
+
+// ValidateInvoiceEventStatement requires a complete read of the pinned event window.
+func ValidateInvoiceEventStatement(raw json.RawMessage, params map[string]types.TypedParam, from, before time.Time) error {
+	s, _, err := parseStatement(raw)
+	invalid := xerror.SourceQueryInvalid().WithPublicDetail("Bind events.from and events.before to the runtime event window for invoice_changes.")
+	if err != nil || s.Operation != InvoiceChanges || s.Events.From != "{{runtime.incremental.lower_bound.value}}" || s.Events.Before != "{{runtime.incremental.upper_bound.value}}" {
+		return invalid
+	}
+	bounds, err := s.Events.stripeRange(params)
+	if err != nil || bounds.GreaterThanOrEqual != from.Unix() || bounds.LesserThan != before.Unix() {
+		return invalid
+	}
+	return nil
+}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Braidplane/braidplane-core/connector/hubspot"
+	"github.com/Braidplane/braidplane-core/connector/stripe"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
@@ -36,7 +37,7 @@ func (s *service) ExecuteIncremental(
 		return nil, nil, xerror.Wrapf("execute incremental query: %w", err)
 	}
 
-	checkpoint, err = bindCompanyWindow(ctx, preparedResult, checkpoint)
+	checkpoint, err = bindSourceWindow(ctx, preparedResult, checkpoint)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -77,7 +78,7 @@ func (s *service) ExecuteInlineIncremental(
 		return nil, nil, xerror.Wrapf("execute inline incremental query: %w", err)
 	}
 
-	checkpoint, err = bindCompanyWindow(ctx, preparedResult, checkpoint)
+	checkpoint, err = bindSourceWindow(ctx, preparedResult, checkpoint)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -105,6 +106,17 @@ func (s *service) ExecuteInlineIncremental(
 	return execResult, observation, nil
 }
 
+func bindSourceWindow(ctx context.Context, prepared *preparedExecution, cp *pipelinerun.IncrementalCheckpointInput) (*pipelinerun.IncrementalCheckpointInput, error) {
+	switch {
+	case companyWatermark(cp):
+		return bindCompanyWindow(ctx, prepared, cp)
+	case invoiceEventsCheckpoint(cp):
+		return bindInvoiceEvents(ctx, prepared, cp)
+	default:
+		return cp, nil
+	}
+}
+
 func withIncrementalParamValues(
 	paramValues map[string]any,
 	checkpoint *pipelinerun.IncrementalCheckpointInput,
@@ -119,7 +131,7 @@ func withIncrementalParamValues(
 		addIncrementalBoundParams(merged, runtimeIncrementalUpperBoundParamName, nil)
 		return merged, nil
 	}
-	if checkpoint.Lookup.OperationType == pipelinespec.OperationTypeStripe && checkpoint.Window == nil {
+	if checkpoint.Lookup.OperationType == pipelinespec.OperationTypeStripe && checkpoint.Window == nil && !invoiceEventsCheckpoint(checkpoint) {
 		return nil, xerror.SourceQueryInvalid().WithPublicDetail("Start a backfill with both creation bounds for the Stripe invoice source.")
 	}
 
@@ -197,6 +209,13 @@ func incrementalObservationFromResult(
 		_, valid := companyBound(checkpoint.UpperBound)
 		if !ok || rows == nil || rows.ObjectType != "companies" || rows.Operation != hubspot.CompanyChanges || rows.HasMore || rows.NextCursor != nil || rows.RowCount != len(rows.Rows) || !valid {
 			return nil, ErrInvalidInput.Detail("Expected a complete HubSpot company modification window")
+		}
+	}
+	if invoiceEventsCheckpoint(checkpoint) {
+		rows, ok := execResult.ObjectRows()
+		_, valid := invoiceEventBound(checkpoint.UpperBound)
+		if !ok || rows == nil || rows.ObjectType != "invoices" || rows.Operation != stripe.InvoiceChanges || rows.HasMore || rows.NextCursor != nil || rows.RowCount != len(rows.Rows) || !valid {
+			return nil, ErrInvalidInput.Detail("Expected a complete Stripe invoice event window")
 		}
 	}
 	upperBound := cloneRawJSON(checkpoint.UpperBound)

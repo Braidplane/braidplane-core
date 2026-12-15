@@ -435,6 +435,12 @@ func validateIncrementalSourceContract(query *pipelinespec.QueryRef) error {
 			return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Use a watermark for company_changes.")
 		}
 	}
+	if query.OperationType == pipelinespec.OperationTypeStripe && contract.Field == "event_created" {
+		events, _ := query.OperationInline["events"].(map[string]any)
+		if query.OperationInline["operation"] != "invoice_changes" || query.OperationInline["object_type"] != "invoices" || events["from"] != "{{runtime.incremental.lower_bound.value}}" || events["before"] != "{{runtime.incremental.upper_bound.value}}" {
+			return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Use inline invoice_changes with the runtime lower and upper bounds for events.from and events.before.")
+		}
+	}
 	if err := validateIncrementalCheckpointContract(query.OperationType, contract); err != nil {
 		return err
 	}
@@ -461,7 +467,12 @@ func validateIncrementalCheckpointContract(
 			checkpointKind.String(),
 		)
 	}
-	if operationType == pipelinespec.OperationTypeStripe && (contract.Field != "created" || contract.LookbackWindow != "") {
+	if operationType == pipelinespec.OperationTypeStripe && contract.Field == "event_created" {
+		overlap, err := time.ParseDuration(contract.LookbackWindow)
+		if err != nil || overlap <= 0 || overlap%time.Second != 0 || overlap >= 30*24*time.Hour {
+			return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Set lookback_window to a positive whole-second duration shorter than 30 days.")
+		}
+	} else if operationType == pipelinespec.OperationTypeStripe && (contract.Field != "created" || contract.LookbackWindow != "") {
 		return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("A Stripe invoice backfill requires field: created and no lookback_window.")
 	}
 

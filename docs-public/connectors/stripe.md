@@ -6,7 +6,7 @@
 
 - **Available.** Read customers, subscriptions, invoices and PaymentIntents using Stripe Apps OAuth or a restricted key.
 - **Limits.** Reads return one page by default. An invoice read can finish a fixed creation window within a page cap. Tagged test-mode verification is pending for both credential methods. [#245](https://github.com/Braidplane/braidplane-core/issues/245)
-- **Not integrated.** Writes and automatic incremental checkpoints.
+- **Not integrated.** Writes to Stripe.
 
 Use Stripe as a pipeline source to join customers, subscriptions, invoices and payments to CRM or warehouse rows. Payments are Stripe PaymentIntents. They can include unsuccessful or incomplete attempts. Use the status and amount received when reconciling revenue. This connector only reads records.
 
@@ -101,16 +101,28 @@ The invoice’s own `created` field still gives its original creation time.
   `invoice.deleted` produces this row. It carries the ID, mode and event time. The other
   invoice fields are null.
 
-For example, this PostgreSQL sink keeps one row per invoice. The table needs
-a unique key on `id`, a nullable `bigint` amount and a Boolean `deleted` column.
-The cast also handles batches where every amount is null.
+This PostgreSQL sink keeps one row per invoice. Give `invoices` a text primary
+key on `id`, a nullable `bigint` column for `amount_paid`, a non-null Boolean
+`deleted` column and a nullable `timestamptz` column for `event_created`.
+For the initial creation backfill, set `deleted` to false and leave
+`event_created` null.
 
 ```sql
-INSERT INTO invoices (id, amount_paid, deleted)
-SELECT id, amount_paid::bigint, deleted FROM input
+INSERT INTO invoices AS dest (id, amount_paid, deleted, event_created)
+SELECT id, amount_paid::bigint, deleted, event_created::timestamptz FROM input
 ON CONFLICT (id) DO UPDATE
-SET amount_paid = EXCLUDED.amount_paid, deleted = EXCLUDED.deleted
+SET amount_paid = EXCLUDED.amount_paid, deleted = EXCLUDED.deleted,
+    event_created = EXCLUDED.event_created
+WHERE NOT dest.deleted
+  AND (EXCLUDED.deleted OR dest.event_created IS NULL
+       OR EXCLUDED.event_created > dest.event_created)
 ```
+
+The example keeps a deletion marker so a replay cannot restore a deleted
+draft. It ignores older payment events. Two updates can share the same
+second, and the event time alone cannot order them. For a tie, the query
+keeps the first stored value. Reconcile conflicting values against the
+current invoice in Stripe. Keep each table within one account and mode.
 
 A missing invoice, a permission error or a failed page stops the entire read.
 After a transient failure, retry the same window. If Stripe deleted a draft
@@ -118,6 +130,54 @@ after the cutoff, extend the window to include its deletion event. A missing
 invoice alone cannot confirm deletion. If the window has expired,
 reconcile the destination against Stripe, including draft deletions, before
 starting a new window. An invoice list alone cannot recover lost deletion events.
+
+### Resume invoice changes
+
+Before starting the creation backfill, record a UTC time in whole seconds.
+Once the backfill succeeds, use that time to seed a separate pipeline for
+invoice changes. This lets Core read payments and deletions that occurred during the backfill.
+Keep both reads on the same Stripe account and mode. Finish the handoff
+while the seed and its overlap are still within the 30-day event history.
+
+Use these fields in the change pipeline’s query step. Include `event_created`
+as a required datetime and `id` as a required string in the output contract.
+Allow nulls for the invoice fields that a deletion leaves empty. Set the
+PostgreSQL sink to upsert by invoice ID and handle deleted drafts as shown above.
+
+```yaml
+operation_type: stripe
+operation_inline:
+  type: stripe
+  operation: invoice_changes
+  object_type: invoices
+  events:
+    from: "{{runtime.incremental.lower_bound.value}}"
+    before: "{{runtime.incremental.upper_bound.value}}"
+  max_pages: 5
+incremental:
+  checkpoint_kind: watermark
+  field: event_created
+  lookback_window: 5m
+```
+
+For a pipeline named `invoice-sync` with one incremental step named
+`read-changes`, replace `START_UTC` with the time you recorded.
+
+```bash
+braidplane pipeline bootstrap invoice-sync --environment dev \
+  --request-slug seed-invoices \
+  --seeds-json '{"read-changes":{"value":"START_UTC"}}'
+```
+
+Each ordinary run starts five minutes before the last committed cutoff and
+stops just before the run’s start time in whole seconds. A successful empty
+read advances the cutoff. A failed read or sink leaves the prior checkpoint
+in place. A retained window already includes its overlap.
+
+The event time controls progress. The invoice’s `created` field can be years
+older. Keep runs sequential and reconcile gaps longer than the overlap.
+Bootstrap only sets the first checkpoint. If the event history expires, use
+a fresh pipeline after reconciliation.
 
 ## Read a fixed invoice window
 
@@ -236,7 +296,7 @@ and destination. Start a new series at the first unfinished window, or use
 a single bounded run if only one window remains.
 
 A cursor continues an older page. Use a separate [event window](#read-invoice-changes)
-to reconcile later status changes and draft deletions. Supply both bounds on
-each run. Automatic checkpoints are unavailable.
+to reconcile later status changes and draft deletions. Supply both bounds for
+a fixed window or [seed an event watermark](#resume-invoice-changes) for ongoing runs.
 
 Canceled subscriptions are included. Canceling a run cancels the in-flight request.

@@ -78,7 +78,7 @@ func TestPublicMaturityUsesRecordedScope(t *testing.T) {
 	maturity := stripe.Maturity()
 	require.Equal(t, []string{"test", "live"}, maturity.ProviderModes)
 	require.Contains(t, maturity.SourcePagination, "one page")
-	require.Contains(t, maturity.Limitations[0], "No automatic incremental checkpoint")
+	require.Contains(t, maturity.Limitations[0], "seeded event_created watermark")
 	require.Contains(t, maturity.Limitations[0], "after_run_slug")
 	require.Equal(t, "Stripe invoice sync to PostgreSQL", maturity.SourceWorkflows[0].Name)
 	require.Equal(t, "invoices", maturity.SourceWorkflows[0].ObjectType)

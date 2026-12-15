@@ -1201,15 +1201,16 @@ func (s *service) recordQueryEvent(
 }
 
 type preparedExecution struct {
-	savedQuery      *DelegatedSavedQuery
-	savedQueryData  json.RawMessage
-	inline          bool
-	resourceScope   *resourcescope.Scope
-	queryParams     []*QueryParameter
-	statementJSON   json.RawMessage
-	timeoutSeconds  int
-	rowLimit        int
-	recordQuerySlug slug.Slug
+	invoiceEventWindow *pipelinerun.IncrementalCheckpointInput
+	savedQuery         *DelegatedSavedQuery
+	savedQueryData     json.RawMessage
+	inline             bool
+	resourceScope      *resourcescope.Scope
+	queryParams        []*QueryParameter
+	statementJSON      json.RawMessage
+	timeoutSeconds     int
+	rowLimit           int
+	recordQuerySlug    slug.Slug
 }
 
 func (s *service) prepareSavedQueryExecution(
@@ -1389,7 +1390,13 @@ func (s *service) executePrepared(
 	if ds.Type == model.DataSourceTypeStripe && pipelineruntime.IsIncrementalExecution(ctx) {
 		lower, _ := typedParams[runtimeIncrementalLowerBoundParamName+".value"].Value.(string)
 		upper, _ := typedParams[runtimeIncrementalUpperBoundParamName+".value"].Value.(string)
-		if err := stripe.ValidateInvoiceBackfillStatement(prepared.statementJSON, typedParams, lower, upper); err != nil {
+		if window := prepared.invoiceEventWindow; window != nil {
+			from, _ := invoiceEventBound(window.LowerBound)
+			before, _ := invoiceEventBound(window.UpperBound)
+			if err := stripe.ValidateInvoiceEventStatement(prepared.statementJSON, typedParams, from, before); err != nil {
+				return nil, err
+			}
+		} else if err := stripe.ValidateInvoiceBackfillStatement(prepared.statementJSON, typedParams, lower, upper); err != nil {
 			return nil, err
 		}
 	}
