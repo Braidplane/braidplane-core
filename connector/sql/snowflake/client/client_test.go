@@ -491,26 +491,8 @@ func TestPipelineAppendRequiresOneInsertedRowCount(t *testing.T) {
 		{"null", prefix + `"rowset":[[null]],"total":1}}`, -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, err := newDriverConfig(Config{Account: "test-account", Warehouse: "WH", Database: "DB", Schema: "PUBLIC"},
-				Credentials{AuthType: AuthTypePassword, Username: "fixture", Password: "synthetic"})
-			require.NoError(t, err)
-			calls := 0
-			cfg.Transporter = snowflakeRoundTripper(func(req *http.Request) (*http.Response, error) {
-				response := `{"success":true,"data":{}}`
-				switch req.URL.Path {
-				case "/session/v1/login-request":
-					response = `{"success":true,"data":{"token":"test-session","masterToken":"test-master","validityInSeconds":3600,"masterValidityInSeconds":3600}}`
-				case "/queries/v1/query-request":
-					calls++
-					response = tc.response
-				}
-				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(response))}, nil
-			})
-			db := stdsql.OpenDB(gosnowflake.NewConnector(gosnowflake.SnowflakeDriver{}, *cfg))
-			t.Cleanup(func() { require.NoError(t, db.Close()) })
-			client := &Client{db: db}
-			got, err := client.Execute(sinkbinding.WithSinkExecution(t.Context()), "INSERT INTO ORDERS SELECT 1", nil, false, nil)
-			require.Equal(t, 1, calls)
+			got, err := executeSinkFixture(t, t.Context(), "INSERT INTO ORDERS SELECT 1", tc.response)
+
 			if tc.want < 0 {
 				require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
 				require.Contains(t, xerror.PublicDetail(err), "Compare the destination")
@@ -519,6 +501,65 @@ func TestPipelineAppendRequiresOneInsertedRowCount(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tc.want, got.RowCount)
+		})
+	}
+}
+
+func executeSinkFixture(t *testing.T, ctx context.Context, statement, reply string) (Result, error) {
+	t.Helper()
+	cfg, err := newDriverConfig(Config{Account: "test-account", Warehouse: "WH", Database: "DB", Schema: "PUBLIC"},
+		Credentials{AuthType: AuthTypePassword, Username: "fixture", Password: "synthetic"})
+	require.NoError(t, err)
+	calls := 0
+	cfg.Transporter = snowflakeRoundTripper(func(req *http.Request) (*http.Response, error) {
+		response := `{"success":true,"data":{}}`
+		switch req.URL.Path {
+		case "/session/v1/login-request":
+			response = `{"success":true,"data":{"token":"test-session","masterToken":"test-master","validityInSeconds":3600,"masterValidityInSeconds":3600}}`
+		case "/queries/v1/query-request":
+			calls++
+			response = reply
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(response))}, nil
+	})
+	db := stdsql.OpenDB(gosnowflake.NewConnector(gosnowflake.SnowflakeDriver{}, *cfg))
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	client := &Client{db: db}
+	got, err := client.Execute(sinkbinding.WithSinkExecution(ctx), statement, nil, false, nil)
+
+	require.Equal(t, 1, calls)
+	return got, err
+}
+
+func TestMergeReceiptAccountsForEveryInputRow(t *testing.T) {
+	const prefix = `{"success":true,"data":{"rowtype":[{"name":"number of rows inserted","type":"fixed","scale":0,"precision":38},{"name":"number of rows updated","type":"fixed","scale":0,"precision":38}],"total":1,"rowset":`
+	for _, tc := range []struct {
+		name, reply string
+		ok          bool
+	}{
+		{"insert", prefix + `[["2","0"]]}}`, true},
+		{"update", prefix + `[["0","2"]]}}`, true},
+		{"both", prefix + `[["1","1"]]}}`, true},
+		{"missing", `{"success":true,"data":{}}`, false},
+		{"short", prefix + `[["1","0"]]}}`, false},
+		{"extra", prefix + `[["1","2"]]}}`, false},
+		{"duplicate target", prefix + `[["0","3"]]}}`, false},
+		{"wrong column", strings.Replace(prefix, "rows updated", "rows deleted", 1) + `[["1","1"]]}}`, false},
+		{"negative", prefix + `[["3","-1"]]}}`, false},
+		{"null", prefix + `[[null,"2"]]}}`, false},
+		{"invalid", prefix + `[["private-value","2"]]}}`, false},
+		{"multiple", prefix + `[["1","1"],["1","1"]]}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := executeSinkFixture(t, WithMergeInputCount(t.Context(), 2), "MERGE INTO orders USING fixture", tc.reply)
+			if !tc.ok {
+				require.ErrorIs(t, err, writegate.ErrAcknowledgementUncertain)
+				require.Contains(t, xerror.PublicDetail(err), "confirm the merge")
+				require.NotContains(t, err.Error(), "private-value")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, 2, got.RowCount)
 		})
 	}
 }
