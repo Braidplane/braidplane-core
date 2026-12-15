@@ -278,4 +278,3 @@ updatePersonalAccessToken,PUT,/users/profile/personal-access-tokens/:pat_slug,se
 deleteRevokedPersonalAccessToken,POST,/users/profile/personal-access-tokens/:pat_slug/delete,self,session,profile:update,,profile:update=none
 rotatePersonalAccessToken,POST,/users/profile/personal-access-tokens/:pat_slug/rotate,self,"session, management-enabled PAT",profile:update,,profile:update=none
 receivePipelineWebhook,POST,/webhooks/pipelines/:receiver_id,signed ingress,receiver signature,,verified receiver and queued grant,
-decideWorkflowUse,POST,/organizations/:slug/projects/:project_slug/pipelines/:pipeline_slug/workflow-use,tenant,session,pipelines:update organizations:read datasources:read queries:execute,Withdrawal requires original approver or organization administrator,pipelines:update=pipelines organizations:read=organization datasources:read=datasources queries:execute=queries

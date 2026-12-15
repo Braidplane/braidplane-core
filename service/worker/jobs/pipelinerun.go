@@ -31,7 +31,6 @@ type FTPArtifactProducer struct {
 
 // PipelineRunExecutionArgs is the durable River payload for one manually started run.
 type PipelineRunExecutionArgs struct {
-	WorkflowUse                *pipelinerun.WorkflowUse          `json:"workflow_use,omitempty"`
 	FTPArtifactProducer        *FTPArtifactProducer              `json:"ftp_artifact_producer,omitempty"`
 	Delegated                  bool                              `json:"delegated,omitempty"`
 	StandingCompletion         bool                              `json:"standing_completion,omitempty"`

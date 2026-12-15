@@ -14639,14 +14639,11 @@ type ListQueriesParamsDirection string
 
 // ListQueryExecutionsParams defines parameters for ListQueryExecutions.
 type ListQueryExecutionsParams struct {
-	ProjectSlug     *string                             `form:"project_slug,omitempty" json:"project_slug,omitempty"`
-	PipelineSlug    *string                             `form:"pipeline_slug,omitempty" json:"pipeline_slug,omitempty"`
-	EnvironmentSlug *string                             `form:"environment_slug,omitempty" json:"environment_slug,omitempty"`
-	Limit           *LimitParam                         `form:"limit,omitempty" json:"limit,omitempty"`
-	Cursor          *CursorParam                        `form:"cursor,omitempty" json:"cursor,omitempty"`
-	SortBy          *ListQueryExecutionsParamsSortBy    `form:"sort_by,omitempty" json:"sort_by,omitempty"`
-	Order           *ListQueryExecutionsParamsOrder     `form:"order,omitempty" json:"order,omitempty"`
-	Direction       *ListQueryExecutionsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
+	Limit     *LimitParam                         `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor    *CursorParam                        `form:"cursor,omitempty" json:"cursor,omitempty"`
+	SortBy    *ListQueryExecutionsParamsSortBy    `form:"sort_by,omitempty" json:"sort_by,omitempty"`
+	Order     *ListQueryExecutionsParamsOrder     `form:"order,omitempty" json:"order,omitempty"`
+	Direction *ListQueryExecutionsParamsDirection `form:"direction,omitempty" json:"direction,omitempty"`
 }
 
 // ListQueryExecutionsParamsSortBy defines parameters for ListQueryExecutions.
@@ -31135,42 +31132,6 @@ func NewListQueryExecutionsRequest(server string, slug SlugParam, dsSlug DataSou
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
-
-		if params.ProjectSlug != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project_slug", *params.ProjectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.PipelineSlug != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pipeline_slug", *params.PipelineSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.EnvironmentSlug != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "environment_slug", *params.EnvironmentSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
 
 		if params.Limit != nil {
 

@@ -1467,18 +1467,12 @@ func TestListQueryExecutions(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		query      string
 		listFn     func(ctx context.Context, orgSlug, dsSlug, querySlug slug.Slug, req model.ListRequest) (model.ListResponse[*queriessvc.QueryExecution], error)
 		authFn     func(ctx context.Context, input authorization.Input) (bool, error)
 		wantStatus int
 		wantErr    *apierror.Error
 		wantCount  int
 	}{
-		{
-			name:       "RejectPartialPipelineScope",
-			query:      "?pipeline_slug=report&project_slug=ops",
-			wantStatus: http.StatusBadRequest,
-		},
 		{
 			name: "ReturnsExecutionsAndStatus200",
 			listFn: func(_ context.Context, _, _, _ slug.Slug, _ model.ListRequest) (model.ListResponse[*queriessvc.QueryExecution], error) {
@@ -1541,7 +1535,7 @@ func TestListQueryExecutions(t *testing.T) {
 			req := jsonRequest(
 				t,
 				http.MethodGet,
-				"/organizations/acme-corp/data-sources/prod-db/queries/get-users/executions"+tc.query,
+				"/organizations/acme-corp/data-sources/prod-db/queries/get-users/executions",
 				nil,
 			)
 			resp := authenticatedRequest(t, app, sessionStore, must.Slug("test-user"), req)

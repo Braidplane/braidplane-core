@@ -5991,10 +5991,9 @@ INSERT INTO
         query_id,
         slug,
         status,
-        result,
-        use_revision
+        result
     )
-SELECT q.id, sqlc.arg ('slug'), sqlc.arg ('status'), sqlc.arg ('result'), sqlc.arg('use_revision')::bigint
+SELECT q.id, sqlc.arg ('slug'), sqlc.arg ('status'), sqlc.arg ('result')
 FROM
     queries q
     JOIN data_sources ds ON q.data_source_id = ds.id
@@ -6005,16 +6004,13 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = sqlc.arg ('query_slug')
     AND q.deleted_at IS NULL
-    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND sqlc.arg('use_revision')::bigint = 0
-        OR ds.type IN ('google_workspace', 'bigquery') AND sqlc.arg('use_revision')::bigint > 0)
 RETURNING
     id,
     query_id,
     slug,
     status,
     result,
-    executed_at,
-    use_revision;
+    executed_at;
 
 -- name: ListQueryExecutionsByQuery :many
 SELECT qe.*
@@ -6029,10 +6025,6 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = sqlc.arg ('query_slug')
     AND q.deleted_at IS NULL
-    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND qe.use_revision = 0
-        OR ds.type IN ('google_workspace', 'bigquery') AND sqlc.arg('use_revision')::bigint > 0
-            AND qe.use_revision = sqlc.arg('use_revision')::bigint
-            AND qe.executed_at > sqlc.arg('approved_after')::timestamptz)
     AND (
         sqlc.narg ('cursor_slug')::text IS NULL
         OR (
@@ -6080,10 +6072,6 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = sqlc.arg ('query_slug')
     AND q.deleted_at IS NULL
-    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND qe.use_revision = 0
-        OR ds.type IN ('google_workspace', 'bigquery') AND sqlc.arg('use_revision')::bigint > 0
-            AND qe.use_revision = sqlc.arg('use_revision')::bigint
-            AND qe.executed_at > sqlc.arg('approved_after')::timestamptz)
     AND qe.slug = sqlc.arg ('execution_slug');
 
 -- name: FindLatestSuccessfulQueryExecutionByOrganization :one
@@ -6101,7 +6089,6 @@ WHERE
     o.slug = sqlc.arg ('org_slug')
     AND ds.deleted_at IS NULL
     AND q.deleted_at IS NULL
-    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND qe.use_revision = 0)
     AND qe.status = 'success'
 ORDER BY qe.executed_at DESC, qe.slug DESC
 LIMIT 1;
@@ -16950,33 +16937,3 @@ WHERE req.id = sqlc.arg('request_id')::uuid AND req.kind = 'delegated_odcs_sourc
 SELECT claimed_project_git_source_authorization(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid,
     sqlc.arg('user_scope')::text, sqlc.arg('machine_scope')::text, sqlc.arg('pipeline_directory')::text,
     sqlc.arg('project_permission')::text)::jsonb AS facts;
-
--- name: AppendWorkflowUseDecision :one
-INSERT INTO workflow_use_decisions (organization_id, workflow_key, decision)
-SELECT o.id, sqlc.arg('workflow_key'), sqlc.arg('decision')
-FROM organizations o WHERE o.slug = sqlc.arg('org_slug')
-RETURNING revision;
-
--- name: LatestWorkflowUseDecision :one
-SELECT d.revision, d.decision
-FROM workflow_use_decisions d
-JOIN organizations o ON o.id = d.organization_id
-WHERE o.slug = sqlc.arg('org_slug') AND d.workflow_key = sqlc.arg('workflow_key')
-ORDER BY d.revision DESC
-LIMIT 1;
-
--- Executor boundary scoped by an unguessable request ID and live claim token.
--- name: WorkflowDispatchStatus :one
-SELECT workflow_dispatch_status(sqlc.arg('request_id')::uuid, sqlc.arg('claim_token')::uuid, sqlc.arg('nonce')::uuid)::integer AS status;
-
--- name: PendingWorkflowDispatch :one
-SELECT c.nonce FROM workflow_dispatch_checks c
-JOIN execution_requests r ON r.id=c.request_id AND r.claim_token=c.claim_token
-JOIN organizations o ON o.id=r.organization_id
-WHERE o.slug=sqlc.arg('org_slug') AND c.request_id=sqlc.arg('request_id')::uuid AND c.allowed IS NULL;
-
--- name: AnswerWorkflowDispatch :exec
-UPDATE workflow_dispatch_checks c SET allowed=sqlc.arg('allowed')::boolean, decided_at=clock_timestamp()
-FROM execution_requests r JOIN organizations o ON o.id=r.organization_id
-WHERE o.slug=sqlc.arg('org_slug') AND c.request_id=sqlc.arg('request_id')::uuid
-AND r.id=c.request_id AND r.claim_token=c.claim_token AND c.nonce=sqlc.arg('nonce')::uuid AND c.allowed IS NULL;

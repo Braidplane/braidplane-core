@@ -35,7 +35,6 @@ func TestOpenAPISecurityMatchesRuntimeRoutes(t *testing.T) {
 		"listInventoryDeployments":   true,
 	}
 	sessionOnly := map[string]bool{
-		"decideWorkflowUse":                true,
 		"prepareUserEmailMFAReview":        true,
 		"getProofObservationReview":        true,
 		"confirmProofObservationReview":    true,

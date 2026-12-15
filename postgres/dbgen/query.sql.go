@@ -713,30 +713,6 @@ func (q *Queries) AdvanceProofPublicationCredentialVersion(ctx context.Context, 
 	return result.RowsAffected(), nil
 }
 
-const answerWorkflowDispatch = `-- name: AnswerWorkflowDispatch :exec
-UPDATE workflow_dispatch_checks c SET allowed=$1::boolean, decided_at=clock_timestamp()
-FROM execution_requests r JOIN organizations o ON o.id=r.organization_id
-WHERE o.slug=$2 AND c.request_id=$3::uuid
-AND r.id=c.request_id AND r.claim_token=c.claim_token AND c.nonce=$4::uuid AND c.allowed IS NULL
-`
-
-type AnswerWorkflowDispatchParams struct {
-	Allowed   bool
-	OrgSlug   slug.Slug
-	RequestID pgtype.UUID
-	Nonce     pgtype.UUID
-}
-
-func (q *Queries) AnswerWorkflowDispatch(ctx context.Context, arg AnswerWorkflowDispatchParams) error {
-	_, err := q.db.Exec(ctx, answerWorkflowDispatch,
-		arg.Allowed,
-		arg.OrgSlug,
-		arg.RequestID,
-		arg.Nonce,
-	)
-	return err
-}
-
 const appendRetainedFileChunk = `-- name: AppendRetainedFileChunk :one
 SELECT append_retained_file_chunk($1::uuid, $2::uuid, $3::text, $4::integer, $5::integer, $6::bytea)::boolean
 `
@@ -762,26 +738,6 @@ func (q *Queries) AppendRetainedFileChunk(ctx context.Context, arg AppendRetaine
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
-}
-
-const appendWorkflowUseDecision = `-- name: AppendWorkflowUseDecision :one
-INSERT INTO workflow_use_decisions (organization_id, workflow_key, decision)
-SELECT o.id, $1, $2
-FROM organizations o WHERE o.slug = $3
-RETURNING revision
-`
-
-type AppendWorkflowUseDecisionParams struct {
-	WorkflowKey string
-	Decision    []byte
-	OrgSlug     slug.Slug
-}
-
-func (q *Queries) AppendWorkflowUseDecision(ctx context.Context, arg AppendWorkflowUseDecisionParams) (int64, error) {
-	row := q.db.QueryRow(ctx, appendWorkflowUseDecision, arg.WorkflowKey, arg.Decision, arg.OrgSlug)
-	var revision int64
-	err := row.Scan(&revision)
-	return revision, err
 }
 
 const artifactProducerCompletionAuthority = `-- name: ArtifactProducerCompletionAuthority :one
@@ -9999,37 +9955,32 @@ INSERT INTO
         query_id,
         slug,
         status,
-        result,
-        use_revision
+        result
     )
-SELECT q.id, $1, $2, $3, $4::bigint
+SELECT q.id, $1, $2, $3
 FROM
     queries q
     JOIN data_sources ds ON q.data_source_id = ds.id
     JOIN organizations o ON ds.organization_id = o.id
 WHERE
-    o.slug = $5
-    AND ds.slug = $6
+    o.slug = $4
+    AND ds.slug = $5
     AND ds.deleted_at IS NULL
-    AND q.slug = $7
+    AND q.slug = $6
     AND q.deleted_at IS NULL
-    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND $4::bigint = 0
-        OR ds.type IN ('google_workspace', 'bigquery') AND $4::bigint > 0)
 RETURNING
     id,
     query_id,
     slug,
     status,
     result,
-    executed_at,
-    use_revision
+    executed_at
 `
 
 type CreateQueryExecutionParams struct {
 	Slug           slug.Slug
 	Status         string
 	Result         []byte
-	UseRevision    int64
 	OrgSlug        slug.Slug
 	DataSourceSlug slug.Slug
 	QuerySlug      slug.Slug
@@ -10043,7 +9994,6 @@ func (q *Queries) CreateQueryExecution(ctx context.Context, arg CreateQueryExecu
 		arg.Slug,
 		arg.Status,
 		arg.Result,
-		arg.UseRevision,
 		arg.OrgSlug,
 		arg.DataSourceSlug,
 		arg.QuerySlug,
@@ -10056,7 +10006,6 @@ func (q *Queries) CreateQueryExecution(ctx context.Context, arg CreateQueryExecu
 		&i.Status,
 		&i.Result,
 		&i.ExecutedAt,
-		&i.UseRevision,
 	)
 	return i, err
 }
@@ -14443,7 +14392,6 @@ WHERE
     o.slug = $1
     AND ds.deleted_at IS NULL
     AND q.deleted_at IS NULL
-    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND qe.use_revision = 0)
     AND qe.status = 'success'
 ORDER BY qe.executed_at DESC, qe.slug DESC
 LIMIT 1
@@ -18190,7 +18138,7 @@ func (q *Queries) FindQueryDeletionState(ctx context.Context, arg FindQueryDelet
 }
 
 const findQueryExecutionBySlug = `-- name: FindQueryExecutionBySlug :one
-SELECT qe.id, qe.query_id, qe.slug, qe.status, qe.result, qe.executed_at, qe.use_revision
+SELECT qe.id, qe.query_id, qe.slug, qe.status, qe.result, qe.executed_at
 FROM
     query_executions qe
     JOIN queries q ON qe.query_id = q.id
@@ -18202,19 +18150,13 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = $3
     AND q.deleted_at IS NULL
-    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND qe.use_revision = 0
-        OR ds.type IN ('google_workspace', 'bigquery') AND $4::bigint > 0
-            AND qe.use_revision = $4::bigint
-            AND qe.executed_at > $5::timestamptz)
-    AND qe.slug = $6
+    AND qe.slug = $4
 `
 
 type FindQueryExecutionBySlugParams struct {
 	OrgSlug        slug.Slug
 	DataSourceSlug slug.Slug
 	QuerySlug      slug.Slug
-	UseRevision    int64
-	ApprovedAfter  pgtype.Timestamptz
 	ExecutionSlug  slug.Slug
 }
 
@@ -18223,8 +18165,6 @@ func (q *Queries) FindQueryExecutionBySlug(ctx context.Context, arg FindQueryExe
 		arg.OrgSlug,
 		arg.DataSourceSlug,
 		arg.QuerySlug,
-		arg.UseRevision,
-		arg.ApprovedAfter,
 		arg.ExecutionSlug,
 	)
 	var i QueryExecution
@@ -18235,7 +18175,6 @@ func (q *Queries) FindQueryExecutionBySlug(ctx context.Context, arg FindQueryExe
 		&i.Status,
 		&i.Result,
 		&i.ExecutedAt,
-		&i.UseRevision,
 	)
 	return i, err
 }
@@ -21423,32 +21362,6 @@ func (q *Queries) IsUserSlugReserved(ctx context.Context, userSlug slug.Slug) (b
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
-}
-
-const latestWorkflowUseDecision = `-- name: LatestWorkflowUseDecision :one
-SELECT d.revision, d.decision
-FROM workflow_use_decisions d
-JOIN organizations o ON o.id = d.organization_id
-WHERE o.slug = $1 AND d.workflow_key = $2
-ORDER BY d.revision DESC
-LIMIT 1
-`
-
-type LatestWorkflowUseDecisionParams struct {
-	OrgSlug     slug.Slug
-	WorkflowKey string
-}
-
-type LatestWorkflowUseDecisionRow struct {
-	Revision int64
-	Decision []byte
-}
-
-func (q *Queries) LatestWorkflowUseDecision(ctx context.Context, arg LatestWorkflowUseDecisionParams) (LatestWorkflowUseDecisionRow, error) {
-	row := q.db.QueryRow(ctx, latestWorkflowUseDecision, arg.OrgSlug, arg.WorkflowKey)
-	var i LatestWorkflowUseDecisionRow
-	err := row.Scan(&i.Revision, &i.Decision)
-	return i, err
 }
 
 const listAPIKeysByOrganization = `-- name: ListAPIKeysByOrganization :many
@@ -28562,7 +28475,7 @@ func (q *Queries) ListQueriesByDataSource(ctx context.Context, arg ListQueriesBy
 }
 
 const listQueryExecutionsByQuery = `-- name: ListQueryExecutionsByQuery :many
-SELECT qe.id, qe.query_id, qe.slug, qe.status, qe.result, qe.executed_at, qe.use_revision
+SELECT qe.id, qe.query_id, qe.slug, qe.status, qe.result, qe.executed_at
 FROM
     query_executions qe
     JOIN queries q ON qe.query_id = q.id
@@ -28574,51 +28487,45 @@ WHERE
     AND ds.deleted_at IS NULL
     AND q.slug = $3
     AND q.deleted_at IS NULL
-    AND (ds.type NOT IN ('google_workspace', 'bigquery') AND qe.use_revision = 0
-        OR ds.type IN ('google_workspace', 'bigquery') AND $4::bigint > 0
-            AND qe.use_revision = $4::bigint
-            AND qe.executed_at > $5::timestamptz)
     AND (
-        $6::text IS NULL
+        $4::text IS NULL
         OR (
             (
-                $7 = 'asc'
+                $5 = 'asc'
                 AND (qe.executed_at, qe.slug) > (
-                    $8::timestamptz,
-                    $6::text
+                    $6::timestamptz,
+                    $4::text
                 )
             )
             OR (
-                $7 = 'desc'
+                $5 = 'desc'
                 AND (qe.executed_at, qe.slug) < (
-                    $8::timestamptz,
-                    $6::text
+                    $6::timestamptz,
+                    $4::text
                 )
             )
         )
     )
 ORDER BY
     CASE
-        WHEN $7 = 'asc' THEN qe.executed_at
+        WHEN $5 = 'asc' THEN qe.executed_at
     END ASC,
     CASE
-        WHEN $7 = 'desc' THEN qe.executed_at
+        WHEN $5 = 'desc' THEN qe.executed_at
     END DESC,
     CASE
-        WHEN $7 = 'asc' THEN qe.slug
+        WHEN $5 = 'asc' THEN qe.slug
     END ASC,
     CASE
-        WHEN $7 = 'desc' THEN qe.slug
+        WHEN $5 = 'desc' THEN qe.slug
     END DESC
-LIMIT $9
+LIMIT $7
 `
 
 type ListQueryExecutionsByQueryParams struct {
 	OrgSlug         slug.Slug
 	DataSourceSlug  slug.Slug
 	QuerySlug       slug.Slug
-	UseRevision     int64
-	ApprovedAfter   pgtype.Timestamptz
 	CursorSlug      pgtype.Text
 	OrderDir        pgtype.Text
 	CursorTimestamp pgtype.Timestamptz
@@ -28630,8 +28537,6 @@ func (q *Queries) ListQueryExecutionsByQuery(ctx context.Context, arg ListQueryE
 		arg.OrgSlug,
 		arg.DataSourceSlug,
 		arg.QuerySlug,
-		arg.UseRevision,
-		arg.ApprovedAfter,
 		arg.CursorSlug,
 		arg.OrderDir,
 		arg.CursorTimestamp,
@@ -28651,7 +28556,6 @@ func (q *Queries) ListQueryExecutionsByQuery(ctx context.Context, arg ListQueryE
 			&i.Status,
 			&i.Result,
 			&i.ExecutedAt,
-			&i.UseRevision,
 		); err != nil {
 			return nil, err
 		}
@@ -33971,25 +33875,6 @@ func (q *Queries) OrganizationInvitationRecipientMatches(ctx context.Context, ar
 	var matches bool
 	err := row.Scan(&matches)
 	return matches, err
-}
-
-const pendingWorkflowDispatch = `-- name: PendingWorkflowDispatch :one
-SELECT c.nonce FROM workflow_dispatch_checks c
-JOIN execution_requests r ON r.id=c.request_id AND r.claim_token=c.claim_token
-JOIN organizations o ON o.id=r.organization_id
-WHERE o.slug=$1 AND c.request_id=$2::uuid AND c.allowed IS NULL
-`
-
-type PendingWorkflowDispatchParams struct {
-	OrgSlug   slug.Slug
-	RequestID pgtype.UUID
-}
-
-func (q *Queries) PendingWorkflowDispatch(ctx context.Context, arg PendingWorkflowDispatchParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, pendingWorkflowDispatch, arg.OrgSlug, arg.RequestID)
-	var nonce pgtype.UUID
-	err := row.Scan(&nonce)
-	return nonce, err
 }
 
 const pinCheckpointFile = `-- name: PinCheckpointFile :execrows
@@ -42007,22 +41892,4 @@ func (q *Queries) UpsertSnowflakeWIFBinding(ctx context.Context, arg UpsertSnowf
 		arg.DsSlug,
 	)
 	return err
-}
-
-const workflowDispatchStatus = `-- name: WorkflowDispatchStatus :one
-SELECT workflow_dispatch_status($1::uuid, $2::uuid, $3::uuid)::integer AS status
-`
-
-type WorkflowDispatchStatusParams struct {
-	RequestID  pgtype.UUID
-	ClaimToken pgtype.UUID
-	Nonce      pgtype.UUID
-}
-
-// Executor boundary scoped by an unguessable request ID and live claim token.
-func (q *Queries) WorkflowDispatchStatus(ctx context.Context, arg WorkflowDispatchStatusParams) (int32, error) {
-	row := q.db.QueryRow(ctx, workflowDispatchStatus, arg.RequestID, arg.ClaimToken, arg.Nonce)
-	var status int32
-	err := row.Scan(&status)
-	return status, err
 }

@@ -1973,13 +1973,12 @@ type Query struct {
 }
 
 type QueryExecution struct {
-	ID          int
-	QueryID     int64
-	Slug        slug.Slug
-	Status      string
-	Result      []byte
-	ExecutedAt  pgtype.Timestamptz
-	UseRevision int64
+	ID         int
+	QueryID    int64
+	Slug       slug.Slug
+	Status     string
+	Result     []byte
+	ExecutedAt pgtype.Timestamptz
 }
 
 type QueryParameter struct {
@@ -2248,19 +2247,4 @@ type UserSession struct {
 	K string
 	V []byte
 	E int64
-}
-
-type WorkflowDispatchCheck struct {
-	RequestID  pgtype.UUID
-	ClaimToken pgtype.UUID
-	Nonce      pgtype.UUID
-	Allowed    pgtype.Bool
-	DecidedAt  pgtype.Timestamptz
-}
-
-type WorkflowUseDecision struct {
-	Revision       int64
-	OrganizationID int32
-	WorkflowKey    string
-	Decision       []byte
 }

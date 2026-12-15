@@ -109,13 +109,7 @@ type RunResult struct {
 }
 
 // RunTimeline contains a structured event stream and sanitized step snapshots.
-type WorkflowUse struct {
-	Revision int64     `json:"revision"`
-	Created  time.Time `json:"created"`
-}
-
 type RunTimeline struct {
-	WorkflowUse *WorkflowUse `json:"workflow_use,omitempty"`
 	// WorkerLossBlocker records a known refusal before the worker can lose its claim.
 	// Recovery always checks the pinned pipeline again.
 	WorkerLossBlocker          *IncrementalReplaySafety          `json:"worker_loss_blocker,omitempty"`

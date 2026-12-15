@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -49,7 +48,6 @@ import (
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/proofevidencesvc"
 	"github.com/Braidplane/braidplane-core/service/queriessvc"
-	wa "github.com/Braidplane/braidplane-core/service/workflowapproval"
 )
 
 const (
@@ -269,7 +267,6 @@ func (b *Broker) ExecuteConnector(
 		return nil, executiondelivery.MarkNotExecuted(err)
 	}
 
-	request.Workflow = wa.Bound(ctx)
 	kind := kindQuery
 	preparationKind := kindPrepareS3Write
 	queuedJob, webhookReplay, standingSchedule := authorization.QueuedConnectorJob(ctx)
@@ -358,7 +355,6 @@ type encryptedResponse struct {
 }
 
 type connectorExecutionRequestEnvelope struct {
-	WorkflowStatement []byte `json:"workflow_statement,omitempty"`
 	queriessvc.ConnectorExecutionRequest
 	RuntimeParameterBytes map[string][]byte                `json:"runtime_parameter_bytes,omitempty"`
 	RuntimeParameterFiles map[string]filepayload.Reference `json:"runtime_parameter_files,omitempty"`
@@ -405,12 +401,6 @@ func marshalRequestPlaintext(kind string, payload any) ([]byte, error) {
 	}
 
 	envelope := connectorExecutionRequestEnvelope{ConnectorExecutionRequest: request}
-	if request.Workflow {
-		// Preserve the exact approved statement bytes across JSON compaction.
-		// Older workers must not receive an executable unguarded statement.
-		envelope.WorkflowStatement = request.StatementJSON
-		envelope.StatementJSON = nil
-	}
 	envelope.Parameters = make(
 		map[string]connectortypes.TypedParam,
 		len(request.Parameters),
@@ -445,14 +435,6 @@ func unmarshalConnectorExecutionRequest(
 	var envelope connectorExecutionRequestEnvelope
 	if err := jsonvalue.Unmarshal(plaintext, &envelope); err != nil {
 		return queriessvc.ConnectorExecutionRequest{}, err
-	}
-	if envelope.Workflow {
-		if string(envelope.StatementJSON) != "null" || !json.Valid(envelope.WorkflowStatement) {
-			return queriessvc.ConnectorExecutionRequest{}, authorization.ErrQueuedAuthorityLost
-		}
-		envelope.StatementJSON = envelope.WorkflowStatement
-	} else if len(envelope.WorkflowStatement) != 0 {
-		return queriessvc.ConnectorExecutionRequest{}, authorization.ErrQueuedAuthorityLost
 	}
 	for name, parameter := range envelope.Parameters {
 		parameter.Value = jsonvalue.Normalize(parameter.Value)
@@ -1354,12 +1336,6 @@ func (b *Broker) submitAndWait(
 		case <-waitCtx.Done():
 			waitErr = waitCtx.Err()
 		case <-ticker.C:
-			if connectorRequest.Workflow {
-				if err := b.answerWorkflowCheck(waitCtx, id, connectorRequest); err != nil {
-					waitErr = err
-					continue
-				}
-			}
 			response, done, readErr := b.readResponse(waitCtx, id, organizationSlug, requiresSinkAcknowledgement)
 			if readErr != nil {
 				if !done {
@@ -2414,21 +2390,6 @@ func (b *Broker) executeConnector(
 			return nil, err
 		}
 	}
-	if payload.Workflow {
-		parent := ctx
-		var mu sync.Mutex
-		ctx = providercall.WithCheck(ctx, func(call context.Context) error {
-			mu.Lock()
-			defer mu.Unlock()
-			if err := providercall.Check(parent); err != nil {
-				return err
-			}
-			return b.awaitWorkflowDecision(call, requestID, claimToken)
-		})
-		if err := providercall.Check(ctx); err != nil {
-			return nil, err
-		}
-	}
 	ctx, err := payload.BindDelegatedMongoRead(ctx)
 	if err != nil {
 		return nil, err
@@ -2479,11 +2440,6 @@ func (b *Broker) executeConnector(
 			return nil, err
 		}
 		ctx = filestream.WithStore(ctx, store)
-	}
-	if payload.Workflow {
-		if err := providercall.Check(ctx); err != nil {
-			return nil, err
-		}
 	}
 	return connector.Execute(ctx, conn, payload.StatementJSON, payload.Parameters, payload.ResourceScope, payload.Limits)
 }

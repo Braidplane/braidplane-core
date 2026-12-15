@@ -45,7 +45,6 @@ GRANT EXECUTE ON FUNCTION
     public.claim_next_execution_request(boolean),
     public.claim_next_execution_request(boolean, boolean),
     public.heartbeat_execution_request(uuid, uuid),
-    public.workflow_dispatch_status(uuid, uuid, uuid),
     public.complete_execution_request(uuid, uuid, bytea, boolean),
     public.claimed_proposal_authorization(uuid, uuid),
     public.claimed_proposal_refresh_authorization(uuid, uuid, text),

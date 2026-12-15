@@ -6781,33 +6781,6 @@ func (e UpdateODCSContractStatus) Valid() bool {
 	}
 }
 
-// Defines values for WorkflowUseRequestDecision.
-const (
-	WorkflowUseRequestDecisionApprove          WorkflowUseRequestDecision = "approve"
-	WorkflowUseRequestDecisionDecline          WorkflowUseRequestDecision = "decline"
-	WorkflowUseRequestDecisionReview           WorkflowUseRequestDecision = "review"
-	WorkflowUseRequestDecisionReviewWithdrawal WorkflowUseRequestDecision = "review_withdrawal"
-	WorkflowUseRequestDecisionWithdraw         WorkflowUseRequestDecision = "withdraw"
-)
-
-// Valid indicates whether the value is a known member of the WorkflowUseRequestDecision enum.
-func (e WorkflowUseRequestDecision) Valid() bool {
-	switch e {
-	case WorkflowUseRequestDecisionApprove:
-		return true
-	case WorkflowUseRequestDecisionDecline:
-		return true
-	case WorkflowUseRequestDecisionReview:
-		return true
-	case WorkflowUseRequestDecisionReviewWithdrawal:
-		return true
-	case WorkflowUseRequestDecisionWithdraw:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for WorkspaceFileExecutionResultPayloadFormat.
 const (
 	WorkspaceFileExecutionResultPayloadFormatCsv  WorkspaceFileExecutionResultPayloadFormat = "csv"
@@ -10718,24 +10691,24 @@ type EnvironmentSecretReview struct {
 	ReviewUrl string `json:"review_url"`
 }
 
-// Error Localizable error
+// Error Structured error information with i18n support
 type Error struct {
-	// Code Translation key
+	// Code Machine-readable error code for i18n translation
 	//
 	// Example: ENTITY_NAME_INVALID
 	Code string `json:"code"`
 
-	// DetailedError Sanitized detail explicitly marked safe to disclose
+	// DetailedError Optional sanitized supplemental detail included only when explicitly marked safe to disclose
 	//
 	// Example: Invalid credentials format. Provide either a bearer token or both username and password.
 	DetailedError *string `json:"detailed_error,omitempty"`
 
-	// Message Fallback message for untranslated codes
+	// Message Human-readable error message (fallback for untranslated codes)
 	//
 	// Example: Entity name must be between 1 and 100 characters
 	Message string `json:"message"`
 
-	// RequestId Opaque ID for log correlation
+	// RequestId Opaque request ID for debugging and log correlation
 	//
 	// Example: 550e8400-e29b-41d4-a716-446655440000
 	RequestId *string `json:"request_id,omitempty"`
@@ -10744,9 +10717,9 @@ type Error struct {
 	ValidationErrors *[]ValidationError `json:"validation_errors,omitempty"`
 }
 
-// ErrorResponse Error response
+// ErrorResponse Standard error response wrapper
 type ErrorResponse struct {
-	// Error Localizable error
+	// Error Structured error information with i18n support
 	Error Error `json:"error"`
 }
 
@@ -14883,7 +14856,7 @@ type PipelineDraftConflictResponse struct {
 	// Example: true
 	DraftPreserved bool `json:"draft_preserved"`
 
-	// Error Localizable error
+	// Error Structured error information with i18n support
 	Error Error `json:"error"`
 
 	// ExpectedSpecHash Version hash provided by the caller.
@@ -21005,36 +20978,6 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
-// WorkflowUseRequest defines model for WorkflowUseRequest.
-type WorkflowUseRequest struct {
-	Decision WorkflowUseRequestDecision `json:"decision"`
-
-	// DestinationOperator Name the team or organization responsible for deleting delivered copies. Defaults to the pipeline organization.
-	DestinationOperator *string `json:"destination_operator,omitempty"`
-	Environment         string  `json:"environment"`
-
-	// ExpiresAt Omit for no fixed expiry.
-	ExpiresAt *time.Time `json:"expires_at,omitempty"`
-	Purpose   *string    `json:"purpose,omitempty"`
-
-	// Readers Fixed member or API key recipients, one member/name or api-key/name per entry.
-	Readers     *[]string `json:"readers,omitempty"`
-	ReviewToken *string   `json:"review_token,omitempty"`
-
-	// Trigger Enabled UTC schedule slug. Omit for manual runs.
-	Trigger *string `json:"trigger,omitempty"`
-}
-
-// WorkflowUseRequestDecision defines model for WorkflowUseRequest.Decision.
-type WorkflowUseRequestDecision string
-
-// WorkflowUseReview defines model for WorkflowUseReview.
-type WorkflowUseReview struct {
-	ReviewToken string `json:"review_token"`
-	Status      string `json:"status"`
-	Summary     string `json:"summary"`
-}
-
 // WorkspaceFileExecutionResult Result of Workspace file object operation execution
 type WorkspaceFileExecutionResult struct {
 	// DurationMs Execution duration in milliseconds
@@ -21773,10 +21716,6 @@ type ListQueriesParamsDirection string
 
 // ListQueryExecutionsParams defines parameters for ListQueryExecutions.
 type ListQueryExecutionsParams struct {
-	ProjectSlug     *string `form:"project_slug,omitempty" json:"project_slug,omitempty"`
-	PipelineSlug    *string `form:"pipeline_slug,omitempty" json:"pipeline_slug,omitempty"`
-	EnvironmentSlug *string `form:"environment_slug,omitempty" json:"environment_slug,omitempty"`
-
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
@@ -22887,9 +22826,6 @@ type UpsertDataSourceBindingJSONRequestBody = UpsertDataSourceBinding
 
 // CompilePipelineVersionJSONRequestBody defines body for CompilePipelineVersion for application/json ContentType.
 type CompilePipelineVersionJSONRequestBody = PipelineCompilationRequest
-
-// DecideWorkflowUseJSONRequestBody defines body for DecideWorkflowUse for application/json ContentType.
-type DecideWorkflowUseJSONRequestBody = WorkflowUseRequest
 
 // ReconcilePipelinesJSONRequestBody defines body for ReconcilePipelines for application/json ContentType.
 type ReconcilePipelinesJSONRequestBody = PipelineReconcileRequest
@@ -32161,7 +32097,7 @@ type ClientInterface interface {
 
 	// ListQueryExecutions List query executions
 	//
-	// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit. To read approved results, supply project_slug, pipeline_slug and environment_slug together.
+	// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions (the `ListQueryExecutions` operationId).
 	ListQueryExecutions(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, params *ListQueryExecutionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33736,20 +33672,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans (the `CompilePipelineVersion` operationId).
 	CompilePipelineVersion(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, specHash string, params *CompilePipelineVersionParams, body CompilePipelineVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DecideWorkflowUseWithBody Review or decide how a pipeline may use Google data
-	//
-	// Takes any type of body and a specified content type.
-	//
-	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecideWorkflowUse` operationId).
-	DecideWorkflowUseWithBody(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DecideWorkflowUse Review or decide how a pipeline may use Google data
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecideWorkflowUse` operationId).
-	DecideWorkflowUse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, body DecideWorkflowUseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReconcilePipelinesWithBody Reconcile Git-authored pipelines
 	//
@@ -36368,7 +36290,7 @@ func (c *Client) ExecuteQuery(ctx context.Context, slug SlugParam, dsSlug DataSo
 
 // ListQueryExecutions List query executions
 //
-// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit. To read approved results, supply project_slug, pipeline_slug and environment_slug together.
+// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions (the `ListQueryExecutions` operationId).
 func (c *Client) ListQueryExecutions(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, params *ListQueryExecutionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -39884,40 +39806,6 @@ func (c *Client) CompilePipelineVersionWithBody(ctx context.Context, slug SlugPa
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans (the `CompilePipelineVersion` operationId).
 func (c *Client) CompilePipelineVersion(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, specHash string, params *CompilePipelineVersionParams, body CompilePipelineVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCompilePipelineVersionRequest(c.Server, slug, projectSlug, pipelineSlug, specHash, params, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// DecideWorkflowUseWithBody Review or decide how a pipeline may use Google data
-//
-// Takes any type of body and a specified content type.
-//
-// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecideWorkflowUse` operationId).
-func (c *Client) DecideWorkflowUseWithBody(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDecideWorkflowUseRequestWithBody(c.Server, slug, projectSlug, pipelineSlug, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// DecideWorkflowUse Review or decide how a pipeline may use Google data
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecideWorkflowUse` operationId).
-func (c *Client) DecideWorkflowUse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, body DecideWorkflowUseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDecideWorkflowUseRequest(c.Server, slug, projectSlug, pipelineSlug, body)
 	if err != nil {
 		return nil, err
 	}
@@ -46038,42 +45926,6 @@ func NewListQueryExecutionsRequest(server string, slug SlugParam, dsSlug DataSou
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
-
-		if params.ProjectSlug != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project_slug", *params.ProjectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.PipelineSlug != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pipeline_slug", *params.PipelineSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.EnvironmentSlug != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "environment_slug", *params.EnvironmentSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
 
 		if params.Limit != nil {
 
@@ -55809,67 +55661,6 @@ func NewCompilePipelineVersionRequestWithBody(server string, slug SlugParam, pro
 	return req, nil
 }
 
-// NewDecideWorkflowUseRequest calls the generic DecideWorkflowUse builder with application/json body
-func NewDecideWorkflowUseRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, body DecideWorkflowUseJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewDecideWorkflowUseRequestWithBody(server, slug, projectSlug, pipelineSlug, "application/json", bodyReader)
-}
-
-// NewDecideWorkflowUseRequestWithBody constructs an http.Request for the DecideWorkflowUse method, with any body, and a specified content type
-func NewDecideWorkflowUseRequestWithBody(server string, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "project_slug", projectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "pipeline_slug", pipelineSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/organizations/%s/projects/%s/pipelines/%s/workflow-use", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewReconcilePipelinesRequest calls the generic ReconcilePipelines builder with application/json body
 func NewReconcilePipelinesRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, body ReconcilePipelinesJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -59426,7 +59217,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListQueryExecutionsWithResponse List query executions
 	//
-	// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit. To read approved results, supply project_slug, pipeline_slug and environment_slug together.
+	// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -61211,20 +61002,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans (the `CompilePipelineVersion` operationId).
 	CompilePipelineVersionWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, specHash string, params *CompilePipelineVersionParams, body CompilePipelineVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*CompilePipelineVersionResponse, error)
-
-	// DecideWorkflowUseWithBodyWithResponse Review or decide how a pipeline may use Google data
-	//
-	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecideWorkflowUse` operationId).
-	DecideWorkflowUseWithBodyWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DecideWorkflowUseResponse, error)
-
-	// DecideWorkflowUseWithResponse Review or decide how a pipeline may use Google data
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecideWorkflowUse` operationId).
-	DecideWorkflowUseWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, body DecideWorkflowUseJSONRequestBody, reqEditors ...RequestEditorFn) (*DecideWorkflowUseResponse, error)
 
 	// ReconcilePipelinesWithBodyWithResponse Reconcile Git-authored pipelines
 	//
@@ -76611,47 +76388,6 @@ func (r CompilePipelineVersionResponse) ContentType() string {
 	return ""
 }
 
-type DecideWorkflowUseResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *WorkflowUseReview
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r DecideWorkflowUseResponse) GetJSON200() *WorkflowUseReview {
-	return r.JSON200
-}
-
-// GetBody returns the raw response body bytes
-func (r DecideWorkflowUseResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r DecideWorkflowUseResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DecideWorkflowUseResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r DecideWorkflowUseResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type ReconcilePipelinesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -80950,7 +80686,7 @@ func (c *ClientWithResponses) ExecuteQueryWithResponse(ctx context.Context, slug
 
 // ListQueryExecutionsWithResponse List query executions
 //
-// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit. To read approved results, supply project_slug, pipeline_slug and environment_slug together.
+// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -83904,32 +83640,6 @@ func (c *ClientWithResponses) CompilePipelineVersionWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseCompilePipelineVersionResponse(rsp)
-}
-
-// DecideWorkflowUseWithBodyWithResponse Review or decide how a pipeline may use Google data
-//
-// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecideWorkflowUse` operationId).
-func (c *ClientWithResponses) DecideWorkflowUseWithBodyWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DecideWorkflowUseResponse, error) {
-	rsp, err := c.DecideWorkflowUseWithBody(ctx, slug, projectSlug, pipelineSlug, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDecideWorkflowUseResponse(rsp)
-}
-
-// DecideWorkflowUseWithResponse Review or decide how a pipeline may use Google data
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-use (the `DecideWorkflowUse` operationId).
-func (c *ClientWithResponses) DecideWorkflowUseWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, body DecideWorkflowUseJSONRequestBody, reqEditors ...RequestEditorFn) (*DecideWorkflowUseResponse, error) {
-	rsp, err := c.DecideWorkflowUse(ctx, slug, projectSlug, pipelineSlug, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDecideWorkflowUseResponse(rsp)
 }
 
 // ReconcilePipelinesWithBodyWithResponse Reconcile Git-authored pipelines
@@ -96461,41 +96171,6 @@ func ParseCompilePipelineVersionResponse(rsp *http.Response) (*CompilePipelineVe
 			headers.CacheControl = &value
 		}
 		response.Headers200 = &headers
-	}
-
-	return response, nil
-}
-
-// ParseDecideWorkflowUseResponse parses an HTTP response from a DecideWorkflowUseWithResponse call
-func ParseDecideWorkflowUseResponse(rsp *http.Response) (*DecideWorkflowUseResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DecideWorkflowUseResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest WorkflowUseReview
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case rsp.StatusCode == 400:
-		break // No content-type
-
-	case rsp.StatusCode == 403:
-		break // No content-type
-
-	case rsp.StatusCode == 404:
-		break // No content-type
-
 	}
 
 	return response, nil

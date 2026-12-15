@@ -39,7 +39,7 @@ func TestPortableExecutorDispatchAuthority(t *testing.T) {
 	role := pgx.Identifier{fmt.Sprintf("portable_executor_%d", time.Now().UnixNano())}.Sanitize()
 	_, err = pool.Exec(ctx, "CREATE ROLE "+role+" NOLOGIN")
 	require.NoError(t, err)
-	capability := "public.check_connector_dispatch(UUID,UUID,TEXT,TEXT,TEXT,JSONB,TEXT,TIMESTAMPTZ,BOOLEAN), public.workflow_dispatch_status(UUID,UUID,UUID)"
+	capability := "public.check_connector_dispatch(UUID,UUID,TEXT,TEXT,TEXT,JSONB,TEXT,TIMESTAMPTZ,BOOLEAN)"
 	_, err = pool.Exec(ctx, "GRANT EXECUTE ON FUNCTION "+capability+" TO "+role)
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -49,7 +49,7 @@ func TestPortableExecutorDispatchAuthority(t *testing.T) {
 		require.NoError(t, err)
 	})
 	t.Run("authority capability grants no storage access", func(t *testing.T) {
-		for _, table := range []string{"credentials", "credential_oauth_grants", "data_sources", "user_sessions", "execution_requests", "workflow_dispatch_checks", "workflow_use_decisions", "river_job"} {
+		for _, table := range []string{"credentials", "credential_oauth_grants", "data_sources", "user_sessions", "execution_requests", "river_job"} {
 			t.Run(table, func(t *testing.T) {
 				tx, err := pool.Begin(ctx)
 				require.NoError(t, err)
@@ -62,36 +62,6 @@ func TestPortableExecutorDispatchAuthority(t *testing.T) {
 				require.Equal(t, "42501", denied.Code)
 			})
 		}
-	})
-	t.Run("workflow checks bind one live executor claim to one runtime decision", func(t *testing.T) {
-		nonce := uuid.New()
-		status := func(token uuid.UUID) int32 {
-			t.Helper()
-			tx, err := pool.Begin(ctx)
-			require.NoError(t, err)
-			defer func() { _ = tx.Rollback(ctx) }()
-			_, err = tx.Exec(ctx, "SET LOCAL ROLE "+role)
-			require.NoError(t, err)
-			value, err := repo.WorkflowDispatchStatus(ctx, tx, id, token, nonce)
-			require.NoError(t, err)
-			require.NoError(t, tx.Commit(ctx))
-			return value
-		}
-		require.EqualValues(t, -1, status(uuid.New()))
-		require.Zero(t, status(claim.ClaimToken))
-		pending, err := repo.PendingWorkflowDispatch(ctx, pool, "foreign", id)
-		require.NoError(t, err)
-		require.Equal(t, uuid.Nil, pending)
-		pending, err = repo.PendingWorkflowDispatch(ctx, pool, "portable", id)
-		require.NoError(t, err)
-		require.Equal(t, nonce, pending)
-		require.NoError(t, repo.AnswerWorkflowDispatch(ctx, pool, "portable", id, uuid.New(), true))
-		require.Zero(t, status(claim.ClaimToken))
-		require.NoError(t, repo.AnswerWorkflowDispatch(ctx, pool, "portable", id, nonce, true))
-		require.EqualValues(t, 1, status(claim.ClaimToken))
-		require.Zero(t, status(claim.ClaimToken))
-		require.NoError(t, repo.AnswerWorkflowDispatch(ctx, pool, "portable", id, nonce, false))
-		require.EqualValues(t, -1, status(claim.ClaimToken))
 	})
 	for _, tc := range []struct {
 		name, mutation string

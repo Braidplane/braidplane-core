@@ -11,7 +11,6 @@ import (
 	"github.com/Braidplane/braidplane-core/postgres/pipelineruns"
 	"github.com/Braidplane/braidplane-core/service/pipelineruntime"
 	"github.com/Braidplane/braidplane-core/service/protectedenv"
-	wa "github.com/Braidplane/braidplane-core/service/workflowapproval"
 )
 
 // VerifyRunRecoveryCandidate checks whether the retained failure merits operator review.
@@ -60,12 +59,6 @@ func (s *service) RecoverRun(ctx context.Context, orgSlug, projectSlug, environm
 	if err != nil {
 		return nil, err
 	}
-	if prior := original.Timeline.WorkflowUse; prior != nil {
-		ctx, _, err = wa.BindRun(ctx, s.txm, wa.Target{Org: orgSlug, Project: projectSlug, Environment: environmentSlug, Pipeline: pipelineSlug}, actor, version.ID, original.Timeline.DeploymentResolutionDigest, prior, true)
-		if err != nil {
-			return nil, err
-		}
-	}
 	if pipeline.UsesArtifactHandoff() {
 		return nil, xerror.ReplayUnsafe().WithPublicDetail("Artifact pipelines do not support generic recovery.")
 	}
@@ -112,8 +105,7 @@ func (s *service) RecoverRun(ctx context.Context, orgSlug, projectSlug, environm
 		var err error
 		originalIncremental := original.Metadata.Incremental
 		outcome, err = s.runtime.Recover(ctx, pipelineruntime.ReplayRequest{
-			WorkflowUse: original.Timeline.WorkflowUse,
-			OrgSlug:     orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug,
+			OrgSlug: orgSlug, ProjectSlug: projectSlug, EnvironmentSlug: environmentSlug,
 			SourceRunSlug: sourceRunSlug.String(), ReplayRunSlug: runSlug.String(), Source: source,
 			InputMode: pipelineruntime.ReplayInputModePinned, PipelineVersionID: version.ID,
 			BackfillSeriesSlug: slug.Slug(originalIncremental.BackfillSeriesSlug),
