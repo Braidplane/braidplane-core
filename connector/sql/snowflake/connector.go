@@ -123,7 +123,7 @@ func (c *Connector) GetCapabilities() sqlconnector.Capabilities {
 	}
 }
 
-// Execute runs a parameterized source query or explicitly authored INSERT sink statement.
+// Execute runs a parameterized source query or explicitly authored INSERT or MERGE sink statement.
 func (c *Connector) Execute(
 	ctx context.Context,
 	queryData json.RawMessage,
@@ -141,7 +141,17 @@ func (c *Connector) Execute(
 	}
 	execLimits := types.ResolveExecutionLimits(limits...)
 	queryStatement := isQueryStatement(stmt)
-	if _, hasPipelineInput := normalized[sinkbinding.InternalInputRows]; hasPipelineInput {
+	if input, hasPipelineInput := normalized[sinkbinding.InternalInputRows]; hasPipelineInput {
+		if execLimits.ReadOnly {
+			return sqlconnector.NewFailedExecutionResult("snowflake", start, xerror.DataSourceReadOnly()), nil
+		}
+		if strings.HasPrefix(strings.ToUpper(stmt), "MERGE") {
+			if !sinkbinding.IsSinkExecution(ctx) {
+				return sqlconnector.NewFailedExecutionResult("snowflake", start, xerror.InvalidInput(xerror.Query).Detail("Snowflake MERGE requires pipeline sink execution")), nil
+			}
+			rows, _ := input.([]map[string]any)
+			ctx = snowflakeclient.WithMergeInputCount(ctx, len(rows))
+		}
 		queryStatement = false
 	}
 	fileOutput, err := sqlconnector.FileOutputRequested(queryData)
@@ -228,9 +238,20 @@ func prepareStatement(queryData json.RawMessage, params map[string]any) (string,
 			if !rowsOK {
 				return "", nil, xerror.InvalidInput(xerror.Query).Detail("snowflake input rows are invalid")
 			}
-			columns := make([]string, 0)
-			if columnValue, ok := params[sinkbinding.InternalInputColumns].([]string); ok {
-				columns = append(columns, columnValue...)
+			key := mergeKey(statement.SQL)
+			rawColumns, present := params[sinkbinding.InternalInputColumns]
+			columns, _ := rawColumns.([]string)
+			if key != "" && present {
+				// The broker decodes JSON column lists as []any.
+				if values, ok := rawColumns.([]any); ok {
+					for _, value := range values {
+						name, _ := value.(string)
+						columns = append(columns, name)
+					}
+				}
+				if len(columns) == 0 {
+					return "", nil, xerror.InvalidInput(xerror.Query).Detail("Snowflake MERGE columns are missing or invalid")
+				}
 			}
 			if len(columns) == 0 {
 				columnSet := make(map[string]struct{})
@@ -248,6 +269,11 @@ func prepareStatement(queryData json.RawMessage, params map[string]any) (string,
 				return "", nil, xerror.InvalidInput(xerror.Query).Detail(
 					"snowflake input rows require at least one column",
 				)
+			}
+			if key != "" {
+				if err := validateMergeRows(key, columns, rows); err != nil {
+					return "", nil, err
+				}
 			}
 			rowsJSON, err := json.Marshal(rows)
 			if err != nil {
@@ -284,6 +310,9 @@ func prepareStatement(queryData json.RawMessage, params map[string]any) (string,
 		)
 	}
 
+	if mergeKey(statement.SQL) != "" {
+		return "", nil, xerror.InvalidInput(xerror.Query).Detail("Snowflake MERGE requires pipeline input rows")
+	}
 	return bindNamedParams(statement.SQL, params)
 }
 
@@ -357,12 +386,19 @@ func SupportsPipelineSinkSQL(stmt string) bool {
 	if !nativeInputRelationPattern.MatchString(stmt) {
 		return false
 	}
+	if mergeKey(stmt) != "" {
+		return true
+	}
 	_, err := sinkSelectIndex(strings.TrimSpace(stmt))
 	return err == nil
 }
 
 func injectSnowflakeInputRelation(stmt, inputRelationSQL string) (string, error) {
 	trimmed := strings.TrimSpace(stmt)
+	if mergeKey(trimmed) != "" {
+		start, end := strings.IndexByte(trimmed, '('), strings.IndexByte(trimmed, ')')
+		return trimmed[:start+1] + inputRelationSQL + trimmed[end:], nil
+	}
 	selectIndex, err := sinkSelectIndex(trimmed)
 	if err != nil {
 		return "", err
@@ -376,7 +412,7 @@ func injectSnowflakeInputRelation(stmt, inputRelationSQL string) (string, error)
 func sinkSelectIndex(trimmed string) (int, error) {
 	if !strings.HasPrefix(strings.ToUpper(trimmed), "INSERT ") {
 		return 0, xerror.InvalidInput(xerror.Query).Detail(
-			"snowflake pipeline sink statement must be an INSERT operation",
+			"snowflake pipeline sink statement must be an INSERT operation or a keyed MERGE with ALL BY NAME",
 		)
 	}
 

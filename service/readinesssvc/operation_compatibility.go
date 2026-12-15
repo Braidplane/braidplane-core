@@ -74,7 +74,10 @@ func operationSupportsRole(d catalog.Descriptor, raw json.RawMessage, operation,
 	operation = strings.TrimSpace(operation)
 	switch d.QueryOperationType {
 	case catalog.OperationTypeSnowflake:
-		return !sink || snowflake.SupportsPipelineSinkSQL(sql)
+		if !sink {
+			return !snowflake.IsPipelineMerge(sql)
+		}
+		return snowflake.SupportsPipelineSinkSQL(sql)
 	case catalog.OperationTypeGoogleWorkspace:
 		statement, err := googleworkspace.DecodeStatement(raw)
 		return err == nil && statement.IsRead() != sink

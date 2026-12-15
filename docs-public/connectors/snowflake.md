@@ -4,12 +4,9 @@
 
 **Preview.** [Support levels and provider evidence](support-levels.md#evidence-record)
 
-- **Available.** Run parameterized queries, export results to a file and append to an existing table with INSERT.
+- **Available.** Run parameterized queries, export results to a file and write to an existing table with INSERT or a [keyed MERGE](#merge-rows-by-a-text-key).
 - **Limits.** Workload identity federation requires operator setup, customer grants and a saved connection for testing.
-- **Not integrated.** Bulk loads with COPY INTO, merge helpers and public result pagination. The result-paging evaluation is tracked in [#249](https://github.com/Braidplane/braidplane-core/issues/249).
-
-Execute parameterized warehouse reads and explicitly authored append-style
-INSERT operations. Source results are rows; destinations must already exist.
+- **Not integrated.** Bulk loads with COPY INTO, custom merge clauses and public result pagination. The result-paging evaluation is tracked in [#249](https://github.com/Braidplane/braidplane-core/issues/249).
 
 Use the [shared connection workflow](connect-a-system.md) to create this data
 source in your workspace. You can read this guide without an account or
@@ -65,7 +62,7 @@ inputs. OAuth and key-pair JWT remain unavailable.
 
 Use a source role with warehouse usage and read access only to the selected
 schemas/tables. Set `read_only: true`. Use a separate writable connection with
-only the destination INSERT privileges. Credentials are encrypted at rest and
+only the destination privileges your statement needs. Credentials are encrypted at rest and
 are not returned in API responses.
 
 ## Test and discover
@@ -106,8 +103,7 @@ unquoted Snowflake identifiers normally appear in uppercase.
 Create `PUBLIC.CUSTOMER_EXPORT` with compatible columns. Save this as a pipeline
 sink receiving rows with `ID` and `EMAIL`. The operation appends those rows.
 Select a ledger-backed replay policy or the `unsafe` classification, which
-refuses replay after an attempt is claimed;
-this connector does not offer native merge/upsert helpers.
+refuses replay after an attempt is claimed.
 
 ```json
 {
@@ -115,6 +111,45 @@ this connector does not offer native merge/upsert helpers.
   "sql": "INSERT INTO PUBLIC.CUSTOMER_EXPORT (ID, EMAIL) SELECT ID, EMAIL FROM input"
 }
 ```
+
+## Merge rows by a text key
+
+Use this form when a single pipeline owns a table and each input row
+contains every column. For example, create `PUBLIC.CUSTOMERS` with two
+`VARCHAR` columns, `ID` and `EMAIL`. Use the default case-sensitive
+comparison for the key. Give the sink role `INSERT` and `UPDATE` on that
+table, plus access to the warehouse, database and schema. The generated
+workload identity setup only covers `INSERT` for sinks. Its verification
+doesn't check `UPDATE`.
+
+Check that each existing ID appears once. A [primary key on a standard
+Snowflake table](https://docs.snowflake.com/en/sql-reference/constraints-overview)
+doesn't enforce uniqueness. Keep other writers off this table.
+
+Save the following SQL as the sink statement.
+
+```sql
+MERGE INTO PUBLIC.CUSTOMERS AS dst
+USING (SELECT * FROM input) AS src
+ON dst."ID" = src."ID"
+WHEN MATCHED THEN UPDATE ALL BY NAME
+WHEN NOT MATCHED THEN INSERT ALL BY NAME
+```
+
+Keep the aliases and both clauses as shown. You can change the table name
+and the quoted key on both sides. Use simple identifiers with letters,
+digits and underscores, starting with a letter or underscore. Column names
+must match the target exactly, including case. Send text in every field.
+Core rejects missing fields, nulls and blank or duplicate input keys before
+sending the merge. [Snowflake matches columns by name](https://docs.snowflake.com/en/sql-reference/sql/merge).
+Rows absent from the batch stay in the table.
+
+Core expects the inserted and updated counts to add up to the number of input
+rows. A missing or inconsistent receipt leaves the outcome uncertain. Compare
+the destination keys and values with the batch before retrying. Repeating the
+same rows can write them again, and an older batch can overwrite newer edits.
+Use the same replay policies as for appends. Live warehouse verification is
+pending.
 
 ## Operation reference and pipeline behavior
 
@@ -135,8 +170,8 @@ and return the configured field, including handling an empty first checkpoint.
 
 ## Limits and troubleshooting
 
-- No staged loads, `COPY INTO`, Snowpipe, DDL/schema management, merge/upsert
-  helpers, or public result pagination.
+- No staged loads, `COPY INTO`, Snowpipe, DDL/schema management,
+  custom merge clauses, or public result pagination.
 - PrivateLink/custom endpoint routing is not exposed. Workload identity is
   deployment-dependent, not automatically available to every organization.
 - Authentication failure: verify the selected authentication mode and account.
