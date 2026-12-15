@@ -19,6 +19,7 @@ type OrganizationSettings struct {
 }
 
 type Repository interface {
+	DeleteExpiredBigQuerySchemas(context.Context, postgres.DBTX, slug.Slug, time.Time) error
 	PruneCompletionDetailsBefore(context.Context, postgres.DBTX, slug.Slug, time.Time) error
 	ListOrganizationSettings(context.Context, postgres.DBTX) ([]OrganizationSettings, error)
 	ListRuns(context.Context, postgres.DBTX, slug.Slug) ([]model.OrganizationRetentionRun, error)
@@ -250,6 +251,13 @@ func mapError(err error) error {
 func (r *repository) PruneCompletionDetailsBefore(ctx context.Context, db postgres.DBTX, org slug.Slug, cutoff time.Time) error {
 	_, err := dbgen.New(db).PrunePipelineCompletionDetails(ctx, dbgen.PrunePipelineCompletionDetailsParams{OrgSlug: org, Cutoff: postgres.ToTimestamptz(cutoff)})
 	if err != nil {
+		return mapError(err)
+	}
+	return nil
+}
+
+func (r *repository) DeleteExpiredBigQuerySchemas(ctx context.Context, db postgres.DBTX, org slug.Slug, now time.Time) error {
+	if err := dbgen.New(db).DeleteExpiredBigQuerySchemas(ctx, dbgen.DeleteExpiredBigQuerySchemasParams{OrgSlug: org, AsOf: postgres.ToTimestamptz(now)}); err != nil {
 		return mapError(err)
 	}
 	return nil

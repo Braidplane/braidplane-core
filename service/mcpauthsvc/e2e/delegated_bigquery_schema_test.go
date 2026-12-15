@@ -358,11 +358,15 @@ WHERE j.kind='data_source_schema_import' AND d.organization_id=10 AND d.slug=$1`
 				require.NoError(t, err)
 			}
 			after, status := cache()
-			if tc.ready {
+			switch {
+			case tc.ready:
 				require.Equal(t, "ready", status)
 				require.Contains(t, after, "analytics.orders")
 				require.Contains(t, after, marker)
-			} else {
+			case tc.name == "changed_project_before_claim":
+				require.Empty(t, after)
+				require.Equal(t, "not_imported", status)
+			default:
 				require.Equal(t, "failed", status)
 				require.Equal(t, before, after)
 			}

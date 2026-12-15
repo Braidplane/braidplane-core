@@ -5497,7 +5497,20 @@ FROM
 WHERE
     o.slug = sqlc.arg ('org_slug')
     AND ds.slug = sqlc.arg ('ds_slug')
-    AND ds.deleted_at IS NULL;
+    AND ds.deleted_at IS NULL
+    AND (ds.type <> 'bigquery' OR (
+        sm.updated_at > statement_timestamp() - interval '24 hours'
+        AND EXISTS (SELECT 1 FROM bigquery_schema_authority a
+            WHERE a.source_id = ds.id AND a.binding = sm.bigquery_authority)
+    ));
+
+-- name: DeleteExpiredBigQuerySchemas :exec
+DELETE FROM schema_metadata sm USING data_sources ds, organizations o
+WHERE sm.data_source_id = ds.id AND ds.organization_id = o.id
+    AND o.slug = sqlc.arg('org_slug') AND ds.type = 'bigquery'
+    AND (sm.updated_at IS NULL OR sm.updated_at <= sqlc.arg('as_of')::timestamptz - interval '24 hours'
+        OR NOT EXISTS (SELECT 1 FROM bigquery_schema_authority a
+            WHERE a.source_id = ds.id AND a.binding = sm.bigquery_authority));
 
 -- name: DeleteSchemaMetadataByDataSourceSlug :exec
 DELETE FROM schema_metadata sm
@@ -5511,39 +5524,19 @@ WHERE
 
 -- name: UpsertSchemaMetadataByDataSourceSlug :one
 INSERT INTO
-    schema_metadata (
-        slug,
-        data_source_id,
-        schema_data
-    )
-VALUES (
-        (
-            sqlc.arg ('ds_slug') || '-' || substring(md5(random()::text), 1, 6)
-        ),
-        (
-            SELECT ds.id
-            FROM
-                data_sources ds
-                JOIN organizations o ON ds.organization_id = o.id
-            WHERE
-                o.slug = sqlc.arg ('org_slug')
-                AND ds.slug = sqlc.arg ('ds_slug')
-                AND ds.deleted_at IS NULL
-        ),
-        sqlc.arg ('schema_data')::jsonb
-    )
-ON CONFLICT (data_source_id) DO
-UPDATE
-SET
+    schema_metadata (slug, data_source_id, schema_data, bigquery_authority)
+SELECT sqlc.arg ('ds_slug') || '-' || substring(md5(random()::text), 1, 6),
+    ds.id, sqlc.arg ('schema_data')::jsonb, a.binding
+FROM data_sources ds
+JOIN organizations o ON ds.organization_id = o.id
+LEFT JOIN bigquery_schema_authority a ON a.source_id = ds.id
+WHERE o.slug = sqlc.arg ('org_slug') AND ds.slug = sqlc.arg ('ds_slug')
+    AND ds.deleted_at IS NULL AND (ds.type <> 'bigquery' OR a.binding IS NOT NULL)
+ON CONFLICT (data_source_id) DO UPDATE SET
     schema_data = EXCLUDED.schema_data,
+    bigquery_authority = EXCLUDED.bigquery_authority,
     updated_at = NOW()
-RETURNING
-    id,
-    slug,
-    data_source_id,
-    schema_data,
-    created_at,
-    updated_at;
+RETURNING *;
 
 -- name: FindDataSourceSchemaImportState :one
 SELECT

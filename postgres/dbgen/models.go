@@ -281,6 +281,11 @@ type AuthorizationTargetLocator struct {
 	DataSourceSlug  string
 }
 
+type BigquerySchemaAuthority struct {
+	SourceID int64
+	Binding  []byte
+}
+
 type BraidplaneAdminFtpArtifactQualification struct {
 	ProjectEnvironmentID int64
 	DataSourceID         int64
@@ -2117,12 +2122,13 @@ type RuntimeVariableDefinition struct {
 }
 
 type SchemaMetadatum struct {
-	ID           int
-	Slug         slug.Slug
-	DataSourceID int64
-	SchemaData   []byte
-	CreatedAt    pgtype.Timestamp
-	UpdatedAt    pgtype.Timestamp
+	ID                int
+	Slug              slug.Slug
+	DataSourceID      int64
+	SchemaData        []byte
+	CreatedAt         pgtype.Timestamp
+	UpdatedAt         pgtype.Timestamp
+	BigqueryAuthority []byte
 }
 
 type SnowflakeWifBinding struct {

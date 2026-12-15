@@ -246,6 +246,9 @@ func (s *service) pruneOrganization(
 		return Result{}, err
 	}
 	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+		if err := s.repo.DeleteExpiredBigQuerySchemas(ctx, tx, org, now); err != nil {
+			return err
+		}
 		if _, err := s.repo.DeleteRunsBefore(ctx, tx, org, now.AddDate(0, 0, -auditHistoryRetentionDays)); err != nil {
 			return err
 		}

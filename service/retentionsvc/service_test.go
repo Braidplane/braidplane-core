@@ -448,3 +448,7 @@ func (m *failingRetentionTransactionManager) RunRead(ctx context.Context, fn fun
 func (r *recordingRetentionRepository) PruneCompletionDetailsBefore(context.Context, postgres.DBTX, slug.Slug, time.Time) error {
 	return nil
 }
+
+func (r *recordingRetentionRepository) DeleteExpiredBigQuerySchemas(context.Context, postgres.DBTX, slug.Slug, time.Time) error {
+	return nil
+}
