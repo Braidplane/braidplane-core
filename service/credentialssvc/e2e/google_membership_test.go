@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,7 +32,8 @@ func TestGoogleMembershipLifecycle(t *testing.T) {
 	for _, provider := range []string{"google_workspace", "bigquery"} {
 		for _, departure := range []string{"remove", "close", "delete-source"} {
 			t.Run(provider+"/"+departure, func(t *testing.T) {
-				ctx := t.Context()
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
 				pool := e2edb.OpenIsolatedPostgresPool(t, "Google consent lifecycle")
 				org, source := slug.Slug("team"), slug.Slug("primary")
 				placeholder := seedCredentialLifecycleDataSource(t, pool, org, source)
@@ -97,6 +99,8 @@ func TestGoogleMembershipLifecycle(t *testing.T) {
 				require.ErrorContains(t, err, "credentials_organization_id_member_id_fkey")
 				stub.firstRefreshStarted = make(chan struct{})
 				stub.releaseFirstRefresh = make(chan struct{})
+				release := sync.OnceFunc(func() { close(stub.releaseFirstRefresh) })
+				defer release()
 				done := make(chan error, 1)
 				go func() { _, err := svc.Refresh(ctx, credentialssvc.RefreshGrantParams{Owner: owner}); done <- err }()
 				select {
@@ -106,12 +110,6 @@ func TestGoogleMembershipLifecycle(t *testing.T) {
 				case <-time.After(5 * time.Second):
 					t.Fatal("refresh did not start")
 				}
-				released := false
-				defer func() {
-					if !released {
-						close(stub.releaseFirstRefresh)
-					}
-				}()
 				switch departure {
 				case "remove":
 					require.NoError(t, memberService.RemoveMember(ctx, org, alice.UserSlugValue(), bob))
@@ -142,9 +140,13 @@ func TestGoogleMembershipLifecycle(t *testing.T) {
 					require.NoError(t, repo.Delete(ctx, pool, org, source))
 					require.NoError(t, repo.Restore(ctx, pool, org, source))
 				}
-				close(stub.releaseFirstRefresh)
-				released = true
-				require.Error(t, <-done)
+				release()
+				select {
+				case err := <-done:
+					require.Error(t, err)
+				case <-ctx.Done():
+					t.Fatal("refresh did not finish after departure")
+				}
 				require.Zero(t, storedOAuthGrantTokenPayloadLenByCredentialSlug(t, pool, org, grant))
 				require.ErrorIs(t, resolve(owner), credentialssvc.ErrProviderGrantRevoked)
 				_, err = svc.Refresh(ctx, credentialssvc.RefreshGrantParams{Owner: owner})
