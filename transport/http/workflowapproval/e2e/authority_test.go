@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
 	"github.com/Braidplane/braidplane-core/postgres"
+	"github.com/Braidplane/braidplane-core/postgres/queries"
 	"github.com/Braidplane/braidplane-core/service/authorization"
 	use "github.com/Braidplane/braidplane-core/service/workflowusesvc"
 	"github.com/Braidplane/braidplane-core/transport/http/workflowapproval"
@@ -71,6 +73,8 @@ func TestCurrentPermissions(t *testing.T) {
 	for _, p := range []use.Principal{reader.Caller(), key.Caller()} {
 		r.scope.Grants = append(r.scope.Grants, use.Grant{Recipient: p, Action: use.Read})
 	}
+	save := use.Grant{Recipient: author.Caller(), Action: use.Save}
+	r.scope.Grants = append(r.scope.Grants, save)
 	s := service(author)
 	for _, other := range []*workflowapproval.Authority{admin, reader, key} {
 		_, err := service(other).Review(ctx, org, "weekly")
@@ -93,9 +97,34 @@ func TestCurrentPermissions(t *testing.T) {
 	exec(`INSERT INTO role_permissions(role_id,permission_id) SELECT 1,id FROM permissions WHERE resource='pipelines' AND action='update'`)
 	revision, err := s.Decide(ctx, approved, use.Approve, time.Now().Add(time.Hour))
 	require.NoError(t, err)
-	read := func(a *workflowapproval.Authority) error {
-		return service(a).QueryHistory(ctx, org, "weekly", a.Caller(), func(context.Context) error { return nil })
+	repo := queries.New()
+	var execution slug.Slug
+	write := func() {
+		t.Helper()
+		execution = slug.Slug(fmt.Sprintf("execution-%d", revision))
+		origin := use.Copy{Revision: revision, Kind: "query", Created: time.Now().UTC()}
+		require.NoError(t, s.Use(ctx, org, "weekly", save, origin, func(ctx context.Context) error {
+			return txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+				_, err := repo.CreateExecution(ctx, tx, org, "sheet", "report", &queries.CreateExecutionParams{Slug: execution, Status: "success", Result: []byte(`{"rows":[["synthetic"]]}`)})
+				return err
+			})
+		}))
 	}
+	write()
+	read := func(a *workflowapproval.Authority) error {
+		return service(a).QueryHistory(ctx, org, "weekly", a.Caller(), func(ctx context.Context) error {
+			return txm.RunRead(ctx, func(ctx context.Context, tx postgres.DBTX) error {
+				row, err := repo.GetExecution(ctx, tx, org, "sheet", "report", execution)
+				if err != nil {
+					return err
+				}
+				require.JSONEq(t, `{"rows":[["synthetic"]]}`, string(row.Result))
+				return nil
+			})
+		})
+	}
+	_, err = repo.GetExecution(ctx, pool, org, "sheet", "report", execution)
+	require.Error(t, err)
 	require.NoError(t, read(reader))
 	require.NoError(t, read(key))
 	require.Error(t, read(admin))
@@ -119,6 +148,8 @@ func TestCurrentPermissions(t *testing.T) {
 		require.NoError(t, err)
 		revision, err = s.Decide(ctx, approved, use.Approve, time.Now().Add(time.Hour))
 		require.NoError(t, err)
+		require.Error(t, read(key), "replacement approval cannot recover an older result")
+		write()
 		require.NoError(t, read(key))
 	}
 	renew()
