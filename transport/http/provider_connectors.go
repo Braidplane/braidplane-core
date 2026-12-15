@@ -446,6 +446,10 @@ func (s *server) RevokeDataSourceProviderGrant(
 			ExpectedETag: params.IfMatch,
 		},
 	)
+	if xerror.Is(err, credentialssvc.ErrGoogleReviewRequired) {
+		review := credentialssvc.ErrGoogleReviewRequired
+		return apierror.New(fiber.StatusPreconditionFailed, review.Code(), review.Message())
+	}
 	if changed := credentialssvc.ErrOAuthGrantConflict; params.IfMatch != nil && xerror.Is(err, changed) {
 		return apierror.New(fiber.StatusPreconditionFailed, changed.Code(), "The grant changed. Review it again before revoking access.")
 	}
@@ -650,7 +654,12 @@ func oauthMetadataToHTTP(metadata credentialssvc.CredentialOAuthMetadata) *api.C
 	if metadata.Provider == "" {
 		return nil
 	}
+	outcome := metadata.GoogleRevocationOutcome()
+	if outcome == "confirmed" {
+		metadata.FailureCode = ""
+	}
 	return &api.CredentialOAuthMetadata{
+		RevocationOutcome:    optionalMetadataString(outcome),
 		Provider:             metadata.Provider,
 		Scopes:               append([]string{}, metadata.Scopes...),
 		Account:              providerAccountToHTTP(metadata.Account),

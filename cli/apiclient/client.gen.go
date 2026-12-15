@@ -8930,6 +8930,7 @@ type CredentialOAuthMetadata struct {
 	FailureMessage       *string               `json:"failure_message,omitempty"`
 	LastRefreshedAt      *time.Time            `json:"last_refreshed_at,omitempty"`
 	Provider             ProviderKey           `json:"provider"`
+	RevocationOutcome    *string               `json:"revocation_outcome,omitempty"`
 	RevokedAt            *time.Time            `json:"revoked_at,omitempty"`
 	Scopes               []string              `json:"scopes"`
 }
@@ -9038,6 +9039,11 @@ type DataSourceProofSettings struct {
 	ExpectedRepositoryId string                  `json:"expected_repository_id"`
 	PublishChecks        bool                    `json:"publish_checks"`
 	Targets              []ProofAssessmentTarget `json:"targets"`
+}
+
+// DataSourceProviderGrantRevocationReview defines model for DataSourceProviderGrantRevocationReview.
+type DataSourceProviderGrantRevocationReview struct {
+	ReviewUrl string `json:"review_url"`
 }
 
 // DataSourceRef defines model for DataSourceRef.
@@ -23504,6 +23510,9 @@ type ClientInterface interface {
 	// RefreshDataSourceProviderGrant performs a POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh (the `RefreshDataSourceProviderGrant` operationId) request.
 	RefreshDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PrepareDataSourceProviderGrantRevocation performs a GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `PrepareDataSourceProviderGrantRevocation` operationId) request.
+	PrepareDataSourceProviderGrantRevocation(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// RevokeDataSourceProviderGrant performs a POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId) request.
 	RevokeDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, params *RevokeDataSourceProviderGrantParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -25052,6 +25061,19 @@ func (c *Client) SetDataSourceProofConfiguration(ctx context.Context, slug SlugP
 // RefreshDataSourceProviderGrant performs a POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/refresh (the `RefreshDataSourceProviderGrant` operationId) request.
 func (c *Client) RefreshDataSourceProviderGrant(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRefreshDataSourceProviderGrantRequest(c.Server, slug, dsSlug)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PrepareDataSourceProviderGrantRevocation performs a GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `PrepareDataSourceProviderGrantRevocation` operationId) request.
+func (c *Client) PrepareDataSourceProviderGrantRevocation(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPrepareDataSourceProviderGrantRevocationRequest(c.Server, slug, dsSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -30559,6 +30581,47 @@ func NewRefreshDataSourceProviderGrantRequest(server string, slug SlugParam, dsS
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPrepareDataSourceProviderGrantRevocationRequest constructs an http.Request for the PrepareDataSourceProviderGrantRevocation method
+func NewPrepareDataSourceProviderGrantRevocationRequest(server string, slug SlugParam, dsSlug DataSourceSlugParam) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "ds_slug", dsSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/organizations/%s/data-sources/%s/provider-grant/revoke", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -41447,6 +41510,11 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	RefreshDataSourceProviderGrantWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*RefreshDataSourceProviderGrantResponse, error)
 
+	// PrepareDataSourceProviderGrantRevocationWithResponse performs a GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `PrepareDataSourceProviderGrantRevocation` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PrepareDataSourceProviderGrantRevocationWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareDataSourceProviderGrantRevocationResponse, error)
+
 	// RevokeDataSourceProviderGrantWithResponse performs a POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -45257,6 +45325,89 @@ func (r RefreshDataSourceProviderGrantResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RefreshDataSourceProviderGrantResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// PrepareDataSourceProviderGrantRevocationResponse200Headers the declared response headers of an HTTP 200 response for PrepareDataSourceProviderGrantRevocation
+type PrepareDataSourceProviderGrantRevocationResponse200Headers struct {
+	ETag *string
+}
+
+type PrepareDataSourceProviderGrantRevocationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *DataSourceProviderGrantRevocationReview
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *PrepareDataSourceProviderGrantRevocationResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetJSON200() *DataSourceProviderGrantRevocationReview {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r PrepareDataSourceProviderGrantRevocationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PrepareDataSourceProviderGrantRevocationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PrepareDataSourceProviderGrantRevocationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PrepareDataSourceProviderGrantRevocationResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -55989,6 +56140,17 @@ func (c *ClientWithResponses) RefreshDataSourceProviderGrantWithResponse(ctx con
 	return ParseRefreshDataSourceProviderGrantResponse(rsp)
 }
 
+// PrepareDataSourceProviderGrantRevocationWithResponse performs a GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `PrepareDataSourceProviderGrantRevocation` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PrepareDataSourceProviderGrantRevocationWithResponse(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*PrepareDataSourceProviderGrantRevocationResponse, error) {
+	rsp, err := c.PrepareDataSourceProviderGrantRevocation(ctx, slug, dsSlug, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrepareDataSourceProviderGrantRevocationResponse(rsp)
+}
+
 // RevokeDataSourceProviderGrantWithResponse performs a POST /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `RevokeDataSourceProviderGrant` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -60397,6 +60559,80 @@ func ParseRefreshDataSourceProviderGrantResponse(rsp *http.Response) (*RefreshDa
 		}
 		response.JSON429 = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParsePrepareDataSourceProviderGrantRevocationResponse parses an HTTP response from a PrepareDataSourceProviderGrantRevocationWithResponse call
+func ParsePrepareDataSourceProviderGrantRevocationResponse(rsp *http.Response) (*PrepareDataSourceProviderGrantRevocationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PrepareDataSourceProviderGrantRevocationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest DataSourceProviderGrantRevocationReview
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers PrepareDataSourceProviderGrantRevocationResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil

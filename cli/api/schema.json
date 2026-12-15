@@ -2762,6 +2762,10 @@
           "provider": {
             "$ref": "#/components/schemas/ProviderKey"
           },
+          "revocation_outcome": {
+            "description": "",
+            "type": "string"
+          },
           "revoked_at": {
             "description": "",
             "format": "date-time",
@@ -3255,6 +3259,20 @@
           "publish_checks",
           "expected_repository_id",
           "targets"
+        ],
+        "type": "object"
+      },
+      "DataSourceProviderGrantRevocationReview": {
+        "additionalProperties": false,
+        "properties": {
+          "review_url": {
+            "description": "",
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_url"
         ],
         "type": "object"
       },
@@ -24697,6 +24715,88 @@
       }
     },
     "/organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke": {
+      "get": {
+        "description": "",
+        "operationId": "prepareDataSourceProviderGrantRevocation",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SlugParam"
+          },
+          {
+            "$ref": "#/components/parameters/DataSourceSlugParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataSourceProviderGrantRevocationReview"
+                }
+              }
+            },
+            "description": "",
+            "headers": {
+              "ETag": {
+                "description": "",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        }
+      },
       "post": {
         "description": "",
         "operationId": "revokeDataSourceProviderGrant",

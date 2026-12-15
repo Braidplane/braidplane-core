@@ -15,6 +15,7 @@ templ ProviderGrantRevocationReview(org, source, href, csrf, etag, outcome strin
 				<p class="break-words">{ org } / <code>{ source }</code></p>
 				if etag != "" {
 					<p>Revoking this grant blocks Braidplane access through it. Pipelines and queries using this data source may fail until you reconnect it.</p>
+					<p>For Google, revoking access can disconnect other connections for the same Google user and OAuth project.</p>
 					<form method="post" action={ templ.URL(href) }>
 						<input type="hidden" name="_csrf" value={ csrf }/>
 						<input type="hidden" name="grant_etag" value={ etag }/>

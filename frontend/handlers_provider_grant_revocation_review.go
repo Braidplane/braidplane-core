@@ -52,10 +52,24 @@ func (r *Router) handleProviderGrantRevocationReview(c fiber.Ctx) error {
 			if response.JSON200 != nil {
 				status, message = http.StatusOK, "Braidplane access through this provider grant was revoked."
 			}
+			if response.JSON200 != nil && response.JSON200.Oauth != nil && response.JSON200.Oauth.RevocationOutcome != nil {
+				oauth := response.JSON200.Oauth
+				switch *oauth.RevocationOutcome {
+				case "confirmed":
+					message = "Disconnected locally. Google confirmed revocation."
+				case "already_invalid":
+					message = "Disconnected locally. Google reported that the grant was already invalid."
+				case "local_only":
+					message = "Disconnected locally. Manage app access in your Google Account."
+				}
+			}
 		case http.StatusPreconditionFailed:
 			status, message = http.StatusPreconditionFailed, "The grant changed. Review it again before revoking access."
 		case http.StatusUnprocessableEntity:
 			status = http.StatusUnprocessableEntity
+			if response.JSON422 != nil && response.JSON422.Error.Code == "GOOGLE_REVOKE_UNCONFIRMED" {
+				message = "Disconnected locally. Google revocation is unconfirmed. Review third-party connections in your Google Account at https://myaccount.google.com/connections."
+			}
 			if response.JSON422 != nil && response.JSON422.Error.Code == "PROVIDER_REVOKE_UNCONFIRMED" {
 				status, message = http.StatusUnprocessableEntity, "Braidplane access is blocked. Remove the app in HubSpot to revoke provider access."
 			}

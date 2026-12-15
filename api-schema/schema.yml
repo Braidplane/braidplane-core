@@ -6375,7 +6375,7 @@ paths:
   /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke:
     get:
       summary: Prepare provider grant revocation
-      description: Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.
+      description: Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Google revocation may disconnect other connections for the same Google user and OAuth project. Requires update permission on the data source.
       tags: [data-sources]
       operationId: prepareDataSourceProviderGrantRevocation
       parameters:
@@ -6434,7 +6434,7 @@ paths:
         - $ref: '#/components/parameters/DataSourceSlugParam'
         - name: If-Match
           in: header
-          description: The single strong ETag returned by the revocation review, if the caller reviewed first.
+          description: The review ETag. Required for active Google grants. Revoking can affect other connections for the same Google user and OAuth project.
           schema:
             type: string
             pattern: '^"[a-f0-9]{64}"$'
@@ -6470,7 +6470,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: PROVIDER_REVOKE_UNCONFIRMED. Local access is blocked. Remove the app in HubSpot to revoke provider access.
+          description: Local access blocked. For GOOGLE_REVOKE_UNCONFIRMED check Google Account connections. For PROVIDER_REVOKE_UNCONFIRMED remove the app in HubSpot.
           content:
             application/json:
               schema:
@@ -17417,7 +17417,10 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: Provider grant revocation timestamp
+          description: Local revocation time
+        revocation_outcome:
+          type: string
+          description: Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).
         failure_code:
           type: string
           nullable: true

@@ -10014,7 +10014,10 @@ type CredentialOAuthMetadata struct {
 	// Example: fakecrm
 	Provider ProviderKey `json:"provider"`
 
-	// RevokedAt Provider grant revocation timestamp
+	// RevocationOutcome Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).
+	RevocationOutcome *string `json:"revocation_outcome,omitempty"`
+
+	// RevokedAt Local revocation time
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 
 	// Scopes Granted provider scope names
@@ -21680,7 +21683,7 @@ type ConnectDataSourceHTTPOAuthParams struct {
 
 // RevokeDataSourceProviderGrantParams defines parameters for RevokeDataSourceProviderGrant.
 type RevokeDataSourceProviderGrantParams struct {
-	// IfMatch The single strong ETag returned by the revocation review, if the caller reviewed first.
+	// IfMatch The review ETag. Required for active Google grants. Revoking can affect other connections for the same Google user and OAuth project.
 	IfMatch *string `json:"If-Match,omitempty"`
 }
 
@@ -31982,7 +31985,7 @@ type ClientInterface interface {
 
 	// PrepareDataSourceProviderGrantRevocation Prepare provider grant revocation
 	//
-	// Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.
+	// Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Google revocation may disconnect other connections for the same Google user and OAuth project. Requires update permission on the data source.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `PrepareDataSourceProviderGrantRevocation` operationId).
 	PrepareDataSourceProviderGrantRevocation(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -36025,7 +36028,7 @@ func (c *Client) RefreshDataSourceProviderGrant(ctx context.Context, slug SlugPa
 
 // PrepareDataSourceProviderGrantRevocation Prepare provider grant revocation
 //
-// Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.
+// Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Google revocation may disconnect other connections for the same Google user and OAuth project. Requires update permission on the data source.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke (the `PrepareDataSourceProviderGrantRevocation` operationId).
 func (c *Client) PrepareDataSourceProviderGrantRevocation(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -59088,7 +59091,7 @@ type ClientWithResponsesInterface interface {
 
 	// PrepareDataSourceProviderGrantRevocationWithResponse Prepare provider grant revocation
 	//
-	// Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.
+	// Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Google revocation may disconnect other connections for the same Google user and OAuth project. Requires update permission on the data source.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -80467,7 +80470,7 @@ func (c *ClientWithResponses) RefreshDataSourceProviderGrantWithResponse(ctx con
 
 // PrepareDataSourceProviderGrantRevocationWithResponse Prepare provider grant revocation
 //
-// Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.
+// Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Google revocation may disconnect other connections for the same Google user and OAuth project. Requires update permission on the data source.
 //
 // Returns a wrapper object for the known response body format(s).
 //

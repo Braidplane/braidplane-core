@@ -13104,10 +13104,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -61695,7 +61699,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/provider-grant/revoke",
-        "description": "Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Requires update permission on the data source.",
+        "description": "Returns a link to review revoking the selected source's active OAuth grant in the signed-in Core browser. Google revocation may disconnect other connections for the same Google user and OAuth project. Requires update permission on the data source.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -61920,10 +61924,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -63193,10 +63201,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -66805,10 +66817,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -67369,10 +67385,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -70306,10 +70326,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -70656,10 +70680,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },
@@ -92607,10 +92635,14 @@
                 "provider": {
                   "$ref": "#/$defs/ProviderKey"
                 },
+                "revocation_outcome": {
+                  "description": "Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "anyOf": [
                     {
-                      "description": "Provider grant revocation timestamp",
+                      "description": "Local revocation time",
                       "format": "date-time",
                       "type": "string"
                     },

@@ -10793,6 +10793,11 @@ SET
     is_active = CASE WHEN EXISTS (
         SELECT 1 FROM credentials c WHERE c.id = ds.credential_id AND c.member_id IS NOT NULL
     ) THEN false ELSE ds.is_active END,
+    schema_import_status = CASE WHEN ds.type IN ('google_workspace', 'bigquery') AND ds.schema_import_status = 'importing' THEN 'not_imported' ELSE ds.schema_import_status END,
+    schema_import_attempt_id = CASE WHEN ds.type IN ('google_workspace', 'bigquery') AND ds.schema_import_status = 'importing' THEN NULL ELSE ds.schema_import_attempt_id END,
+    schema_import_standing_job_id = CASE WHEN ds.type IN ('google_workspace', 'bigquery') AND ds.schema_import_status = 'importing' THEN NULL ELSE ds.schema_import_standing_job_id END,
+    schema_import_started_at = CASE WHEN ds.type IN ('google_workspace', 'bigquery') AND ds.schema_import_status = 'importing' THEN NULL ELSE ds.schema_import_started_at END,
+    connection_test_revision = ds.connection_test_revision + 1,
     deleted_at = NOW(),
     delete_reason = $1,
     updated_at = NOW()
@@ -10813,14 +10818,16 @@ RETURNING ds.id, ds.organization_id, ds.credential_id
 ), invalidated AS (
     DELETE FROM credential_oauth_installs i USING deleted d
     WHERE i.organization_id = d.organization_id AND i.data_source_id = d.id
-        AND i.member_id IS NOT NULL AND i.consumed_at IS NULL
+        AND (i.member_id IS NOT NULL OR i.provider IN ('google_workspace', 'bigquery')) AND i.consumed_at IS NULL
 ), revoked AS (
     UPDATE credentials c SET member_id = NULL, status = 'revoked', revoked_at = NOW(), updated_at = NOW(),
         failure_code = 'OAUTH_RECONNECT_REQUIRED',
         failure_message = 'Disconnected locally.'
     FROM deleted d
     WHERE c.organization_id = d.organization_id AND c.id = d.credential_id
-        AND c.member_id IS NOT NULL AND c.status = 'active'
+        AND c.status = 'active'
+        AND (c.member_id IS NOT NULL OR EXISTS (SELECT 1 FROM credential_oauth_grants g
+            WHERE g.credential_id = c.id AND g.provider IN ('google_workspace', 'bigquery')))
         AND NOT EXISTS (SELECT 1 FROM data_sources sibling
             WHERE sibling.organization_id = d.organization_id AND sibling.credential_id = d.credential_id
                 AND sibling.id <> d.id AND sibling.deleted_at IS NULL)
@@ -33015,6 +33022,10 @@ revoked AS (
 deactivated AS (
     UPDATE data_sources ds
     SET
+        schema_import_status = CASE WHEN ds.type IN ('google_workspace', 'bigquery') AND ds.schema_import_status = 'importing' THEN 'not_imported' ELSE ds.schema_import_status END,
+        schema_import_attempt_id = CASE WHEN ds.type IN ('google_workspace', 'bigquery') AND ds.schema_import_status = 'importing' THEN NULL ELSE ds.schema_import_attempt_id END,
+        schema_import_standing_job_id = CASE WHEN ds.type IN ('google_workspace', 'bigquery') AND ds.schema_import_status = 'importing' THEN NULL ELSE ds.schema_import_standing_job_id END,
+        schema_import_started_at = CASE WHEN ds.type IN ('google_workspace', 'bigquery') AND ds.schema_import_status = 'importing' THEN NULL ELSE ds.schema_import_started_at END,
         is_active = false,
         test_error = COALESCE($9, 'Provider grant revoked'),
         last_tested_at = NOW(),
@@ -37274,16 +37285,57 @@ func (q *Queries) ResolveRunRecencyEpisode(ctx context.Context, arg ResolveRunRe
 }
 
 const restoreDataSource = `-- name: RestoreDataSource :execresult
-UPDATE data_sources ds
-SET
+WITH locked AS MATERIALIZED (
+    SELECT c.id, c.organization_id FROM credentials c
+    JOIN organizations o ON o.id = c.organization_id
+    JOIN data_sources ds ON (ds.organization_id, ds.credential_id) = (c.organization_id, c.id)
+    WHERE o.slug = $1 AND ds.slug = $2
+    FOR UPDATE OF c
+), target AS MATERIALIZED (
+    SELECT ds.id, ds.organization_id, ds.credential_id, ds.deleted_at,
+        ds.deleted_at IS NOT NULL AND EXISTS (SELECT 1 FROM credential_oauth_grants g
+            WHERE g.credential_id = ds.credential_id AND g.provider IN ('google_workspace', 'bigquery')) AS google
+    FROM data_sources ds JOIN organizations o ON o.id = ds.organization_id
+    JOIN locked l ON (l.organization_id, l.id) = (ds.organization_id, ds.credential_id)
+    WHERE o.slug = $1 AND ds.slug = $2
+    FOR UPDATE OF ds
+), invalidated AS (
+    DELETE FROM credential_oauth_installs i USING target t
+    WHERE t.deleted_at IS NOT NULL AND i.organization_id = t.organization_id AND i.data_source_id = t.id
+        AND i.provider IN ('google_workspace', 'bigquery') AND i.consumed_at IS NULL
+), live_grant AS (
+    SELECT c.id, c.organization_id FROM credentials c JOIN target t
+        ON (c.organization_id, c.id) = (t.organization_id, t.credential_id)
+    WHERE t.google AND c.status = 'active' FOR UPDATE OF c
+), revoked AS (
+    UPDATE credentials c SET member_id = NULL, status = 'revoked', revoked_at = NOW(), updated_at = NOW(),
+        failure_code = 'OAUTH_RECONNECT_REQUIRED', failure_message = 'Disconnected locally.'
+    FROM live_grant l WHERE c.id = l.id AND c.organization_id = l.organization_id
+        AND NOT EXISTS (SELECT 1 FROM data_sources sibling
+            WHERE sibling.organization_id = l.organization_id AND sibling.credential_id = l.id
+                AND sibling.deleted_at IS NULL)
+    RETURNING c.id
+), cleared AS (
+    UPDATE credential_oauth_grants g SET encrypted_token_set = ''::bytea, updated_at = NOW()
+    FROM revoked r WHERE g.credential_id = r.id
+), detached AS (
+    INSERT INTO credentials (organization_id, slug, kind, status)
+    SELECT l.organization_id, 'grant-' || gen_random_uuid()::text, 'oauth2_grant', 'pending'
+    FROM live_grant l WHERE NOT EXISTS (SELECT 1 FROM revoked)
+    RETURNING id
+)
+UPDATE data_sources ds SET
+    credential_id = COALESCE((SELECT id FROM detached), ds.credential_id),
+    is_active = CASE WHEN t.google THEN false ELSE ds.is_active END,
+    schema_import_status = CASE WHEN t.google AND ds.schema_import_status = 'importing' THEN 'not_imported' ELSE ds.schema_import_status END,
+    schema_import_attempt_id = CASE WHEN t.google AND ds.schema_import_status = 'importing' THEN NULL ELSE ds.schema_import_attempt_id END,
+    schema_import_standing_job_id = CASE WHEN t.google AND ds.schema_import_status = 'importing' THEN NULL ELSE ds.schema_import_standing_job_id END,
+    schema_import_started_at = CASE WHEN t.google AND ds.schema_import_status = 'importing' THEN NULL ELSE ds.schema_import_started_at END,
     deleted_at = NULL,
     delete_reason = NULL,
     updated_at = NOW()
-FROM organizations o
-WHERE
-    ds.organization_id = o.id
-    AND o.slug = $1
-    AND ds.slug = $2
+FROM target t
+WHERE ds.organization_id = t.organization_id AND ds.id = t.id
 `
 
 type RestoreDataSourceParams struct {
@@ -37291,6 +37343,8 @@ type RestoreDataSourceParams struct {
 	DsSlug  slug.Slug
 }
 
+// Older tombstones can still point at an active sibling's Google grant.
+// Never attach it to the restored source or revoke it for a live sibling.
 func (q *Queries) RestoreDataSource(ctx context.Context, arg RestoreDataSourceParams) (pgconn.CommandTag, error) {
 	return q.db.Exec(ctx, restoreDataSource, arg.OrgSlug, arg.DsSlug)
 }

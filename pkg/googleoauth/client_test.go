@@ -233,3 +233,28 @@ func TestProviderSpecificScopesAndRefresh(t *testing.T) {
 		})
 	}
 }
+
+func TestRevokeDistinguishesInvalidTokensFromProviderFailures(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		code    string
+		invalid bool
+	}{
+		{400, "invalid_token", true}, {400, "invalid_grant", true}, {400, "invalid_client", false}, {503, "invalid_token", false},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(`{"error":"` + tc.code + `"}`))
+		}))
+		t.Cleanup(server.Close)
+		client, err := New(Config{ClientID: "id", ClientSecret: "secret", RedirectURI: "https://app.test/callback"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.revokeURL = server.URL
+		err = client.Revoke(t.Context(), "fixture")
+		if err == nil || xerror.Is(err, ErrInvalidGrant) != tc.invalid {
+			t.Errorf("%d %s: %v", tc.status, tc.code, err)
+		}
+	}
+}

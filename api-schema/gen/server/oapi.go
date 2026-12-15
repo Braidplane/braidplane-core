@@ -10013,7 +10013,10 @@ type CredentialOAuthMetadata struct {
 	// Example: fakecrm
 	Provider ProviderKey `json:"provider"`
 
-	// RevokedAt Provider grant revocation timestamp
+	// RevocationOutcome Google grant outcome (local_only, confirmed, already_invalid or unconfirmed).
+	RevocationOutcome *string `json:"revocation_outcome,omitempty"`
+
+	// RevokedAt Local revocation time
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 
 	// Scopes Granted provider scope names
@@ -21679,7 +21682,7 @@ type ConnectDataSourceHTTPOAuthParams struct {
 
 // RevokeDataSourceProviderGrantParams defines parameters for RevokeDataSourceProviderGrant.
 type RevokeDataSourceProviderGrantParams struct {
-	// IfMatch The single strong ETag returned by the revocation review, if the caller reviewed first.
+	// IfMatch The review ETag. Required for active Google grants. Revoking can affect other connections for the same Google user and OAuth project.
 	IfMatch *string `json:"If-Match,omitempty"`
 }
 
