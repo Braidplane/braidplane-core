@@ -11,6 +11,7 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector/hubspot"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
+	"github.com/Braidplane/braidplane-core/pkg/decimal"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
 	pipelineruntime "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
@@ -371,6 +372,13 @@ func compareIncrementalValues(left, right any) int {
 		}
 	}
 
+	// Keep exact sequences and decimal tokens distinct even when both round
+	// to the same float64. Preserve legacy ordering outside the decimal contract.
+	if a, err := watermarkDecimal(left); err == nil {
+		if b, err := watermarkDecimal(right); err == nil {
+			return a.Cmp(b)
+		}
+	}
 	if leftFloat, leftOK := incrementalFloat(left); leftOK {
 		if rightFloat, rightOK := incrementalFloat(right); rightOK {
 			switch {
@@ -398,6 +406,13 @@ func incrementalTime(value any) (time.Time, bool) {
 		}
 	}
 	return time.Time{}, false
+}
+
+func watermarkDecimal(value any) (decimal.Value, error) {
+	if text, ok := value.(string); ok {
+		value = strings.TrimSpace(text)
+	}
+	return decimal.Cast(value)
 }
 
 func incrementalFloat(value any) (float64, bool) {
