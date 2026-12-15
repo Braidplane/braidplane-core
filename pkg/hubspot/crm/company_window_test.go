@@ -3,6 +3,7 @@ package crm
 import (
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -50,7 +51,9 @@ func TestCompanySearchWindow(t *testing.T) {
 		require.Equal(t, "1", data["after"])
 		return windowReply(200, lastCompanyPage), nil
 	})
-	rows, err := c.SearchCompanyWindow(t.Context(), companySearchWindow())
+	w := companySearchWindow()
+	w.MaxResponseBytes = math.MaxInt64
+	rows, err := c.SearchCompanyWindow(t.Context(), w)
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
 	require.Equal(t, "11", rows[0].ID)

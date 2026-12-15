@@ -3,6 +3,7 @@ package crm
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -50,7 +51,8 @@ func (c *Client) SearchCompanyWindow(ctx context.Context, w CompanyWindow) ([]Re
 	if maxRows == 0 || maxRows > 10000 {
 		maxRows = 10000
 	}
-	remaining := effectiveMaxResponseBytes(w.MaxResponseBytes)
+	// The response reader probes one byte beyond the limit.
+	remaining := min(effectiveMaxResponseBytes(w.MaxResponseBytes), int64(math.MaxInt64-1))
 	properties := slices.Clone(w.Properties)
 	if !slices.Contains(properties, CompanyModifiedField) {
 		properties = append(properties, CompanyModifiedField)
