@@ -374,6 +374,14 @@ func validateQueryOperationContract(query *pipelinespec.QueryRef) error {
 		}
 	}
 
+	if query.OperationType == pipelinespec.OperationTypeS3 {
+		op, _ := query.OperationInline["operation"].(string)
+		if query.Incremental != nil || strings.EqualFold(strings.TrimSpace(op), "version_changes") {
+			if query.Incremental == nil || query.Incremental.Cursor != "versions" || op != "version_changes" || (len(query.OperationInline) != 1 && (len(query.OperationInline) != 2 || query.OperationInline["type"] != "s3")) || len(query.Parameters) > 0 || query.OutputContract != nil && query.OutputContract.Representation != model.ContractRepresentationRows {
+				return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Use inline S3 version_changes with cursor versions, row output and no query parameters.")
+			}
+		}
+	}
 	if query.OperationType == pipelinespec.OperationTypeRegistered {
 		if query.Incremental != nil || len(query.Parameters) > 0 {
 			return xerror.InvalidInput(xerror.Pipeline).Detail("registered queries support full reads with fields in the operation")

@@ -37,8 +37,21 @@ func fingerprint(fields ...string) string {
 // delivery. A missing key drops out of the next scan without emitting a delete.
 // If it reappears it will be delivered again.
 func (c *Client) ReadVersionChanges(ctx context.Context, req ListObjectsRequest, prior *VersionManifest, maxEntries int, maxBytes int64) (*VersionBatch, error) {
-	if maxBytes <= 0 || maxBytes == math.MaxInt64 {
-		return nil, xerror.InvalidInput(xerror.DataSource).Detail("Supply a bounded S3 change byte limit")
+	return c.ReadVersionChangesWithLimits(ctx, req, prior, VersionLimits{Entries: maxEntries, Keys: maxEntries, Rows: maxEntries, Bytes: maxBytes})
+}
+
+type VersionLimits struct {
+	Entries int
+	Keys    int
+	Rows    int
+	Bytes   int64
+}
+
+// ReadVersionChangesWithLimits checks inventory and delivery counts before downloading any bodies.
+func (c *Client) ReadVersionChangesWithLimits(ctx context.Context, req ListObjectsRequest, prior *VersionManifest, limits VersionLimits) (*VersionBatch, error) {
+	maxBytes := limits.Bytes
+	if limits.Keys < 1 || limits.Rows < 1 || maxBytes <= 0 || maxBytes == math.MaxInt64 {
+		return nil, xerror.InvalidInput(xerror.DataSource).Detail("Supply positive S3 change limits")
 	}
 	scope := fingerprint(req.Bucket, req.Prefix)
 	known := map[string]bool{}
@@ -57,9 +70,12 @@ func (c *Client) ReadVersionChanges(ctx context.Context, req ListObjectsRequest,
 			known[id] = true
 		}
 	}
-	versions, err := c.ListCurrentVersions(ctx, req, maxEntries)
+	versions, err := c.ListCurrentVersions(ctx, req, limits.Entries)
 	if err != nil {
 		return nil, err
+	}
+	if len(versions) > limits.Keys {
+		return nil, xerror.ExecutionRowLimitExceeded().WithPublicDetail("Narrow the versioned S3 prefix to fit the current key limit.")
 	}
 	batch := &VersionBatch{Candidate: VersionManifest{Scope: scope, Entries: make([]string, 0, len(versions))}}
 	for _, v := range versions {
@@ -72,15 +88,20 @@ func (c *Client) ReadVersionChanges(ctx context.Context, req ListObjectsRequest,
 		if known[id] {
 			continue
 		}
-		change := VersionChange{CurrentVersion: v}
-		if !v.DeleteMarker {
-			change.Content, err = c.readVersion(ctx, req.Bucket, v, maxBytes)
+		if len(batch.Changes) >= limits.Rows {
+			return nil, xerror.ExecutionRowLimitExceeded()
+		}
+		batch.Changes = append(batch.Changes, VersionChange{CurrentVersion: v})
+	}
+	for i := range batch.Changes {
+		change := &batch.Changes[i]
+		if !change.DeleteMarker {
+			change.Content, err = c.readVersion(ctx, req.Bucket, change.CurrentVersion, maxBytes)
 			if err != nil {
 				return nil, err
 			}
 			maxBytes -= int64(len(change.Content))
 		}
-		batch.Changes = append(batch.Changes, change)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

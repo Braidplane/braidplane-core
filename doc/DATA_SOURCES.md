@@ -252,8 +252,8 @@ that differs from the supported connector set.
 | Required source credential boundary | configured read-only | configured read-only | configured IAM | configured read-only | configured read-only or unauthenticated | configured scopes | configured read-only | configured read-only or public read | configured read-only | managed OAuth; Braidplane read-only enforcement | Stripe Apps OAuth or restricted account key |
 | Pipeline source | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | Pipeline sink | yes | yes | yes | yes | yes | yes (`idempotent_with_key`) | yes | yes | yes | yes | no |
-| Pagination | no | no | yes | no | [GET cursor, page number or next link](data-sources/HTTP.md#next-link-pagination), [POST search cursor](data-sources/HTTP.md#cursor-pagination) | yes | no | no | provider listing only | Drive discovery only | starting_after |
-| Incremental source checkpoints | watermark | watermark | watermark | watermark | timestamp watermark, cursor | cursor | no | no | no | no | no |
+| Pagination | no | no | yes | no | [GET cursor, page number or next link](data-sources/HTTP.md#next-link-pagination), [POST search cursor](data-sources/HTTP.md#cursor-pagination) | yes | no | no | schema and version inventory | Drive discovery only | starting_after |
+| Incremental source checkpoints | watermark | watermark | watermark | watermark | timestamp watermark, cursor | cursor | no | no | versions cursor | no | no |
 
 Incremental source checkpoint support is static connector capability metadata
 used by pipeline spec validation. Validation does not call live connectors.

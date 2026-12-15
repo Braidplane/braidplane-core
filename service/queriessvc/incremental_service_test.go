@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	"github.com/Braidplane/braidplane-core/connector/hubspot"
+	"github.com/Braidplane/braidplane-core/connector/s3"
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
@@ -535,4 +537,67 @@ func TestCompanyChangesCheckpoint(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestS3CheckpointOnlyAcceptsCompleteMatchingInventory(t *testing.T) {
+	t.Parallel()
+	var downloads atomic.Int32
+	var changed atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("versions") {
+			w.Header().Set("Content-Type", "application/xml")
+			entry := "<Version><Key>orders/a</Key><VersionId>v1</VersionId><IsLatest>true</IsLatest></Version>"
+			if changed.Load() {
+				entry = "<DeleteMarker><Key>orders/a</Key><VersionId>d1</VersionId><IsLatest>true</IsLatest></DeleteMarker>"
+			}
+			_, _ = fmt.Fprint(w, "<ListVersionsResult><Name>fixture</Name><Prefix>orders/</Prefix><IsTruncated>false</IsTruncated>"+entry+"</ListVersionsResult>")
+			return
+		}
+		downloads.Add(1)
+		assert.Equal(t, "v1", r.URL.Query().Get("versionId"))
+		w.Header().Set("X-Amz-Version-Id", "v1")
+		_, _ = fmt.Fprint(w, "body")
+	}))
+	defer server.Close()
+	ds := must.Slug("orders")
+	factory := func(ctx context.Context, _ model.DataSourceType, _, _ []byte) (connector.Connector, error) {
+		return s3.New(transportsecurity.WithPlaintext(ctx), s3.Config{Bucket: "fixture", Prefix: "orders", Region: "us-east-1", Endpoint: server.URL, AllowPrivateHosts: true, ForcePathStyle: true}, s3.Credentials{AccessKeyID: "synthetic", SecretAccessKey: "synthetic"})
+	}
+	sources := incrementalDataSourceService(t, ds, model.DataSourceTypeS3)
+	lookup := sources.FindBySlugFn
+	sources.FindBySlugFn = func(ctx context.Context, org, slugID slug.Slug) (*datasourcessvc.DataSource, error) {
+		data, err := lookup(ctx, org, slugID)
+		data.ReadOnly = true
+		return data, err
+	}
+	svc, err := newTestService(&testutil.FakeQueryRepository{}, sources, nil, factory)
+	require.NoError(t, err)
+	ctx := transportsecurity.WithPlaintext(t.Context())
+	cp := &pipelinerun.IncrementalCheckpointInput{Lookup: pipelinerun.IncrementalCheckpointLookup{CheckpointKind: "cursor", OperationType: "s3", IncrementalCursor: "versions"}}
+	stmt := map[string]any{"type": "s3", "operation": "version_changes"}
+	org := must.Slug("acme")
+	_, first, err := svc.ExecuteInlineIncremental(ctx, org, ds, stmt, nil, cp)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"record_count":1}`, string(first.DisplayMetadata))
+	require.NotContains(t, string(first.ObservedUpperBound), "orders/a")
+	cp.LowerBound = first.ObservedUpperBound
+	_, again, err := svc.ExecuteInlineIncremental(ctx, org, ds, stmt, nil, cp)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"record_count":0}`, string(again.DisplayMetadata))
+	require.Equal(t, first.ObservedUpperBound, again.ObservedUpperBound)
+	changed.Store(true)
+	cp.Window = &pipelinerun.IncrementalSourceWindow{}
+	cp.UpperBound = first.ObservedUpperBound
+	_, stale, err := svc.ExecuteInlineIncremental(ctx, org, ds, stmt, nil, cp)
+	require.Error(t, err)
+	require.Nil(t, stale)
+	cp.Window = nil
+	cp.UpperBound = nil
+	out, removed, err := svc.ExecuteInlineIncremental(ctx, org, ds, stmt, nil, cp)
+	require.NoError(t, err)
+	file, ok := out.S3()
+	require.True(t, ok)
+	require.Equal(t, true, file.Rows[0]["deleted"])
+	require.NotEqual(t, first.ObservedUpperBound, removed.ObservedUpperBound)
+	require.Equal(t, int32(1), downloads.Load())
 }

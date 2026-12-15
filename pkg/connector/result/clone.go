@@ -174,10 +174,11 @@ func cloneFileResult(input *FileResult) *FileResult {
 	}
 
 	return &FileResult{
-		Rows:        rows,
-		ColumnNames: append([]string(nil), input.ColumnNames...),
-		RowCount:    input.RowCount,
-		ResourceID:  input.ResourceID, Name: input.Name, MIMEType: input.MIMEType,
+		VersionCursor: input.VersionCursor,
+		Rows:          rows,
+		ColumnNames:   append([]string(nil), input.ColumnNames...),
+		RowCount:      input.RowCount,
+		ResourceID:    input.ResourceID, Name: input.Name, MIMEType: input.MIMEType,
 		Format:                input.Format,
 		IsHeadlessCSV:         input.IsHeadlessCSV,
 		IsHeadlessSpreadsheet: input.IsHeadlessSpreadsheet,
