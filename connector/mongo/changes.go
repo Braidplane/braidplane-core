@@ -16,7 +16,7 @@ import (
 // batch. Keep the opaque BSON token with the original snapshot identity.
 type ChangePosition struct {
 	SnapshotPosition
-	Token bson.Raw `json:"-"`
+	Token bson.Raw `json:"-" bson:"token,omitempty"`
 }
 
 // CollectionChanges carries raw change events, including update descriptions
