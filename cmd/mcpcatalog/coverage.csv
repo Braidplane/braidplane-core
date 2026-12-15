@@ -323,4 +323,3 @@ verifyEmail,workflow_stage,Core account setup,product state change,first-party s
 verifyGoogleWorkspaceFiles,tool,,,,
 verifySessionMFA,workflow_stage,Core account setup,product state change,first-party sign-in lifecycle,Verify browser or provider callback binding and token disclosure boundaries
 decideWorkflowUse,workflow_stage,Workflow approval,records an explicit data use decision,First-party browser,Check exact scope and current authority
-listWorkflowResults,workflow_stage,Workflow approval,reads approved history,Session or API key,Check approved recipient and decision revision

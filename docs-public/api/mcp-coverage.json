@@ -5806,30 +5806,6 @@
       }
     },
     {
-      "id": "listWorkflowResults",
-      "status": "workflow_stage",
-      "workflow": "Workflow approval",
-      "effects": "reads approved history",
-      "sensitiveChannel": "Session or API key",
-      "acceptance": "Check approved recipient and decision revision",
-      "policy": {
-        "method": "GET",
-        "path": "/organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-results",
-        "scope": "tenant",
-        "principals": [
-          "session",
-          "API key"
-        ],
-        "permissions": [
-          "queries:read"
-        ],
-        "selectors": [
-          "queries:read=queries"
-        ],
-        "conditions": "Exact approved saved operation and recipient"
-      }
-    },
-    {
       "id": "patchUsersProfile",
       "status": "tool",
       "workflow": "Email MFA change",
@@ -101560,7 +101536,7 @@
       "contract": {
         "method": "GET",
         "path": "/organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions",
-        "description": "Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.",
+        "description": "Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit. To read approved results, supply project_slug, pipeline_slug and environment_slug together.",
         "inputSchema": {
           "$defs": {
             "Slug": {
@@ -101630,6 +101606,9 @@
                   ],
                   "description": "Use next with next_cursor or prev with prev_cursor. Without a cursor, next starts at the first page and prev at the last page."
                 },
+                "environment_slug": {
+                  "type": "string"
+                },
                 "limit": {
                   "allOf": [
                     {
@@ -101660,6 +101639,12 @@
                     }
                   ],
                   "description": "Sort order (asc for ascending, desc for descending)"
+                },
+                "pipeline_slug": {
+                  "type": "string"
+                },
+                "project_slug": {
+                  "type": "string"
                 },
                 "sort_by": {
                   "allOf": [

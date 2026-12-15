@@ -21009,11 +21009,13 @@ type ValidationError struct {
 type WorkflowUseRequest struct {
 	Decision WorkflowUseRequestDecision `json:"decision"`
 
-	// DestinationOperator Name the team or organization responsible for deleting delivered copies. Required for a sink.
-	DestinationOperator *string    `json:"destination_operator,omitempty"`
-	Environment         string     `json:"environment"`
-	ExpiresAt           *time.Time `json:"expires_at,omitempty"`
-	Purpose             *string    `json:"purpose,omitempty"`
+	// DestinationOperator Name the team or organization responsible for deleting delivered copies. Defaults to the pipeline organization.
+	DestinationOperator *string `json:"destination_operator,omitempty"`
+	Environment         string  `json:"environment"`
+
+	// ExpiresAt Omit for no fixed expiry.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	Purpose   *string    `json:"purpose,omitempty"`
 
 	// Readers Fixed member or API key recipients, one member/name or api-key/name per entry.
 	Readers     *[]string `json:"readers,omitempty"`
@@ -21771,6 +21773,10 @@ type ListQueriesParamsDirection string
 
 // ListQueryExecutionsParams defines parameters for ListQueryExecutions.
 type ListQueryExecutionsParams struct {
+	ProjectSlug     *string `form:"project_slug,omitempty" json:"project_slug,omitempty"`
+	PipelineSlug    *string `form:"pipeline_slug,omitempty" json:"pipeline_slug,omitempty"`
+	EnvironmentSlug *string `form:"environment_slug,omitempty" json:"environment_slug,omitempty"`
+
 	// Limit Maximum number of items to return (default 20, max 100)
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
@@ -22476,17 +22482,6 @@ type ListPipelineVersionsParamsDirection string
 type CompilePipelineVersionParams struct {
 	// EnvironmentSlug Environment whose bindings select saved-operation definitions for this explicit compilation. Required when the retained version references saved operations. Captured operation content remains portable; deployment resolves its own targets.
 	EnvironmentSlug *Slug `form:"environment_slug,omitempty" json:"environment_slug,omitempty"`
-}
-
-// ListWorkflowResultsParams defines parameters for ListWorkflowResults.
-type ListWorkflowResultsParams struct {
-	Environment string `form:"environment" json:"environment"`
-
-	// Limit Maximum number of items to return (default 20, max 100)
-	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// Cursor Opaque next_cursor or prev_cursor from the same collection, scope, filters, and sort.
-	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // CreateProjectRepositoryParams defines parameters for CreateProjectRepository.
@@ -32166,7 +32161,7 @@ type ClientInterface interface {
 
 	// ListQueryExecutions List query executions
 	//
-	// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
+	// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit. To read approved results, supply project_slug, pipeline_slug and environment_slug together.
 	//
 	// Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions (the `ListQueryExecutions` operationId).
 	ListQueryExecutions(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, params *ListQueryExecutionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -33741,11 +33736,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans (the `CompilePipelineVersion` operationId).
 	CompilePipelineVersion(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, specHash string, params *CompilePipelineVersionParams, body CompilePipelineVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ListWorkflowResults Read retained results covered by the current workflow decision
-	//
-	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-results (the `ListWorkflowResults` operationId).
-	ListWorkflowResults(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params *ListWorkflowResultsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DecideWorkflowUseWithBody Review or decide how a pipeline may use Google data
 	//
@@ -36378,7 +36368,7 @@ func (c *Client) ExecuteQuery(ctx context.Context, slug SlugParam, dsSlug DataSo
 
 // ListQueryExecutions List query executions
 //
-// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
+// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit. To read approved results, supply project_slug, pipeline_slug and environment_slug together.
 //
 // Corresponds with GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions (the `ListQueryExecutions` operationId).
 func (c *Client) ListQueryExecutions(ctx context.Context, slug SlugParam, dsSlug DataSourceSlugParam, querySlug QuerySlugParam, params *ListQueryExecutionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -39894,21 +39884,6 @@ func (c *Client) CompilePipelineVersionWithBody(ctx context.Context, slug SlugPa
 // Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans (the `CompilePipelineVersion` operationId).
 func (c *Client) CompilePipelineVersion(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, specHash string, params *CompilePipelineVersionParams, body CompilePipelineVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCompilePipelineVersionRequest(c.Server, slug, projectSlug, pipelineSlug, specHash, params, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ListWorkflowResults Read retained results covered by the current workflow decision
-//
-// Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-results (the `ListWorkflowResults` operationId).
-func (c *Client) ListWorkflowResults(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params *ListWorkflowResultsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListWorkflowResultsRequest(c.Server, slug, projectSlug, pipelineSlug, params)
 	if err != nil {
 		return nil, err
 	}
@@ -46063,6 +46038,42 @@ func NewListQueryExecutionsRequest(server string, slug SlugParam, dsSlug DataSou
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.ProjectSlug != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project_slug", *params.ProjectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PipelineSlug != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pipeline_slug", *params.PipelineSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.EnvironmentSlug != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "environment_slug", *params.EnvironmentSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.Limit != nil {
 
@@ -55798,101 +55809,6 @@ func NewCompilePipelineVersionRequestWithBody(server string, slug SlugParam, pro
 	return req, nil
 }
 
-// NewListWorkflowResultsRequest constructs an http.Request for the ListWorkflowResults method
-func NewListWorkflowResultsRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params *ListWorkflowResultsParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "slug", slug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "project_slug", projectSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam2 string
-
-	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "pipeline_slug", pipelineSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/organizations/%s/projects/%s/pipelines/%s/workflow-results", pathParam0, pathParam1, pathParam2)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "environment", params.Environment, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else {
-			for _, qp := range strings.Split(queryFrag, "&") {
-				rawQueryFragments = append(rawQueryFragments, qp)
-			}
-		}
-
-		if params.Limit != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Cursor != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewDecideWorkflowUseRequest calls the generic DecideWorkflowUse builder with application/json body
 func NewDecideWorkflowUseRequest(server string, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, body DecideWorkflowUseJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -59510,7 +59426,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListQueryExecutionsWithResponse List query executions
 	//
-	// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
+	// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit. To read approved results, supply project_slug, pipeline_slug and environment_slug together.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -61295,13 +61211,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/versions/{spec_hash}/compiled-plans (the `CompilePipelineVersion` operationId).
 	CompilePipelineVersionWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, specHash string, params *CompilePipelineVersionParams, body CompilePipelineVersionJSONRequestBody, reqEditors ...RequestEditorFn) (*CompilePipelineVersionResponse, error)
-
-	// ListWorkflowResultsWithResponse Read retained results covered by the current workflow decision
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-results (the `ListWorkflowResults` operationId).
-	ListWorkflowResultsWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params *ListWorkflowResultsParams, reqEditors ...RequestEditorFn) (*ListWorkflowResultsResponse, error)
 
 	// DecideWorkflowUseWithBodyWithResponse Review or decide how a pipeline may use Google data
 	//
@@ -76702,47 +76611,6 @@ func (r CompilePipelineVersionResponse) ContentType() string {
 	return ""
 }
 
-type ListWorkflowResultsResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *QueryExecutionListResponse
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ListWorkflowResultsResponse) GetJSON200() *QueryExecutionListResponse {
-	return r.JSON200
-}
-
-// GetBody returns the raw response body bytes
-func (r ListWorkflowResultsResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ListWorkflowResultsResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListWorkflowResultsResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ListWorkflowResultsResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type DecideWorkflowUseResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -81082,7 +80950,7 @@ func (c *ClientWithResponses) ExecuteQueryWithResponse(ctx context.Context, slug
 
 // ListQueryExecutionsWithResponse List query executions
 //
-// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
+// Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit. To read approved results, supply project_slug, pipeline_slug and environment_slug together.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -84036,19 +83904,6 @@ func (c *ClientWithResponses) CompilePipelineVersionWithResponse(ctx context.Con
 		return nil, err
 	}
 	return ParseCompilePipelineVersionResponse(rsp)
-}
-
-// ListWorkflowResultsWithResponse Read retained results covered by the current workflow decision
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-results (the `ListWorkflowResults` operationId).
-func (c *ClientWithResponses) ListWorkflowResultsWithResponse(ctx context.Context, slug SlugParam, projectSlug ProjectSlugParam, pipelineSlug PipelineSlugParam, params *ListWorkflowResultsParams, reqEditors ...RequestEditorFn) (*ListWorkflowResultsResponse, error) {
-	rsp, err := c.ListWorkflowResults(ctx, slug, projectSlug, pipelineSlug, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListWorkflowResultsResponse(rsp)
 }
 
 // DecideWorkflowUseWithBodyWithResponse Review or decide how a pipeline may use Google data
@@ -96606,35 +96461,6 @@ func ParseCompilePipelineVersionResponse(rsp *http.Response) (*CompilePipelineVe
 			headers.CacheControl = &value
 		}
 		response.Headers200 = &headers
-	}
-
-	return response, nil
-}
-
-// ParseListWorkflowResultsResponse parses an HTTP response from a ListWorkflowResultsWithResponse call
-func ParseListWorkflowResultsResponse(rsp *http.Response) (*ListWorkflowResultsResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListWorkflowResultsResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest QueryExecutionListResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case rsp.StatusCode == 403:
-		break // No content-type
-
 	}
 
 	return response, nil

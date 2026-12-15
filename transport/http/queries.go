@@ -541,13 +541,34 @@ func (s *server) ListQueryExecutions(
 		return apierror.ValidationFailed(fmt.Sprintf("Invalid query slug: %v", err))
 	}
 
-	if err := s.canOrg(c, orgSlug, model.Read, model.ResourceQueries); err != nil {
-		return err
+	var response api.QueryExecutionListResponse
+	var readErr error
+	read := func(ctx context.Context) error {
+		response, readErr = s.listQueryExecutions(ctx, orgSlug, dsSlug, querySlug, params)
+		return readErr
 	}
-
-	response, err := s.listQueryExecutions(c.Context(), orgSlug, dsSlug, querySlug, params)
-	if err != nil {
-		return err
+	if params.ProjectSlug == nil && params.PipelineSlug == nil && params.EnvironmentSlug == nil {
+		if err := s.canOrg(c, orgSlug, model.Read, model.ResourceQueries); err != nil {
+			return err
+		}
+		readErr = read(c.Context())
+	} else {
+		if params.ProjectSlug == nil || params.PipelineSlug == nil || params.EnvironmentSlug == nil {
+			return apierror.ValidationFailed("Choose a project, pipeline and environment together.")
+		}
+		p, err := s.workflowPlan(c, slugParam, *params.ProjectSlug, *params.PipelineSlug, *params.EnvironmentSlug)
+		if err != nil {
+			return err
+		}
+		if err = s.canTarget(c, orgSlug, model.Read, model.ResourceQueries, queryAuthorizationTarget(dsSlug, querySlug, "")); err != nil {
+			return err
+		}
+		if err = p.Service.QueryHistory(c.Context(), p.Org, p.Key(), dsSlug, querySlug, p.Authority.Caller(), read); err != nil && readErr == nil {
+			return mapServiceError(err)
+		}
+	}
+	if readErr != nil {
+		return readErr
 	}
 	return c.JSON(response)
 }

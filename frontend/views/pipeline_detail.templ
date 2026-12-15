@@ -72,8 +72,8 @@ templ PipelineDetailPageContent(orgSlug string, activeProjectSlug string, active
 					case "connections":
 						@PipelineConnectionsPanel()
 					case "readiness":
-						if activeProjectSlug!="" && activeEnvironmentSlug!="" && hasGoogleInput(pipeline,bindingContext,activeEnvironmentSlug) && (permissions.Can("pipelines","update")||permissions.Can("organizations","update")) {
-							@WorkflowUse(pipelineActionHrefWithEnvironment(orgSlug, activeProjectSlug, "", pipelineSlug, "workflow-use"), activeEnvironmentSlug, permissions.Can("pipelines", "update"), nil, "", "", "", "", "", "")
+						if activeProjectSlug!="" && activeEnvironmentSlug!="" && requiresDataUseReview(pipeline,bindingContext,activeEnvironmentSlug) && (permissions.Can("pipelines","update")||permissions.Can("organizations","update")) {
+							@WorkflowUse(pipelineActionHrefWithEnvironment(orgSlug, activeProjectSlug, "", pipelineSlug, "workflow-use"), activeEnvironmentSlug, permissions.Can("pipelines", "update"), nil, DataUseForm{}, "")
 						}
 						@PipelineReadinessPanel(orgSlug, activeProjectSlug, pipeline, readiness, ProjectEnvironmentColorMap(bindingContext.Environments))
 					case "deployments":

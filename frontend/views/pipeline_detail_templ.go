@@ -415,8 +415,8 @@ func PipelineDetailPageContent(orgSlug string, activeProjectSlug string, activeE
 					return templ_7745c5c3_Err
 				}
 			case "readiness":
-				if activeProjectSlug != "" && activeEnvironmentSlug != "" && hasGoogleInput(pipeline, bindingContext, activeEnvironmentSlug) && (permissions.Can("pipelines", "update") || permissions.Can("organizations", "update")) {
-					templ_7745c5c3_Err = WorkflowUse(pipelineActionHrefWithEnvironment(orgSlug, activeProjectSlug, "", pipelineSlug, "workflow-use"), activeEnvironmentSlug, permissions.Can("pipelines", "update"), nil, "", "", "", "", "", "").Render(ctx, templ_7745c5c3_Buffer)
+				if activeProjectSlug != "" && activeEnvironmentSlug != "" && requiresDataUseReview(pipeline, bindingContext, activeEnvironmentSlug) && (permissions.Can("pipelines", "update") || permissions.Can("organizations", "update")) {
+					templ_7745c5c3_Err = WorkflowUse(pipelineActionHrefWithEnvironment(orgSlug, activeProjectSlug, "", pipelineSlug, "workflow-use"), activeEnvironmentSlug, permissions.Can("pipelines", "update"), nil, DataUseForm{}, "").Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}

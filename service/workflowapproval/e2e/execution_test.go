@@ -68,7 +68,7 @@ func verifyApprovedSnapshot(t *testing.T, ctx, bound context.Context, txm postgr
 	require.Zero(t, n)
 	key, err := workflowapproval.Open(ctx, txm, target, authorization.Input{OrgSlug: &target.Org, Source: authorization.SourceAPIKey, APIKeySlug: "machine"})
 	require.NoError(t, err)
-	err = key.Service.QueryHistory(ctx, target.Org, target.Key(), key.Authority.Caller(), func(ctx context.Context) error {
+	err = key.Service.QueryHistory(ctx, target.Org, target.Key(), "sheet", "report", key.Authority.Caller(), func(ctx context.Context) error {
 		count, err := read(ctx)
 		require.Equal(t, 1, count)
 		return err

@@ -15,7 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 )
 
-const NoticeVersion = 4
+const NoticeVersion = 5
 
 // Identities are fixed at review. Incarnation must change on deletion and
 // recreation, even when a slug is reused. Groups and delegated clients without
@@ -193,6 +193,6 @@ func (c Copy) live(now time.Time, policy model.OrganizationRetentionPolicy) bool
 func (d Decision) permits(now time.Time, current Scope, grant Grant, provenance Copy, revision int64) bool {
 	return revision > 0 && provenance.Revision == revision && d.Outcome == Approve && d.Notice == NoticeVersion &&
 		d.Actor.Kind == "member" && d.Actor.valid() && !d.At.IsZero() && !provenance.Created.Before(d.At) &&
-		now.Before(d.Expires) && current.valid() && d.Scope.valid() && d.Scope.matches(current) &&
+		(d.Expires.IsZero() || now.Before(d.Expires)) && current.valid() && d.Scope.valid() && d.Scope.matches(current) &&
 		slices.Contains(d.Scope.Grants, grant) && provenance.live(now, current.Retention)
 }

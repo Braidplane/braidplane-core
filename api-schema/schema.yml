@@ -7121,11 +7121,14 @@ paths:
         Lists retained executions of one saved query. If MCP returns
         `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller
         `limit`. Use the authorized REST endpoint if a single execution still
-        exceeds the MCP limit.
+        exceeds the MCP limit. To read approved results, supply project_slug, pipeline_slug and environment_slug together.
       tags:
         - queries
       operationId: listQueryExecutions
       parameters:
+        - {name: project_slug, in: query, schema: {type: string}}
+        - {name: pipeline_slug, in: query, schema: {type: string}}
+        - {name: environment_slug, in: query, schema: {type: string}}
         - $ref: '#/components/parameters/SlugParam'
         - $ref: '#/components/parameters/DataSourceSlugParam'
         - $ref: '#/components/parameters/QuerySlugParam'
@@ -8477,32 +8480,6 @@ paths:
           description: Permission denied or review changed
         '404':
           description: Workflow unavailable
-
-  /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/workflow-results:
-    get:
-      operationId: listWorkflowResults
-      summary: Read retained results covered by the current workflow decision
-      tags: [pipelines]
-      parameters:
-        - $ref: '#/components/parameters/SlugParam'
-        - $ref: '#/components/parameters/ProjectSlugParam'
-        - $ref: '#/components/parameters/PipelineSlugParam'
-        - name: environment
-          in: query
-          required: true
-          schema:
-            type: string
-        - $ref: '#/components/parameters/LimitParam'
-        - $ref: '#/components/parameters/CursorParam'
-      responses:
-        '200':
-          description: Approved saved results
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/QueryExecutionListResponse'
-        '403':
-          description: Permission denied or no applicable decision
 
   /organizations/{slug}/projects/{project_slug}/pipelines/{pipeline_slug}/readiness:
     get:
@@ -13230,7 +13207,7 @@ components:
         decision:
           type: string
           enum: [review, approve, decline, review_withdrawal, withdraw]
-        destination_operator: {type: string, description: Name the team or organization responsible for deleting delivered copies. Required for a sink.}
+        destination_operator: {type: string, description: Name the team or organization responsible for deleting delivered copies. Defaults to the pipeline organization.}
         trigger: {type: string, description: Enabled UTC schedule slug. Omit for manual runs.}
         purpose: {type: string, maxLength: 100}
         readers:
@@ -13238,7 +13215,7 @@ components:
           type: array
           maxItems: 50
           items: {type: string}
-        expires_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time, description: Omit for no fixed expiry.}
         review_token: {type: string}
     WorkflowUseReview:
       type: object

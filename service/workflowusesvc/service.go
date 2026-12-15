@@ -145,7 +145,7 @@ func (s *Service) decide(ctx context.Context, review Review, outcome string, exp
 				return denied()
 			}
 			if outcome == Approve {
-				if !expires.After(now) {
+				if !expires.IsZero() && !expires.After(now) {
 					return denied()
 				}
 				d.Expires = expires.UTC()
@@ -176,17 +176,17 @@ func (s *Service) Use(ctx context.Context, org, workflow slug.Slug, grant Grant,
 	if provenance.Revision <= 0 {
 		return denied()
 	}
-	return s.use(ctx, org, workflow, grant, &provenance, perform)
+	return s.use(ctx, org, workflow, grant, &provenance, "", "", perform)
 }
 
 // QueryHistory opens a fresh saved-query read. The query itself filters by
 // the current decision and the database creation time. Queued work must use
 // Use with its original provenance instead.
-func (s *Service) QueryHistory(ctx context.Context, org, workflow slug.Slug, recipient Principal, perform func(context.Context) error) error {
-	return s.use(ctx, org, workflow, Grant{Action: Read, Recipient: recipient}, nil, perform)
+func (s *Service) QueryHistory(ctx context.Context, org, workflow, source, operation slug.Slug, recipient Principal, perform func(context.Context) error) error {
+	return s.use(ctx, org, workflow, Grant{Action: Read, Recipient: recipient}, nil, source, operation, perform)
 }
 
-func (s *Service) use(ctx context.Context, org, workflow slug.Slug, grant Grant, origin *Copy, perform func(context.Context) error) error {
+func (s *Service) use(ctx context.Context, org, workflow slug.Slug, grant Grant, origin *Copy, source, operation slug.Slug, perform func(context.Context) error) error {
 	if perform == nil || !grant.valid() {
 		return denied()
 	}
@@ -214,7 +214,7 @@ func (s *Service) use(ctx context.Context, org, workflow slug.Slug, grant Grant,
 		provenance := Copy{Kind: "query", Created: now, Revision: rev}
 		if origin != nil {
 			provenance = *origin
-		} else if len(current.Sources) != 1 || current.Sources[0].Operation == "" {
+		} else if len(current.Sources) != 1 || operation == "" || current.Sources[0].Connection != source || current.Sources[0].Operation != operation {
 			return denied()
 		}
 		if !d.permits(now, current, grant, provenance, rev) {

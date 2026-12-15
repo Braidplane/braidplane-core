@@ -25319,6 +25319,27 @@
         "operationId": "listQueryExecutions",
         "parameters": [
           {
+            "in": "query",
+            "name": "project_slug",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pipeline_slug",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment_slug",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "$ref": "#/components/parameters/SlugParam"
           },
           {

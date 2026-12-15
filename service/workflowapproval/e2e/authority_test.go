@@ -98,7 +98,7 @@ func TestCurrentPermissions(t *testing.T) {
 	}
 	write()
 	read := func(a *workflowapproval.Authority) error {
-		return service(a).QueryHistory(ctx, org, "weekly", a.Caller(), func(ctx context.Context) error {
+		return service(a).QueryHistory(ctx, org, "weekly", "sheet", "report", a.Caller(), func(ctx context.Context) error {
 			return txm.RunRead(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 				row, err := repo.GetExecution(ctx, tx, org, "sheet", "report", execution)
 				if err != nil {
@@ -207,8 +207,9 @@ func TestDeploymentDecision(t *testing.T) {
 		return p
 	}
 	p := open()
-	_, err := p.Review(ctx, "report", "", "", nil)
-	require.Error(t, err, "a saved sink needs a responsible operator")
+	initial, err := p.Review(ctx, "report", "", "", nil)
+	require.NoError(t, err)
+	require.Equal(t, target.Org, initial.Scope.Grants[len(initial.Scope.Grants)-1].Destination.Operator)
 	r, err := p.Review(ctx, "report", "", "finance", []string{"member/reader", "api-key/machine"})
 	require.NoError(t, err)
 	require.Len(t, r.Scope.Grants, 5)
@@ -226,7 +227,7 @@ func TestDeploymentDecision(t *testing.T) {
 	_, err = p.Service.Decide(ctx, r, use.Approve, time.Now().Add(time.Hour))
 	require.Error(t, err)
 	exec(`INSERT INTO role_permissions(role_id,permission_id) SELECT 1,id FROM permissions WHERE resource='queries' AND action='execute'`)
-	_, err = p.Service.Decide(ctx, r, use.Approve, time.Now().Add(time.Hour))
+	_, err = p.Service.Decide(ctx, r, use.Approve, time.Time{})
 	require.NoError(t, err)
 	bound, pin, err := workflowapproval.BindRun(ctx, txm, target, actor, 1, "resolution", nil, false)
 	require.NoError(t, err)

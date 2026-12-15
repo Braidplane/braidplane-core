@@ -807,7 +807,7 @@ func (context PipelineBindingContext) canUpdateBindings(page OrganizationPermiss
 	return false
 }
 
-func hasGoogleInput(pipeline *api.Pipeline, bindings PipelineBindingContext, environment string) bool {
+func requiresDataUseReview(pipeline *api.Pipeline, bindings PipelineBindingContext, environment string) bool {
 	if pipeline == nil {
 		return false
 	}

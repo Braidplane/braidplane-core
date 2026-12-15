@@ -80,9 +80,11 @@ func TestHistory(t *testing.T) {
 					return nil
 				})
 			}
-			require.NoError(t, svc.QueryHistory(ctx, "one", source, actor, view))
+			require.Error(t, svc.QueryHistory(ctx, "one", source, "other", "report", actor, view))
+			require.Error(t, svc.QueryHistory(ctx, "one", source, source, "other", actor, view))
+			require.NoError(t, svc.QueryHistory(ctx, "one", source, source, "report", actor, view))
 			f.now = f.now.Add(25 * time.Hour)
-			require.NoError(t, svc.QueryHistory(ctx, "one", source, actor, func(ctx context.Context) error {
+			require.NoError(t, svc.QueryHistory(ctx, "one", source, source, "report", actor, func(ctx context.Context) error {
 				return txm.RunRead(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 					rows, err := repo.ListExecutions(ctx, tx, "one", source, "report", model.ListRequest{Limit: 10, Order: "desc"})
 					require.NoError(t, err)
@@ -93,7 +95,7 @@ func TestHistory(t *testing.T) {
 			r.Revision = rev
 			_, err = svc.WithdrawApproval(ctx, "one", source, r.Revision)
 			require.NoError(t, err)
-			require.Error(t, svc.QueryHistory(ctx, "one", source, actor, view))
+			require.Error(t, svc.QueryHistory(ctx, "one", source, source, "report", actor, view))
 		})
 	}
 	_, err = pool.Exec(ctx, "UPDATE data_sources SET deleted_at=now() WHERE slug IN ('sheets','warehouse')")

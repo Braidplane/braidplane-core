@@ -236,6 +236,9 @@ func (p *Plan) Resolve(ctx context.Context, org, key slug.Slug) (use.Scope, erro
 			if ds.ReadOnly || ds.Credential == nil || ds.Credential.Status != "active" || ds.Credential.RevokedAt != nil {
 				return use.Scope{}, forbidden()
 			}
+			if operator == "" {
+				operator = p.Org
+			}
 			binding, err := digest(b.CreatedAt, b.UpdatedAt, ds.ID, ds.Type, ds.Config, ds.Credential.Slug, ds.Credential.Provider, ds.Credential.Account.ID, ds.Credential.Scopes, snapshot, step.Sink)
 			if err != nil {
 				return use.Scope{}, err

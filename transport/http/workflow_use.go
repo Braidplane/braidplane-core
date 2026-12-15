@@ -1,7 +1,6 @@
 package http
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -57,7 +56,12 @@ func (s *server) workflowPlan(c fiber.Ctx, org, project, pipeline, environment s
 func workflowSummary(r use.Review, expires time.Time) string {
 	var b strings.Builder
 	v := r.Scope
-	fmt.Fprintf(&b, "%s / %s / %s\nApprover %s · purpose %s · %s runs\nExpires %s\n", v.Project, v.Environment, v.Pipeline, r.Authorizer.Name, v.Purpose, v.ScheduleUTC, expires.UTC().Format(time.RFC3339))
+	fmt.Fprintf(&b, "%s / %s / %s\nApprover %s · purpose %s · %s runs\n", v.Project, v.Environment, v.Pipeline, r.Authorizer.Name, v.Purpose, v.ScheduleUTC)
+	if expires.IsZero() {
+		b.WriteString("No fixed expiry. You can withdraw approval at any time.\n")
+	} else {
+		fmt.Fprintf(&b, "Expires %s\n", expires.UTC().Format(time.RFC3339))
+	}
 	if v.Trigger != "" {
 		fmt.Fprintf(&b, "Schedule %s · revision %d · UTC\n", v.Trigger, v.TriggerRevision)
 	}
@@ -116,14 +120,19 @@ func (s *server) DecideWorkflowUse(c fiber.Ctx, org api.SlugParam, project api.P
 		if err = s.canOrgUserSession(c, p.Org, model.Update, model.ResourcePipelines); err != nil {
 			return err
 		}
-		if body.Purpose == nil || body.ExpiresAt == nil || !body.ExpiresAt.After(time.Now()) {
-			return apierror.ValidationFailed("Choose a purpose and a future expiry.")
+		if body.Purpose == nil {
+			return apierror.ValidationFailed("Choose a purpose.")
 		}
 		purpose, e := slug.New(*body.Purpose)
 		if e != nil {
 			return apierror.ValidationFailed("Use a short lowercase purpose with hyphens.")
 		}
-		expires = *body.ExpiresAt
+		if body.ExpiresAt != nil {
+			if !body.ExpiresAt.After(time.Now()) {
+				return apierror.ValidationFailed("Choose a future expiry.")
+			}
+			expires = *body.ExpiresAt
+		}
 		var readers []string
 		if body.Readers != nil {
 			readers = *body.Readers
@@ -188,32 +197,4 @@ func (s *server) DecideWorkflowUse(c fiber.Ctx, org api.SlugParam, project api.P
 		return mapServiceError(err)
 	}
 	return c.JSON(api.WorkflowUseReview{Status: action, Summary: summary})
-}
-
-func (s *server) ListWorkflowResults(c fiber.Ctx, org api.SlugParam, project api.ProjectSlugParam, pipeline api.PipelineSlugParam, params api.ListWorkflowResultsParams) error {
-	p, err := s.workflowPlan(c, org, project, pipeline, params.Environment)
-	if err != nil {
-		return err
-	}
-	_, d, err := p.Current(c.Context())
-	if err != nil || len(d.Scope.Sources) != 1 {
-		return apierror.Forbidden("queries", "read")
-	}
-	src := d.Scope.Sources[0]
-	if err = s.canTarget(c, p.Org, model.Read, model.ResourceQueries, queryAuthorizationTarget(src.Connection, src.Operation, "")); err != nil {
-		return err
-	}
-	var response api.QueryExecutionListResponse
-	var readErr error
-	err = p.Service.QueryHistory(c.Context(), p.Org, p.Key(), p.Authority.Caller(), func(ctx context.Context) error {
-		response, readErr = s.listQueryExecutions(ctx, p.Org, src.Connection, src.Operation, api.ListQueryExecutionsParams{Limit: params.Limit, Cursor: params.Cursor})
-		return readErr
-	})
-	if readErr != nil {
-		return readErr
-	}
-	if err != nil {
-		return mapServiceError(err)
-	}
-	return c.JSON(response)
 }

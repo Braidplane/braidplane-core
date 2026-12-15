@@ -3845,7 +3845,7 @@ REST responses
 
 ## `list_query_executions`
 
-Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit.
+Lists retained executions of one saved query. If MCP returns `MCP_RESULT_TOO_LARGE` without a page or cursor, retry with a smaller `limit`. Use the authorized REST endpoint if a single execution still exceeds the MCP limit. To read approved results, supply project_slug, pipeline_slug and environment_slug together.
 
 OpenAPI operation `listQueryExecutions` uses `GET /organizations/{slug}/data-sources/{ds_slug}/queries/{query_slug}/executions`.
 
