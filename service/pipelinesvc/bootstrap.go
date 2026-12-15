@@ -89,6 +89,7 @@ func (s *service) BootstrapCheckpoints(ctx context.Context, org, project, enviro
 	if len(lookups) != len(seeds) {
 		return xerror.InvalidInput(xerror.PipelineCheckpoint).Detail("bootstrap requires exactly one seed for every incremental source")
 	}
+	at := s.executionClock.Now().UTC()
 	sort.Slice(lookups, func(i, j int) bool { return lookups[i].SourceStepSlug < lookups[j].SourceStepSlug })
 	for _, lookup := range lookups {
 		if err := checkSource(ctx, lookup.DataSourceSlug); err != nil {
@@ -104,11 +105,10 @@ func (s *service) BootstrapCheckpoints(ctx context.Context, org, project, enviro
 				return err
 			}
 		}
-		if _, err := checkpointBoundValue(seeds[lookup.SourceStepSlug], lookup.CheckpointKind, lookup.OperationType); err != nil {
+		if err := validateBootstrapSeed(seeds[lookup.SourceStepSlug], lookup, at); err != nil {
 			return err
 		}
 	}
-	at := s.executionClock.Now().UTC()
 	err = s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
 		current, err := dbgen.New(tx).LockCheckpointBootstrapDeployment(ctx, dbgen.LockCheckpointBootstrapDeploymentParams{
 			OrgSlug: org, ProjectSlug: project, EnvironmentSlug: environment, PipelineSlug: pipelineSlug.String(),

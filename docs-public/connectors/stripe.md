@@ -138,6 +138,8 @@ Once the backfill succeeds, use that time to seed a separate pipeline for
 invoice changes. This lets Core read payments and deletions that occurred during the backfill.
 Keep both reads on the same Stripe account and mode. Finish the handoff
 while the seed and its overlap are still within the 30-day event history.
+Core rejects future seeds and seeds whose overlap reaches that limit. Leave
+enough time for the first run to finish before the history expires.
 
 Use these fields in the change pipeline’s query step. Include `event_created`
 as a required datetime and `id` as a required string in the output contract.
