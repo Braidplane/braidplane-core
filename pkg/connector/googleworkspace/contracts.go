@@ -133,6 +133,11 @@ type Statement struct {
 	HasHeader     *bool           `json:"has_header,omitempty"`
 }
 
+// SupportsFileVersion reports whether a validated statement reads rows from one file.
+func (s Statement) SupportsFileVersion() bool {
+	return s.Operation == "read" && (s.Resource != "file" || s.Format == "csv" || s.Format == "json")
+}
+
 func (s Statement) IsRead() bool {
 	return s.Operation == "read" || s.Operation == "export" || s.Resource == "file" && s.Operation == "list"
 }

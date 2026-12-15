@@ -592,3 +592,38 @@ steps:
 `))
 	require.NoError(t, err)
 }
+
+func TestWorkspaceFileVersionContract(t *testing.T) {
+	t.Parallel()
+	pipeline, err := Load("orders.pipeline.yaml", []byte(`metadata:
+  slug: orders
+  name: Order files
+steps:
+  - kind: query
+    slug: changed-orders
+    query:
+      data_source_ref: selected-orders
+      operation_type: google_workspace
+      operation_inline:
+        type: google_workspace
+        resource: file
+        operation: read
+        file_id: orders
+        format: csv
+      incremental:
+        checkpoint_kind: cursor
+        cursor: file_version
+`))
+	require.NoError(t, err)
+	q := pipeline.Steps[0].Query
+	q.Incremental.Cursor = "row"
+	require.Error(t, validateQueryOperationContract(q))
+	q.Incremental.Cursor = "file_version"
+	q.OperationInline["format"] = "file"
+	require.Error(t, validateQueryOperationContract(q))
+	q.OperationInline = map[string]any{"type": "google_workspace", "resource": "file", "operation": "list"}
+	require.Error(t, validateQueryOperationContract(q))
+	q.OperationInline = nil
+	q.OperationRef = "orders"
+	require.Error(t, validateQueryOperationContract(q))
+}

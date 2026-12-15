@@ -204,6 +204,7 @@ type service struct {
 // ConnectorExecutionRequest is the complete connector payload executed by a
 // worker. Remote implementations must encrypt it before persistence.
 type ConnectorExecutionRequest struct {
+	WorkspaceVersion    *string                `json:"workspace_version,omitempty"`
 	S3VersionCheckpoint *string                `json:"s3_version_checkpoint,omitempty"`
 	DelegatedQuery      *DelegatedSavedQuery   `json:"delegated_query,omitempty"`
 	QueuedSource        *QueuedConnectorSource `json:"queued_source,omitempty"`

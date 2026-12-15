@@ -385,6 +385,12 @@ func TestSupportsIncrementalSourceCheckpointKind(t *testing.T) {
 			want:          true,
 		},
 		{
+			name:          "WorkspaceSupportsFileVersionCursor",
+			operationType: OperationTypeGoogleWorkspace,
+			kind:          model.IncrementalCheckpointKindCursor,
+			want:          true,
+		},
+		{
 			name:          "HTTPWatermarkSupported",
 			operationType: OperationTypeHTTP,
 			kind:          model.IncrementalCheckpointKindWatermark,

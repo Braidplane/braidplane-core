@@ -401,6 +401,11 @@ func validateQueryOperationContract(query *pipelinespec.QueryRef) error {
 		}
 	}
 
+	if query.OperationType == pipelinespec.OperationTypeGoogleWorkspace && query.Incremental != nil {
+		if !hasInline || query.Incremental.Cursor != "file_version" || len(query.Parameters) > 0 || query.OutputContract != nil && query.OutputContract.Representation != model.ContractRepresentationRows {
+			return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Use file_version with an inline Workspace row read and no parameters.")
+		}
+	}
 	if query.OperationType == pipelinespec.OperationTypeGoogleWorkspace && hasInline {
 		raw, err := json.Marshal(query.OperationInline)
 		if err != nil {
@@ -409,6 +414,9 @@ func validateQueryOperationContract(query *pipelinespec.QueryRef) error {
 		statement, err := workspace.DecodeStatement(raw)
 		if err != nil {
 			return xerror.Wrapf("validate Google Workspace operation: %w", err)
+		}
+		if query.Incremental != nil && !statement.SupportsFileVersion() {
+			return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Choose a Sheets range, a CSV or JSON file, a document or a presentation for file_version.")
 		}
 		if !statement.IsRead() {
 			return xerror.InvalidInput(xerror.Pipeline).Detail("Workspace source operations require read or list")

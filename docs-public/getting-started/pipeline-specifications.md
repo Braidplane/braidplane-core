@@ -977,6 +977,10 @@ The operation accepts `{{runtime.incremental.lower_bound.cursor}}` and returns
 the named next cursor. Braidplane stores the token without interpreting it.
 Cursors cannot use a lookback window.
 
+For [selected Workspace files](../connectors/google-workspace.md#skip-unchanged-files),
+use `cursor: file_version`. The connector checks the version itself. Leave
+the cursor out of the operation parameters.
+
 These concepts are distinct: a rolling window is a deliberate overlap around a
 watermark, a prior timestamp is metadata about an earlier run, and an
 incremental lower bound is the committed source checkpoint used to start the

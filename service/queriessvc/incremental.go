@@ -78,7 +78,7 @@ func (s *service) ExecuteInlineIncremental(
 	if err != nil {
 		return nil, nil, xerror.Wrapf("execute inline incremental query: %w", err)
 	}
-	ctx, err = s3Inventory(ctx, checkpoint, preparedResult.statementJSON)
+	ctx, err = bindVersionCursor(ctx, checkpoint, preparedResult.statementJSON)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -227,6 +227,12 @@ func incrementalObservationFromResult(
 	recordCount := incrementalResultRecordCount(execResult)
 	httpResult, isHTTP := execResult.HTTP()
 	switch {
+	case checkpoint.Lookup.OperationType == pipelinespec.OperationTypeGoogleWorkspace:
+		var err error
+		upperBound, err = observeWorkspaceVersion(execResult, checkpoint)
+		if err != nil {
+			return nil, err
+		}
 	case checkpoint.Lookup.OperationType == pipelinespec.OperationTypeS3:
 		var err error
 		upperBound, err = observeS3Inventory(execResult, checkpoint)

@@ -175,6 +175,16 @@ Provider contracts: [Docs read](https://developers.google.com/workspace/docs/api
 [Slides updates](https://developers.google.com/workspace/slides/api/reference/rest/v1/presentations/batchUpdate),
 [Drive export](https://developers.google.com/workspace/drive/api/reference/rest/v3/files/export).
 
+## Skip unchanged files
+
+An inline row read with `checkpoint_kind: cursor` and `cursor: file_version`
+compares the selected file’s Drive version with the committed version. It
+requires download permission. The cursor includes a digest of the statement.
+A changed version triggers a full read of the selection. If the version
+changes during that read or differs from a retained window, the run fails.
+See [Skip unchanged files](../../docs-public/connectors/google-workspace.md#skip-unchanged-files)
+for a pipeline example and the limits of this check.
+
 ## Proof and rollout
 
 Workspace Proof is a grant-bound, metadata-only target operation. It can check

@@ -69,9 +69,50 @@ They replace every exact case-sensitive match; zero matches is a valid result.
 Native create needs `folder_id` and `name` and creates a blank file, not a
 template copy or rendered pipeline input.
 
+## Skip unchanged files
+
+If you run the same query on a schedule, `file_version` can save a download.
+It works with an inline Sheets range, a CSV or JSON file in Drive, or a
+structured Docs or Slides read. You need download permission on the selected file.
+Saved queries, file listings, raw downloads and PDF exports always use full reads.
+
+For example, replace `orders` with the ID of a CSV file you picked. Add the
+query to your pipeline and connect the sink before the first run. A successful
+query-only run can already save the checkpoint.
+
+```yaml
+- kind: query
+  slug: changed-orders
+  query:
+    data_source_ref: selected-orders
+    operation_type: google_workspace
+    operation_inline:
+      type: google_workspace
+      resource: file
+      operation: read
+      file_id: orders
+      format: csv
+    incremental:
+      checkpoint_kind: cursor
+      cursor: file_version
+```
+
+The first run reads every row. On later runs, Braidplane checks the Drive
+version. If it matches, the query returns zero rows. Set
+`empty_input_policy: skip` on sinks that should do nothing in that case.
+An empty result alone cannot tell you whether the file was cleared.
+
+Any new version triggers a full read of the selection, even if someone edited
+a different tab. Use a sink that can safely receive the same rows again.
+The query supplies no deletion records. Use full reads if you need to pick up
+recalculated values that may change without a new file version.
+
+If the version changes during a read, Braidplane discards the rows. Retry
+from the last committed checkpoint. Each file, range and format has its own
+checkpoint history. The first run for a new selection reads it in full.
+
 ## Delivery and limits
 
-Workspace sources use full reads; incremental checkpoints and CDC are unsupported.
 Each write has one provider attempt. Native Docs/Slides writes and file creation
 require `unsafe` replay. Only identical fixed-coordinate Sheets updates may use
 `naturally_idempotent`. Inspect remote state after an ambiguous failure before
