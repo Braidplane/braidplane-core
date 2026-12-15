@@ -83,6 +83,22 @@ type PipelineDeployView struct {
 	RollbackSelectionCleared            bool
 }
 
+func transfersGoogleData(targets []api.PipelineDeploymentTarget) bool {
+	var googleRead, write bool
+	for _, target := range targets {
+		switch target.Role {
+		case api.PipelineDeploymentTargetRoleRead:
+			switch api.DataSourceType(target.DataSourceType) {
+			case api.DataSourceTypeGoogleWorkspace, api.DataSourceTypeBigquery:
+				googleRead = true
+			}
+		case api.PipelineDeploymentTargetRoleWrite:
+			write = true
+		}
+	}
+	return googleRead && write
+}
+
 func (data PipelineDeployView) CurrentSpecHash() string {
 	if data.Preview != nil {
 		return ptr.Value(data.Preview.CurrentSpecHash)

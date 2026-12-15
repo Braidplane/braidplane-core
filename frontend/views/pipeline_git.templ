@@ -336,6 +336,15 @@ templ pipelineDeployContent(data PipelineDeployView) {
 										<span class="label-text-alt mt-1">Type { data.Environment } to confirm deployment.</span>
 									</label>
 								}
+								if transfersGoogleData(data.Preview.CandidateTargets) {
+									<div class="space-y-2 text-sm">
+										<p>Future runs, including scheduled runs, can send Google data or derived results to the write targets above. Your organization’s retention settings apply to saved results in Braidplane. Each destination controls its own copies.</p>
+										<label class="flex items-start gap-2">
+											<input type="checkbox" class="checkbox checkbox-sm" required autocomplete="off"/>
+											<span>I confirm the Google user has agreed to share this data with these destinations.</span>
+										</label>
+									</div>
+								}
 								<div class="flex flex-wrap items-center gap-3">
 									<button type="submit" class="btn btn-primary btn-sm">
 										if data.ResolutionDigest != "" {
