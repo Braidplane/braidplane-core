@@ -99,6 +99,17 @@ Each changed invoice produces one row. Match it to PostgreSQL by `id`.
   `invoice.deleted` produces this row. It carries the ID and mode. The other
   invoice fields are null.
 
+For example, this PostgreSQL sink keeps one row per invoice. The table needs
+a unique key on `id`, a nullable `bigint` amount and a Boolean `deleted` column.
+The cast also handles batches where every amount is null.
+
+```sql
+INSERT INTO invoices (id, amount_paid, deleted)
+SELECT id, amount_paid::bigint, deleted FROM input
+ON CONFLICT (id) DO UPDATE
+SET amount_paid = EXCLUDED.amount_paid, deleted = EXCLUDED.deleted
+```
+
 A missing invoice, a permission error or a failed page stops the entire read.
 Retry the same window after fixing the cause. If the window has expired,
 reconcile the destination against Stripe, including draft deletions, before
