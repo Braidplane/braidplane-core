@@ -422,6 +422,19 @@ func validateIncrementalSourceContract(query *pipelinespec.QueryRef) error {
 		)
 	}
 
+	if query.OperationType == pipelinespec.OperationTypeHubSpot && contract.CheckpointKind != nil {
+		op, _ := query.OperationInline["operation"].(string)
+		if *contract.CheckpointKind == model.IncrementalCheckpointKindWatermark {
+			from, _ := query.OperationInline["modified_from"].(string)
+			_, fixed := query.OperationInline["modified_before"]
+			overlap, err := time.ParseDuration(contract.LookbackWindow)
+			if op != "company_changes" || query.OperationInline["object_type"] != "companies" || from == "" || fixed || contract.Field != "hs_lastmodifieddate" || err != nil || overlap <= 0 || overlap%time.Millisecond != 0 {
+				return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("For a HubSpot watermark, use inline company_changes on companies with modified_from, field hs_lastmodifieddate and a positive lookback_window in whole milliseconds. Omit modified_before.")
+			}
+		} else if strings.EqualFold(strings.TrimSpace(op), "company_changes") {
+			return xerror.InvalidInput(xerror.Pipeline).WithPublicDetail("Use a watermark for company_changes.")
+		}
+	}
 	if err := validateIncrementalCheckpointContract(query.OperationType, contract); err != nil {
 		return err
 	}

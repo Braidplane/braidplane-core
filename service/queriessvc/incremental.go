@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Braidplane/braidplane-core/connector/hubspot"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
@@ -35,6 +36,10 @@ func (s *service) ExecuteIncremental(
 		return nil, nil, xerror.Wrapf("execute incremental query: %w", err)
 	}
 
+	checkpoint, err = bindCompanyWindow(ctx, preparedResult, checkpoint)
+	if err != nil {
+		return nil, nil, err
+	}
 	paramValues, err = withIncrementalParamValues(paramValues, checkpoint)
 	if err != nil {
 		return nil, nil, err
@@ -72,6 +77,10 @@ func (s *service) ExecuteInlineIncremental(
 		return nil, nil, xerror.Wrapf("execute inline incremental query: %w", err)
 	}
 
+	checkpoint, err = bindCompanyWindow(ctx, preparedResult, checkpoint)
+	if err != nil {
+		return nil, nil, err
+	}
 	paramValues, err = withIncrementalParamValues(paramValues, checkpoint)
 	if err != nil {
 		return nil, nil, err
@@ -183,6 +192,13 @@ func incrementalObservationFromResult(
 		return nil, execResult.Error()
 	}
 
+	if companyWatermark(checkpoint) {
+		rows, ok := execResult.ObjectRows()
+		_, valid := companyBound(checkpoint.UpperBound)
+		if !ok || rows == nil || rows.ObjectType != "companies" || rows.Operation != hubspot.CompanyChanges || rows.HasMore || rows.NextCursor != nil || rows.RowCount != len(rows.Rows) || !valid {
+			return nil, ErrInvalidInput.Detail("Expected a complete HubSpot company modification window")
+		}
+	}
 	upperBound := cloneRawJSON(checkpoint.UpperBound)
 	recordCount := incrementalResultRecordCount(execResult)
 	httpResult, isHTTP := execResult.HTTP()

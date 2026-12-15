@@ -146,7 +146,7 @@ func TestDescriptorForDefinesConnectorDomainContract(t *testing.T) {
 			source:           true,
 			sink:             true,
 			replayStrategies: []SinkReplayStrategy{SinkReplayStrategyIdempotentWithKey, SinkReplayStrategyUnsafe},
-			incremental:      []model.IncrementalCheckpointKind{model.IncrementalCheckpointKindCursor},
+			incremental:      []model.IncrementalCheckpointKind{model.IncrementalCheckpointKindCursor, model.IncrementalCheckpointKindWatermark},
 			forcedReadOnly:   false,
 		},
 		{

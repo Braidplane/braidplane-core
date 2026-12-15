@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Braidplane/braidplane-core/pkg/connector/transportsecurity"
 
@@ -15,12 +16,15 @@ import (
 
 	"github.com/Braidplane/braidplane-core/connector"
 	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
+	"github.com/Braidplane/braidplane-core/connector/hubspot"
 	"github.com/Braidplane/braidplane-core/connector/types"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/contractplan"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/hubspot/crm"
 	"github.com/Braidplane/braidplane-core/pkg/must"
 	pipelinerun "github.com/Braidplane/braidplane-core/pkg/pipeline/run"
+	pipelineruntime "github.com/Braidplane/braidplane-core/pkg/pipeline/runtime"
 	"github.com/Braidplane/braidplane-core/pkg/slug"
 	"github.com/Braidplane/braidplane-core/pkg/testutil"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/fakes"
@@ -428,5 +432,107 @@ func TestHTTPWatermarkPaginationStableWindow(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestCompanyChangesCheckpoint(t *testing.T) {
+	t.Parallel()
+	const start = "2026-05-01T10:00:00Z"
+	const cutoff = "2026-05-01T11:00:00.123Z"
+	for _, tc := range []struct {
+		name, previous, lower         string
+		snapshot, empty, fail, frozen bool
+	}{
+		{name: "initial", lower: start},
+		{name: "clamp", previous: "2026-05-01T10:01:00Z", lower: start, empty: true},
+		{name: "late", previous: "2026-05-01T10:30:00Z", lower: "2026-05-01T10:25:00Z", snapshot: true},
+		{name: "retry", previous: "2026-05-01T10:25:00Z", lower: "2026-05-01T10:25:00Z", frozen: true},
+		{name: "interrupted", lower: start, fail: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Groups []struct {
+						Filters []struct {
+							Value string `json:"value"`
+						} `json:"filters"`
+					} `json:"filterGroups"`
+					After string `json:"after"`
+				}
+				if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&body)) || !assert.Len(t, body.Groups, 1) || !assert.Len(t, body.Groups[0].Filters, 2) {
+					return
+				}
+				for i, s := range []string{tc.lower, cutoff} {
+					stamp, err := time.Parse(time.RFC3339Nano, s)
+					assert.NoError(t, err)
+					assert.Equal(t, fmt.Sprint(stamp.UnixMilli()), body.Groups[0].Filters[i].Value)
+				}
+				if tc.empty {
+					_, _ = fmt.Fprint(w, `{"total":0,"results":[]}`)
+					return
+				}
+				if body.After != "" {
+					if tc.fail {
+						w.WriteHeader(http.StatusTooManyRequests)
+						return
+					}
+					_, _ = fmt.Fprint(w, `{"total":2,"results":[{"id":"12","archived":false,"properties":{"hs_lastmodifieddate":"2026-05-01T10:29:00Z"}}]}`)
+					return
+				}
+				_, _ = fmt.Fprint(w, `{"total":2,"results":[{"id":"11","archived":false,"properties":{"hs_lastmodifieddate":"2026-05-01T10:29:00Z"}}],"paging":{"next":{"after":"42"}}}`)
+			}))
+			defer server.Close()
+			ds := must.Slug("companies")
+			factory := func(ctx context.Context, _ model.DataSourceType, _, _ []byte) (connector.Connector, error) {
+				return hubspot.New(transportsecurity.WithPlaintext(ctx), crm.Config{BaseURL: server.URL, AllowPrivateHosts: true}, hubspot.Credentials{PrivateAppToken: "synthetic"})
+			}
+			svc, err := newTestServiceWithLimits(incrementalQueryRepo(t, ds, must.Slug("read-companies")), incrementalDataSourceService(t, ds, model.DataSourceTypeHubSpot), nil, factory, queriessvc.ExecutionLimits{})
+			require.NoError(t, err)
+			op := map[string]any{"type": "hubspot", "operation": "company_changes", "object_type": "companies", "modified_from": start, "limit": 1}
+			cp := incrementalServiceCheckpointInput()
+			cp.Lookup.OperationType = "hubspot"
+			cp.Lookup.IncrementalField = "hs_lastmodifieddate"
+			cp.Lookup.IncrementalLookback = "5m"
+			cp.LowerBound, cp.UpperBound = nil, nil
+			if tc.previous != "" {
+				cp.LowerBound = json.RawMessage(`{"value":"` + tc.previous + `"}`)
+			}
+			if tc.frozen {
+				cp.UpperBound = json.RawMessage(`{"value":"` + cutoff + `"}`)
+				cp.Window = &pipelinerun.IncrementalSourceWindow{LowerBound: cp.LowerBound, UpperBound: cp.UpperBound}
+			}
+			at := time.Date(2026, 5, 1, 11, 0, 0, 123999999, time.UTC)
+			if tc.frozen {
+				at = at.Add(time.Hour)
+			}
+			ctx := pipelineruntime.WithExecutionContext(t.Context(), pipelineruntime.ExecutionContext{At: at})
+			var observation *pipelinerun.IncrementalCheckpointObservation
+			if tc.snapshot {
+				statement, marshalErr := json.Marshal(op)
+				require.NoError(t, marshalErr)
+				data, marshalErr := json.Marshal(map[string]string{"statement": string(statement)})
+				require.NoError(t, marshalErr)
+				_, observation, err = svc.ExecuteSnapshot(ctx, must.Slug("acme"), ds, contractplan.OperationContent{Data: data}, nil, cp)
+			} else {
+				_, observation, err = svc.ExecuteInlineIncremental(ctx, must.Slug("acme"), ds, op, nil, cp)
+			}
+			if tc.fail {
+				require.Error(t, err)
+				require.Nil(t, observation)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, observation)
+			require.JSONEq(t, `{"value":"`+tc.lower+`"}`, string(observation.ObservedLowerBound))
+			require.JSONEq(t, `{"value":"`+cutoff+`"}`, string(observation.ObservedUpperBound))
+			if !tc.frozen {
+				require.Empty(t, cp.UpperBound)
+			}
+			if tc.empty {
+				require.JSONEq(t, `{"record_count":0}`, string(observation.DisplayMetadata))
+			} else {
+				require.JSONEq(t, `{"record_count":2}`, string(observation.DisplayMetadata))
+			}
+		})
 	}
 }

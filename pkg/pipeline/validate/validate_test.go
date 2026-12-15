@@ -4630,3 +4630,37 @@ steps:
 	restored.Steps[2].Query.Parameters = map[string]any{"rows": "$steps.a.rows"}
 	require.ErrorContains(t, ValidateArtifactStructure(restored), "cycle")
 }
+
+func TestHubSpotWatermarkRequiresCompanyChanges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, operation, lookback string
+		fixed, cursor, valid      bool
+	}{
+		{name: "companies", operation: "company_changes", lookback: "5m", valid: true},
+		{name: "partial", operation: "search", lookback: "5m"},
+		{name: "no overlap", operation: "company_changes"},
+		{name: "precision", operation: "company_changes", lookback: "1us"},
+		{name: "fixed", operation: "company_changes", lookback: "5m", fixed: true},
+		{name: "cursor", operation: "company_changes", cursor: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kind := model.IncrementalCheckpointKindWatermark
+			query := &pipelinespec.QueryRef{OperationType: "hubspot", OperationInline: map[string]any{"object_type": "companies", "operation": tc.operation, "modified_from": "2026-01-01T00:00:00Z"}, Incremental: &pipelinespec.IncrementalSourceContract{CheckpointKind: &kind, Field: "hs_lastmodifieddate", LookbackWindow: tc.lookback}}
+			if tc.fixed {
+				query.OperationInline["modified_before"] = "2026-02-01T00:00:00Z"
+			}
+			if tc.cursor {
+				kind = model.IncrementalCheckpointKindCursor
+				query.Incremental.Field = ""
+				query.Incremental.Cursor = "next_cursor"
+			}
+			err := validateIncrementalSourceContract(query)
+			if tc.valid {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
+}

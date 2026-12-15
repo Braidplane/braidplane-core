@@ -229,3 +229,19 @@ func TestWithIncrementalParamValuesPreservesExactNumbers(t *testing.T) {
 	require.Equal(t, json.Number("9007199254740993"), typed["runtime.incremental.lower_bound.value"].Value)
 	require.Equal(t, json.Number("9007199254740993.0001"), typed["runtime.incremental.upper_bound.value"].Value)
 }
+
+func TestCompanyWatermarkRefusesIncompleteResults(t *testing.T) {
+	t.Parallel()
+	cp := incrementalObservationTestCheckpoint("watermark")
+	cp.Lookup.OperationType = "hubspot"
+	cp.UpperBound = json.RawMessage(`{"value":"2026-05-01T11:00:00Z"}`)
+	for _, rows := range []*result.ObjectRowsResult{
+		{ObjectType: "companies", Operation: "search"},
+		{ObjectType: "companies", Operation: "company_changes", HasMore: true},
+		{ObjectType: "companies", Operation: "company_changes", RowCount: 1},
+	} {
+		obs, err := incrementalObservationFromResult(result.NewObjectRowsResult("hubspot", rows, 1, nil), cp, time.Now())
+		require.Error(t, err)
+		require.Nil(t, obs)
+	}
+}
