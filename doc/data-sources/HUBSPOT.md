@@ -163,6 +163,24 @@ set `after: "{{runtime.incremental.lower_bound.cursor}}"`; Braidplane observes t
 next checkpoint from the normalized `next_cursor` result field and keeps cursor
 values out of public run diagnostics.
 
+For [company changes](../../docs-public/connectors/hubspot.md#resume-after-a-successful-run),
+use an inline `company_changes` query with a watermark on `hs_lastmodifieddate`.
+Set `modified_from` for the first run and omit `modified_before`. Core reads
+all pages and saves the cutoff after the read and any dependent writes succeed,
+even if the search returned no companies. Set `lookback_window` to a positive
+duration in whole milliseconds that covers the indexing delays you see.
+A five-minute overlap can miss a change that takes ten minutes to appear.
+Upsert by `hs_object_id` to handle repeated rows and reconcile longer delays
+with a separate read. Check archived companies separately.
+
+If a window matches more than 10,000 companies, Core discards the result.
+Use smaller fixed windows to reconcile that period. These reads leave the original
+watermark unchanged. Verify the destination through the last fixed cutoff.
+Use a new source step slug and set `modified_from` to that cutoff minus
+the overlap. For example, after reconciling through 11:00 UTC, start at
+10:55 UTC for a five-minute overlap. Keep regular windows small enough
+to fit the search limit.
+
 Standalone connector YAML examples live in:
 
 - `examples/pipelines/yaml/hubspot-to-mysql.pipeline.yaml`
