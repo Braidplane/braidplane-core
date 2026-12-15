@@ -3,6 +3,8 @@ package workflowusesvc
 // Update NoticeVersion when the terms change. Render this alongside Scope,
 // Authorizer and the proposed expiry, before accepting a decision.
 const NoticeText = `This decision covers the listed sources and the results this workflow derives from them.
+Approvers need permission to update the pipeline, read each source and execute each saved query.
+The original approver or an organization administrator can withdraw approval.
 Only the named members and machine clients qualify. Joining a team later gives no access.
 Group recipients are unsupported. Each recipient still needs current Braidplane permissions.
 

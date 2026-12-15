@@ -15,7 +15,7 @@ import (
 	"github.com/Braidplane/braidplane-core/service/retentionsvc"
 )
 
-const NoticeVersion = 1
+const NoticeVersion = 2
 
 // Identities are fixed at review. Incarnation must change on deletion and
 // recreation, even when a slug is reused. Groups and delegated clients without
@@ -59,13 +59,14 @@ type Grant struct {
 // immutable workflow incarnation, transforms and effective parameter bindings.
 // Sources includes every upstream Google source of derived data.
 type Scope struct {
-	Organization, Workflow slug.Slug
-	Definition             [32]byte
-	Sources                []Source
-	Purpose                slug.Slug
-	ScheduleUTC            string
-	Grants                 []Grant
-	Retention              model.OrganizationRetentionPolicy
+	Organization, Workflow         slug.Slug
+	Project, Environment, Pipeline slug.Slug
+	Definition                     [32]byte
+	Sources                        []Source
+	Purpose                        slug.Slug
+	ScheduleUTC                    string
+	Grants                         []Grant
+	Retention                      model.OrganizationRetentionPolicy
 }
 
 type Decision struct {
@@ -148,7 +149,7 @@ func (s Scope) valid() bool {
 }
 
 func (s Scope) matches(current Scope) bool {
-	return s.Organization == current.Organization && s.Workflow == current.Workflow &&
+	return s.Organization == current.Organization && s.Workflow == current.Workflow && s.Project == current.Project && s.Environment == current.Environment && s.Pipeline == current.Pipeline &&
 		s.Definition == current.Definition && s.Purpose == current.Purpose && s.ScheduleUTC == current.ScheduleUTC &&
 		slices.Equal(s.Sources, current.Sources) && slices.Equal(s.Grants, current.Grants) &&
 		current.Retention.QueryExecutionRetentionDays <= s.Retention.QueryExecutionRetentionDays &&

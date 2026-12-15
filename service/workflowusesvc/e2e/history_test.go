@@ -91,7 +91,7 @@ func TestHistory(t *testing.T) {
 				})
 			}))
 			r.Revision = rev
-			_, err = svc.Decide(ctx, r, use.Withdraw, time.Time{})
+			_, err = svc.WithdrawApproval(ctx, "one", source, r.Revision)
 			require.NoError(t, err)
 			require.Error(t, svc.QueryHistory(ctx, "one", source, actor, view))
 		})

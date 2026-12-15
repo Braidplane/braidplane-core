@@ -23,7 +23,8 @@ import (
 // as well as the author's continuing authority, even for queued work.
 type Authority interface {
 	Resolve(context.Context, slug.Slug, slug.Slug) (Scope, error)
-	Authorizer(context.Context, slug.Slug, slug.Slug) (Principal, error)
+	Authorizer(context.Context, Scope) (Principal, error)
+	Withdrawer(context.Context, slug.Slug, Principal) (Principal, error)
 	CheckUse(context.Context, Scope, Principal, Grant) error
 }
 
@@ -66,13 +67,6 @@ func (s *Service) resolve(ctx context.Context, org, workflow slug.Slug, settings
 
 func (s *Service) Review(ctx context.Context, org, workflow slug.Slug) (Review, error) {
 	return postgres.InRead(ctx, s.txm, func(ctx context.Context, tx postgres.DBTX) (Review, error) {
-		actor, err := s.authority.Authorizer(ctx, org, workflow)
-		if err != nil {
-			return Review{}, err
-		}
-		if !actor.valid() || actor.Kind != "member" {
-			return Review{}, denied()
-		}
 		organization, err := organizations.NewRepository().FindBySlug(ctx, tx, org)
 		if err != nil {
 			return Review{}, err
@@ -81,14 +75,36 @@ func (s *Service) Review(ctx context.Context, org, workflow slug.Slug) (Review, 
 		if err != nil {
 			return Review{}, err
 		}
+		actor, err := s.authority.Authorizer(ctx, scope)
+		if err != nil {
+			return Review{}, err
+		}
+		if !actor.valid() || actor.Kind != "member" {
+			return Review{}, denied()
+		}
 		rev, _, err := workflowuse.Latest(ctx, tx, org, workflow)
 		return Review{scope, actor, NoticeVersion, rev}, err
 	})
 }
 
+// WithdrawApproval needs only the reviewed revision. An administrator can
+// withdraw a decision even after the workflow or source has been removed.
+func (s *Service) WithdrawApproval(ctx context.Context, org, workflow slug.Slug, revision int64) (int64, error) {
+	if revision <= 0 || !valid(org, workflow) {
+		return 0, denied()
+	}
+	return s.decide(ctx, Review{Scope: Scope{Organization: org, Workflow: workflow}, Notice: NoticeVersion, Revision: revision}, Withdraw, time.Time{})
+}
+
 // Decide serializes changes with retention updates and rejects stale reviews.
-// Withdrawal needs only the previous decision, even after source removal.
 func (s *Service) Decide(ctx context.Context, review Review, outcome string, expires time.Time) (int64, error) {
+	if outcome != Approve && outcome != Decline {
+		return 0, denied()
+	}
+	return s.decide(ctx, review, outcome, expires)
+}
+
+func (s *Service) decide(ctx context.Context, review Review, outcome string, expires time.Time) (int64, error) {
 	org, workflow := review.Scope.Organization, review.Scope.Workflow
 	var revision int64
 	err := s.txm.RunInTx(ctx, func(ctx context.Context, tx postgres.DBTX) error {
@@ -96,22 +112,15 @@ func (s *Service) Decide(ctx context.Context, review Review, outcome string, exp
 		if err != nil {
 			return err
 		}
-		actor, err := s.authority.Authorizer(ctx, org, workflow)
-		if err != nil {
-			return err
-		}
-		if actor != review.Authorizer || !actor.valid() || actor.Kind != "member" || review.Notice != NoticeVersion {
-			return denied()
-		}
 		rev, raw, err := workflowuse.Latest(ctx, tx, org, workflow)
 		if err != nil {
 			return err
 		}
-		if rev != review.Revision {
+		if rev != review.Revision || review.Notice != NoticeVersion {
 			return denied()
 		}
 		now := s.clock.Now().UTC().Truncate(time.Microsecond)
-		d := Decision{Actor: actor, Outcome: outcome, Notice: NoticeVersion, At: now}
+		d := Decision{Outcome: outcome, Notice: NoticeVersion, At: now}
 		switch outcome {
 		case Withdraw:
 			var previous Decision
@@ -119,12 +128,20 @@ func (s *Service) Decide(ctx context.Context, review Review, outcome string, exp
 				return denied()
 			}
 			d.Scope = previous.Scope
+			d.Actor, err = s.authority.Withdrawer(ctx, org, previous.Actor)
+			if err != nil {
+				return err
+			}
 		case Approve, Decline:
 			d.Scope, err = s.resolve(ctx, org, workflow, organization.Settings)
 			if err != nil {
 				return err
 			}
-			if !reflect.DeepEqual(review.Scope, d.Scope) {
+			d.Actor, err = s.authority.Authorizer(ctx, d.Scope)
+			if err != nil {
+				return err
+			}
+			if d.Actor != review.Authorizer || !reflect.DeepEqual(review.Scope, d.Scope) {
 				return denied()
 			}
 			if outcome == Approve {
@@ -134,6 +151,9 @@ func (s *Service) Decide(ctx context.Context, review Review, outcome string, exp
 				d.Expires = expires.UTC()
 			}
 		default:
+			return denied()
+		}
+		if !d.Actor.valid() || d.Actor.Kind != "member" {
 			return denied()
 		}
 		encoded, err := json.Marshal(d)

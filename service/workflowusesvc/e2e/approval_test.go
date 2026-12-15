@@ -24,7 +24,10 @@ type fixture struct {
 }
 
 func (f *fixture) Now() time.Time { return f.now }
-func (f *fixture) Authorizer(context.Context, slug.Slug, slug.Slug) (use.Principal, error) {
+func (f *fixture) Withdrawer(context.Context, slug.Slug, use.Principal) (use.Principal, error) {
+	return f.actor, nil
+}
+func (f *fixture) Authorizer(context.Context, use.Scope) (use.Principal, error) {
 	return f.actor, nil
 }
 func (f *fixture) Resolve(_ context.Context, org, workflow slug.Slug) (use.Scope, error) {
@@ -134,7 +137,7 @@ func TestWorkflowUse(t *testing.T) {
 	latest := review()
 	f.disconnected = true
 	check("one", delivery, queued, false)
-	_, err = svc.Decide(ctx, latest, use.Withdraw, time.Time{})
+	_, err = svc.WithdrawApproval(ctx, "one", "weekly", latest.Revision)
 	require.NoError(t, err)
 	f.disconnected = false
 	require.Error(t, svc.Dispatch(ctx, pending, delivery, send))
