@@ -136,6 +136,20 @@ func (s *sinkRuntime) Execute(ctx context.Context, input *SinkRuntimeInput) erro
 		return errSinkReadOnly.Detailf("sink data source %s", input.SinkDataSourceSlug)
 	}
 
+	if input.SinkOperationType == catalog.OperationTypeHubSpot {
+		action := sinkbinding.CompanyAction(input.SinkOperationInline)
+		unsafe := input.IdempotencyClass == pipelinespec.SinkIdempotencyClassUnsafe
+		if unsafe != (action != "") || action != "" && (input.SinkOperationRef != "" || len(input.SinkConfig) > 0) {
+			return xerror.InvalidInput(xerror.Pipeline).Detail("HubSpot company actions require an inline unsafe sink without extra configuration")
+		}
+		if action != "" && input.OperationSnapshot != nil {
+			raw, err := queriessvc.ExtractQueryStatement(input.OperationSnapshot.Data)
+			var pinned map[string]any
+			if err != nil || json.Unmarshal(raw, &pinned) != nil || sinkbinding.CompanyAction(pinned) != action {
+				return xerror.InvalidInput(xerror.Pipeline).Detail("The pinned HubSpot company action differs from the pipeline")
+			}
+		}
+	}
 	if input.OperationSnapshot != nil {
 		executor, ok := s.queryExecutor.(snapshotQueryExecutor)
 		if !ok {
@@ -587,6 +601,9 @@ func (s *sinkRuntime) executeHTTPSink(
 		strings.TrimSpace(input.SinkOperationType),
 	)
 	if resultCapability.Kind == catalog.SinkResultKindObjectRows {
+		if action := sinkbinding.CompanyAction(input.SinkOperationInline); action != "" && input.SinkOperationType == catalog.OperationTypeHubSpot {
+			resultCapability.Operation = action
+		}
 		if objectResult, ok := execResult.ObjectRows(); !ok || objectResult == nil ||
 			strings.TrimSpace(objectResult.Operation) != resultCapability.Operation {
 			return xerror.Unexpected().Detail(

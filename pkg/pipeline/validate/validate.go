@@ -554,6 +554,17 @@ func validateSinkOperationContract(sink *pipelinespec.SinkSpec) error {
 			"sink target must set exactly one of operation_ref or operation_inline",
 		)
 	}
+	if sink.OperationType == pipelinespec.OperationTypeHubSpot {
+		operation, _ := sink.OperationInline["operation"].(string)
+		action := sinkbinding.CompanyAction(sink.OperationInline)
+		if action != "" {
+			if sink.IdempotencyClass != pipelinespec.SinkIdempotencyClassUnsafe || len(sink.Config) > 0 {
+				return xerror.InvalidInput(xerror.Pipeline).Detail("HubSpot company actions require unsafe replay and no sink config")
+			}
+		} else if sink.IdempotencyClass == pipelinespec.SinkIdempotencyClassUnsafe || (hasInline && !strings.EqualFold(strings.TrimSpace(operation), "upsert")) {
+			return xerror.InvalidInput(xerror.Pipeline).Detail("Use a keyed HubSpot upsert or an explicit inline company action bound to {{input}}")
+		}
+	}
 	if hasInline && sink.OperationType == pipelinespec.OperationTypeMongoDB {
 		descriptor, _ := catalog.DescriptorFor(model.DataSourceTypeMongoDB)
 		operation, _ := sink.OperationInline["operation"].(string)
