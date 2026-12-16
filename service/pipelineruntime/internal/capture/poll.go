@@ -8,6 +8,7 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	adapter "github.com/Braidplane/braidplane-core/connector/sql/postgres"
 	"github.com/Braidplane/braidplane-core/connector/types"
+	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/postgres"
@@ -50,14 +51,15 @@ func (s *Store) ReadPostgres(ctx context.Context, manager *connector.Manager, p 
 		if err != nil {
 			return result.SQLResult{}, Batch{}, err
 		}
-		observed, err := manager.ReadPostgresCapture(ctx, id, config, credentials, source, p.Limits, func(child context.Context) (uint64, error) {
-			if _, err := s.sourceConfig(child, p.Assignment, false); err != nil {
-				return 0, err
-			}
-			return progress(child)
+		// A claim can outlive a configuration or credential change. Check
+		// the physical source before sending START_REPLICATION or feedback.
+		guarded := providercall.WithAdditionalCheck(ctx, func(child context.Context) error {
+			_, err := s.sourceConfig(child, p.Assignment, false)
+			return err
 		})
+		observed, err := manager.ReadPostgresCapture(guarded, id, config, credentials, source, p.Limits, progress)
 		if err == nil {
-			_, err = s.sourceConfig(ctx, p.Assignment, false)
+			err = providercall.Check(guarded)
 		}
 		if err != nil {
 			return result.SQLResult{}, Batch{}, err

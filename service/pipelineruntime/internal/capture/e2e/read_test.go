@@ -170,6 +170,7 @@ func TestReadRejectsReplacedClaim(t *testing.T) {
 		require.NoError(t, err)
 		replacement, err = store.Recover(ctx, owner, prior)
 		require.NoError(t, err)
+		require.ErrorIs(t, providercall.CheckDispatch(ctx), postgrescapture.ErrOwnership)
 		return result.SQLResult{Rows: []map[string]any{{"id": 1}}, RowCount: 1}, capture.Batch{End: 20, Data: []byte("late")}, nil
 	})
 	require.ErrorIs(t, err, postgrescapture.ErrOwnership)
