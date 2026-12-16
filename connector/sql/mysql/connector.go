@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"regexp"
 	"sort"
@@ -470,55 +471,66 @@ func quoteMySQLIdentifier(identifier string) string {
 	return "`" + strings.ReplaceAll(identifier, "`", "``") + "`"
 }
 
-func mysqlInputColumnType(column string, rows []map[string]any) string {
+func mysqlInputColumnType(column string, rows []map[string]any) (string, error) {
+	var first any
+	var hasDecimal, hasInteger, hasFloat, needsFloat, exceedsBigInt bool
 	for _, row := range rows {
-		value, ok := row[column]
-		if !ok || value == nil {
-			continue
+		if first == nil {
+			first = row[column]
 		}
-
-		switch typed := value.(type) {
-		case bool:
-			return "BOOLEAN"
-		case float32:
-			if float64(int64(typed)) == float64(typed) {
-				return mysqlInputColumnTypeBigInt
-			}
-			return "DOUBLE"
-		case float64:
-			if float64(int64(typed)) == typed {
-				return mysqlInputColumnTypeBigInt
-			}
-			return "DOUBLE"
-		case int, int8, int16, int32, int64:
-			return mysqlInputColumnTypeBigInt
-		case uint, uint8, uint16, uint32, uint64:
-			return mysqlInputColumnTypeBigInt
+		switch value := row[column].(type) {
 		case decimal.Value, json.Number:
-			return "DECIMAL"
-		case []any, map[string]any, json.RawMessage:
-			return "JSON"
-		default:
-			_ = typed
-			return "TEXT"
+			hasDecimal = true
+		case float32:
+			hasFloat = true
+			needsFloat = needsFloat || float64(int64(value)) != float64(value)
+		case float64:
+			hasFloat = true
+			needsFloat = needsFloat || float64(int64(value)) != value
+		case uint64:
+			exceedsBigInt = exceedsBigInt || value > math.MaxInt64
+			hasInteger = true
+		case uint:
+			exceedsBigInt = exceedsBigInt || uint64(value) > math.MaxInt64
+			hasInteger = true
+		case int, int8, int16, int32, int64, uint8, uint16, uint32:
+			hasInteger = true
 		}
 	}
-
-	return "TEXT"
+	if hasDecimal && hasFloat {
+		return "", xerror.InvalidInput(xerror.Query).Detailf("MySQL input column %q mixes decimal and floating-point values", column)
+	}
+	if hasDecimal {
+		return "DECIMAL", nil
+	}
+	switch first.(type) {
+	case bool:
+		return "BOOLEAN", nil
+	case []any, map[string]any, json.RawMessage:
+		return "JSON", nil
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		// JSON_TABLE can silently round fractions to BIGINT or large integers to DOUBLE.
+		if exceedsBigInt || (hasInteger && needsFloat) {
+			return "DECIMAL", nil
+		}
+		if needsFloat {
+			return "DOUBLE", nil
+		}
+		return mysqlInputColumnTypeBigInt, nil
+	default:
+		return "TEXT", nil
+	}
 }
 
 func mysqlInputColumnTypes(rows []map[string]any, columns []string) (map[string]string, error) {
 	result := make(map[string]string, len(columns))
 	for _, column := range columns {
-		containsDecimal := false
-		for _, row := range rows {
-			switch row[column].(type) {
-			case decimal.Value, json.Number:
-				containsDecimal = true
-			}
+		kind, err := mysqlInputColumnType(column, rows)
+		if err != nil {
+			return nil, err
 		}
-		if !containsDecimal {
-			result[column] = mysqlInputColumnType(column, rows)
+		if kind != "DECIMAL" {
+			result[column] = kind
 			continue
 		}
 
@@ -528,20 +540,12 @@ func mysqlInputColumnTypes(rows []map[string]any, columns []string) (map[string]
 			if !ok || value == nil {
 				continue
 			}
-			var text string
-			switch typed := value.(type) {
-			case decimal.Value:
-				text = typed.String()
-			case json.Number:
-				text = typed.String()
-			case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
-				text = fmt.Sprint(typed)
-			case float32, float64:
-				return nil, xerror.InvalidInput(xerror.Query).Detailf("MySQL input column %q mixes decimal and floating-point values", column)
+			switch value.(type) {
+			case decimal.Value, json.Number, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
 			default:
 				return nil, xerror.InvalidInput(xerror.Query).Detailf("MySQL input column %q mixes decimal and non-numeric values", column)
 			}
-			integerDigits, scale, err := mysqlDecimalBounds(text)
+			integerDigits, scale, err := mysqlDecimalBounds(fmt.Sprint(value))
 			if err != nil {
 				return nil, xerror.InvalidInput(xerror.Query).Detailf("MySQL input column %q has an invalid decimal", column)
 			}
