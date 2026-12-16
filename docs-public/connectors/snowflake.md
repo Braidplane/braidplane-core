@@ -6,7 +6,7 @@
 
 - **Available.** Run parameterized queries, export results to a file and write to an existing table with INSERT or a [keyed MERGE](#merge-rows-by-a-text-key).
 - **Limits.** Workload identity federation requires operator setup, customer grants and a saved connection for testing.
-- **Not integrated.** Bulk loads with COPY INTO, custom merge clauses and public result pagination. The result-paging evaluation is tracked in [#249](https://github.com/Braidplane/braidplane-core/issues/249).
+- **Not integrated.** Bulk loads with COPY INTO, custom merge clauses and automatic result paging.
 
 Use the [shared connection workflow](connect-a-system.md) to create this data
 source in your workspace. You can read this guide without an account or
@@ -191,7 +191,9 @@ merge can replace newer values with older ones.
 - Execution time, row and payload limits apply to each operation. INSERT sinks
   require write privileges on the selected table.
 - For a larger finite result, use a single [SQL file export](streaming.md#sql-exports).
-  Tagged provider verification for Snowflake remains open in [#249](https://github.com/Braidplane/braidplane-core/issues/249).
+  Core does not expose a handle to resume a result. Rerunning the query can
+  return different rows if the table has changed. [Snowflake paging tests](https://github.com/Braidplane/braidplane-core/issues/249)
+  still need an authorized account.
 
 See [operation and pipeline basics](connect-a-system.md#use-the-examples) for
 where to use these statements, parameters, environment bindings, and replay

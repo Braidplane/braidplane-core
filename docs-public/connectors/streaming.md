@@ -59,8 +59,7 @@ LIMIT 100
 Define the parameters with the same types as their columns. Keep the query's
 `LIMIT` within the saved query and deployment row limits. Each page must also
 fit the response byte limit and finish before the query deadline. If a page
-fails, keep the last successful pair of values. After fixing the cause, retry
-from that pair.
+fails or you cancel it, retry from the last successful pair of values.
 
 Each query reads current data. An insert behind the last pair can be missed.
 If a sort value changes, a row can move behind that pair or appear again on a

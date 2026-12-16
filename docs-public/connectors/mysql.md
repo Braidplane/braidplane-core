@@ -6,7 +6,11 @@
 
 - **Available.** Parameterized SQL reads, query exports to a file, and database-native inserts, updates and upserts.
 - **Limits.** Your query must apply the incremental watermark. A repeated write needs a key and SQL that handle a repeated input safely.
-- **Not integrated.** Automatic result paging (under evaluation in [#249](https://github.com/Braidplane/braidplane-core/issues/249)) and binlog change capture (discovery in [#248](https://github.com/Braidplane/braidplane-core/issues/248)).
+- **Not integrated.** Automatic result paging and [binlog change capture](https://github.com/Braidplane/braidplane-core/issues/545).
+
+[Use a keyset query](streaming.md#read-postgresql-or-mysql-rows-in-batches) to read one batch at a time.
+Each query reads current data. For InnoDB, a [file export](streaming.md#sql-exports) keeps one read view.
+[Why Core deferred automatic paging](https://github.com/Braidplane/braidplane-core/issues/249#issuecomment-7543289246)
 
 Read relational data with parameterized SQL and write pipeline output using
 explicit inserts, updates, or database-native upserts. Sources return rows that
