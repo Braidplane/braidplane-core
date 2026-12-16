@@ -2,6 +2,7 @@ package filedata
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -636,7 +637,16 @@ func writeSpreadsheetRecord(
 		if err != nil {
 			return xerror.Unexpected().Detailf("build spreadsheet cell name: %w", err)
 		}
-		if err := workbook.SetCellValue(sheetName, cellName, value); err != nil {
+		if number, ok := value.(json.Number); ok {
+			if _, err := number.Float64(); err != nil {
+				return xerror.InvalidInput(xerror.Query).Detailf("spreadsheet cell %s exceeds the numeric range", cellName)
+			}
+			// SetCellValue treats json.Number as text. Keep the original numeric token.
+			err = workbook.SetCellDefault(sheetName, cellName, number.String())
+		} else {
+			err = workbook.SetCellValue(sheetName, cellName, value)
+		}
+		if err != nil {
 			return xerror.Unexpected().Detailf("write spreadsheet cell %s: %w", cellName, err)
 		}
 	}
