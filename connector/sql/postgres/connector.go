@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/url"
 	"regexp"
@@ -567,50 +568,55 @@ func quotePostgresIdentifier(identifier string) string {
 }
 
 func postgresInputColumnType(column string, rows []map[string]any) string {
+	// jsonb_to_recordset uses one type for the entire column. A fractional
+	// float needs more than bigint, but double precision can round integer keys.
+	var hasInteger, needsFloat, exceedsBigInt bool
+	var first any
 	for _, row := range rows {
-		switch typed := row[column].(type) {
+		if first == nil {
+			first = row[column]
+		}
+		switch value := row[column].(type) {
 		case decimal.Value:
 			return "numeric"
 		case json.Number:
-			if _, err := typed.Int64(); err != nil {
+			if _, err := value.Int64(); err != nil {
 				return "numeric"
 			}
-		}
-	}
-	for _, row := range rows {
-		value, ok := row[column]
-		if !ok || value == nil {
-			continue
-		}
-
-		switch typed := value.(type) {
-		case bool:
-			return "boolean"
+			hasInteger = true
+		case uint64:
+			exceedsBigInt = exceedsBigInt || value > math.MaxInt64
+			hasInteger = true
+		case uint:
+			exceedsBigInt = exceedsBigInt || uint64(value) > math.MaxInt64
+			hasInteger = true
+		case int, int8, int16, int32, int64, uint8, uint16, uint32:
+			hasInteger = true
 		case float32:
-			if float64(int64(typed)) == float64(typed) {
-				return postgresInputColumnTypeBigInt
-			}
-			return "double precision"
+			needsFloat = needsFloat || float64(int64(value)) != float64(value)
 		case float64:
-			if float64(int64(typed)) == typed {
-				return postgresInputColumnTypeBigInt
-			}
-			return "double precision"
-		case int, int8, int16, int32, int64:
-			return postgresInputColumnTypeBigInt
-		case uint, uint8, uint16, uint32, uint64:
-			return postgresInputColumnTypeBigInt
-		case decimal.Value, json.Number:
-			return "numeric"
-		case []any, map[string]any, json.RawMessage:
-			return "jsonb"
-		default:
-			_ = typed
-			return "text"
+			needsFloat = needsFloat || float64(int64(value)) != value
 		}
 	}
 
-	return "text"
+	switch first.(type) {
+	case bool:
+		return "boolean"
+	case json.Number:
+		return "numeric"
+	case []any, map[string]any, json.RawMessage:
+		return "jsonb"
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		if exceedsBigInt || (needsFloat && hasInteger) {
+			return "numeric"
+		}
+		if needsFloat {
+			return "double precision"
+		}
+		return postgresInputColumnTypeBigInt
+	default:
+		return "text"
+	}
 }
 
 // IntrospectSchema retrieves the schema of the PostgreSQL database.
