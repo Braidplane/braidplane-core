@@ -20,6 +20,25 @@ var ErrOutcomeUnknown = xerror.ReplayUnsafe().WithPublicDetail("The existing wri
 var ErrAcknowledgementUncertain = xerror.New(xerror.KindUnavailable, "SINK_ACKNOWLEDGEMENT_UNCERTAIN", "Core could not confirm the write").
 	WithPublicDetail("Check the destination before recovering this run. Automatic retry is disabled.")
 
+// IsAcknowledgementUncertain includes rejected acknowledgement rules. A provider
+// can queue a write or apply part of it before returning a rejected response.
+func IsAcknowledgementUncertain(err error) bool {
+	return xerror.Is(err, ErrAcknowledgementUncertain) || xerror.Is(err, xerror.HTTPAcknowledgementRejected()) ||
+		xerror.Is(err, xerror.HTTPAcknowledgementUncertain())
+}
+
+// AcknowledgementHint returns connector guidance when a write needs a specific check.
+func AcknowledgementHint(err error) string {
+	switch {
+	case xerror.Is(err, xerror.HTTPAcknowledgementRejected()):
+		return "The HTTP response rejected the acknowledgement contract. Verify remote state before retrying; a rejected acknowledgement does not prove that the write was rolled back."
+	case xerror.Is(err, xerror.HTTPAcknowledgementUncertain()):
+		return "The HTTP write outcome is uncertain. Verify remote state before retrying; automatic retries are disabled."
+	default:
+		return ""
+	}
+}
+
 // ErrPreparationFailed preserves a safe local failure across execution-worker transport.
 var ErrPreparationFailed = xerror.New(xerror.KindInvalidInput, "SINK_CONFIGURATION_INVALID", "sink configuration is invalid")
 

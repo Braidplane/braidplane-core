@@ -1562,7 +1562,7 @@ func (r *Runner) Run(
 			}
 		}
 		timeline.Events = append(timeline.Events, pipelinerun.TimelineEvent{At: r.clock.Now(), Type: "run_completed", Status: "failed"})
-		timeline.Failure.AutomaticRetryProhibited = timeline.Failure.AutomaticRetryProhibited || xerror.Is(runErr, xerror.ExecutionRowLimitExceeded()) || xerror.Is(runErr, xerror.ExecutionResponseSizeExceeded()) || xerror.Is(runErr, xerror.HTTPAcknowledgementRejected()) || xerror.Is(runErr, xerror.HTTPAcknowledgementUncertain())
+		timeline.Failure.AutomaticRetryProhibited = timeline.Failure.AutomaticRetryProhibited || xerror.Is(runErr, xerror.ExecutionRowLimitExceeded()) || xerror.Is(runErr, xerror.ExecutionResponseSizeExceeded()) || writegate.IsAcknowledgementUncertain(runErr)
 		finalizeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		if persistErr := journal.persist(finalizeCtx); persistErr != nil {
@@ -2400,8 +2400,7 @@ func (r *Runner) Run(
 					ReasonCode: sinkReasonCode,
 					Contract:   contractFailureDiagnostic(execErr),
 				}
-				// A rejected acknowledgement can follow a queued or partially applied write.
-				if sinkReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain || xerror.Is(execErr, xerror.HTTPAcknowledgementRejected()) {
+				if sinkReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain {
 					sinkFailure.OutcomeUncertain = true
 					sinkFailure.AutomaticRetryProhibited = true
 				}
@@ -2418,7 +2417,7 @@ func (r *Runner) Run(
 					sinkFailure.Error = dataSourceFailureSummary(execErr, sinkReasonCode)
 					sinkFailure.DataSourceSlug = string(sinkDSSlug)
 					sinkFailure.ActionHint = dataSourceActionHint(execErr)
-					if sinkFailure.ReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain && !xerror.Is(execErr, xerror.HTTPAcknowledgementUncertain()) {
+					if sinkFailure.ReasonCode == pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain && writegate.AcknowledgementHint(execErr) == "" {
 						sinkFailure.ActionHint = uncertainWriteHint(sinkRuntimeInput)
 					} else if sinkReasonCode == pipelinerun.FailureReasonCodeDataSourceConnectionFailed && xerror.As(execErr, &progress) && progress.Unresolved > 0 {
 						sinkFailure.ActionHint = "Check the affected records at the destination before retrying."
@@ -2880,7 +2879,7 @@ func (r *Runner) Run(
 	}
 
 	if timeline.Failure != nil {
-		timeline.Failure.AutomaticRetryProhibited = timeline.Failure.AutomaticRetryProhibited || xerror.Is(runErr, xerror.ExecutionRowLimitExceeded()) || xerror.Is(runErr, xerror.ExecutionResponseSizeExceeded()) || xerror.Is(runErr, xerror.HTTPAcknowledgementRejected()) || xerror.Is(runErr, xerror.HTTPAcknowledgementUncertain())
+		timeline.Failure.AutomaticRetryProhibited = timeline.Failure.AutomaticRetryProhibited || xerror.Is(runErr, xerror.ExecutionRowLimitExceeded()) || xerror.Is(runErr, xerror.ExecutionResponseSizeExceeded()) || writegate.IsAcknowledgementUncertain(runErr)
 	}
 	runCompletedAt := r.clock.Now()
 	overallStatus := statusFor(runErr)
@@ -3366,7 +3365,7 @@ func sinkFailureReasonCode(
 	failureKind string,
 ) pipelinerun.FailureReasonCode {
 	switch {
-	case xerror.Is(err, writegate.ErrAcknowledgementUncertain), xerror.Is(err, xerror.HTTPAcknowledgementUncertain()):
+	case writegate.IsAcknowledgementUncertain(err):
 		return pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain
 	case xerror.Is(err, xerror.DestinationConstraintViolation()):
 		return pipelinerun.FailureReasonCodeDestinationConstraintViolation
@@ -3417,6 +3416,9 @@ func uncertainWriteHint(input *SinkRuntimeInput) string {
 
 // dataSourceActionHint derives recovery guidance from established causes, never provider text.
 func dataSourceActionHint(err error) string {
+	if hint := writegate.AcknowledgementHint(err); hint != "" {
+		return hint
+	}
 	if err == nil {
 		return ""
 	}
@@ -3446,10 +3448,6 @@ func dataSourceActionHint(err error) string {
 		return "Check the request path and filters. Use a synchronous endpoint that returns HTTP 200 with a complete page on every request."
 	case xerror.Is(err, xerror.HTTPPageUnavailable()):
 		return "Check the search endpoint's availability and rate limits. Wait until it can serve the full search before starting a new run."
-	case xerror.Is(err, xerror.HTTPAcknowledgementRejected()):
-		return "The HTTP response rejected the acknowledgement contract. Verify remote state before retrying; a rejected acknowledgement does not prove that the write was rolled back."
-	case xerror.Is(err, xerror.HTTPAcknowledgementUncertain()):
-		return "The HTTP write outcome is uncertain. Verify remote state before retrying; automatic retries are disabled."
 	case xerror.Is(err, xerror.ExecutionRowLimitExceeded()):
 		return "The data source result exceeded the configured row limit. Reduce the query result size or increase the execution row limit."
 	case xerror.Is(err, xerror.ExecutionResponseSizeExceeded()):

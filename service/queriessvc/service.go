@@ -1544,7 +1544,7 @@ func (s *service) executePrepared(
 		Limits:                  connectorLimits,
 	})
 	if err != nil {
-		if xerror.Is(err, writegate.ErrAcknowledgementUncertain) || hasFileSinkClaim && xerror.Is(err, writegate.ErrSkipped) {
+		if writegate.IsAcknowledgementUncertain(err) || hasFileSinkClaim && xerror.Is(err, writegate.ErrSkipped) {
 			return nil, err
 		}
 		if xerror.Is(execCtx.Err(), context.Canceled) {
@@ -1612,7 +1612,7 @@ func (s *service) executePrepared(
 	}
 
 	if execResult != nil && execResult.Error() != nil {
-		if xerror.Is(execResult.Error(), writegate.ErrAcknowledgementUncertain) {
+		if writegate.IsAcknowledgementUncertain(execResult.Error()) {
 			return nil, execResult.Error()
 		}
 		if xerror.Is(execCtx.Err(), context.Canceled) {
@@ -1820,8 +1820,6 @@ func isPreservedExecutionError(err error) bool {
 		xerror.Is(err, xerror.ExecutionRequestSizeExceeded()) ||
 		xerror.Is(err, xerror.ExecutionRedirectLimitExceeded()) ||
 		xerror.Is(err, xerror.ExecutionConcurrencyLimitExceeded()) ||
-		xerror.Is(err, xerror.HTTPAcknowledgementRejected()) ||
-		xerror.Is(err, xerror.HTTPAcknowledgementUncertain()) ||
 		xerror.Is(err, xerror.DestinationConstraintViolation()) ||
 		xerror.Is(err, xerror.AlreadyExists(xerror.RepoFile))
 }

@@ -91,10 +91,8 @@ func TestHTTPAcknowledgementControlsSinkEffectAndCheckpoint(t *testing.T) {
 				timeline := store.timelines["ack-run"]
 				require.NotNil(t, timeline.Failure)
 				require.True(t, timeline.Failure.OutcomeUncertain)
-				if xerror.Is(tc.want, xerror.HTTPAcknowledgementUncertain()) {
-					require.Equal(t, pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain, timeline.Failure.ReasonCode)
-				} else {
-					require.NotEqual(t, pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain, timeline.Failure.ReasonCode)
+				require.Equal(t, pipelinerun.FailureReasonCodeSinkAcknowledgementUncertain, timeline.Failure.ReasonCode)
+				if xerror.Is(tc.want, xerror.HTTPAcknowledgementRejected()) {
 					require.Contains(t, timeline.Failure.ActionHint, "rejected")
 				}
 				require.True(t, timeline.Failure.AutomaticRetryProhibited)
