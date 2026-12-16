@@ -100,3 +100,39 @@ func TestVersionedReadRefetchesOnlyChangedFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestPartialDriveFileCannotAdvanceVersion(t *testing.T) {
+	const statement = `{"type":"google_workspace","resource":"file","operation":"read","file_id":"book","format":"csv"}`
+	for _, status := range []int{http.StatusPartialContent, http.StatusOK} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			downloads := 0
+			c := testFileConnector(t, func(r *http.Request) (*http.Response, error) {
+				if r.URL.Query().Get("alt") != "media" {
+					return response(`{"id":"book","name":"orders.csv","mimeType":"text/csv","version":"2","capabilities":{"canDownload":true}}`), nil
+				}
+				require.Empty(t, r.Header.Get("Range"))
+				downloads++
+				if downloads == 1 {
+					part := response("a,b\n1,2\n")
+					part.StatusCode = status
+					part.Header.Set("Content-Range", "bytes 0-7/12")
+					return part, nil
+				}
+				return response("a,b\n1,2\n3,4\n"), nil
+			})
+			ctx := WithFileVersion(t.Context(), "")
+			out, err := c.Execute(ctx, json.RawMessage(statement), nil)
+			require.NoError(t, err)
+			require.Error(t, out.Error())
+			require.Empty(t, out.SourceCursor)
+			out, err = c.Execute(ctx, json.RawMessage(statement), nil)
+			require.NoError(t, err)
+			require.NoError(t, out.Error())
+			file, ok := out.File()
+			require.True(t, ok)
+			require.Len(t, file.Rows, 2)
+			require.NotEmpty(t, out.SourceCursor)
+			require.Equal(t, 2, downloads)
+		})
+	}
+}

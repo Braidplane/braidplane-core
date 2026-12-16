@@ -127,9 +127,10 @@ a different tab. Use a sink that can safely receive the same rows again.
 The query supplies no deletion records. Use full reads if you need to pick up
 recalculated values that may change without a new file version.
 
-If the version changes during a read, Braidplane discards the rows. Retry
-from the last committed checkpoint. Each file, range and format has its own
-checkpoint history. The first run for a new selection reads it in full.
+If Drive returns a partial file or the version changes during a read,
+Braidplane discards the rows and keeps the previous checkpoint. Retry from
+that checkpoint. Each file, range and format has its own checkpoint history.
+The first run for a new selection reads it in full.
 
 ## Delivery and limits
 
