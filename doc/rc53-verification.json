@@ -1,0 +1,70 @@
+{
+  "amd64": {
+    "completion_tag_object": "c6620a4c923acc62d0a6fece92a38a5770484227",
+    "expectations": {
+      "repository": "Braidplane/braidplane-core",
+      "workflow": ".github/workflows/core-release.yml",
+      "source_sha": "48c4ccced01c285b7985e8e3f89bf4bab073e1b7",
+      "signer_sha": "0fea3ce1a54d8f35e1c10635b15e5ba35fff1251",
+      "run_id": "49621051900",
+      "attempt": "1",
+      "version": "v0.6.0-rc.53",
+      "platform": "linux/amd64",
+      "migration_version": 76,
+      "migration_digest": "644f989636a9a299c29e2ae4d730b2d55861be1d4f896eaf30f841dda4b2f0e2",
+      "record_sha256": "03c408f212a6ccab314aeec3ddb3203cfbaa642d50541f9efa3fbdb6a171697b"
+    },
+    "assets": {
+      "approval.json": "8c55f91c4c99a75ea9b6a59abcf6801d28ffb39c9873e33cf3deb73462794c1a",
+      "CHANGELOG.md": "8526809d10f339a4301060209e66aecd43aad9a948dd3d913164c5a0cc9099d2",
+      "identity.json": "786836d6d1c0733ae6f3e844b3da1a361f57cb07b6dcd09bcded0cc647c3fabf",
+      "installation.tar.gz": "0797434868094f6c0a61c3f5c0e36b24bcf74127daca5f040c35b04871abe231",
+      "record.json": "03c408f212a6ccab314aeec3ddb3203cfbaa642d50541f9efa3fbdb6a171697b",
+      "release-inputs.json": "cb9e86c91b08e282e5d5f4cb7740b1d475b71567c3cea59ee15ccd1c9831364b",
+      "release-plan.json": "7b452c3e36a30cf68af2eb4e9e7060ffec8d473460a41380717348e2bc4cf450",
+      "release.json": "e0cb9831822210f64d78b777e86f66cb7a3e8a24ed24766ceeeb6fe5693b4f12"
+    },
+    "images": {
+      "backend": "ghcr.io/braidplane/braidplane-core-backend@sha256:9cf329f53978830c36864b6453ca42cd314ba02de4117d1287a3d41b66659f80",
+      "cli": "ghcr.io/braidplane/braidplane-core-cli@sha256:86a73b10b62c37c226fe4e5c94b624960fb85ad7e7d7786d7d2d2400f24b9897",
+      "edge": "ghcr.io/braidplane/braidplane-core-edge@sha256:f4d5928be5b581235f14f45cb5be4507692d0f9287fde30689da9a9e2df89ac2",
+      "frontend": "ghcr.io/braidplane/braidplane-core-frontend@sha256:e91ef63da946599e5805563691ddbaf5b205426368c7f52f6f015064c5adec4a",
+      "migrate": "ghcr.io/braidplane/braidplane-core-migrate@sha256:1a5acd9add2f4429cbb6f808e42cb242cf863c3721869db0da2e75c0828f69a9",
+      "postgres": "ghcr.io/braidplane/braidplane-core-postgres@sha256:614d1dbeec180fc7e9e7ce75757cd58f81fa7c1e1c160d2f546bab13bf8d19b4"
+    }
+  },
+  "arm64": {
+    "completion_tag_object": "465aecba69a33a4266de5502efea31578e224822",
+    "expectations": {
+      "repository": "Braidplane/braidplane-core",
+      "workflow": ".github/workflows/core-release.yml",
+      "source_sha": "48c4ccced01c285b7985e8e3f89bf4bab073e1b7",
+      "signer_sha": "0fea3ce1a54d8f35e1c10635b15e5ba35fff1251",
+      "run_id": "49621056155",
+      "attempt": "1",
+      "version": "v0.6.0-rc.53",
+      "platform": "linux/arm64",
+      "migration_version": 76,
+      "migration_digest": "644f989636a9a299c29e2ae4d730b2d55861be1d4f896eaf30f841dda4b2f0e2",
+      "record_sha256": "9dfbb61ddb7f1c38f305bb7b808784d00f7a06987697d2a79a84405bc6bbb42c"
+    },
+    "assets": {
+      "approval.json": "ed1583035e2c61f65b0170cfaaf307359e432dcf62db96065c598f6337fa5fa7",
+      "CHANGELOG.md": "8526809d10f339a4301060209e66aecd43aad9a948dd3d913164c5a0cc9099d2",
+      "identity.json": "b7ce67094c787b1f072bd38b5484ef21ee4dac8074c726f205607fa14da33ca9",
+      "installation.tar.gz": "1f69dfa945a6d9b1fd2629602ad2d84eb829fe50378c4913f7be515349177321",
+      "record.json": "9dfbb61ddb7f1c38f305bb7b808784d00f7a06987697d2a79a84405bc6bbb42c",
+      "release-inputs.json": "0f307c99d305f933e68975f6ec8660e9447ae07bb4b447c836258f645c130c8c",
+      "release-plan.json": "9549d078463f023825f9b1e9785f2e2ac5f2da9871b8f3950bab5f912d69dea3",
+      "release.json": "42e02ae5a2caa0f90045a3c36290f1cd5673e15430ceded54da5e9be95415d7d"
+    },
+    "images": {
+      "backend": "ghcr.io/braidplane/braidplane-core-backend@sha256:054da2f973327d4dd0ee2a36f4b1f355423788b8416cd0553c88d9c238a28a58",
+      "cli": "ghcr.io/braidplane/braidplane-core-cli@sha256:9a215f4d51ae5319b12f4cb149454c0dd6369aa15f1b0c7948fc24a14de0e611",
+      "edge": "ghcr.io/braidplane/braidplane-core-edge@sha256:98d729a109cec50cacded65b1db7ca737f0b83beeece7c96b2624c1196fa809a",
+      "frontend": "ghcr.io/braidplane/braidplane-core-frontend@sha256:2ebe1b2b8a721f73a48f0efccfc7edfb1a42ff487005a73f7c338ce926415071",
+      "migrate": "ghcr.io/braidplane/braidplane-core-migrate@sha256:c2725e2a28ccb1f5798a6b6f808f1f501e5321869da6514e9f3c8ff017e33940",
+      "postgres": "ghcr.io/braidplane/braidplane-core-postgres@sha256:47b8802cb1527c1f7a08b890eb7470ca70f874e29e7935915ebae6de65218a7b"
+    }
+  }
+}
