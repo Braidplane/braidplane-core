@@ -17,6 +17,7 @@ import (
 	"github.com/Braidplane/braidplane-core/pkg/connector/result"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
 	"github.com/Braidplane/braidplane-core/pkg/testutil/e2edb"
+	"github.com/Braidplane/braidplane-core/pkg/xerror"
 	"github.com/Braidplane/braidplane-core/postgres"
 	"github.com/Braidplane/braidplane-core/postgres/postgrescapture"
 	"github.com/Braidplane/braidplane-core/service/credentialssvc"
@@ -50,11 +51,29 @@ func TestTransferDelivery(t *testing.T) {
 			CredentialVersion: credentialssvc.RuntimeCredentialVersion("secret", updated),
 		},
 	}
+	raw, err := json.Marshal(rows)
+	require.NoError(t, err)
+	approved.Limits.MaxResultRows = rows.RowCount
+	approved.Limits.MaxResponseBytes = int64(len(raw))
+	t.Run("worker exceeds the assignment", func(t *testing.T) {
+		more := rows
+		more.Rows = []map[string]any{rows.Rows[0], rows.Rows[0]}
+		more.RowCount = len(more.Rows)
+		rowLimit := approved
+		rowLimit.Limits.MaxResponseBytes = 0
+		_, err := d.Seal(ctx, rowLimit, more)
+		require.ErrorIs(t, err, xerror.ExecutionRowLimitExceeded())
+	})
+	t.Run("response one byte over budget", func(t *testing.T) {
+		byteLimit := approved
+		byteLimit.Limits.MaxResponseBytes--
+		_, err := d.Seal(ctx, byteLimit, rows)
+		require.ErrorIs(t, err, xerror.ExecutionResponseSizeExceeded())
+	})
+	// Neither rejected transfer consumed the claim. Exact limits are inclusive.
 	sealed, err := d.Seal(ctx, approved, rows)
 	require.NoError(t, err)
 	require.False(t, bytes.Contains(sealed, d.Batch.Data))
-	raw, err := json.Marshal(rows)
-	require.NoError(t, err)
 	var received result.SQLResult
 	require.NoError(t, json.Unmarshal(raw, &received))
 	for _, mode := range []string{"no authority", "tenant", "generation", "snapshot", "run", "source", "limits", "credential", "rows", "corrupt"} {
@@ -75,7 +94,7 @@ func TestTransferDelivery(t *testing.T) {
 			case "source":
 				target.Run.Ref = "another"
 			case "limits":
-				target.Limits.MaxResultRows = 1
+				target.Limits.MaxResultRows++
 			case "credential":
 				target.Identity.CredentialVersion = "another"
 			case "rows":
