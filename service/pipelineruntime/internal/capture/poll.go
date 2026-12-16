@@ -71,6 +71,12 @@ func (s *Store) ReadPostgres(ctx context.Context, manager *connector.Manager, p 
 func (s *Store) sourceConfig(ctx context.Context, p Assignment, setup bool) ([]byte, error) {
 	var config []byte
 	err := s.txm.RunRead(ctx, func(ctx context.Context, db postgres.DBTX) error {
+		// Before enrollment there is no claim to check with VerifyScope.
+		if setup {
+			if err := postgrescapture.VerifySetupBinding(ctx, db, p.Owner, p.Run); err != nil {
+				return err
+			}
+		}
 		var err error
 		config, err = p.checkSource(ctx, db, setup)
 		return err

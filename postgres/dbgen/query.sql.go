@@ -37372,6 +37372,63 @@ func (q *Queries) ResolvePipelineWebhookReceiver(ctx context.Context, receiverID
 	return i, err
 }
 
+const resolvePostgresCaptureBinding = `-- name: ResolvePostgresCaptureBinding :one
+SELECT b.organization_id, b.project_environment_id, b.data_source_id, b.data_source_ref_id
+FROM organizations org
+JOIN projects p ON p.organization_id = org.id
+JOIN project_environments pe ON pe.organization_id = org.id AND pe.project_id = p.id
+JOIN environments e ON e.id = pe.environment_id AND e.organization_id = org.id
+JOIN pipeline_specs spec ON spec.project_id = p.id
+JOIN pipeline_versions v ON v.project_id = p.id AND v.pipeline_slug = spec.slug
+JOIN data_source_refs ref ON ref.pipeline_spec_id = spec.id
+JOIN data_source_bindings b ON b.organization_id = org.id AND b.project_environment_id = pe.id
+    AND b.pipeline_spec_id = spec.id AND b.data_source_ref_id = ref.id
+JOIN data_sources d ON d.id = b.data_source_id AND d.organization_id = org.id
+WHERE org.slug = $1 AND p.slug = $2
+  AND e.slug = $3 AND e.deleted_at IS NULL AND pe.deleted_at IS NULL
+  AND spec.slug = $4 AND spec.deleted_at IS NULL
+  AND v.id = $5::bigint
+  AND ref.slug = $6 AND ref.data_source_type = 'postgres'
+  AND d.type = 'postgres' AND d.is_active AND d.deleted_at IS NULL
+`
+
+type ResolvePostgresCaptureBindingParams struct {
+	OrgSlug           slug.Slug
+	ProjectSlug       slug.Slug
+	EnvironmentSlug   slug.Slug
+	PipelineSlug      slug.Slug
+	PipelineVersionID int64
+	RefSlug           slug.Slug
+}
+
+type ResolvePostgresCaptureBindingRow struct {
+	OrganizationID       int32
+	ProjectEnvironmentID int64
+	DataSourceID         int64
+	DataSourceRefID      int64
+}
+
+// Resolve the run's logical reference before opening a setup connection.
+// Enrollment still locks the binding and checks it again under the slot lock.
+func (q *Queries) ResolvePostgresCaptureBinding(ctx context.Context, arg ResolvePostgresCaptureBindingParams) (ResolvePostgresCaptureBindingRow, error) {
+	row := q.db.QueryRow(ctx, resolvePostgresCaptureBinding,
+		arg.OrgSlug,
+		arg.ProjectSlug,
+		arg.EnvironmentSlug,
+		arg.PipelineSlug,
+		arg.PipelineVersionID,
+		arg.RefSlug,
+	)
+	var i ResolvePostgresCaptureBindingRow
+	err := row.Scan(
+		&i.OrganizationID,
+		&i.ProjectEnvironmentID,
+		&i.DataSourceID,
+		&i.DataSourceRefID,
+	)
+	return i, err
+}
+
 const resolveProofChangeCandidateMappings = `-- name: ResolveProofChangeCandidateMappings :many
 SELECT
     mapping.id,

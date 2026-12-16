@@ -78,6 +78,42 @@ func TestFeedbackAfterCommit(t *testing.T) {
 	require.NoError(t, err)
 	owner.SystemID, owner.SlotName, owner.Digest = source.SystemID, source.Slot, source.Digest
 	approved := capture.Assignment{Owner: owner, Run: run, Source: source, Identity: id}
+	t.Run("check setup binding before opening the connector", func(t *testing.T) {
+		var otherID int64
+		require.NoError(t, pool.QueryRow(ctx, "SELECT id FROM data_sources WHERE organization_id=$1 AND slug='source'", owner.OrganizationID).Scan(&otherID))
+		calls := 0
+		probe, err := connector.NewManager(func(context.Context, model.DataSourceType, []byte, []byte) (connector.Connector, error) {
+			calls++
+			return nil, context.Canceled
+		}, connector.RuntimePoolSettings{})
+		require.NoError(t, err)
+		defer func() { require.NoError(t, probe.Close()) }()
+		for _, change := range []func(*capture.Assignment){
+			func(p *capture.Assignment) { p.Owner.OrganizationID++ },
+			func(p *capture.Assignment) { p.Owner.ProjectEnvironmentID++ },
+			func(p *capture.Assignment) { p.Owner.DataSourceRefID++ },
+			func(p *capture.Assignment) {
+				p.Identity.DataSourceSlug = run.Ref
+				p.Owner.DataSourceID = otherID
+			},
+			func(p *capture.Assignment) { p.Run.Ref = "other" },
+			func(p *capture.Assignment) { p.Run.Project = "second" },
+			func(p *capture.Assignment) { p.Run.Environment = "other" },
+			func(p *capture.Assignment) { p.Run.Pipeline = "pipeline-1" },
+			func(p *capture.Assignment) { p.Run.Step = "other" },
+			func(p *capture.Assignment) { p.Run.Slug = "" },
+			func(p *capture.Assignment) { p.Run.Version++; p.Owner.PipelineVersionID++ },
+		} {
+			wrong := approved
+			change(&wrong)
+			_, _, err := store.StartPostgres(ctx, probe, wrong, credentials)
+			require.Zero(t, calls)
+			require.ErrorIs(t, err, postgrescapture.ErrOwnership)
+		}
+		_, _, err = store.StartPostgres(ctx, probe, approved, credentials)
+		require.ErrorIs(t, err, context.Canceled)
+		require.Equal(t, 1, calls)
+	})
 	t.Run("source changed since approval", func(t *testing.T) {
 		stale := approved
 		stale.Source.Digest[0] ^= 1
