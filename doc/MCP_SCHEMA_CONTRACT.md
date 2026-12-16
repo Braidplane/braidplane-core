@@ -112,9 +112,10 @@ backend and frontend each enforce it. See [installation configuration](../CONFIG
   ```
 
   For `tools/call`, mirror the tool name in one `Mcp-Name` header. Encode
-  names with non-ASCII characters as `=?base64?<encoded UTF-8>?=`. Core checks
-  the same mirror on prompt and resource requests before returning the
-  unsupported-method response. Notifications may omit `Mcp-Method`.
+  names with non-ASCII characters as `=?base64?<encoded UTF-8>?=`. For
+  `resources/read`, mirror the exact URI in `Mcp-Name`. Core checks the
+  prompt name mirror before rejecting unsupported prompt requests.
+  Notifications may omit `Mcp-Method`.
 - The 2025-11-25 revision uses `initialize` and `notifications/initialized`. Send
   `MCP-Protocol-Version: 2025-11-25` on requests after `initialize`.
 - Send a single JSON-RPC message with JSON content and accept JSON and
@@ -184,6 +185,46 @@ authorized REST endpoint `GET /organizations/{slug}/data-sources/{ds_slug}/queri
 CI checks both committed MCP reference files before regeneration.
 Use `-require-complete` to check the full coverage milestone. The verification
 fails while a Core operation still needs an adapter or a delegated policy mapping.
+
+## Workflow skills
+
+[Connect a client](../plugins/README.md) to the same `/api/mcp` endpoint
+to get the first-party workflow guides. Core embeds the optional plugin's
+`SKILL.md` files at build time. The server never resolves client-supplied
+paths or fetches a guide from another host.
+
+Both protocol revisions support `resources/list` and `resources/read`.
+`resources/templates/list` returns an empty list. Discovery instructions
+pair each available workflow with its `skill://NAME/SKILL.md` URI so a
+client can read the Markdown when the user asks about that task.
+
+On 2026-07-28, `server/discover` also advertises the
+[MCP Skills extension](https://modelcontextprotocol.io/extensions/skills/overview).
+`skills/list` returns the visible manifests. `skills/get` takes `params.uri`
+and returns one manifest. Each contains the original frontmatter, file URI,
+byte size and SHA-256 digest. The client reads the file via `resources/read`.
+Core serves no directories or subscriptions.
+
+The three guides fit on one page. Skill and resource lists reject nonempty
+cursors. Discovery, listings and reads use the current grant and installation
+on every request. Responses are private and immediately stale. An unknown
+or unavailable URI returns `-32602`. No account-only or instance inventory
+connection can read a workflow guide.
+
+All three guides require `get_organization`, `list_projects`,
+`list_project_environments` and `get_effective_permissions`. Each guide
+also requires the following tools.
+
+| Guide | Additional tools |
+|---|---|
+| `diagnose-run` | `get_pipeline_run` |
+| `review-change` | `compare_deployment_candidate` |
+| `verify-run` | `get_pipeline_deployment`, `list_data_source_bindings`, `get_query`, `execute_pipeline`, `get_pipeline_run`, `execute_query` |
+
+Visibility never authorizes an operation. Each tool checks permission for
+the requested target. The verification guide requires approval for one run
+and its saved destination read. A client must stop if it cannot verify
+the approved deployment, binding or query.
 
 ## Deployment comparison
 

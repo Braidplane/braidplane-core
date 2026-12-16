@@ -1,7 +1,9 @@
-# Install the Braidplane plugin
+# Install the optional Braidplane plugin
 
-Want to use live tools in Codex or Claude Code? [Connect directly](README.md).
-You only need this guide to build the optional plugin from source.
+In Codex or Claude Code, [connect to your Braidplane host](README.md)
+to get the tools and guides together. Use this guide if you want to keep
+a specific version of the skills locally or your client can't read MCP resources.
+Choose one connection per host to avoid duplicate tools.
 
 Preview 0.1.2 includes three skills for comparing changes, diagnosing failures
 and verifying delivery. Use synthetic data in a test workspace.
@@ -34,6 +36,21 @@ If ChatGPT says **Desktop only**, check that the filename ends in
 The skills ZIP gives ChatGPT no access to your server.
 [Live ChatGPT access](#chatgpt-with-a-server) needs a separate connection
 and remains unverified.
+
+## Keep local skills with an existing connection
+
+If you already connected to Braidplane, you can copy the three folders
+under `plugins/braidplane/skills/` into your project. Check for name
+conflicts first.
+
+| Client | Where to put the folders | Example |
+|---|---|---|
+| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/` | `.agents/skills/diagnose-run/SKILL.md` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/` | `.claude/skills/diagnose-run/SKILL.md` |
+
+Start a new session and check for `review-change`, `diagnose-run` and
+`verify-run`. Local files don't change the permissions on your connection.
+To upgrade, replace just these folders with the version you want.
 
 ## Bundle the skills and server
 

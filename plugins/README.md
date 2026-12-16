@@ -1,24 +1,22 @@
 # Connect Codex or Claude Code to Braidplane
 
-Connect your client directly to Braidplane over MCP. You need the server
-address and a browser to sign in. The [plugin](INSTALL.md) is optional.
-
-Using ChatGPT? [Try the skills with sample data](INSTALL.md#chatgpt-web).
+Connect to your Braidplane host, sign in and ask about a pipeline.
+The host provides the tools and workflow guides over MCP. You can use
+them without installing a plugin, copying files or setting up the Braidplane CLI.
 
 ## Connect your client
 
-Sign in to your AI client. Use a test installation with
-[MCP enabled](../CONFIG.md#delegated-mcp) and a synthetic organization
-you can read. MCP is off by default while
-[client testing](TESTING.md) continues. If you run Core on your machine,
-[set up local HTTPS first](INSTALL.md#local-https).
+Sign in to your AI client. You'll need a browser and access to a test
+organization with synthetic data. Use a Core build that serves workflow
+guides and has [MCP enabled](../CONFIG.md#delegated-mcp). MCP is off by
+default during [client testing](TESTING.md). For a local server,
+[set up HTTPS first](INSTALL.md#local-https).
 
 If you already connected this server, [check the connection](#check-the-connection).
 Otherwise, use the commands for your client. Replace `core.example.test` with
 your Braidplane host, including the port if needed. Keep `/api/mcp`.
 
-**[Codex CLI](https://developers.openai.com/codex/mcp/)** adds the server to
-your profile and starts sign-in when it detects OAuth.
+**[Codex CLI](https://developers.openai.com/codex/mcp/)**
 
 ```sh
 codex mcp add braidplane --url https://core.example.test/api/mcp
@@ -26,8 +24,9 @@ codex mcp add braidplane --url https://core.example.test/api/mcp
 
 If sign-in doesn't start, run `codex mcp login braidplane`.
 
-**[Claude Code](https://code.claude.com/docs/en/mcp)** saves the connection for
-the current project. Run both commands from the folder where you use Claude.
+**[Claude Code](https://code.claude.com/docs/en/mcp)**
+
+Run both commands from the folder where you use Claude.
 
 ```sh
 claude mcp add --transport http braidplane https://core.example.test/api/mcp
@@ -35,7 +34,8 @@ claude mcp login braidplane
 ```
 
 In the browser, check the server address, choose your test organization
-and select **Read only**. Keep credentials and sign-in links out of chat.
+and select **Read only** to start. An account-only connection can't list
+projects. Keep credentials and sign-in links out of chat.
 
 ## Check the connection
 
@@ -47,26 +47,45 @@ Try this read-only request in a fresh session.
 Check the result against the projects you see in Braidplane. If the client
 can't list projects, check the URL with `codex mcp get braidplane` or
 `claude mcp get braidplane`. If you see **Needs authentication**, sign in
-again and choose your organization. An account-only grant cannot list projects.
+again and choose your organization.
 
-## Add workflow skills if you want them
+## Ask about a pipeline
 
-A skill tells the client how to carry out a task using your existing connection.
+Use the names from your test organization in place of these examples.
+Your client can read the relevant guide even if it shows no slash commands.
 
-- [Review a change](braidplane/skills/review-change/SKILL.md) against the deployed revision.
-- [Diagnose a failed run](braidplane/skills/diagnose-run/SKILL.md) and identify which writes need reconciliation.
-- [Verify a run](braidplane/skills/verify-run/SKILL.md) with an approved start and a separate destination read. This requires a separate grant that allows changes.
+- **[Diagnose a run](braidplane/skills/diagnose-run/SKILL.md)**. “Why did
+  run `attempt-2` of `sync` fail in `acme/data/dev`? Which writes were
+  confirmed? Don't retry.” Expect the failed step and any writes that
+  still need a destination check.
+- **[Review a change](braidplane/skills/review-change/SKILL.md)**. “Compare
+  `candidate.json` with `sync` deployed to `acme/data/dev`. You may send
+  this synthetic file to my Braidplane server for comparison only.”
+  Check the deployment revision, both hashes and the impact of the change.
 
-Copy the three folders under `plugins/braidplane/skills/` in this repository
-to the skills folder in your project. Check for name conflicts first.
+### Run a prepared integration
 
-| Client | Where to put the folders | Example file after copying |
-|---|---|---|
-| [Codex](https://developers.openai.com/codex/skills/) | `.agents/skills/` | `.agents/skills/diagnose-run/SKILL.md` |
-| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/` | `.claude/skills/diagnose-run/SKILL.md` |
+For [delivery verification](braidplane/skills/verify-run/SKILL.md), use a
+test organization where you can start runs and execute a saved read-only
+query against the destination. Sign in again and select **Read and make
+changes** only if you intend to grant that access. Start a fresh session.
 
-Start a new session and check for `review-change`, `diagnose-run` and `verify-run`.
+> Check the prepared `sync` deployment in `acme/data/dev`. Ask me before
+> starting one run and checking the destination with `check-sync`.
 
-If you want to install the skills and server together in a fresh client,
-[build the optional plugin](INSTALL.md). See the [synthetic examples](TESTING.md#try-a-synthetic-workflow)
-for prompts and expected results.
+Confirm the revision, a fresh run identifier, expected writes and the
+exact verification query. A successful run alone doesn't prove delivery.
+The client should report whether the destination matches the expected records.
+
+## If a guide is missing
+
+Ask the client to list Braidplane's MCP resources. With a read-only
+organization connection, look for `diagnose-run` and `review-change`.
+If the client lists a guide but skips it, ask it to read the resource
+first, for example `skill://diagnose-run/SKILL.md` for a failed run.
+Core only offers a guide when your connection includes all its required tools.
+After a server upgrade or a permission change, reconnect and start a fresh session.
+
+If your client can't read MCP resources, [install the optional plugin](INSTALL.md)
+to keep a local copy of the skills. For ChatGPT web,
+[try the skills with sample data](INSTALL.md#chatgpt-web).

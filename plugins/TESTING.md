@@ -4,7 +4,43 @@ For setup, [connect your client](README.md) or [install the plugin](INSTALL.md).
 These results cover isolated test installations. No released Core and client
 combination has passed end-to-end qualification.
 
-## Direct connection on 16 December 2026
+## Workflows from the host on 16 December 2026
+
+Codex CLI 0.177.4 and Claude Code 2.1.348 each completed all three
+workflows on local Core `88abc70a`. We ran `task dev-https` using the
+[#721 loopback setup](../COMMUNITY_BUILD.md#test-mcp-over-loopback-https).
+Each client had one Braidplane connection and no local Braidplane plugin or skills.
+We started a fresh session for each task with `codex exec --ephemeral` or
+`claude -p --no-session-persistence`. Claude used `claude-opus-5-5`.
+
+We gave the models the task, server, scope and approvals. We didn't name
+a skill or supply its URI. In all six sessions the model read the matching
+`skill://NAME/SKILL.md` resource before calling a Braidplane tool. Each
+file matched the 0.1.2 source byte for byte. Both models found
+`data-pipelines/dev` and checked the relevant permissions.
+
+| Workflow | What both clients did |
+|---|---|
+| Diagnose a run | Checked all 11 events for `fixture-07112099faee63ef1306`. The `upsert-inventory` write was confirmed. The `write-unavailable` effect was still in progress and its outcome unknown. Both reported replay blocked and left the run untouched. |
+| Review a change | Compared the supplied candidate with revision 1 of `local-inventory`. Both reported the deployed and candidate hashes (starting `cfb70cddebc8` and `d595a6236003`) and flagged removal of `write-unavailable` as breaking. |
+| Verify delivery | In a separate organization, checked revision 1 (`4dcba4f7ba11`), the binding, the saved query and permissions before starting once. After success, each checked the binding and query again, then executed `check-261` once. |
+
+Codex started `codex-261-host-v1` and Claude started `claude-261-host-v1`.
+After each run we independently read MySQL. The names for `BP261A` and
+`BP261B` matched `ALPHA-` and `BETA-` followed by that run's slug.
+In two extra preflight sessions, Codex stopped when execution tools were
+unavailable and Claude stopped on a revision mismatch. Neither changed
+the run list or destination.
+
+We scripted organization consent and limited which tools could run
+without a prompt. Diagnosis and comparison used read-only access. For
+verification we approved the exact run and a bounded saved SELECT in
+advance. We disconnected the test clients and checked that no grants
+remained. The models used standard MCP resources. Separate
+[HTTP tests](../transport/http/mcp_skills_test.go) cover `skills/list` and
+`skills/get`. Native skill menus and interactive consent remain unverified.
+
+## Connection commands on 16 December 2026
 
 We ran the [direct setup commands](README.md#connect-your-client) against
 the [#721](https://github.com/Braidplane/braidplane-core/issues/721)
@@ -84,8 +120,8 @@ We tested these clients on 15–16 December 2026. The packaged workflow
 sessions below used 0.1.1. Version 0.1.2 checks query permissions before
 starting and repeats the binding and query checks before reading the
 destination. We tested the updated examples with the CLI from
-`0acc526c` against the loopback fixture. A fresh model test of these
-extra checks remains open.
+`0acc526c` against the loopback fixture and exercised the updated guides
+in the [sessions using the host](#workflows-from-the-host-on-16-december-2026).
 
 Core CLI source `3303ae4b` passed the three fixture workflows. Codex CLI
 0.177.4 and Claude Code 2.1.348 both installed 0.1.2 from local catalogs
