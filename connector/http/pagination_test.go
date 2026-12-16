@@ -51,6 +51,32 @@ func TestPaginationDrainsEnvelope(t *testing.T) {
 	require.Equal(t, int32(2), requests.Load())
 }
 
+func TestPaginationRejectsIncompleteFinalPage(t *testing.T) {
+	for _, status := range []int{http.StatusAccepted, http.StatusPartialContent} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Query().Get("after") == "" {
+					_, _ = fmt.Fprint(w, `{"data":{"items":[1]},"paging":{"next":"second"}}`)
+					return
+				}
+				w.WriteHeader(status)
+				_, _ = fmt.Fprint(w, `{"data":{"items":[]},"paging":{"next":null},"checkpoint":"end"}`)
+			}))
+			defer server.Close()
+			ctx := transportsecurity.WithPlaintext(t.Context())
+			connector, err := New(ctx, Config{BaseURL: server.URL, AllowPrivateHosts: true}, Credentials{})
+			require.NoError(t, err)
+			execution, err := connector.Execute(ctx, []byte(paginatedOperation), nil)
+			require.NoError(t, err)
+			require.ErrorIs(t, execution.Error(), xerror.HTTPPageIncomplete())
+			require.Contains(t, xerror.PublicDetail(execution.Error()), fmt.Sprintf("status %d", status))
+			response, _ := execution.HTTP()
+			require.Nil(t, response)
+		})
+	}
+}
+
 func TestPaginationRechecksAuthorityBeforeNextPage(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

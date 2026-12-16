@@ -198,6 +198,9 @@ func (c *Connector) executePaginated(ctx context.Context, data json.RawMessage, 
 		if search && response.StatusCode != http.StatusOK {
 			return fail(searchPageError(response.StatusCode))
 		}
+		if response.StatusCode == http.StatusAccepted || response.StatusCode == http.StatusPartialContent {
+			return fail(invalidPagination(fmt.Sprintf("GET pagination returned status %d. Each response must contain a complete page.", response.StatusCode)).With(xerror.HTTPPageIncomplete()))
+		}
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
 			return fail(invalidPagination(fmt.Sprintf("HTTP pagination request failed with status %d; no partial result was returned", response.StatusCode)))
 		}

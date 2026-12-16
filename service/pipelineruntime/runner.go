@@ -3442,7 +3442,7 @@ func dataSourceActionHint(err error) string {
 	case xerror.Is(err, xerror.GitPreReceiveRejected()):
 		return "Review the branch rules and pre-receive hook output with the repository owner. Verify the destination before retrying."
 	case xerror.Is(err, xerror.HTTPPageIncomplete()):
-		return "Check the search path and filters. Use a synchronous endpoint that returns HTTP 200 with a complete page on every request."
+		return "Check the request path and filters. Use a synchronous endpoint that returns HTTP 200 with a complete page on every request."
 	case xerror.Is(err, xerror.HTTPPageUnavailable()):
 		return "Check the search endpoint's availability and rate limits. Wait until it can serve the full search before starting a new run."
 	case xerror.Is(err, xerror.HTTPAcknowledgementRejected()):

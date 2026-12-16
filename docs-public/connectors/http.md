@@ -148,9 +148,11 @@ add `pagination: {"cursor_param":"after","records_path":"data.items",
 "next_cursor_path":"paging.next","max_pages":20,"timeout_seconds":30}` to a GET
 statement. Each next cursor becomes the same endpoint's `after` query parameter.
 Missing, null, or empty next cursors end the drain. The final envelope contains
-all selected records and retains other fields from the last page. Repeated cursors,
-empty continuing pages, non-2xx responses, and exceeded limits fail without partial
-success. Pagination redirects stay on the original origin.
+all selected records and retains other fields from the last page. Core discards
+all pages if a GET returns 202 (pending), 206 (partial content) or a non-2xx
+status. It also stops without returning records if a cursor repeats, an empty
+page supplies another cursor or a limit is exceeded. Pagination redirects stay
+on the original origin.
 
 ### Page through a POST search
 
