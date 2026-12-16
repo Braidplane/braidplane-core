@@ -2,17 +2,21 @@
 
 ## First-party scope
 
-On 3 November 2026, kerak19 selected the individual-licensor route for
-his first-party code and technical documentation in this Community repository.
-The grant is [Apache-2.0](../LICENSE), with attribution in [NOTICE](../NOTICE).
-This records the owner's release licensing decision; it does not assert a
-company IP assignment. Preserve existing CLI Apache grants.
+Braidplane sp. z o.o. develops and publishes Braidplane Community core.
+On 3 November 2026, kerak19 chose to license his code and technical
+documentation as an individual under [Apache-2.0](../LICENSE).
+[NOTICE](../NOTICE) preserves that attribution. Earlier Apache grants,
+including those for the CLI, remain in effect.
 
-If rights are later assigned, reconcile the effective assignment's exact source
-revision, asset exclusions and treatment of later contributions before updating
-attribution. Preserve existing Apache grants; do not retroactively replace the
-licensor of an earlier release. Private assignment evidence stays in its owning
-record rather than this public source inventory.
+The assignment from kerak19 to Braidplane sp. z o.o. covers economic rights
+to specified portions of the source code and technical documentation.
+Later contributions, third-party materials and the project logo fall outside
+that assignment.
+
+Before changing copyright notices, verify which rights the holder acquired,
+which revision and assets they cover, and who holds rights to later changes.
+Keep the supporting agreements in private company records. Preserve the
+original licensor attribution for earlier releases.
 
 The Community boundary includes the backend, frontend, public CLI, API schema,
 core migrations, connectors and Proof. Third-party material retains its own
