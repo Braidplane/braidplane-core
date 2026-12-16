@@ -30,6 +30,10 @@ func TestReadMergeRequests(t *testing.T) {
 		status           int
 	}{
 		{"both bounds", last, "", 200},
+		{"missing record", last, "", 200},
+		{"excess record", last, "", 200},
+		{"changed count", last, "", 200},
+		{"duplicate count", last, "", 200},
 		{"duplicate", first, "", 200},
 		{"wrong target", strings.Replace(last, `"target_project_id":42`, `"target_project_id":43`, 1), "", 200},
 		{"wrong project", strings.Replace(last, `"project_id":42`, `"project_id":43`, 1), "", 200},
@@ -64,6 +68,9 @@ func TestReadMergeRequests(t *testing.T) {
 				assert.Equal(t, end.Format(time.RFC3339), q.Get("updated_before"))
 				if calls.Add(1) == 1 {
 					assert.Equal(t, "1", q.Get("page"))
+					if tc.name == "missing record" || tc.name == "changed count" {
+						w.Header().Set("X-Total", "3")
+					}
 					w.Header().Set("Link", `<https://unsent.example.test/other?page=2>; rel="next"`)
 					_, _ = io.WriteString(w, first)
 					return
@@ -74,6 +81,13 @@ func TestReadMergeRequests(t *testing.T) {
 					return
 				}
 				switch tc.name {
+				case "excess record":
+					w.Header().Set("X-Total", "1")
+				case "changed count":
+					w.Header().Set("X-Total", "2")
+				case "duplicate count":
+					w.Header().Add("X-Total", "2")
+					w.Header().Add("X-Total", "2")
 				case "short total":
 					w.Header().Set("X-Total-Pages", "3")
 				case "empty next":
@@ -142,6 +156,7 @@ func TestReadIssues(t *testing.T) {
 				q := r.URL.Query()
 				assert.Equal(t, "all", q.Get("scope"))
 				assert.Equal(t, "false", q.Get("confidential"))
+				w.Header().Set("X-Total", "2")
 				if q.Get("page") == "1" {
 					w.Header().Set("X-Next-Page", "2")
 					_, _ = io.WriteString(w, `[{"project_id":42,"iid":7,"confidential":false,"state":"opened","updated_at":"2026-01-01T00:00:00Z"}]`)

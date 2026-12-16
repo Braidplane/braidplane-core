@@ -99,10 +99,14 @@ Keep issue and merge request reports separate because they can share a
 number. A merge request from a fork belongs to its target project.
 
 Core reads up to ten pages and 1,000 rows. A failed page discards the
-whole report. Narrow the period if you hit a limit. After a rate limit,
-wait before rerunning the report. Edits can move records between pages
-and cause omissions. Use this for reporting only. It has no checkpoint
-and cannot reconstruct every state change.
+whole report. If GitLab sends a record count, Core checks it against the
+rows it receives. Retry the same period if the count changes or the rows
+do not match. Narrow the period if you hit a limit. After a rate limit,
+wait before rerunning the report.
+
+Edits can move records between pages even when the count stays the same.
+Use this for reporting only. It has no checkpoint and cannot reconstruct
+every state change.
 
 ## Read example
 

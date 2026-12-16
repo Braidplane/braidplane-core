@@ -66,10 +66,22 @@ func readReport(ctx context.Context, config gitprovider.Config, creds gitprovide
 	}
 	rows := make([]ProjectReportRow, 0, limit)
 	seen := make(map[int64]bool)
+	total := -1 // GitLab can omit X-Total on any page.
 	for opts.Page = 1; ; opts.Page++ {
-		batch, next, err := client.reportPage(ctx, resource, opts)
+		batch, headers, err := client.reportPage(ctx, resource, opts)
 		if err != nil {
 			return nil, err
+		}
+		next, ok := reportContinuation(headers, opts.Page, len(batch))
+		if !ok {
+			return nil, xerror.Unavailable(xerror.DataSource).Detail("GitLab report page could not be read")
+		}
+		if raw := headers.Get("X-Total"); raw != "" {
+			count, err := strconv.Atoi(raw)
+			if err != nil || count < 0 || (total >= 0 && count != total) {
+				return nil, xerror.Unavailable(xerror.DataSource).Detail("GitLab returned inconsistent report totals")
+			}
+			total = count
 		}
 		for _, item := range batch {
 			if item.ProjectID != projectID || (resource == "merge_requests" && item.TargetProjectID != projectID) || (resource == "issues" && (item.Confidential == nil || *item.Confidential)) {
@@ -84,6 +96,9 @@ func readReport(ctx context.Context, config gitprovider.Config, creds gitprovide
 			}
 			seen[item.IID] = true
 			rows = append(rows, item.ProjectReportRow)
+		}
+		if total >= 0 && ((!next && len(rows) != total) || (next && len(rows) >= total)) {
+			return nil, xerror.Unavailable(xerror.DataSource).WithPublicDetail("The GitLab report does not match the reported record count. Retry the same period.")
 		}
 		if !next {
 			return rows, nil
@@ -110,11 +125,11 @@ type reportItem struct {
 	TargetProjectID int64 `json:"target_project_id"`
 }
 
-func (c *Client) reportPage(ctx context.Context, resource string, opts *reportOptions) ([]reportItem, bool, error) {
+func (c *Client) reportPage(ctx context.Context, resource string, opts *reportOptions) ([]reportItem, http.Header, error) {
 	failure := xerror.Unavailable(xerror.DataSource).Detail("GitLab report page could not be read")
 	req, err := c.client.NewRequest(http.MethodGet, "projects/"+c.repo.ProjectPath+"/"+resource, opts, []gogitlab.RequestOptionFunc{gogitlab.WithContext(ctx)})
 	if err != nil {
-		return nil, false, failure
+		return nil, nil, failure
 	}
 	// Use the guarded HTTP client directly. The SDK buffers error bodies and
 	// parses Link before the caller can validate its shape.
@@ -123,40 +138,36 @@ func (c *Client) reportPage(ctx context.Context, resource string, opts *reportOp
 	if err != nil {
 		var denied providercall.DispatchDeniedError
 		if xerror.As(err, &denied) {
-			return nil, false, denied.Unwrap()
+			return nil, nil, denied.Unwrap()
 		}
-		return nil, false, failure
+		return nil, nil, failure
 	}
 	defer func() { _ = response.Body.Close() }()
 	switch response.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		return nil, false, xerror.InvalidCredentials()
+		return nil, nil, xerror.InvalidCredentials()
 	case http.StatusForbidden, http.StatusNotFound:
-		return nil, false, xerror.Forbidden(xerror.DataSource)
+		return nil, nil, xerror.Forbidden(xerror.DataSource)
 	case http.StatusTooManyRequests:
-		return nil, false, xerror.Unavailable(xerror.DataSource).WithPublicDetail("GitLab rate limit reached. Try again later.")
+		return nil, nil, xerror.Unavailable(xerror.DataSource).WithPublicDetail("GitLab rate limit reached. Try again later.")
 	default:
-		return nil, false, failure
+		return nil, nil, failure
 	}
 	if err := providercall.Check(ctx); err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20+1))
 	var batch []reportItem
 	if err != nil || len(body) > 1<<20 || json.Unmarshal(body, &batch) != nil || batch == nil || len(batch) > 100 {
-		return nil, false, failure
+		return nil, nil, failure
 	}
-	next, ok := reportContinuation(response.Header, opts.Page, len(batch))
-	if !ok {
-		return nil, false, failure
-	}
-	return batch, next, nil
+	return batch, response.Header, nil
 }
 
 // Only accept the next page number. Never follow a provider-supplied URL.
 func reportContinuation(h http.Header, page int64, size int) (bool, bool) {
-	for _, key := range []string{"X-Page", "X-Next-Page", "X-Total-Pages"} {
+	for _, key := range []string{"X-Page", "X-Next-Page", "X-Total-Pages", "X-Total"} {
 		if len(h.Values(key)) > 1 {
 			return false, false
 		}
