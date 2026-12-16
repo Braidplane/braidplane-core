@@ -29,6 +29,8 @@ func TestInvoiceChanges(t *testing.T) {
 		body   string
 	}{
 		{"success", 200, paidInvoice},
+		{"null status", 200, strings.Replace(paidInvoice, `"status":"paid"`, `"status":null`, 1)},
+		{"missing status", 200, strings.Replace(paidInvoice, `"status":"paid",`, "", 1)},
 		{"missing", 404, ""},
 		{"denied", 403, ""},
 		{"throttle", 429, ""},
@@ -58,7 +60,7 @@ func TestInvoiceChanges(t *testing.T) {
 			rows, ok := res.ObjectRows()
 			require.True(t, ok)
 			require.Equal(t, InvoiceChanges, rows.Operation)
-			if tc.name != "success" {
+			if tc.name != "success" && tc.name != "null status" {
 				require.Error(t, res.Error())
 				require.Empty(t, rows.Rows)
 				return
@@ -73,6 +75,9 @@ func TestInvoiceChanges(t *testing.T) {
 			require.Equal(t, from.Add(time.Second).Format(time.RFC3339), rows.Rows[1]["event_created"])
 			require.Equal(t, int64(1250), rows.Rows[1]["amount_paid"])
 			require.Equal(t, false, rows.Rows[1]["deleted"])
+			if tc.name == "null status" {
+				require.Nil(t, rows.Rows[1]["status"])
+			}
 			require.False(t, rows.HasMore)
 		})
 	}
