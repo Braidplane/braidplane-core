@@ -7,7 +7,10 @@ import (
 	"net/url"
 	"strings"
 
+	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
+	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	"github.com/Braidplane/braidplane-core/pkg/domain/model"
+	"github.com/Braidplane/braidplane-core/pkg/repostore"
 	"github.com/Braidplane/braidplane-core/pkg/xerror"
 )
 
@@ -72,4 +75,40 @@ func PublicConfigDigest(kind model.DataSourceType, raw []byte) (string, error) {
 		}
 	}
 	return fmt.Sprintf("sha256:%x", sha256.Sum256(append([]byte(kind.String()+"\n"), canonical...))), nil
+}
+
+// RepositoryChanged compares the remote identities of two repository configurations.
+func RepositoryChanged(current, updated []byte) (bool, error) {
+	var currentConfig gitconnector.Config
+	if err := json.Unmarshal(current, &currentConfig); err != nil {
+		return false, xerror.Wrapf("decode current git data source config: %w", err)
+	}
+
+	var updatedConfig gitconnector.Config
+	if err := json.Unmarshal(updated, &updatedConfig); err != nil {
+		return false, xerror.Wrapf("decode updated git data source config: %w", err)
+	}
+
+	return repostore.NormalizeRemoteURL(currentConfig.RepoURL) != repostore.NormalizeRemoteURL(updatedConfig.RepoURL), nil
+}
+
+// SchemaImportConfigChanged checks the settings used to import a cached schema.
+func SchemaImportConfigChanged(id model.DataSourceType, current, updated []byte) (bool, error) {
+	if id != model.DataSourceTypeHTTP {
+		return false, nil
+	}
+	var currentConfig httpconnector.Config
+	if err := json.Unmarshal(current, &currentConfig); err != nil {
+		return false, xerror.Wrapf("decode current HTTP data source config: %w", err)
+	}
+
+	var updatedConfig httpconnector.Config
+	if err := json.Unmarshal(updated, &updatedConfig); err != nil {
+		return false, xerror.Wrapf("decode updated HTTP data source config: %w", err)
+	}
+
+	return strings.TrimSpace(currentConfig.BaseURL) != strings.TrimSpace(updatedConfig.BaseURL) ||
+		strings.TrimSpace(currentConfig.OpenAPIURL) != strings.TrimSpace(updatedConfig.OpenAPIURL) ||
+		currentConfig.AllowPrivateHosts != updatedConfig.AllowPrivateHosts ||
+		currentConfig.OpenAPIFetchTimeoutSeconds != updatedConfig.OpenAPIFetchTimeoutSeconds, nil
 }

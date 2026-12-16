@@ -13,7 +13,6 @@ import (
 	"github.com/Braidplane/braidplane-core/connector"
 	bigquery "github.com/Braidplane/braidplane-core/connector/bigquery/client"
 	gitconnector "github.com/Braidplane/braidplane-core/connector/git"
-	httpconnector "github.com/Braidplane/braidplane-core/connector/http"
 	snowflakeclient "github.com/Braidplane/braidplane-core/connector/sql/snowflake/client"
 	workspace "github.com/Braidplane/braidplane-core/pkg/connector/googleworkspace"
 	"github.com/Braidplane/braidplane-core/pkg/connector/providercall"
@@ -1472,11 +1471,11 @@ func (s *service) Update(
 			repoDS.ReadOnly = true
 		}
 
-		if changed, err := httpOpenAPIImportConfigChanged(current, repoDS); err != nil {
+		if changed, err := schemaImportConfigChanged(current, repoDS); err != nil {
 			return err
 		} else if changed {
 			if err := schemacache.Invalidate(ctx, tx, s.schemaRepo, orgSlug, dsSlug); err != nil {
-				return xerror.Wrapf("invalidate stale HTTP OpenAPI schema: %w", err)
+				return xerror.Wrapf("invalidate stale imported schema: %w", err)
 			}
 		}
 
@@ -1596,12 +1595,7 @@ func rejectProjectBackendOwnershipBreakingUpdate(
 	current *repods.DataSource,
 	params *UpdateParams,
 ) error {
-	if current == nil {
-		return nil
-	}
-	if current.Type != model.DataSourceTypeGit &&
-		current.Type != model.DataSourceTypeGithub &&
-		current.Type != model.DataSourceTypeGitlab {
+	if current == nil || !connector.IsRepositorySource(current.Type) {
 		return nil
 	}
 
@@ -1626,48 +1620,21 @@ func rejectProjectBackendOwnershipBreakingUpdate(
 		return nil
 	}
 
-	var currentConfig gitconnector.Config
-	if err := json.Unmarshal(current.Config, &currentConfig); err != nil {
-		return xerror.Wrapf("decode current git data source config: %w", err)
+	changed, err := connector.RepositoryChanged(current.Config, params.ConfigJSON)
+	if err != nil {
+		return err
 	}
-
-	var updatedConfig gitconnector.Config
-	if err := json.Unmarshal(params.ConfigJSON, &updatedConfig); err != nil {
-		return xerror.Wrapf("decode updated git data source config: %w", err)
-	}
-
-	if repostore.NormalizeRemoteURL(currentConfig.RepoURL) != repostore.NormalizeRemoteURL(updatedConfig.RepoURL) {
+	if changed {
 		return ErrDataSourceUsedAsProjectBackend
 	}
-
 	return nil
 }
 
-// httpOpenAPIImportConfigChanged reports whether an HTTP update changed cached import inputs.
-func httpOpenAPIImportConfigChanged(
-	current, updated *repods.DataSource,
-) (bool, error) {
-	if current == nil || updated == nil || current.Type != model.DataSourceTypeHTTP {
+func schemaImportConfigChanged(current, updated *repods.DataSource) (bool, error) {
+	if current == nil || updated == nil || current.Type != updated.Type {
 		return false, nil
 	}
-	if current.Type != updated.Type {
-		return false, nil
-	}
-
-	var currentConfig httpconnector.Config
-	if err := json.Unmarshal(current.Config, &currentConfig); err != nil {
-		return false, xerror.Wrapf("decode current HTTP data source config: %w", err)
-	}
-
-	var updatedConfig httpconnector.Config
-	if err := json.Unmarshal(updated.Config, &updatedConfig); err != nil {
-		return false, xerror.Wrapf("decode updated HTTP data source config: %w", err)
-	}
-
-	return strings.TrimSpace(currentConfig.BaseURL) != strings.TrimSpace(updatedConfig.BaseURL) ||
-		strings.TrimSpace(currentConfig.OpenAPIURL) != strings.TrimSpace(updatedConfig.OpenAPIURL) ||
-		currentConfig.AllowPrivateHosts != updatedConfig.AllowPrivateHosts ||
-		currentConfig.OpenAPIFetchTimeoutSeconds != updatedConfig.OpenAPIFetchTimeoutSeconds, nil
+	return connector.SchemaImportConfigChanged(current.Type, current.Config, updated.Config)
 }
 
 // UpdateCredentials updates credentials for an existing data source.

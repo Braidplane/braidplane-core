@@ -67,3 +67,33 @@ func TestPublicGitSSHConfigIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestRepositoryChanged(t *testing.T) {
+	current := []byte(`{"repo_url":"https://github.com/example/orders.git"}`)
+	same := []byte(`{"repo_url":"https://github.com/example/orders","default_branch":"next"}`)
+	changed, err := RepositoryChanged(current, same)
+	require.NoError(t, err)
+	require.False(t, changed)
+	changed, err = RepositoryChanged(current, []byte(`{"repo_url":"https://github.com/example/items.git"}`))
+	require.NoError(t, err)
+	require.True(t, changed)
+	_, err = RepositoryChanged(current, []byte("{"))
+	require.Error(t, err)
+	_, err = RepositoryChanged([]byte("{"), current)
+	require.Error(t, err)
+}
+
+func TestSchemaImportConfigChanged(t *testing.T) {
+	current := []byte(`{"base_url":"https://example.test","openapi_url":"https://example.test/spec"}`)
+	same := []byte(`{"base_url":" https://example.test ","openapi_url":"https://example.test/spec ","health_path":"/ready"}`)
+	changed, err := SchemaImportConfigChanged(model.DataSourceTypeHTTP, current, same)
+	require.NoError(t, err)
+	require.False(t, changed)
+	_, err = SchemaImportConfigChanged(model.DataSourceTypeHTTP, current, []byte("{"))
+	require.Error(t, err)
+	_, err = SchemaImportConfigChanged(model.DataSourceTypeHTTP, []byte("{"), current)
+	require.Error(t, err)
+	changed, err = SchemaImportConfigChanged(model.DataSourceTypePostgres, current, []byte("{}"))
+	require.NoError(t, err)
+	require.False(t, changed)
+}
