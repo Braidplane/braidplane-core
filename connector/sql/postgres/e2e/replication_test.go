@@ -356,6 +356,12 @@ func checkCaptureSetup(t *testing.T, ctx context.Context, admin *pgx.Conn, cfg p
 		"allow_private_hosts": true, "ssl_mode": "disable",
 	})
 	require.NoError(t, err)
+	preview, err := manager.PreviewPostgresCapture(ctx, id, config, credentials, setup, types.ExecutionLimits{})
+	require.NoError(t, err)
+	require.NotZero(t, preview.Digest)
+	var exists bool
+	require.NoError(t, admin.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name=$1)", setup.Slot).Scan(&exists))
+	require.False(t, exists)
 	denied, err := manager.StartPostgresCapture(ctx, id, config, credentials, setup, types.ExecutionLimits{}, func(context.Context, postgres.CaptureSource) error { return context.Canceled })
 	require.ErrorIs(t, err, context.Canceled)
 	require.Zero(t, denied)
@@ -365,6 +371,10 @@ func checkCaptureSetup(t *testing.T, ctx context.Context, admin *pgx.Conn, cfg p
 		return nil
 	})
 	require.NoError(t, err)
+	require.Equal(t, preview, enrolled)
+	occupied, err := manager.PreviewPostgresCapture(ctx, id, config, credentials, setup, types.ExecutionLimits{})
+	require.Error(t, err)
+	require.Zero(t, occupied)
 	require.Equal(t, source.SystemID, enrolled.SystemID)
 	require.Equal(t, setup.Slot, enrolled.Slot)
 	require.NotZero(t, enrolled.Digest)
